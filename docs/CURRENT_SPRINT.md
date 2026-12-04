@@ -10,11 +10,18 @@
   (`PixiBoardLayer`). `?board=dom` turns it off.
   - New: `src/ui/Pixi/{PixiBoardLayer.tsx,BoardRenderer.ts,faces.ts,model.ts,spring.ts}`,
     `src/ui/Pixi/__tests__/pixiModel.test.ts` (11 cases, `@module-tag engine`),
-    `tests/e2e/pixi-board.spec.ts` (5 cases at both viewports, added to `mobile-chrome`'s `testMatch`).
+    `tests/e2e/pixi-board.spec.ts` (6 cases at both viewports, added to `mobile-chrome`'s `testMatch`).
   - Edited: `src/DuelScreen.tsx`, `src/ui/Mobile/DuelScreenMobile.tsx` (mount the layer);
     `src/ui/Card/{FieldCard,LandPip,HandCard,CardBack}.tsx`, `src/ui/Mobile/{FieldCard,LandPip,HandCard}.tsx`,
     `src/ui/Hand/Hand.tsx`, `src/ui/Battlefield/Half.tsx` (emit the `data-pixi` model).
-  - `npm install pixi.js@^8` -> 8.23.0. Loaded lazily with a dynamic import.
+  - `npm install pixi.js@^8` -> 8.23.0. Loaded lazily with a dynamic import:
+    `BoardRenderer` chunk 85 kB gzip plus a ~21 kB WebGL renderer chunk.
+  - Regression check: `@engine` Vitest green (1382), `@learn` Vitest 237 and `learn:check`
+    0 errors / 1 warning (both same as main). 14 board-related Playwright specs run with Pixi
+    on: 171 passed, 23 failed. All 23 are also failing with Pixi forced off (22 identical) or
+    flake: ARCANE-E2E-02 failed once with Pixi on, then passed 12/12 on repeat. The failing
+    files (`ancestral-recall-targeting`, `card-type-line`, `duel-board-height`,
+    `duel-controller`, `mobile-targeting`) were already failing before this change.
   - No protected file touched.
 
 ## Completed (2026-09-22)
