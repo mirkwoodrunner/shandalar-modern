@@ -4,6 +4,7 @@ import { CardArtImage } from '../Card/CardArtImage';
 import { frameOf } from '../Card/frame';
 import type { CardData } from '../Card/types';
 import s from './styles.module.css';
+import { pixiAttr, frameKeyOf } from '../Pixi/model';
 
 interface HandCardProps {
   card: CardData;
@@ -29,6 +30,13 @@ export function HandCard({ card, selected, playable, onClick }: HandCardProps) {
       onClick={onClick}
       data-iid={card.iid}
       data-testid="hand-card"
+      {...pixiAttr({
+        k: card.iid, kind: 'card', z: 'hand',
+        n: card.name, c: card.cost, t: card.subtype ?? card.type, x: card.text, f: frameKeyOf(card),
+        pt: isCre ? `${card.power}/${card.toughness}` : undefined,
+        hl: selected ? ['selected'] : playable ? ['playable'] : [],
+        s: selected ? 1.08 : 1,
+      })}
       style={{
         width: 88,
         height: 126,

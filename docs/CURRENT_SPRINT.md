@@ -2,6 +2,21 @@
 
 ## Focus (priority order)
 
+## Completed (2026-12-04)
+- **PixiJS duel board renderer** -- default on, both duel screens. Pixi draws
+  and animates every card (battlefields, land pips, player hand, opponent
+  card backs); the DOM cards stay as an invisible hit layer. See
+  `docs/DECISIONS.md` (2026-12-04) and `docs/COMPONENT_REGISTRY.md`
+  (`PixiBoardLayer`). `?board=dom` turns it off.
+  - New: `src/ui/Pixi/{PixiBoardLayer.tsx,BoardRenderer.ts,faces.ts,model.ts,spring.ts}`,
+    `src/ui/Pixi/__tests__/pixiModel.test.ts` (11 cases, `@module-tag engine`),
+    `tests/e2e/pixi-board.spec.ts` (5 cases at both viewports, added to `mobile-chrome`'s `testMatch`).
+  - Edited: `src/DuelScreen.tsx`, `src/ui/Mobile/DuelScreenMobile.tsx` (mount the layer);
+    `src/ui/Card/{FieldCard,LandPip,HandCard,CardBack}.tsx`, `src/ui/Mobile/{FieldCard,LandPip,HandCard}.tsx`,
+    `src/ui/Hand/Hand.tsx`, `src/ui/Battlefield/Half.tsx` (emit the `data-pixi` model).
+  - `npm install pixi.js@^8` -> 8.23.0. Loaded lazily with a dynamic import.
+  - No protected file touched.
+
 ## Completed (2026-09-22)
 - **Learn Mode L4a-2 -- the Learn card pool.** Closes the L4a milestone.
   `tools/generate-learn-pool.mjs` generates `src/data/cardsLearn.js`, exporting

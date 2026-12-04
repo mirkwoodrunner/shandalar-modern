@@ -6,6 +6,7 @@ import { frameOf } from './frame';
 import type { CardData } from './types';
 import styles from './FieldCard.module.css';
 import { getDisplayPT, getPow, getTou, isCre as isCreEngine } from '../../engine/DuelCore.js';
+import { pixiAttr, frameKeyOf, typeLineOf, type PixiHighlight } from '../Pixi/model';
 
 interface FieldCardProps {
   card: CardData;
@@ -16,9 +17,13 @@ interface FieldCardProps {
   sm?: boolean;
   onClick?: () => void;
   state?: any;
+  /** Pixi board only: blocker highlight from the combat UI. */
+  blockerState?: 'pending' | 'committed' | null;
+  /** Pixi board only: attacker that has a blocker. */
+  blocked?: boolean;
 }
 
-function FieldCardInner({ card, selected, attacking, tapped, casting, sm = false, onClick, state }: FieldCardProps) {
+function FieldCardInner({ card, selected, attacking, tapped, casting, sm = false, onClick, state, blockerState, blocked }: FieldCardProps) {
   const frame = frameOf(card);
   const w = sm ? 78 : 96;
   const h = sm ? 109 : 134;
@@ -42,12 +47,27 @@ function FieldCardInner({ card, selected, attacking, tapped, casting, sm = false
     ? `0 0 12px rgba(196,80,64,.7), inset 0 0 18px rgba(0,0,0,.5)`
     : `0 3px 8px rgba(0,0,0,.7), inset 0 0 14px rgba(0,0,0,.4)`;
 
+  const hl: PixiHighlight[] = [];
+  if (selected) hl.push('selected');
+  if (blockerState === 'pending') hl.push('blocker-pending');
+  if (blockerState === 'committed') hl.push('blocker');
+  if (attacking) hl.push('attacking');
+  const pixi = pixiAttr({
+    k: card.iid, kind: 'card', z: 'bf',
+    n: card.name, c: card.cost, t: typeLineOf(card), x: card.text, f: frameKeyOf(card),
+    pt: isCre ? `${dispPow}/${dispTou}` : undefined,
+    pto: (card.damage ?? 0) > 0 ? 'hurt' : (dispPow !== (card.power ?? 0) || dispTou !== (card.toughness ?? 0)) ? 'buff' : 'base',
+    dmg: card.damage ?? 0, sick: !!(card.summoningSick && isCre), tap: !!tapped,
+    hl, flash: !!casting, blocked: !!blocked,
+  });
+
   return (
     <div
       className={styles.card}
       onClick={onClick}
       data-iid={card.iid}
       data-testid={`bf-card-${card.iid}`}
+      {...pixi}
       title={`${card.name}\n${card.text ?? ''}`}
       style={{
         width: w,

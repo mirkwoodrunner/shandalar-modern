@@ -27,7 +27,7 @@ export function MulliganModal({ hand, mulliganCount, onKeep, onMulligan }: Mulli
               transform: `rotate(${(i - (hand.length - 1) / 2) * 3}deg)`,
               zIndex: i,
             }}>
-              <HandCard card={card} />
+              <HandCard card={card} noPixi />
             </div>
           ))}
         </div>

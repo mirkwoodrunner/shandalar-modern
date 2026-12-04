@@ -1,5 +1,6 @@
 import type { CardData, ManaSym } from '../Card/types';
 import s from './styles.module.css';
+import { pixiAttr } from '../Pixi/model';
 
 const MANA_BG: Record<string, string> = {
   W: 'var(--w)', U: 'var(--u)', B: 'var(--b)',
@@ -36,6 +37,7 @@ export function LandPip({ card, tapped, selected, isPlayer = false, onClick }: L
       onClick={onClick}
       data-iid={card.iid}
       data-testid={`bf-card-${card.iid}`}
+      {...pixiAttr({ k: card.iid, kind: 'pip', z: 'bf', n: card.name, m: mana, tap: !!tapped, hl: selected ? ['selected'] : [] })}
       title={`${card.name}${tapped ? ' (tapped)' : ''}`}
       style={{
         background: tapped ? `${bg}55` : `linear-gradient(155deg, ${bg}dd, ${bg}77)`,

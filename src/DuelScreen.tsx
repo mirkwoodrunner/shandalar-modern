@@ -18,6 +18,7 @@ import { Hand } from './ui/Hand/Hand';
 import { ActionBar } from './ui/ActionBar/ActionBar';
 import { DuelLog } from './ui/Log/DuelLog';
 import { TargetArrow } from './ui/TargetArrow/TargetArrow';
+import { PixiBoardLayer } from './ui/Pixi/PixiBoardLayer';
 import { TweaksPanel } from './ui/TweaksPanel/TweaksPanel';
 import { GameOverModal } from './ui/GameOver/GameOverModal';
 import { MulliganModal } from './ui/Mulligan/MulliganModal';
@@ -583,6 +584,9 @@ export default function DuelScreen({ config, onDuelEnd, scenarioPanel }: DuelScr
           onMulligan={handleMulligan}
         />
       )}
+
+      {/* -- PIXI BOARD (draws and animates the cards; DOM cards stay as hit layer) */}
+      <PixiBoardLayer />
 
       {/* -- TARGET ARROW ---------------------------------------------------- */}
       <TargetArrow

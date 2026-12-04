@@ -1,9 +1,15 @@
+import { pixiAttr } from '../Pixi/model';
+
 type CardBackSize = 'lg' | 'sm';
 
 interface CardBackProps {
   fanAngle?: number;
   fanY?: number;
   size?: CardBackSize;
+  /** Pixi board key; omit to leave this back out of the Pixi board. */
+  pixiKey?: string;
+  /** Visual rotation the Pixi board should draw, in degrees. */
+  pixiRot?: number;
 }
 
 const DIMS: Record<CardBackSize, { w: number; h: number; sigil: number; marginLeft: number }> = {
@@ -11,11 +17,11 @@ const DIMS: Record<CardBackSize, { w: number; h: number; sigil: number; marginLe
   sm: { w: 42, h: 60, sigil: 20, marginLeft: -16 },
 };
 
-export function CardBack({ fanAngle = 0, fanY = 0, size = 'lg' }: CardBackProps) {
+export function CardBack({ fanAngle = 0, fanY = 0, size = 'lg', pixiKey, pixiRot }: CardBackProps) {
   const d = DIMS[size];
 
   return (
-    <div style={{
+    <div {...(pixiKey ? pixiAttr({ k: pixiKey, kind: 'back', z: 'opphand', rot: pixiRot ?? fanAngle }) : {})} style={{
       width: d.w,
       height: d.h,
       background: 'radial-gradient(ellipse at 50% 50%, #2a1a0e 0%, #14080a 60%, #0a0406 100%)',

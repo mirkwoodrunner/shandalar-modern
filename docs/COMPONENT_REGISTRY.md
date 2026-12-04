@@ -62,6 +62,15 @@
 - **Purpose**: Desktop duel layout. Assembles engine state (via `useDuelController`) into the full duel UI.
 - Battlefield combat clicks (COMBAT_BLOCKERS, COMBAT_ATTACKERS) delegated to `handleBfClick` from `useDuelController`. Screen handles non-combat interactions only.
 
+### `PixiBoardLayer` (PixiJS board renderer)
+- **Files**: `src/ui/Pixi/PixiBoardLayer.tsx` (React mount), `BoardRenderer.ts` (Pixi app, per-frame DOM scan, springs, effects), `faces.ts` (Canvas 2D card/pip/back painters), `model.ts` (the `data-pixi` contract), `spring.ts` (damped spring).
+- **Mounted in**: `DuelScreen.tsx` and `DuelScreenMobile.tsx`, so it also runs in Learn Mode scenario lessons and the overworld duel.
+- **How it works**: every DOM card (`FieldCard`, `LandPip`, `HandCard`, `CardBack`, desktop and mobile) carries a `data-pixi` JSON model. Each frame the renderer reads each card's on-screen box and springs a Pixi card toward it. A fixed full-viewport canvas (`z-index: 30`, `pointer-events: none`) draws the cards. While it is live, `html[data-pixi-board="on"]` hides the DOM cards (`opacity: 0`, no transitions). They stay in the layout as the hit layer, so clicks, `data-testid`s and `TargetArrow` work unchanged.
+- **Animations**: zone moves (hand to battlefield), tap rotation, attack lunge, hover lift, pulsing highlight glows, cast flash, damage shake, death burn with embers, opponent card backs turning into the played card, shape crossfade (hand card to land pip).
+- **Boundary**: presentation only. Reads the DOM, never `GameState`. Dispatches nothing. Particle jitter uses a local cosmetic PRNG, not `Math.random`.
+- **Escape hatch**: `?board=dom` disables it. If WebGL fails to start, the DOM board stays visible.
+- **testids**: `pixi-board-layer` (host div), `pixi-board-canvas` (canvas). `window.__pixiBoard()` returns the drawn position of every Pixi card (read-only, for tests).
+
 ### `SandboxDebugPanel`
 - **File**: inline JSX in `src/DuelScreen.tsx`, right sidebar
 - **Render condition**: `config.sandbox === true && !isMobile` (desktop only; silent on mobile viewports ≤ 640px)
