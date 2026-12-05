@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import type { CardData, ManaSym } from './types';
+import { pixiAttr } from '../Pixi/model';
 
 const MANA_BG: Record<ManaSym, string> = {
   W: 'var(--w)',
@@ -43,6 +44,10 @@ function LandPipInner({ card, tapped, selected, flashing, isPlayer = false, onCl
       onClick={onClick}
       data-iid={card.iid}
       data-testid={`bf-card-${card.iid}`}
+      {...pixiAttr({
+        k: card.iid, kind: 'pip', z: 'bf', n: card.name, m: manaColor, tap: !!tapped, flash: !!flashing,
+        hl: selected ? ['selected'] : [],
+      })}
       title={`${card.name}${tapped ? ' (tapped)' : ''}`}
       style={{
         width: 32,

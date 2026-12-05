@@ -5,6 +5,7 @@ import { frameOf } from '../Card/frame';
 import type { CardData } from '../Card/types';
 import s from './styles.module.css';
 import { getDisplayPT, getPow, getTou, isCre as isCreEngine } from '../../engine/DuelCore.js';
+import { pixiAttr, frameKeyOf, typeLineOf, type PixiHighlight } from '../Pixi/model';
 
 interface FieldCardProps {
   card: CardData;
@@ -52,12 +53,28 @@ export function FieldCard({ card, selected, attacking, density = 'creature', onC
     : attacking            ? '0 0 8px rgba(232,84,32,.7), inset 0 0 12px rgba(0,0,0,.5)'
     : '0 2px 5px rgba(0,0,0,.7), inset 0 0 10px rgba(0,0,0,.4)';
 
+  const hl: PixiHighlight[] = [];
+  if (isTarget) hl.push('target');
+  if (isPendingAttackerTarget) hl.push('attacker-target');
+  if (isBlockerSelected) hl.push('blocker-pending');
+  if (isAssignedBlocker) hl.push('blocker');
+  if (selected) hl.push('selected');
+  if (attacking) hl.push('attacking');
+  const pixi = pixiAttr({
+    k: card.iid, kind: 'card', z: 'bf', cmp: density === 'perm',
+    n: card.name, c: card.cost, t: typeLineOf(card), x: card.text, f: frameKeyOf(card),
+    pt: isCre ? `${dispPow}/${dispTou}` : undefined,
+    pto: (card.damage ?? 0) > 0 ? 'hurt' : (dispPow !== (card.power ?? 0) || dispTou !== (card.toughness ?? 0)) ? 'buff' : 'base',
+    dmg: card.damage ?? 0, sick: !!(isCre && card.summoningSick), tap: !!tapped, hl,
+  });
+
   return (
     <div
       className={s.fieldCard}
       onClick={onClick}
       data-iid={card.iid}
       data-testid={`bf-card-${card.iid}`}
+      {...pixi}
       style={{
         width: w,
         height: h,

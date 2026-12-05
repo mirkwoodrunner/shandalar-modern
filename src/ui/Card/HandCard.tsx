@@ -5,6 +5,7 @@ import { CardArtImage } from './CardArtImage';
 import { frameOf } from './frame';
 import type { CardData } from './types';
 import styles from './HandCard.module.css';
+import { pixiAttr, frameKeyOf, typeLineOf } from '../Pixi/model';
 
 interface HandCardProps extends React.HTMLAttributes<HTMLDivElement> {
   card: CardData;
@@ -13,9 +14,11 @@ interface HandCardProps extends React.HTMLAttributes<HTMLDivElement> {
   fanAngle?: number;
   fanY?: number;
   onClick?: () => void;
+  /** Leave this card out of the Pixi board (cards shown inside modals). */
+  noPixi?: boolean;
 }
 
-function HandCardInner({ card, selected, playable, fanAngle = 0, fanY = 0, onClick, ...rest }: HandCardProps) {
+function HandCardInner({ card, selected, playable, fanAngle = 0, fanY = 0, onClick, noPixi = false, ...rest }: HandCardProps) {
   const frame = frameOf(card);
 
   const borderColor = selected ? 'var(--brass)' : playable ? 'var(--you)' : frame.bd;
@@ -35,6 +38,13 @@ function HandCardInner({ card, selected, playable, fanAngle = 0, fanY = 0, onCli
       onClick={onClick}
       data-iid={card.iid}
       title={`${card.name}\n${card.text ?? ''}`}
+      {...(noPixi ? {} : pixiAttr({
+        k: card.iid, kind: 'card', z: 'hand',
+        n: card.name, c: card.cost, t: typeLineOf(card), x: card.text, f: frameKeyOf(card),
+        pt: (card.type === 'Creature' || card.type?.startsWith('Creature')) ? `${card.power}/${card.toughness}` : undefined,
+        hl: selected ? ['selected'] : playable ? ['playable'] : [],
+        rot: fanAngle, s: selected ? 1.08 : 1,
+      }))}
       {...rest}
       style={{
         background: `linear-gradient(155deg, ${frame.bg}, #0a0806 80%)`,

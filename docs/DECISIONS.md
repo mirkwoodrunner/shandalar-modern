@@ -31,6 +31,36 @@ Cross-referenced from CLAUDE.md.
 
 ---
 
+## Rendering: PixiJS board renderer over the React duel screens (2026-12-04)
+
+**Supersedes the duel half of the Phaser entry below.** The project owner
+judged the duel board's look and animation poor and chose PixiJS for the
+duel board, replacing the default renderer immediately (no feature flag).
+
+- **What Pixi owns:** drawing and animating every card on the duel board:
+  both battlefields, land pips, the player's hand and the opponent's card
+  backs. Desktop and mobile screens both.
+- **What React keeps:** layout, input, every modal, the stack display, the
+  action bar, phase bar, banners and log. The DOM cards remain in the layout
+  as an invisible hit layer, so `data-testid`s, click routing through
+  `useDuelController.handleBfClick`, `TargetArrow` and Learn Mode scenario
+  mode are unchanged.
+- **Boundary:** the Pixi layer reads only the `data-pixi` model React writes
+  onto each DOM card (`src/ui/Pixi/model.ts`) and the card's on-screen box.
+  It never reads `GameState` and never dispatches. `DuelCore.js` remains the
+  sole mutator. No `ENGINE_CONTRACT_SPEC.md` change: the UI layer's contract
+  with DuelCore is untouched.
+- **Fallback:** `?board=dom` turns it off. If WebGL fails, the DOM board
+  stays visible because DOM cards are hidden only after the canvas is live.
+- **Phaser:** the Phase 1 hand POC (`?duel=sandbox-phaser`) and the `phaser`
+  dependency are left in place. Phaser for the world map (its Phase 3) is not
+  decided by this entry. Shipping both libraries is a known cost
+  (Phaser alone added ~384 kB gzip); removing the Phaser POC is open.
+- **Not changed:** the board layout itself (row structure, spacing, empty
+  space). That is still DOM and is the next lever for how the board looks.
+
+---
+
 ## Rendering: Phaser for Duel + World Map, React for Chrome (hybrid, Phase 1 flagged POC -- 2026-09-09)
 
 Long-term rendering split, adopted for the animation/touch-input quality Phaser

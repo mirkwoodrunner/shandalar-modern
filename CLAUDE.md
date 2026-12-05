@@ -587,12 +587,18 @@ URL params:
 - `?aiSpeed=0` -- set AI delay to 0 ms (use in all e2e tests)
 - `?cards=card_id,card_id` -- prepend specific card IDs to the player deck;
   basic lands to cover their mana costs are automatically prepended alongside them
+- `?board=dom` -- turn off the PixiJS board renderer and draw cards with the DOM
+  (see `docs/COMPONENT_REGISTRY.md` -- `PixiBoardLayer`)
 
 ### Escape hatches (sandbox mode only)
 ```
 window.__duelDispatch(action)   // drive the engine directly from page.evaluate
 window.__duelState()            // read current GameState snapshot
+window.__pixiBoard()            // drawn position of every Pixi board card (read-only)
 ```
+
+While the Pixi board is live, DOM cards have `opacity: 0` but stay clickable and
+"visible" to Playwright. Assert on game state or DOM attributes, not on pixels.
 
 ### data-testid inventory
 | testid | element |
@@ -622,6 +628,7 @@ window.__duelState()            // read current GameState snapshot
 | `scenario-shell` | pre-mount wrapper while the seed state is built |
 | `scenario-loading` | placeholder during scenario load |
 | `scenario-load-error` | shown when the seed state could not be built |
+| `pixi-board-layer` | PixiJS board host (both duel screens); `pixi-board-canvas` is its canvas |
 
 ---
 

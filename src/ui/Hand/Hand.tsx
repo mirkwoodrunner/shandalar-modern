@@ -58,7 +58,7 @@ export function Hand({ side, cards, selCard, playableIids, onCardClick, compact 
         }}>
           {Array.from({ length: n }).map((_, i) => {
             const { angle, y } = compact ? { angle: 0, y: 0 } : fanOffset(i, n);
-            return <CardBack key={i} fanAngle={angle} fanY={y} size="sm" />;
+            return <CardBack key={i} fanAngle={angle} fanY={y} size="sm" pixiKey={`back:o:${i}`} pixiRot={-angle} />;
           })}
         </div>
       ) : (

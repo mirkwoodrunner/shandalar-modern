@@ -45,6 +45,7 @@ import { RiverDividePanel as RiverDividePanelMobile } from './RiverDividePanel';
 import { RiverSidesPanel as RiverSidesPanelMobile } from './RiverSidesPanel';
 
 import s from './styles.module.css';
+import { PixiBoardLayer } from '../Pixi/PixiBoardLayer';
 
 
 interface DuelScreenMobileProps {
@@ -314,6 +315,9 @@ export default function DuelScreenMobile({ config, onDuelEnd, scenarioPanel }: D
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
     <div className={s.screen}>
+
+      {/* Pixi board: draws and animates the cards; DOM cards stay as hit layer */}
+      <PixiBoardLayer />
 
       {showMulligan && !s_state.over && (
         <MulliganModal

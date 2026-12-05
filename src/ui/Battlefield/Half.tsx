@@ -99,6 +99,8 @@ export function Half({ side, cards, selCard, selTgt, attackers, flashIids, pendi
                   casting={flashIids?.has(c.iid)}
                   onClick={() => onCardClick?.(c)}
                   state={state}
+                  blockerState={isPendingBlocker ? 'pending' : isCommittedBlocker ? 'committed' : null}
+                  blocked={!!isBlockedAttacker}
                 />
               </div>
             </EnchantedCardSlot>
