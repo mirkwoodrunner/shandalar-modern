@@ -1115,6 +1115,12 @@ export function useDuelController(
     // Nothing is driving the opponent in a scenario with the AI suppressed, so
     // "the opponent has not yielded priority" is the expected state, not a hang.
     if (scenarioAiSuppressed) return;
+    // The opponent's turn is waiting on the PLAYER, not the AI: the AI has
+    // already passed in an open priority window, or the player is declaring
+    // blockers. Taking more than AI_STALL_TIMEOUT_MS to decide is not a hang.
+    // See docs/MECHANICS_INDEX.md, Bug Fix: AI Watchdog Fires On Player Priority.
+    if (s.priorityWindow && s.priorityPasser === 'o') return;
+    if (s.phase === 'COMBAT_BLOCKERS') return;
     const timer = setTimeout(() => {
       reportFatalAiError(
         new Error(`AI turn watchdog: opponent has not yielded priority in ${AI_STALL_TIMEOUT_MS}ms`),
@@ -1122,7 +1128,7 @@ export function useDuelController(
       );
     }, AI_STALL_TIMEOUT_MS);
     return () => clearTimeout(timer);
-  }, [fatalError, s.over, s.active, s.turn, s.phase, s.stack?.length, s.priorityWindow]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fatalError, s.over, s.active, s.turn, s.phase, s.stack?.length, s.priorityWindow, s.priorityPasser]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Game-over effect ───────────────────────────────────────────────────────
   useEffect(() => {
