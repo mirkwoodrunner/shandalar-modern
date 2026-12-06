@@ -2,6 +2,19 @@
 
 ## Focus (priority order)
 
+## Completed (2026-12-06)
+- **End Turn hang after casting Black Lotus** -- removed the stale `'Black Lotus'`
+  entry in `src/engine/cardHandlers.js` that set `pendingLotus` when the Lotus
+  spell resolved. New `tests/scenarios/black-lotus-resolve-no-pending.test.js`.
+- **AI stall watchdog false positive** -- `useDuelController.ts` no longer raises
+  the fatal overlay while the opponent's turn is waiting on the player (AI has
+  passed priority, or player declaring blockers).
+  - See `docs/MECHANICS_INDEX.md` (both 2026-12-06 Bug Fix entries).
+  - Protected files edited with owner approval: `cardHandlers.js`, `useDuelController.ts`.
+  - Checks: `@engine` Vitest green (1384). Playwright `end-turn-skip-ahead`,
+    `end-turn-stack-priority-deadlock`, `engine-fatal-error-overlay`,
+    `lotus-cancel-undo`: 28 passed.
+
 ## Completed (2026-12-04)
 - **PixiJS duel board renderer** -- default on, both duel screens. Pixi draws
   and animates every card (battlefields, land pips, player hand, opponent

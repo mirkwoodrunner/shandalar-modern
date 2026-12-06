@@ -6697,6 +6697,42 @@ COMPLETE -- 9 of 15 candidate cards shipped, 6 explicitly deferred (see
 above, tracked in `docs/CURRENT_SPRINT.md` Up Next). Legendary-creature
 sub-track: 49/55.
 
+## Bug Fix: Black Lotus Resolve Stale pendingLotus -- 2026-12-06
+
+Casting Black Lotus and then clicking End Turn left the button stuck on
+"Ending Turn..." forever. Reported on mobile from the sandbox deck.
+
+**Root cause:** `src/engine/cardHandlers.js` had a `'Black Lotus'` entry in
+`CARD_HANDLERS` whose `onResolve` set `pendingLotus: true`. `RESOLVE_STACK`
+calls a card's `onResolve` when the card itself resolves, so casting the
+Lotus spell set `pendingLotus` with no `pendingLotusIid` and no color picker
+open. The End Turn skip-ahead effect in `useDuelController.ts` pauses on any
+pending player choice, including `pendingLotus`, so it waited forever.
+Tapping the Lotus for mana cleared the flag, which is why the hang only
+showed when a resolved Lotus was left untapped.
+
+**Fix:** Removed the `'Black Lotus'` handler entry. The mana ability never
+used it: `ACTIVATE_ABILITY`'s `addMana3Any` branch in `DuelCore.js` sets
+`pendingLotus` + `pendingLotusIid`, and `CHOOSE_LOTUS_COLOR` adds the mana.
+
+**Tests:** `tests/scenarios/black-lotus-resolve-no-pending.test.js` (2 cases,
+`@module-tag engine`). Case 1 fails without the fix.
+
+## Bug Fix: AI Watchdog Fires On Player Priority -- 2026-12-06
+
+The AI stall watchdog in `useDuelController.ts` raised the fatal error
+overlay ("AI turn watchdog: opponent has not yielded priority") whenever the
+opponent's turn sat still for 10 seconds, even when the game was waiting on
+the player. Reproduced by letting the AI cast Lightning Bolt and not passing
+priority for 10 seconds.
+
+**Fix:** The watchdog no longer arms while the opponent's turn is waiting on
+the player: an open priority window where the AI has already passed
+(`priorityPasser === 'o'`), or `COMBAT_BLOCKERS` (the player declares
+blockers). `s.priorityPasser` was added to the effect's dependencies so the
+timer resets when the AI passes. Pending choices owned by the player during
+the opponent's turn are not exempted (not reproduced, left as-is).
+
 ---
 
 # End of MECHANICS INDEX v1.50

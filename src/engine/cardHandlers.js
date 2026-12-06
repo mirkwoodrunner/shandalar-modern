@@ -36,18 +36,12 @@ function addLog(state, text, type = 'effect') {
 // --- CARD HANDLERS ------------------------------------------------------------
 
 export const CARD_HANDLERS = {
-  // Black Lotus: sacrifice for 3 mana of any one color.
-  // Sets pendingLotus so the UI can prompt for color choice before resolving.
-  // The actual mana is added by the CHOOSE_LOTUS_COLOR reducer action.
-  'Black Lotus': {
-    onResolve: (state, card, _targets) => {
-      return addLog(
-        { ...state, pendingLotus: true },
-        'Black Lotus ? choose a color for 3 mana.',
-        'mana',
-      );
-    },
-  },
+  // Black Lotus has no entry here on purpose. Its mana ability is handled by
+  // the addMana3Any path in DuelCore.js (ACTIVATE_ABILITY -> pendingLotus ->
+  // CHOOSE_LOTUS_COLOR). A former entry here ran when the Lotus *spell*
+  // resolved and set pendingLotus with no pendingLotusIid and no picker open,
+  // which hung End Turn forever. See docs/MECHANICS_INDEX.md, Bug Fix:
+  // Black Lotus Resolve Stale pendingLotus.
 
   // Ancestral Recall: draw 3 cards, or make target player draw 3.
   'Ancestral Recall': {
