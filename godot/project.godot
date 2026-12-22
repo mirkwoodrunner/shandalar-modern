@@ -11,8 +11,8 @@ config_version=5
 [application]
 
 config/name="Shandalar Modern"
-config/version="0.1.0"
-run/main_scene="res://Scenes/EngineCheck.tscn"
+config/version="0.2.0"
+run/main_scene="res://Scenes/Duel.tscn"
 config/features=PackedStringArray("4.7", "C#", "Forward Plus")
 
 [display]
@@ -29,3 +29,7 @@ project/assembly_name="ShandalarModern.Godot"
 [rendering]
 
 environment/defaults/default_clear_color=Color(0.07, 0.06, 0.09, 1)
+anti_aliasing/quality/msaa_3d=2
+lights_and_shadows/directional_shadow/size=4096
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
+textures/default_filters/anisotropic_filtering_level=3

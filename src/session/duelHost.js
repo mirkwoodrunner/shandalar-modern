@@ -40,6 +40,15 @@ export function createDuelHost() {
   };
 
   return {
+    /** The live state, for other src/session code only. Read it, never change it. */
+    current,
+
+    /** Applies one GameAction and returns the new state. For other src/session code only. */
+    apply(action) {
+      state = duelReducer(current(), action);
+      return state;
+    },
+
     /**
      * Starts a duel and returns the opening state as JSON.
      * Setup: { seed, opponent, playerDeck | playerArchetype, ruleset?, life?,
@@ -66,8 +75,7 @@ export function createDuelHost() {
 
     /** Applies one GameAction and returns the new state as JSON. */
     dispatch(actionJson) {
-      state = duelReducer(current(), JSON.parse(actionJson));
-      return JSON.stringify(state);
+      return JSON.stringify(this.apply(JSON.parse(actionJson)));
     },
 
     /** The AI's plan for this position, as a JSON array of actions. Changes nothing. */

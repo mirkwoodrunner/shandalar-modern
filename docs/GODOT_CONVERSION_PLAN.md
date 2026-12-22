@@ -1,6 +1,6 @@
 # Godot Conversion Plan
 
-**Status:** approved 2026-12-22. G1 is built and waiting on a check on real hardware. G2 is next.
+**Status:** approved 2026-12-22. G1 and G2 are built. G2 is waiting for the owner to play it and decide go or no-go.
 **Date:** 2026-12-22. **Base:** `main` at `ad15e37`.
 **Targets:** Windows and Steam Deck.
 **Goal:** much better duel animation and feel than the web build can give.
@@ -124,6 +124,22 @@ engine check on real hardware.
 **Done when** you have played it and said yes or no. If the feel isn't clearly better than PixiJS,
 stop here. The web game is untouched.
 
+**As built (2026-12-22):**
+- You play Red Burn against White Weenie on a 3D table. Every moment in section 5a is animated.
+- `src/session/duelFlow.js` runs the turn and stops when the player has something to decide.
+  `duelView.js` works out what happened by comparing the state before and after each engine action.
+  DuelCore needed no change, so G3's engine event addition may not be needed either.
+- Cards use the old border look (owner, 2026-12-22), painted by `CardFaces.cs` and
+  `old_frame.gdshader`. No scan is used, and each
+  card names its artist. Art comes from Scryfall on first run and stays on the
+  player's computer. Without a connection, cards show a plain painted picture.
+- There is no sound yet.
+- **Fireball can only be aimed at the opponent.** The current rules code sends its damage there
+  whatever the target, so the duel offers nothing else. Fixing it means editing DuelCore.
+- **The opponent blocks here and never does in the web game.** `AI.js` can plan blocks, but
+  `useDuelController.ts` never asks it to. The Godot duel does ask, so it is harder. The web game is
+  unchanged until the owner decides.
+
 ### 5a. Animation targets (Magic Arena)
 
 Arena's principal designer said the hard part was speed. Effects should tell the player what happened,
@@ -192,6 +208,7 @@ with each AI deck.
 | 3 | What should the overworld be like? | **The original Shandalar with updated graphics** (owner, 2026-12-22). |
 | 4 | Real-time travel, or today's steps with smooth movement? | **Open, blocks G4.** Real time is closer to the original. Steps are cheaper and keep the current balance. |
 | 5 | What happens to the web game? | **Assumed, not confirmed.** It stays live with bug fixes only until G7. |
+| 6 | Which card frame? | **The old border, as used from 1993 to 2003** (owner, 2026-12-22). |
 
 ## Sources
 

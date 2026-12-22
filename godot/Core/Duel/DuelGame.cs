@@ -1,0 +1,130 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using ShandalarModern.Scripting;
+
+namespace ShandalarModern.Duel;
+
+/// <summary>
+/// A duel being played. Call <see cref="NextAsync"/> until <see cref="DuelStep.Waiting"/> is set, then
+/// answer it with <see cref="ActAsync"/>. The turn flow lives in src/session/duelFlow.js.
+/// </summary>
+public sealed class DuelGame(string bundle, Action<string, string>? log = null) : IDisposable
+{
+    private readonly ScriptHost _script = new(bundle, log);
+
+    public Task<DuelStep> BeginAsync(DuelSetup setup) => Call("begin", DuelJson.Write(setup));
+    public Task<DuelStep> NextAsync() => Call("next");
+    public Task<DuelStep> ActAsync(PlayerAction action) => Call("act", DuelJson.Write(action));
+
+    /// <summary>One entry for each different card in these decks.</summary>
+    public async Task<CardView[]> DeckFacesAsync(params string[] archetypes) =>
+        DuelJson.Read<CardView[]>(await _script.CallAsync<string>("deckFaces", DuelJson.Write(archetypes)));
+
+    public void Dispose() => _script.Dispose();
+
+    private async Task<DuelStep> Call(string function, params object[] args) =>
+        DuelJson.Read<DuelStep>(await _script.CallAsync<string>(function, args));
+}
+
+public sealed record DuelStep(DuelEvent[] Events, DuelView View, Waiting? Waiting);
+
+/// <summary>What the player is being asked. Which lists are set depends on <see cref="Kind"/>.</summary>
+public sealed record Waiting
+{
+    /// <summary>mulligan, main, attack, block, reply, discard or over.</summary>
+    public required string Kind { get; init; }
+    public PlayOption[] Playable { get; init; } = [];
+    public bool CanAttack { get; init; }
+    public string[] Attackers { get; init; } = [];
+    /// <summary>Each creature that can block, with the attackers it can block.</summary>
+    public Dictionary<string, string[]> Blocks { get; init; } = [];
+    public int Count { get; init; }
+}
+
+/// <param name="Kind">land, spell or ability.</param>
+/// <param name="Targets">Legal targets: card iids, or p and o for the players. Null if it needs none.</param>
+/// <param name="MaxX">The largest X the player can pay for, or null if the card has no X.</param>
+public sealed record PlayOption(string Iid, string Kind, string[]? Targets, int? MaxX);
+
+public sealed record PlayerAction(string Type)
+{
+    public string? Iid { get; init; }
+    public string? Target { get; init; }
+    public int? X { get; init; }
+    public string[]? Iids { get; init; }
+    public Dictionary<string, string>? Blocks { get; init; }
+}
+
+public sealed record DuelView(
+    int Turn, string Active, string Phase, string? Winner,
+    PlayerView You, OpponentView Opponent, CardView[] Battlefield, StackItem[] Stack);
+
+public sealed record PlayerView(int Life, int Library, CardView[] Hand, CardView[] Graveyard);
+
+/// <param name="Hand">Iids only. The opponent's cards are never revealed to the host.</param>
+public sealed record OpponentView(string Name, int Life, int Library, string[] Hand, CardView[] Graveyard);
+
+public sealed record StackItem(string Id, CardView Card, string Who, string[] Targets, int? X, bool Ability);
+
+public sealed record CardView
+{
+    public required string Iid { get; init; }
+    public required string Id { get; init; }
+    public required string Name { get; init; }
+    public string Type { get; init; } = "";
+    public string Subtype { get; init; } = "";
+    public string Color { get; init; } = "";
+    public string Cost { get; init; } = "";
+    public string Text { get; init; } = "";
+    public bool Land { get; init; }
+    public bool Creature { get; init; }
+    public int Power { get; init; }
+    public int Toughness { get; init; }
+    public int BasePower { get; init; }
+    public int BaseToughness { get; init; }
+    // Set only for cards on the battlefield.
+    public string? Controller { get; init; }
+    public bool Tapped { get; init; }
+    public bool Sick { get; init; }
+    public int Damage { get; init; }
+    public bool Attacking { get; init; }
+    public string? Blocking { get; init; }
+    public string[] Keywords { get; init; } = [];
+    public string[] Auras { get; init; } = [];
+
+    public bool Flying => Array.IndexOf(Keywords, "FLYING") >= 0;
+}
+
+/// <summary>One thing to animate. <see cref="Type"/> says which of the other members are set.</summary>
+public sealed record DuelEvent
+{
+    public required string Type { get; init; }
+    public string? Who { get; init; }
+    public int Turn { get; init; }
+    public string? Phase { get; init; }
+    public string? Iid { get; init; }
+    public string[] Iids { get; init; } = [];
+    public CardView? Card { get; init; }
+    public CardView[] Cards { get; init; } = [];
+    public string? From { get; init; }
+    public StackItem? Item { get; init; }
+    /// <summary>Where a resolved card went: bf, gy, exile, hand, lib or gone. Null for an ability.</summary>
+    public string? To { get; init; }
+    public LeftCard[] Left { get; init; } = [];
+    public Dictionary<string, string> Blocks { get; init; } = [];
+    public string? Source { get; init; }
+    public string? Target { get; init; }
+    public int Amount { get; init; }
+    public bool Combat { get; init; }
+    public bool First { get; init; }
+    public int Was { get; init; }
+    public int Now { get; init; }
+    public int Power { get; init; }
+    public int Toughness { get; init; }
+    public bool Flying { get; init; }
+    public bool Up { get; init; }
+    public string? Winner { get; init; }
+}
+
+public sealed record LeftCard(string Iid, string Who, string To);

@@ -3,6 +3,16 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-22)
+- **Godot conversion G2, one animated duel** -- built, waiting for the owner's go or no-go. Red Burn
+  against White Weenie, played with the mouse. See `docs/GODOT_CONVERSION_PLAN.md` (G2, as built).
+  - New: `src/session/{duelFlow,duelView}.js`, `godot/Core/Duel/{DuelGame,Autoplayer}.cs`,
+    `godot/Scenes/Duel.tscn`, `godot/Scripts/Duel/`, `godot/Shaders/`, `godot/Fonts/` (all OFL).
+  - Checks: C# tests 31 passed. 12 different duels played whole by simulated mouse
+    inside Godot, at up to 2560x1440, and one in the packaged Deck build. `@engine` Vitest 1405 passed. The web build is byte-identical to `main`, so Playwright and `test:audit`
+    were not run.
+  - Known flake, also on untouched `main`: `AI.sim.test.js` "is deterministic given the same
+    initial state" failed 3 of 12 runs there. It never seeds `Math.random`.
+  - No protected file touched.
 - **Godot conversion G1, foundation** -- built, waiting on a check on real Windows and Steam Deck
   hardware. See `docs/GODOT_CONVERSION_PLAN.md`. Next is G2, one animated duel.
   - New: `src/session/` (duel host with no React), `godot/` (Godot project, V8 host, tests),

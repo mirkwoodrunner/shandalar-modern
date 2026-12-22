@@ -14,7 +14,6 @@ namespace ShandalarModern;
 /// </summary>
 public partial class EngineCheck : Control
 {
-    private const string Generated = "res://generated/";
     private const double SlowFrameMs = 34; // Below 30 frames a second.
 
     private readonly StringBuilder _text = new();
@@ -76,8 +75,8 @@ public partial class EngineCheck : Control
         Say($"{OS.GetName()}, {OS.GetProcessorName()}");
         Say($"{RenderingServer.GetVideoAdapterName()}, {RenderingServer.GetCurrentRenderingMethod()}\n");
 
-        var parity = Read("parity.json");
-        _host = new DuelHost(Read("engine.bundle.js"));
+        var parity = EngineFiles.Read("parity.json");
+        _host = new DuelHost(EngineFiles.Read("engine.bundle.js"));
         var clock = Stopwatch.StartNew();
         await _host.Ready;
         Say($"Rules engine loaded in {clock.ElapsedMilliseconds} ms\n");
@@ -106,11 +105,5 @@ public partial class EngineCheck : Control
         _text.AppendLine(line);
         _report.Text = _text.ToString();
         GD.Print(line);
-    }
-
-    private static string Read(string file)
-    {
-        var text = FileAccess.GetFileAsString(Generated + file);
-        return text.Length > 0 ? text : throw new InvalidOperationException($"Missing {Generated}{file}. Run: npm run godot:bundle");
     }
 }

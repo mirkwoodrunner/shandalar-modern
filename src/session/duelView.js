@@ -1,0 +1,242 @@
+// src/session/duelView.js
+// Read-only descriptions of a duel, for hosts that draw it.
+//
+// duelView() is what a player may see right now. duelEvents() compares the
+// states before and after one action and lists what happened, in the order it
+// should be shown. Neither resolves rules or changes state. A card keeps its
+// iid in every zone, which is what makes the comparison reliable.
+
+import { computeCharacteristics } from '../engine/layers.js';
+import { hasKw, isCre, isLand } from '../engine/DuelCore.js';
+import { ARCHETYPES, CARD_DB } from '../data/cards.js';
+import { KEYWORDS } from '../data/keywords.js';
+
+const SIDES = ['p', 'o'];
+const KEYWORD_IDS = Object.values(KEYWORDS).map(k => k.id);
+
+function cardView(card, state, onBattlefield = false) {
+  const creature = isCre(card);
+  const live = onBattlefield && creature ? computeCharacteristics(card, state) : null;
+  const view = {
+    iid: card.iid,
+    id: card.id,
+    name: card.name,
+    type: card.type,
+    subtype: card.subtype ?? '',
+    color: card.color ?? '',
+    cost: card.cost ?? '',
+    text: card.text ?? '',
+    land: isLand(card),
+    creature,
+    power: creature ? (live?.power ?? card.power ?? 0) : 0,
+    toughness: creature ? (live?.toughness ?? card.toughness ?? 0) : 0,
+    basePower: card.power ?? 0,
+    baseToughness: card.toughness ?? 0,
+  };
+  if (!onBattlefield) return view;
+  // The engine keeps its attacker list until the turn ends. The fight is over sooner.
+  const fighting = state.phase.startsWith('COMBAT') && state.phase !== 'COMBAT_END';
+  return {
+    ...view,
+    controller: card.controller,
+    tapped: Boolean(card.tapped),
+    sick: creature && Boolean(card.summoningSick) && !hasKw(card, KEYWORDS.HASTE.id, state),
+    damage: card.damage ?? 0,
+    attacking: fighting && state.attackers.includes(card.iid),
+    blocking: fighting ? (state.blockers[card.iid] ?? null) : null,
+    keywords: creature ? KEYWORD_IDS.filter(id => hasKw(card, id, state)) : [],
+    auras: (card.enchantments ?? []).map(e => e.name).filter(Boolean),
+  };
+}
+
+const stackView = (item, state) => ({
+  id: item.id,
+  card: cardView(item.card, state),
+  who: item.caster,
+  targets: item.targets ?? [],
+  x: /X/.test(item.card.cost ?? '') && !item.isAbility ? item.xVal : null,
+  ability: Boolean(item.isAbility),
+});
+
+/** One face for each different card in these decks, so a host can prepare them before the duel. */
+export function deckFaces(archetypeKeys) {
+  const ids = new Set(archetypeKeys.flatMap(key => ARCHETYPES[key].deck));
+  return CARD_DB.filter(c => ids.has(c.id)).map(c => cardView({ ...c, iid: c.id }, null));
+}
+
+/** Everything the player may see. The opponent's hand is card backs only. */
+export function duelView(state) {
+  return {
+    turn: state.turn,
+    active: state.active,
+    phase: state.phase,
+    winner: state.over?.winner ?? null,
+    you: {
+      life: state.p.life,
+      library: state.p.lib.length,
+      hand: state.p.hand.map(c => cardView(c, state)),
+      graveyard: state.p.gy.map(c => cardView(c, state)),
+    },
+    opponent: {
+      name: state.oppArch?.name ?? 'Opponent',
+      life: state.o.life,
+      library: state.o.lib.length,
+      hand: state.o.hand.map(c => c.iid),
+      graveyard: state.o.gy.map(c => cardView(c, state)),
+    },
+    battlefield: SIDES.flatMap(w => state[w].bf.map(c => cardView(c, state, true))),
+    stack: state.stack.map(item => stackView(item, state)),
+  };
+}
+
+function zonesOf(state) {
+  const zones = new Map();
+  for (const w of SIDES) {
+    for (const zone of ['hand', 'bf', 'gy', 'exile', 'lib']) {
+      for (const card of state[w][zone] ?? []) zones.set(card.iid, { who: w, zone, card });
+    }
+  }
+  for (const item of state.stack) {
+    if (!item.isAbility) zones.set(item.card.iid, { who: item.caster, zone: 'stack', card: item.card });
+  }
+  return zones;
+}
+
+/** Log lines added by this action. The log is capped, so match on identity, not length. */
+function newLog(prev, next) {
+  const last = prev.log[prev.log.length - 1];
+  return next.log.slice(next.log.lastIndexOf(last) + 1);
+}
+
+/** Damage a spell deals to each creature it hits. Display only: a creature that died keeps no record of it. */
+const SPELL_DAMAGE = {
+  damage3: () => 3,
+  disintegrate: item => item.xVal,
+  earthquake: item => item.xVal,
+};
+
+/**
+ * Who was hit, by what, for how much. Creature combat damage comes from the
+ * engine's own damage log. Damage to a player, and spell damage, comes from its
+ * game log, the only place either is recorded with its source.
+ */
+function hitEvents(prev, next, resolving) {
+  const hits = [];
+  const combat = next.phase === 'COMBAT_DAMAGE' && prev.phase !== next.phase;
+  if (combat) {
+    for (const d of next.turnState.damageLog.slice(prev.turnState.damageLog.length)) {
+      hits.push({ source: d.sourceId, target: d.targetId, amount: d.amount });
+    }
+  }
+  const unclaimed = combat ? [...prev.attackers] : [];
+  for (const { text } of newLog(prev, next)) {
+    const hit = /^([po]) takes (\d+) damage(?: from (.+))?\.$/.exec(text);
+    if (!hit) continue;
+    const from = unclaimed.findIndex(iid => prev[prev.active].bf.find(c => c.iid === iid)?.name === hit[3]);
+    const source = from >= 0 ? unclaimed.splice(from, 1)[0] : (resolving?.card.iid ?? null);
+    hits.push({ source, target: hit[1], amount: Number(hit[2]) });
+  }
+  if (!combat && resolving) {
+    for (const w of SIDES) {
+      for (const before of prev[w].bf) {
+        const after = next[w].bf.find(c => c.iid === before.iid);
+        const killed = !after && !next[w].hand.some(c => c.iid === before.iid) && isCre(before);
+        const amount = after
+          ? (after.damage ?? 0) - (before.damage ?? 0)
+          : killed ? (SPELL_DAMAGE[resolving.card.effect]?.(resolving) ?? 0) : 0;
+        if (amount > 0) hits.push({ source: resolving.card.iid, target: before.iid, amount });
+      }
+    }
+  }
+  const strikesFirst = iid => {
+    const card = SIDES.flatMap(w => prev[w].bf).find(c => c.iid === iid);
+    return Boolean(combat && card && hasKw(card, KEYWORDS.FIRST_STRIKE.id, prev));
+  };
+  return hits
+    .filter(h => h.amount > 0)
+    .map(h => ({ type: 'hit', ...h, combat, first: strikesFirst(h.source) }))
+    .sort((a, b) => Number(b.first) - Number(a.first));
+}
+
+/** What happened between two states, in the order to show it. */
+export function duelEvents(prev, next) {
+  const events = [];
+  const before = zonesOf(prev);
+  const after = zonesOf(next);
+  const moved = [...after].filter(([iid, at]) => before.get(iid)?.zone !== at.zone)
+    .map(([iid, at]) => ({ iid, from: before.get(iid)?.zone ?? null, ...at }));
+  const show = (iid) => cardView(after.get(iid)?.card ?? before.get(iid).card, next, after.get(iid)?.zone === 'bf');
+
+  if (next.turn !== prev.turn) events.push({ type: 'turn', who: next.active, turn: next.turn });
+  else if (next.phase !== prev.phase) events.push({ type: 'phase', phase: next.phase, who: next.active });
+
+  const tappedNow = (state) => new Map(SIDES.flatMap(w => state[w].bf.map(c => [c.iid, Boolean(c.tapped)])));
+  const wasTapped = tappedNow(prev);
+  const isTapped = tappedNow(next);
+  const flipped = to => [...isTapped].filter(([iid, t]) => wasTapped.has(iid) && t === to && wasTapped.get(iid) !== to).map(([iid]) => iid);
+  const newAttackers = next.attackers.filter(iid => !prev.attackers.includes(iid));
+  const tapped = flipped(true).filter(iid => !newAttackers.includes(iid));
+  if (tapped.length) events.push({ type: 'tap', iids: tapped });
+
+  for (const item of next.stack.filter(i => !prev.stack.some(p => p.id === i.id))) {
+    events.push({ type: 'cast', item: stackView(item, next) });
+  }
+
+  const resolving = prev.stack.find(i => !next.stack.some(n => n.id === i.id)) ?? null;
+  if (resolving) {
+    const at = after.get(resolving.card.iid)?.zone;
+    events.push({ type: 'resolve', item: stackView(resolving, prev), to: resolving.isAbility ? null : (at ?? 'gone') });
+  }
+
+  if (newAttackers.length) events.push({ type: 'attack', iids: newAttackers });
+  const newBlocks = Object.entries(next.blockers).filter(([bl, at]) => prev.blockers[bl] !== at);
+  if (newBlocks.length) events.push({ type: 'block', blocks: Object.fromEntries(newBlocks) });
+
+  events.push(...hitEvents(prev, next, resolving));
+
+  for (const w of SIDES) {
+    if (next[w].life !== prev[w].life) events.push({ type: 'life', who: w, was: prev[w].life, now: next[w].life });
+  }
+
+  const leaving = moved.filter(m => m.from === 'bf');
+  if (leaving.length) {
+    events.push({ type: 'leave', left: leaving.map(m => ({ iid: m.iid, who: before.get(m.iid).who, to: m.zone })) });
+  }
+  // Tokens and other permanents that stop existing leave no zone behind.
+  const vanished = [...before].filter(([iid, at]) => at.zone === 'bf' && !after.has(iid));
+  if (vanished.length) {
+    events.push({ type: 'leave', left: vanished.map(([iid, at]) => ({ iid, who: at.who, to: 'gone' })) });
+  }
+
+  for (const m of moved.filter(x => x.zone === 'bf' && x.iid !== resolving?.card.iid)) {
+    events.push({ type: m.card.type === 'Land' && m.from === 'hand' ? 'land' : 'enter', who: m.who, card: show(m.iid), from: m.from });
+  }
+  const discarded = moved.filter(m => m.from === 'hand' && (m.zone === 'gy' || m.zone === 'exile'));
+  if (discarded.length) events.push({ type: 'discard', who: discarded[0].who, cards: discarded.map(m => show(m.iid)) });
+
+  const untapped = flipped(false);
+  if (untapped.length) events.push({ type: 'untap', iids: untapped });
+
+  const strength = (state, w, iid) => {
+    const card = state[w].bf.find(c => c.iid === iid);
+    if (!card || !isCre(card)) return null;
+    const { power, toughness } = computeCharacteristics(card, state);
+    return { power, toughness, flying: hasKw(card, KEYWORDS.FLYING.id, state) };
+  };
+  for (const w of SIDES) {
+    for (const { iid } of next[w].bf) {
+      const a = strength(prev, w, iid);
+      const b = strength(next, w, iid);
+      if (a && b && (a.power !== b.power || a.toughness !== b.toughness || a.flying !== b.flying)) {
+        events.push({ type: 'stats', iid, ...b, up: b.power + b.toughness > a.power + a.toughness || (b.flying && !a.flying) });
+      }
+    }
+  }
+
+  for (const m of moved.filter(x => x.zone === 'hand')) {
+    // Never reveal which card the opponent drew.
+    events.push({ type: 'draw', who: m.who, iid: m.iid, card: m.who === 'p' ? show(m.iid) : null, from: m.from });
+  }
+  if (next.over && !prev.over) events.push({ type: 'over', winner: next.over.winner });
+  return events;
+}

@@ -1,0 +1,60 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Duel/DuelScene.cs" id="1"]
+[ext_resource type="Shader" path="res://Shaders/table.gdshader" id="2"]
+
+[sub_resource type="Environment" id="env"]
+background_mode = 1
+background_color = Color(0.02, 0.016, 0.025, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.62, 0.6, 0.72, 1)
+ambient_light_energy = 0.55
+tonemap_mode = 3
+tonemap_exposure = 1.1
+glow_enabled = true
+glow_intensity = 0.55
+glow_bloom = 0.04
+glow_hdr_threshold = 1.05
+
+[sub_resource type="ShaderMaterial" id="stone"]
+shader = ExtResource("2")
+
+[sub_resource type="PlaneMesh" id="plane"]
+material = SubResource("stone")
+size = Vector2(34, 24)
+
+[node name="Duel" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("env")
+
+[node name="Camera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.42262, 0.90631, 0, -0.90631, 0.42262, 0, 12.6, 5.9)
+fov = 37.0
+current = true
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.86603, 0.40958, -0.28679, 0, 0.57358, 0.81915, 0.5, -0.70941, 0.49673, 0, 10, 0)
+light_color = Color(1, 0.93, 0.82, 1)
+light_energy = 1.15
+light_angular_distance = 1.5
+shadow_enabled = true
+shadow_opacity = 0.85
+directional_shadow_mode = 0
+directional_shadow_max_distance = 26.0
+
+[node name="Ember" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.5, 2.4, 4.2)
+light_color = Color(1, 0.45, 0.18, 1)
+light_energy = 1.1
+omni_range = 9.0
+
+[node name="Moon" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.5, 2.8, -5)
+light_color = Color(0.6, 0.72, 1, 1)
+light_energy = 1.0
+omni_range = 9.0
+
+[node name="Table" type="MeshInstance3D" parent="."]
+mesh = SubResource("plane")

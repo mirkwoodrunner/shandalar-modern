@@ -1,0 +1,228 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using ShandalarModern.Duel;
+
+namespace ShandalarModern;
+
+/// <summary>
+/// Every card on screen and where each one belongs. The director moves cards between zones as events
+/// play. <see cref="Sync"/> then makes the board match the engine exactly, whatever was animated.
+/// </summary>
+public partial class Board : Node3D
+{
+    private static readonly Basis Flat = Basis.FromEuler(new(Mathf.DegToRad(-76), 0, 0));
+
+    private readonly Dictionary<string, CardNode> _cards = [];
+    private readonly Dictionary<string, MeshInstance3D> _libraries = [];
+    private const float Creature = 1.28f;
+
+    private int _order;
+
+    public required CardFaces Faces { get; init; }
+    public required Camera3D Camera { get; init; }
+    public DuelView? View { get; private set; }
+    /// <summary>Blocks the player is choosing, before they are declared.</summary>
+    public Dictionary<string, string> Blocks { get; } = [];
+    public HashSet<string> Attacking { get; } = [];
+    public CardNode? Raised { get; set; }
+    /// <summary>A hand card the player is dragging or aiming, which has left the fan.</summary>
+    public CardNode? Held { get; set; }
+
+    public IEnumerable<CardNode> Cards => _cards.Values;
+    public CardNode? Find(string? iid) => iid is not null && _cards.TryGetValue(iid, out var card) ? card : null;
+
+    public override void _Ready()
+    {
+        foreach (var who in new[] { "p", "o" })
+        {
+            var side = new StandardMaterial3D { AlbedoColor = new("2a1c12"), Roughness = 0.8f };
+            var pile = new MeshInstance3D { Mesh = new BoxMesh { Size = new(0.8f, 1, 1.12f), Material = side } };
+            pile.AddChild(new MeshInstance3D
+            {
+                Name = "Top",
+                Mesh = new QuadMesh { Size = new(0.8f, 1.12f), Material = new StandardMaterial3D { AlbedoTexture = Faces.Back, Roughness = 0.6f } },
+                RotationDegrees = new(-90, 0, 0),
+            });
+            AddChild(pile);
+            _libraries[who] = pile;
+            SetLibrary(who, 40);
+        }
+    }
+
+    public static Vector3 PlayerSpot(string who) => who == "p" ? new(0, 0.45f, 2.5f) : new(0, 0.45f, -3.35f);
+    private static Vector3 LibrarySpot(string who) => who == "p" ? new(6.2f, 0, 0.1f) : new(6.3f, 0, -3.3f);
+    public Transform3D LibraryTop(string who) => new(new Basis(Vector3.Right, Mathf.Pi / 2).Scaled(Vector3.One * 0.8f), LibrarySpot(who) + Vector3.Up * 0.6f);
+
+    public CardNode Add(string iid, string who, Zone zone, CardView? data)
+    {
+        var card = new CardNode { Iid = iid, Name = iid, Who = who };
+        _cards[iid] = card;
+        AddChild(card);
+        card.SetFace(Faces, data);
+        Put(card, zone, who);
+        return card;
+    }
+
+    public void Put(CardNode card, Zone zone, string? who = null)
+    {
+        card.Zone = zone;
+        card.Who = who ?? card.Who;
+        card.Order = _order++;
+    }
+
+    public void Remove(CardNode card)
+    {
+        _cards.Remove(card.Iid);
+        card.QueueFree();
+    }
+
+    /// <summary>Makes the board match the engine. Cards already in the right place don't notice.</summary>
+    public void Sync(DuelView view)
+    {
+        View = view;
+        var seen = new HashSet<string>();
+        void Place(string iid, string who, Zone zone, CardView? data)
+        {
+            seen.Add(iid);
+            var card = Find(iid);
+            if (card is null)
+            {
+                card = Add(iid, who, zone, data);
+                Layout();
+                card.Place(card.Home);
+                return;
+            }
+            if (card.Zone != zone || card.Who != who) Put(card, zone, who);
+            card.SetFace(Faces, data);
+        }
+
+        foreach (var c in view.Battlefield) Place(c.Iid, c.Controller!, Zone.Battlefield, c);
+        foreach (var c in view.You.Hand) Place(c.Iid, "p", Zone.Hand, c);
+        foreach (var iid in view.Opponent.Hand) Place(iid, "o", Zone.Hand, null);
+        foreach (var c in view.You.Graveyard) Place(c.Iid, "p", Zone.Graveyard, c);
+        foreach (var c in view.Opponent.Graveyard) Place(c.Iid, "o", Zone.Graveyard, c);
+        foreach (var item in view.Stack) Place(item.Ability ? item.Id : item.Card.Iid, item.Who, Zone.Stack, item.Card);
+        foreach (var card in _cards.Values.Where(c => !seen.Contains(c.Iid)).ToList()) Remove(card);
+
+        Attacking.Clear();
+        Attacking.UnionWith(view.Battlefield.Where(c => c.Attacking).Select(c => c.Iid));
+        Blocks.Clear();
+        foreach (var c in view.Battlefield.Where(c => c.Blocking is not null)) Blocks[c.Iid] = c.Blocking!;
+        Layout();
+        SetLibrary("p", view.You.Library);
+        SetLibrary("o", view.Opponent.Library);
+    }
+
+    public void SetLibrary(string who, int cards)
+    {
+        var height = Math.Max(0.02f, cards * 0.013f);
+        var pile = _libraries[who];
+        pile.Visible = cards > 0;
+        ((BoxMesh)pile.Mesh).Size = new(0.8f, height, 1.12f);
+        pile.Position = LibrarySpot(who) + Vector3.Up * height / 2;
+        pile.GetNode<Node3D>("Top").Position = new(0, height / 2 + 0.002f, 0);
+    }
+
+    private List<CardNode> In(Zone zone, string who, Func<CardNode, bool>? where = null) =>
+        _cards.Values.Where(c => c.Zone == zone && c.Who == who && (where?.Invoke(c) ?? true)).OrderBy(c => c.Order).ToList();
+
+    /// <summary>Works out where every card belongs. Cards find their own way there.</summary>
+    public void Layout()
+    {
+        foreach (var who in new[] { "p", "o" })
+        {
+            var front = who == "p" ? -1f : 1f;
+            LayCreatures(who, front);
+            LayLands(who);
+            LayRow(In(Zone.Battlefield, who, c => c.Data is { Land: false, Creature: false }), new(2.55f, 0.03f, who == "p" ? 2.42f : -3.2f), 1.1f, 2.7f, 0.84f);
+            var grave = In(Zone.Graveyard, who);
+            for (var i = 0; i < grave.Count; i++)
+            {
+                var spot = new Vector3(who == "p" ? 6.2f : 6.3f, 0.02f + i * 0.012f, who == "p" ? 1.4f : -2);
+                grave[i].Home = new(new Basis(Vector3.Right, -Mathf.Pi / 2).Rotated(Vector3.Up, Mathf.Sin(i * 2.4f) * 0.07f).Scaled(Vector3.One * 0.8f), spot);
+            }
+        }
+        LayHand();
+        var stack = _cards.Values.Where(c => c.Zone == Zone.Stack).OrderBy(c => c.Order).ToList();
+        for (var i = 0; i < stack.Count; i++)
+        {
+            var back = stack.Count - 1 - i;
+            stack[i].Home = Facing(new(2.3f - back * 0.32f, 0.42f + back * 0.18f, -6.1f - back * 0.1f), -3 + back * 3, stack[i].Iid == stack[i].Data?.Iid ? 1.32f : 0.86f);
+        }
+    }
+
+    private void LayCreatures(string who, float front)
+    {
+        var row = In(Zone.Battlefield, who, c => c.Data is { Creature: true });
+        var spacing = Math.Min(1.78f, 10.4f / Math.Max(1, row.Count));
+        for (var i = 0; i < row.Count; i++)
+        {
+            var card = row[i];
+            var at = new Vector3((i - (row.Count - 1) / 2f) * spacing, 0.03f, who == "p" ? 0.98f : -1.55f);
+            if (Attacking.Contains(card.Iid)) at += new Vector3(0, 0.22f, front * 0.52f);
+            card.Home = OnTable(card, at, Creature);
+        }
+        // Blockers line up in front of whatever they block.
+        foreach (var group in Blocks.Where(b => Find(b.Key)?.Who == who).GroupBy(b => b.Value))
+        {
+            if (Find(group.Key) is not { } attacker) continue;
+            var blockers = group.Select(b => Find(b.Key)!).ToList();
+            for (var i = 0; i < blockers.Count; i++)
+            {
+                var x = attacker.Home.Origin.X + (i - (blockers.Count - 1) / 2f) * 0.95f;
+                blockers[i].Home = OnTable(blockers[i], new(x, 0.3f + i * 0.02f, (who == "p" ? 0.98f : -1.55f) + front * 0.3f), Creature);
+            }
+        }
+    }
+
+    private void LayLands(string who)
+    {
+        var lands = In(Zone.Battlefield, who, c => c.Data is { Land: true });
+        LayRow(lands, new(-3.6f, 0.03f, who == "p" ? 2.42f : -3.2f), 1.08f, 4.9f, 0.84f);
+    }
+
+    private static void LayRow(List<CardNode> row, Vector3 centre, float spacing, float widest, float scale)
+    {
+        spacing = Math.Min(spacing, widest / Math.Max(1, row.Count));
+        for (var i = 0; i < row.Count; i++)
+        {
+            row[i].Home = OnTable(row[i], centre + new Vector3((i - (row.Count - 1) / 2f) * spacing, i * 0.012f, 0), scale);
+        }
+    }
+
+    private static Transform3D OnTable(CardNode card, Vector3 at, float scale)
+    {
+        var turned = card.Data is { Tapped: true } ? Flat * new Basis(Vector3.Back, Mathf.DegToRad(-13)) : Flat;
+        return new(turned.Scaled(Vector3.One * scale), at + Vector3.Up * 0.12f * scale);
+    }
+
+    private void LayHand()
+    {
+        var mine = In(Zone.Hand, "p", c => c != Held);
+        var spacing = Math.Min(0.86f, 5.4f / Math.Max(1, mine.Count));
+        var raised = Raised is null ? -1 : mine.IndexOf(Raised);
+        for (var i = 0; i < mine.Count; i++)
+        {
+            var off = i - (mine.Count - 1) / 2f;
+            var x = off * spacing;
+            // Neighbours make room for the raised card.
+            if (raised >= 0 && i != raised) x += Math.Sign(i - raised) * 0.34f / Math.Abs(i - raised);
+            mine[i].Home = i == raised
+                ? Facing(new(x, -1.19f, -5.9f), 0, 1.36f)
+                : Facing(new(x, -2.08f - off * off * 0.022f, -6.5f + i * 0.012f), -off * 2.6f, 1.02f);
+        }
+        var theirs = In(Zone.Hand, "o");
+        for (var i = 0; i < theirs.Count; i++)
+        {
+            var off = i - (theirs.Count - 1) / 2f;
+            var at = Facing(new(off * 0.42f, 2.62f + off * off * 0.012f, -7.4f - i * 0.01f), 180 + off * 3, 0.72f);
+            theirs[i].Home = new(at.Basis * new Basis(Vector3.Up, Mathf.Pi), at.Origin);
+        }
+    }
+
+    /// <summary>A place in front of the camera, facing it.</summary>
+    public Transform3D Facing(Vector3 at, float degrees, float scale) =>
+        Camera.GlobalTransform * new Transform3D(new Basis(Vector3.Back, Mathf.DegToRad(degrees)).Scaled(Vector3.One * scale), at);
+}

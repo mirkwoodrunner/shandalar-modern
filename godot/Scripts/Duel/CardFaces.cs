@@ -1,0 +1,346 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using Godot;
+using ShandalarModern.Duel;
+
+namespace ShandalarModern;
+
+/// <summary>
+/// Paints each card once into textures: the full card for the hand, and the cropped tile it becomes
+/// on the table. Numbers that change during play are drawn by <see cref="CardNode"/> instead.
+/// </summary>
+public sealed partial class CardFaces
+{
+    public sealed record Face(Texture2D Full, Texture2D Tile);
+
+    private static readonly Vector2I FullSize = new(512, 716);
+    private static readonly Vector2I TileSize = new(512, 440);
+
+    public static readonly Font Title = Fonts("Cinzel.ttf", 700);
+    /// <summary>The nearest free match for Goudy Medieval, which the old cards used.</summary>
+    public static readonly Font NameFont = GD.Load<FontFile>("res://Fonts/Almendra-Bold.ttf");
+    public static readonly Font Body = GD.Load<FontFile>("res://Fonts/CrimsonText-Regular.ttf");
+    public static readonly Font BodyBold = GD.Load<FontFile>("res://Fonts/CrimsonText-Bold.ttf");
+
+    private readonly Dictionary<string, Face> _faces = [];
+    public Texture2D Back { get; private set; } = new PlaceholderTexture2D();
+
+    public Face this[string cardId] => _faces.TryGetValue(cardId, out var face)
+        ? face
+        : throw new KeyNotFoundException($"No face was painted for {cardId}.");
+
+    /// <summary>Paints every face. Needs a few frames, so call it behind a loading screen.</summary>
+    public async Task PaintAsync(Node host, IEnumerable<CardView> cards, Dictionary<string, CardArt.Picture> art)
+    {
+        var jobs = new List<(SubViewport View, Action<Texture2D> Done)>();
+        void Paint(Vector2I size, Action<Painter> draw, Action<Texture2D> done)
+        {
+            var view = new SubViewport
+            {
+                Size = size, Disable3D = true, TransparentBg = false,
+                RenderTargetUpdateMode = SubViewport.UpdateMode.Once, Msaa2D = Viewport.Msaa.Msaa4X,
+            };
+            var painter = new Painter { Size = size, Paint = draw };
+            view.AddChild(painter);
+            host.AddChild(view);
+            jobs.Add((view, done));
+        }
+
+        foreach (var card in cards.DistinctBy(c => c.Id))
+        {
+            var found = art.GetValueOrDefault(card.Id);
+            var picture = found is null ? null : ImageTexture.CreateFromImage(found.Image);
+            Texture2D? full = null;
+            Paint(FullSize, p => PaintFull(p, card, picture, found?.Artist), t => full = t);
+            Paint(TileSize, p => PaintTile(p, card, picture), t => _faces[card.Id] = new(full!, t));
+        }
+        Paint(FullSize, PaintBack, t => Back = t);
+
+        if (DisplayServer.GetName() != "headless")
+        {
+            await host.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            await host.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        }
+        foreach (var (view, done) in jobs)
+        {
+            // Copied out with mipmaps, or small cards shimmer when they move.
+            var image = DisplayServer.GetName() == "headless" ? null : view.GetTexture().GetImage();
+            if (image is null) done(new PlaceholderTexture2D());
+            else
+            {
+                image.GenerateMipmaps();
+                done(ImageTexture.CreateFromImage(image));
+            }
+            view.QueueFree();
+        }
+    }
+
+    public static Color Tint(string color) => color switch
+    {
+        "W" => new("d9cda3"),
+        "U" => new("3f78b5"),
+        "B" => new("4b4453"),
+        "R" => new("b5452c"),
+        "G" => new("3f7d47"),
+        "" => new("8a7a63"),
+        _ => new("b8963e"),
+    };
+
+    private static Color TintOf(CardView card) => Tint(!card.Land ? card.Color
+        : card.Subtype.Contains("Mountain") ? "R" : card.Subtype.Contains("Plains") ? "W" : card.Subtype.Contains("Island") ? "U"
+        : card.Subtype.Contains("Swamp") ? "B" : card.Subtype.Contains("Forest") ? "G" : "");
+
+    private static Font Fonts(string file, int weight) => new FontVariation
+    {
+        BaseFont = GD.Load<FontFile>($"res://Fonts/{file}"),
+        VariationOpentype = new() { [TextServerManager.GetPrimaryInterface().NameToTag("weight")] = weight },
+    };
+
+    // -- Painting -----------------------------------------------------------------------------------
+    // The old border look, used from 1993 to 2003: name, cost, type and strength sit straight on a
+    // mottled frame in light, shadowed letters.
+
+    private static readonly Color Light = new("fbf3e2");
+    private static readonly Color Ink = new("17100b");
+
+    private sealed record FrameLook(Color Base, Color Fleck, Color Paper, float Cloudy = 1, float Emboss = 0, Color Trim = default);
+
+    private static FrameLook LookOf(CardView card) => card.Land
+        ? new(new("4b4747"), new("7d7775"), TintOf(card).Lerp(new("f6c9a0"), 0.5f), Trim: TintOf(card).Lerp(new("e0506a"), 0.3f))
+        : card.Color switch
+        {
+            "W" => new(new("a99a85"), new("dccfba"), new("ebe8e3"), Emboss: 1),
+            "U" => new(new("24598c"), new("4f8fc0"), new("bfd3e0")),
+            "B" => new(new("25211f"), new("4a4340"), new("b5a58c")),
+            "R" => new(new("8a1f33"), new("b83a4c"), new("cf9187"), Cloudy: 0),
+            "G" => new(new("2c5230"), new("55804c"), new("c3cfae")),
+            "" => new(new("65432a"), new("946a43"), new("c9b190")),
+            _ => new(new("9a7a2c"), new("d0ae55"), new("e6d8ad")),
+        };
+
+    private static void PaintFull(Painter p, CardView card, Texture2D? art, string? artist)
+    {
+        var window = new Rect2(58, 74, 396, 318);
+        var box = new Rect2(58, 432, 396, 200);
+        p.OldFrame(LookOf(card), 24, window, box);
+        p.Art(window, art, TintOf(card), card.Name);
+
+        var pips = Pips(card.Cost);
+        p.Raised(NameFont, card.Name, new(44, 61), 418 - pips.Count * 31, 34);
+        for (var i = 0; i < pips.Count; i++) p.Pip(new(459 - (pips.Count - 1 - i) * 31, 50), 14, pips[i]);
+
+        var dash = card.Subtype.Length > 0 ? " - " : "";
+        p.Raised(Body, card.Land ? $"Basic Land{dash}{card.Subtype.Replace("Basic ", "")}" : $"{card.Type}{dash}{card.Subtype}", new(54, 419), 400, 27);
+
+        // Basic lands read "T: Add R." in the card data. The old cards spelled it out.
+        var text = card.Land ? $"Tap to add {{{card.Text.TrimEnd('.')[^1..]}}} to your mana pool." : card.Text;
+        p.Paragraph(Body, text, box.Grow(-15), Ink);
+        if (artist is not null) p.Raised(Body, $"Illus. {artist}", new(54, 666), 290, 24);
+        if (card.Creature) p.Raised(BodyBold, $"{card.BasePower}/{card.BaseToughness}", new(350, 672), 118, 40, HorizontalAlignment.Right);
+    }
+
+    private static void PaintTile(Painter p, CardView card, Texture2D? art)
+    {
+        // Creatures get a deeper lower edge, where CardNode writes their current strength.
+        var window = new Rect2(30, 72, 452, card.Creature ? 292 : 334);
+        p.OldFrame(LookOf(card), 12, window, new());
+        p.Art(window, art, TintOf(card), card.Name);
+        p.Raised(NameFont, card.Name, new(32, 57), 448, 46);
+    }
+
+    private static void PaintBack(Painter p)
+    {
+        p.Box(new(0, 0, 512, 716), new("0d0a0b"), 0);
+        p.Box(new(16, 16, 480, 684), new("5a3a1c"), 20);
+        p.Box(new(30, 30, 452, 656), new("241a2b"), 14, new("b98a3c"), 3);
+        var centre = new Vector2(256, 358);
+        for (var i = 0; i < 3; i++) p.DrawArc(centre, 92 + i * 44, 0, Mathf.Tau, 96, new Color("b98a3c", 0.75f - i * 0.2f), 5 - i, true);
+        for (var i = 0; i < 5; i++)
+        {
+            var angle = -Mathf.Pi / 2 + i * Mathf.Tau / 5;
+            var at = centre + Vector2.FromAngle(angle) * 136;
+            p.DrawLine(centre, at, new Color("b98a3c", 0.4f), 3, true);
+            p.DrawCircle(at, 27, new("b98a3c"), true, -1, true);
+            p.DrawCircle(at, 23, Tint("WUBRG"[i].ToString()), true, -1, true);
+        }
+        p.DrawCircle(centre, 44, new("b98a3c"), true, -1, true);
+        p.DrawCircle(centre, 38, new("3a2a45"), true, -1, true);
+    }
+
+    private static List<string> Pips(string cost)
+    {
+        var pips = new List<string>();
+        foreach (var c in cost)
+        {
+            if (char.IsDigit(c) && pips.Count > 0 && pips[^1].All(char.IsDigit)) pips[^1] += c;
+            else pips.Add(c.ToString());
+        }
+        return pips;
+    }
+
+    private sealed partial class Painter : Control
+    {
+        public required Action<Painter> Paint { get; init; }
+        public override void _Draw() => Paint(this);
+
+        public void Box(Rect2 rect, Color color, int radius, Color? border = null, int width = 0)
+        {
+            var box = new StyleBoxFlat { BgColor = color, BorderColor = border ?? color };
+            box.SetCornerRadiusAll(radius);
+            box.SetBorderWidthAll(width);
+            DrawStyleBox(box, rect);
+        }
+
+        public void Frame(Rect2 rect, Color color, float width) => DrawRect(rect, color, false, width);
+
+        public void Line(Font font, string text, Vector2 at, float width, int size, Color color, HorizontalAlignment align = HorizontalAlignment.Left)
+        {
+            while (size > 12 && font.GetStringSize(text, HorizontalAlignment.Left, -1, size).X > width) size--;
+            DrawString(font, at, text, align, width, size, color);
+        }
+
+        public void OldFrame(FrameLook look, float border, Rect2 window, Rect2 box)
+        {
+            var paint = new ShaderMaterial { Shader = GD.Load<Shader>("res://Shaders/old_frame.gdshader") };
+            paint.SetShaderParameter("card", Size);
+            paint.SetShaderParameter("border", border);
+            paint.SetShaderParameter("window", new Vector4(window.Position.X, window.Position.Y, window.Size.X, window.Size.Y));
+            paint.SetShaderParameter("box", new Vector4(box.Position.X, box.Position.Y, box.Size.X, box.Size.Y));
+            paint.SetShaderParameter("base", look.Base);
+            paint.SetShaderParameter("fleck", look.Fleck);
+            paint.SetShaderParameter("paper", look.Paper);
+            paint.SetShaderParameter("cloudy", look.Cloudy);
+            paint.SetShaderParameter("emboss", look.Emboss);
+            paint.SetShaderParameter("trim", look.Trim);
+            AddChild(new ColorRect { Size = Size, Material = paint, ShowBehindParent = true });
+        }
+
+        /// <summary>Light letters with a hard dark shadow, as printed straight onto the old frame.</summary>
+        public void Raised(Font font, string text, Vector2 at, float width, int size, HorizontalAlignment align = HorizontalAlignment.Left)
+        {
+            var shadow = new Color(0.05f, 0.03f, 0.02f, 0.9f);
+            foreach (var by in new[] { new Vector2(3, 3), new(1.5f, 1.5f), new(-1, 1), new(1, -1) }) Line(font, text, at + by, width, size, shadow, align);
+            Line(font, text, at, width, size, Light, align);
+        }
+
+        /// <summary>Rules text, as large as fits, with mana symbols drawn in place of {R}.</summary>
+        public void Paragraph(Font font, string text, Rect2 area, Color color)
+        {
+            // Short text is printed large and centred. Longer text fills the box from the left.
+            var centred = text.Length < 80;
+            var size = centred ? 40 : 30;
+            List<(string Word, Vector2 At)> words;
+            float height;
+            while (true)
+            {
+                (words, height) = Wrap(font, text, area.Size.X, size, centred);
+                if (height <= area.Size.Y || size <= 12) break;
+                size--;
+            }
+            var top = area.Position + new Vector2(0, (area.Size.Y - height) / 2 + font.GetAscent(size));
+            foreach (var (word, at) in words)
+            {
+                var x = 0f;
+                foreach (var part in Parts(word))
+                {
+                    if (part[0] == '{') Pip(top + at + new Vector2(x + size * 0.42f, -size * 0.3f), size * 0.38f, part[1..^1]);
+                    else DrawString(font, top + at + new Vector2(x, 0), part, HorizontalAlignment.Left, -1, size, color);
+                    x += Width(font, part, size);
+                }
+            }
+        }
+
+        private static string[] Parts(string word) => Symbol().Split(word).Where(part => part.Length > 0).ToArray();
+        private static float Width(Font font, string part, int size) =>
+            part[0] == '{' ? size * 0.84f : font.GetStringSize(part, HorizontalAlignment.Left, -1, size).X;
+
+        private static (List<(string, Vector2)>, float) Wrap(Font font, string text, float width, int size, bool centred)
+        {
+            var words = new List<(string, Vector2)>();
+            var space = font.GetStringSize(" ", HorizontalAlignment.Left, -1, size).X;
+            var line = font.GetHeight(size) * 0.92f;
+            var pen = Vector2.Zero;
+            var first = 0;
+            void EndLine()
+            {
+                var spare = centred ? (width - pen.X + space) / 2 : 0;
+                for (; first < words.Count; first++) words[first] = (words[first].Item1, words[first].Item2 + new Vector2(spare, 0));
+            }
+            foreach (var paragraph in text.Split('\n'))
+            {
+                foreach (var word in paragraph.Split(' '))
+                {
+                    var wide = Parts(word).Sum(part => Width(font, part, size));
+                    if (pen.X > 0 && pen.X + wide > width)
+                    {
+                        EndLine();
+                        pen = new(0, pen.Y + line);
+                    }
+                    words.Add((word, pen));
+                    pen.X += wide + space;
+                }
+                EndLine();
+                pen = new(0, pen.Y + line * 1.18f);
+            }
+            return (words, pen.Y - line * 0.18f);
+        }
+
+        [GeneratedRegex(@"(\{\w\})")]
+        private static partial Regex Symbol();
+
+        public void Pip(Vector2 at, float radius, string symbol)
+        {
+            DrawCircle(at + new Vector2(-1, 1.5f) * radius * 0.09f, radius * 1.04f, new(0, 0, 0, 0.75f), true, -1, true);
+            DrawCircle(at, radius, symbol switch { "W" => new("f1ecdf"), "R" => new("e9b39a"), "U" => new("6aa6d8"), "B" => new("8d8580"), "G" => new("5f9a62"), _ => new("b9b2a6") }, true, -1, true);
+            switch (symbol)
+            {
+                case "W": Sun(at, radius); break;
+                case "R": Flame(at, radius); break;
+                default:
+                    DrawString(NameFont, at + new Vector2(-radius, radius * 0.6f), symbol, HorizontalAlignment.Center, radius * 2, (int)(radius * 1.75f), Ink);
+                    break;
+            }
+        }
+
+        private void Sun(Vector2 at, float radius)
+        {
+            var gold = new Color("1d1814");
+            for (var i = 0; i < 8; i++)
+            {
+                var ray = Vector2.FromAngle(i * Mathf.Tau / 8);
+                var side = ray.Orthogonal() * radius * 0.17f;
+                DrawColoredPolygon([at + ray * radius * 0.42f + side, at + ray * radius * 0.88f, at + ray * radius * 0.42f - side], gold);
+            }
+            DrawCircle(at, radius * 0.43f, gold, true, -1, true);
+            DrawCircle(at, radius * 0.30f, new("f1ecdf"), true, -1, true);
+        }
+
+        private void Flame(Vector2 at, float radius)
+        {
+            Vector2[] flame = [new(0.05f, -0.86f), new(0.16f, -0.42f), new(0.46f, -0.58f), new(0.42f, -0.18f), new(0.66f, 0.16f), new(0.5f, 0.56f),
+                new(0.1f, 0.78f), new(-0.32f, 0.7f), new(-0.58f, 0.34f), new(-0.5f, -0.08f), new(-0.3f, -0.3f), new(-0.2f, 0.02f), new(-0.12f, -0.44f)];
+            Vector2[] heart = [new(0.08f, -0.16f), new(0.3f, 0.2f), new(0.16f, 0.52f), new(-0.14f, 0.54f), new(-0.26f, 0.26f)];
+            DrawColoredPolygon([.. flame.Select(v => at + v * radius)], new("1d120f"));
+            DrawColoredPolygon([.. heart.Select(v => at + v * radius)], new("c4502f"));
+        }
+
+        /// <summary>The card's art, cropped to fill. Without art, a plain painted ground so the card still reads.</summary>
+        public void Art(Rect2 rect, Texture2D? art, Color tint, string name)
+        {
+            if (art is not null)
+            {
+                var source = art.GetSize();
+                var scale = Math.Max(rect.Size.X / source.X, rect.Size.Y / source.Y);
+                var part = rect.Size / scale;
+                DrawTextureRectRegion(art, rect, new((source - part) / 2, part));
+                return;
+            }
+            DrawPolygon([rect.Position, rect.Position + new Vector2(rect.Size.X, 0), rect.End, rect.Position + new Vector2(0, rect.Size.Y)],
+                [tint.Darkened(0.5f), tint.Darkened(0.3f), tint.Darkened(0.75f), tint.Darkened(0.65f)]);
+            DrawString(NameFont, new(rect.Position.X, rect.GetCenter().Y + 50), name[..1], HorizontalAlignment.Center, rect.Size.X, 150, tint.Lightened(0.15f));
+        }
+    }
+}

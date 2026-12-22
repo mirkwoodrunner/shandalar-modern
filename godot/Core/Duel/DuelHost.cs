@@ -1,6 +1,4 @@
 using System;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using ShandalarModern.Scripting;
 
@@ -27,21 +25,16 @@ public sealed record DuelSetup
 /// </summary>
 public sealed class DuelHost(string bundle, Action<string, string>? log = null) : IDisposable
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    };
-
     private readonly ScriptHost _script = new(bundle, log);
 
     public Task Ready => _script.Ready;
 
     public Task<string> StartAsync(DuelSetup setup) =>
-        _script.CallAsync<string>("start", JsonSerializer.Serialize(setup, Json));
+        _script.CallAsync<string>("start", DuelJson.Write(setup));
 
     /// <param name="action">A DuelCore GameAction, for example <c>new { type = "ADVANCE_PHASE" }</c>.</param>
     public Task<string> DispatchAsync(object action) =>
-        _script.CallAsync<string>("dispatch", JsonSerializer.Serialize(action, Json));
+        _script.CallAsync<string>("dispatch", DuelJson.Write(action));
 
     /// <summary>The AI's plan as a JSON array of actions. Dispatch them one at a time to animate each.</summary>
     public Task<string> PlanAiAsync() => _script.CallAsync<string>("planAi");
