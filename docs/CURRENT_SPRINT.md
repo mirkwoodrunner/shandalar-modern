@@ -2,6 +2,17 @@
 
 ## Focus (priority order)
 
+## Completed (2026-12-22)
+- **Godot conversion G1, foundation** -- built, waiting on a check on real Windows and Steam Deck
+  hardware. See `docs/GODOT_CONVERSION_PLAN.md`. Next is G2, one animated duel.
+  - New: `src/session/` (duel host with no React), `godot/` (Godot project, V8 host, tests),
+    `scripts/godot-bundle.mjs`, `scripts/godot-export.mjs`, and `godot:*` npm scripts.
+  - `esbuild` is now a direct dev dependency, at the version Vite already installed.
+  - Checks: C# tests 22 passed, 15 of 15 parity games match Node. `@engine` Vitest 1395 passed
+    (1384 + 11 new). `learn:check` 0 errors / 1 warning. The web build is byte-identical to `main`,
+    so Playwright and `test:audit` were not run.
+  - No protected file touched.
+
 ## Completed (2026-12-06)
 - **End Turn hang after casting Black Lotus** -- removed the stale `'Black Lotus'`
   entry in `src/engine/cardHandlers.js` that set `pendingLotus` when the Lotus

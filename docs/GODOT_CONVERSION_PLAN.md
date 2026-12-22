@@ -1,7 +1,8 @@
 # Godot Conversion Plan
 
-**Status:** draft, waiting on the decisions in section 7. Nothing is built yet.
+**Status:** approved 2026-12-22. G1 is built and waiting on a check on real hardware. G2 is next.
 **Date:** 2026-12-22. **Base:** `main` at `ad15e37`.
+**Targets:** Windows and Steam Deck.
 **Goal:** much better duel animation and feel than the web build can give.
 
 ## 1. Recommendation
@@ -33,8 +34,8 @@ There are two ways to host JavaScript in C#.
 
 **Use V8.** Jint is the fallback for a platform V8 can't run on.
 
-**Not tested:** the Windows build (it exports, but was not run), a Steam Deck, real rendering,
-and the overworld code.
+**Not tested in the spike:** the Windows build (it exports, but was not run), a Steam Deck, real
+rendering, and the overworld code.
 
 ## 3. Risks and unknowns
 
@@ -56,7 +57,8 @@ and the overworld code.
 7. **Two versions for a while.** Card and rules work reaches both builds through the shared engine.
    UI work does not. Freeze web UI work except for bugs.
 8. **It can't be sold.** Card names and art belong to Wizards of the Coast. Plan on a free fan
-   release. The GPL also means shipping the source. Get real legal advice before any store release.
+   release. The GPL also means shipping the source, and V8 and ClearScript need their own license
+   notices in the download. Get real legal advice before any store release.
 
 Godot also won't make the animation good by itself. That comes from design and tuning, which is why
 G2 is a gate.
@@ -102,17 +104,45 @@ Each one is its own branch and PR.
 - `godot/` project, bundle script, V8 host, seeded randomness, background AI thread.
 - Exported Windows and Steam Deck builds.
 
-**Done when** all 15 test games match Node in `dotnet test`, and both exported builds run one on
-real hardware.
+**Done when** all 15 test games match Node in `dotnet test`, and both exported builds pass the
+engine check on real hardware.
+
+**As built (2026-12-22):**
+- 15 of 15 games match in `dotnet test`, in Godot, and in the exported Linux build.
+- While the AI thinks, no frame out of about 1,500 was slow, apart from one of about 0.1 s at startup.
+  That was measured headless, so real graphics hardware still has to confirm it.
+- The AI's search is a fixed count, not a time limit, so a seeded duel is the same on every machine.
+- **Open:** run the exported builds on a Windows PC and on the Steam Deck.
 
 ### G2. One great duel (go or no-go)
 - One matchup, playable start to finish, with mouse.
 - Animations for draw, play land, tap, cast, resolve, target, attack, block, damage, death and life
   change.
 - Real card art. Only the prompts this matchup needs.
+- Judged against Magic Arena, using the targets in section 5a.
 
 **Done when** you have played it and said yes or no. If the feel isn't clearly better than PixiJS,
 stop here. The web game is untouched.
+
+### 5a. Animation targets (Magic Arena)
+
+Arena's principal designer said the hard part was speed. Effects should tell the player what happened,
+then get out of the way, and he pointed to effects that finish in about 300 ms
+([PCGamesN](https://www.pcgamesn.com/magic-the-gathering-arena/mtg-arena-snappiness-flow)). The times
+below are starting points to tune by playing, not measurements of Arena.
+
+| Moment | What it should look like | Start at |
+|---|---|---|
+| Hand | Cards fan out. The one under the pointer rises and grows. Drag to play. | instant |
+| Play a card | It flies to the table, tilts as it moves, and lands with weight and dust | 350 ms |
+| Cast | It hangs large at the side while it waits to resolve | 250 ms in |
+| Target | A glowing curved arrow that stays until the spell resolves | while choosing |
+| Attack and block | Attackers step forward. Blockers slide in to face them. | 200 ms |
+| Damage | A lunge, a hit flash, a number, and a small shake for big hits | 300 ms |
+| Death | The card burns away to the graveyard | 400 ms |
+| Big moments | A few chosen cards get a longer entrance | up to 1.5 s |
+
+The style is the target. No Arena art, sound or effects get copied.
 
 ### G3. Full duel
 - Every casting step and all the special-case prompts (about 20 today).
@@ -125,6 +155,11 @@ with each AI deck.
 ### G4. Overworld
 - Pull map, quest, shop, encounter and reward logic into `src/session/`.
 - World map, movement, towns, castles, encounters.
+- Reference is the 1997 MicroProse overworld with modern graphics. A large map you roam freely, with
+  enemies moving on it, and towns, castles and dungeons to find.
+- **This is a rules change, not just new art.** Travel in the original
+  [ran in real time](https://en.wikipedia.org/wiki/Magic:_The_Gathering_(1997_video_game)). Today's
+  game moves one tile at a time, and enemies, events and food all count those steps. See decision 4.
 
 **Done when** you can walk the map, enter a duel, and return with the right result.
 
@@ -148,15 +183,15 @@ with each AI deck.
 - Rewriting the rules in C#. It can happen later, piece by piece, if there is ever a reason.
 - Missing cards, AI upgrades and Learn Mode. All can continue in the shared JavaScript.
 
-## 7. Decisions needed
+## 7. Decisions
 
-| # | Decision | Recommendation |
+| # | Decision | Answer |
 |---|---|---|
-| 1 | Which platforms? | Windows and Steam Deck. **This one can change the whole plan.** If browser or iPhone play must stay, C# is the wrong choice and the design needs rework before G1. |
-| 2 | What happens to the web game? | Keep it live, bug fixes only, until G7. |
-| 3 | What should the animation feel like? | Name one or two games to aim for. G2 is judged against them. |
-
-Decision 1 blocks G1. Decision 3 blocks G2.
+| 1 | Which platforms? | **Windows and Steam Deck** (owner, 2026-12-22). No browser or phone version. |
+| 2 | What should duels feel like? | **Magic Arena** (owner, 2026-12-22). See section 5a. |
+| 3 | What should the overworld be like? | **The original Shandalar with updated graphics** (owner, 2026-12-22). |
+| 4 | Real-time travel, or today's steps with smooth movement? | **Open, blocks G4.** Real time is closer to the original. Steps are cheaper and keep the current balance. |
+| 5 | What happens to the web game? | **Assumed, not confirmed.** It stays live with bug fixes only until G7. |
 
 ## Sources
 

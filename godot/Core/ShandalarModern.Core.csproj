@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Hosts the JavaScript rules engine and turns its results into something Godot can draw.
+    This project references no Godot type, so everything in it is testable with `dotnet test`.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>ShandalarModern</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ClearScript.V8" Version="7.5.1.1" />
+    <PackageReference Include="Microsoft.ClearScript.V8.Native.win-x64" Version="7.5.1.1" />
+    <PackageReference Include="Microsoft.ClearScript.V8.Native.linux-x64" Version="7.5.1.1" />
+  </ItemGroup>
+
+  <!-- Rebuild the engine bundle whenever the JavaScript it comes from changes. Needs `npm install`. -->
+  <PropertyGroup>
+    <RepoRoot>$(MSBuildThisFileDirectory)../../</RepoRoot>
+    <GeneratedDir>$(MSBuildThisFileDirectory)../generated/</GeneratedDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <EngineSource Include="$(RepoRoot)src/engine/*.js;$(RepoRoot)src/data/*.js;$(RepoRoot)src/session/*.js;$(RepoRoot)scripts/godot-bundle.mjs" />
+  </ItemGroup>
+  <Target Name="BundleEngine" BeforeTargets="BeforeBuild" Inputs="@(EngineSource)" Outputs="$(GeneratedDir)engine.bundle.js;$(GeneratedDir)parity.json">
+    <Exec Command="node &quot;$(RepoRoot)scripts/godot-bundle.mjs&quot;" StandardOutputImportance="high" />
+  </Target>
+</Project>

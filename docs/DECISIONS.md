@@ -31,6 +31,21 @@ Cross-referenced from CLAUDE.md.
 
 ---
 
+## Platform: Godot 4.7 (C#) front end over the existing JavaScript engine (2026-12-22)
+
+The project owner found the PixiJS board's animation still not good enough and chose to convert to
+Godot, for Windows and Steam Deck. Full plan in `docs/GODOT_CONVERSION_PLAN.md`.
+
+- **The engine is hosted, not rewritten.** `DuelCore.js`, `AI.js` and the card data run unchanged in
+  V8 inside the Godot build. `DuelCore.js` remains the sole `GameState` mutator.
+- **V8 (ClearScript) over Jint.** Both gave identical results. V8's longest AI turn was 0.4 s against
+  6.9 s for Jint.
+- **Accepted cost:** no browser or phone version of the Godot game. Godot 4 can't export C# to the web.
+- **Still open:** converting past the first animated duel (G2) is a go or no-go call after playing it.
+  The web game is unchanged until then.
+
+---
+
 ## Rendering: PixiJS board renderer over the React duel screens (2026-12-04)
 
 **Supersedes the duel half of the Phaser entry below.** The project owner
