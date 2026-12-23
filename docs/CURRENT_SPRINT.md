@@ -4,8 +4,8 @@
 
 ## Completed (2026-12-23)
 - **Deliveries pay favors** -- In the Godot version, a delivery that would have given a mage a mana link now pays the
-  player 1 permanent life, a town freed from a mage, or 120 seconds without new attacks. Rules in `docs/SYSTEMS.md`
-  Section 34.6.
+  player 1 permanent life, a town freed from a mage, or 120 seconds without new attacks. A
+  delivery that pays a card names it first. Rules in `docs/SYSTEMS.md` Section 34.6.
 - **Mage's Focus and Holy Ground take effect** -- Owner approved the edits to `DuelCore.js`. Delenia's castle now takes
   landwalk from the player's creatures (`docs/SYSTEMS.md` Section 19), in the web game too. Mage's Focus deals one more
   card, in the Godot version only.

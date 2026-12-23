@@ -192,7 +192,8 @@ export function createPlaces(campaign, threats) {
     }
     if (delivery) lines.push(`You are bringing ${delivery.item} to ${delivery.destTownName}.`);
     else if (errand && !errand.accepted) {
-      lines.push(`${errand.desc} Pays ${errand.rewardType === 'gold' ? `${errand.rewardGold} gold` : FAVORS[errand.rewardType] ?? 'a card'}.`);
+      const reward = errand.card ? CARDS.get(errand.card).name : FAVORS[errand.rewardType] ?? `${errand.rewardGold} gold`;
+      lines.push(`${errand.desc} Pays ${reward}.`);
       choices.push({ id: 'deliver', label: 'Take the delivery', do() {
         errand.accepted = true;
         run().delivery = errand;
@@ -204,11 +205,11 @@ export function createPlaces(campaign, threats) {
   };
 
   function deliver() {
-    const { item, rewardType, rewardGold } = run().delivery;
+    const { item, rewardType, rewardGold, card } = run().delivery;
     run().delivery = null;
     say(`You deliver ${item}.`, 'good');
     if (rewardType === 'gold') { you().gold += rewardGold; say(`You are paid ${rewardGold} gold.`, 'good'); }
-    if (rewardType === 'card') collect(pick(POOL));
+    if (card) collect(CARDS.get(card));
     if (rewardType === 'truce') threats.truce();
     // With no town to free, the favor is worth a life instead.
     if (rewardType === 'life' || (rewardType === 'hold' && !threats.loosen())) {
@@ -507,6 +508,7 @@ export function createPlaces(campaign, threats) {
         if (!exists) continue;
         // A mana link would strengthen a mage (Section 26.5), so the player gets a favor instead.
         townData.errand = { ...quest, rewardType: quest.rewardType === 'manalink' ? pick(Object.keys(FAVORS)) : quest.rewardType };
+        if (quest.rewardType === 'card') townData.errand.card = pick(POOL).id;
       }
     },
 

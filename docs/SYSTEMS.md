@@ -3594,6 +3594,8 @@ These points differ or were open:
 - Dominion (Arzakon) has no effect, so his window doesn't mention it.
 - Mage's Focus deals the player one more card at the start of a duel, and after each mulligan. The web game
   shows the relic but doesn't use it yet.
+- A delivery that pays a card pays the one the guild hall names before the player accepts. It is drawn when the land
+  is made.
 - A delivery that pays a mana link in the web game (Section 26.5) pays a favor here, because the link would only help a
   mage. Which of the three is drawn when the land is made, and the guild hall names it before the player accepts:
   - 1 permanent life.

@@ -166,6 +166,7 @@ describe('@engine @overworld Campaign places', () => {
           if (!errand) continue;
           if (quest.rewardType === 'manalink') paid.add(errand.rewardType);
           else expect(errand.rewardType).toBe(quest.rewardType);
+          expect(Boolean(errand.card)).toBe(quest.rewardType === 'card');
         }
       }
       expect([...paid].sort()).toEqual(['hold', 'life', 'truce']);
@@ -173,9 +174,9 @@ describe('@engine @overworld Campaign places', () => {
 
     describe('can pay with', () => {
       /** Takes the delivery in one town and brings it to another. */
-      function bring(rewardType) {
+      function bring(rewardType, card) {
         const [from, to] = of('TOWN').filter(t => !t.manaLink);
-        from.townData.errand = { item: 'a letter', desc: 'Bring it.', destTownName: to.townData.name, rewardType, rewardGold: 0 };
+        from.townData.errand = { item: 'a letter', desc: 'Bring it.', destTownName: to.townData.name, rewardType, rewardGold: 0, card };
         visit(from);
         const { lines } = choose('guild').window;
         choose('deliver');
@@ -189,6 +190,13 @@ describe('@engine @overworld Campaign places', () => {
         run().links[color] += count;
         return towns;
       }
+
+      it('the card the guild hall named', () => {
+        const { promise, view } = bring('card', 'lightning_bolt');
+        expect(promise).toContain('Pays Lightning Bolt.');
+        expect(run().binder).toEqual(['lightning_bolt']);
+        expect(news(view)).toContain('Lightning Bolt joins your collection.');
+      });
 
       it('a permanent life', () => {
         const { life, maxLife } = run().you;
