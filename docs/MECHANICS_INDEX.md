@@ -6772,9 +6772,35 @@ Owner approved edits to `DuelCore.js` and `AI.js`. `TAP_ART_MANA` tapped both ca
   still can't afford.
 - **Side effect:** `isManaSource` lists the four abilities `TAP_ART_MANA` can pay out, so the AI no longer taps
   Coal Golem, whose mana costs {3} and a sacrifice.
-- **Known gap:** the AI never casts noncreature artifacts, so in a real duel it has no Lotus in play to use.
 
 **Tests:** `tests/scenarios/card-rules-fixes.test.js` (7 more cases, all fail without the fix).
+
+## AI Casts Artifacts and Enchantments -- 2026-12-23
+
+Owner approved the edit to `AI.js`. `selectPlayableCards` only considered creatures, sorceries and instants, so
+every other card stayed in the AI's hand for the whole duel.
+
+The AI casts a noncreature artifact or enchantment only when `permanentTargets` has a rule that wants it now.
+**A card without a rule stays in hand**, so a new card in an AI deck needs one here.
+
+| Cards | The AI casts it when | And uses it |
+|---|---|---|
+| Moxes, Sol Ring, Mana Vault, Black Lotus | Always, before anything else in the turn | To pay for spells. Black Lotus only for a cost of three or more |
+| Basalt Monolith, Fellwar Stone | Always | To pay for spells |
+| Crusade and other `globalPump` cards | It helps the AI's board more than the player's | |
+| Auras that only add power or toughness | The AI has a creature. The best one gets it | |
+| Control Magic | The player has a creature worth taking | |
+| Animate Dead | Any graveyard has a creature. It takes the best one | |
+| Icy Manipulator | Always | Taps the best blocker before attacking |
+| Jayemdae Tome, Disrupting Scepter, Rod of Ruin | Always | With mana that spells left over, never mana a counterspell in hand needs |
+| Nevinyrral's Disk | The player's creatures outweigh the AI's board | From the next turn, once the player loses clearly more |
+| Pestilence | The player has creatures, and the AI is ahead on life or behind on creatures | To win, or to kill more than it costs. Otherwise never below 5 life |
+
+- **`planSweep`** runs before spells, so the AI doesn't cast creatures into its own Disk.
+- **`buildTapActions`** leaves out artifacts and creatures whose mana would only burn.
+- **`isManaSource`** no longer applies summoning sickness to noncreature artifacts.
+
+**Tests:** `tests/scenarios/ai-artifacts-enchantments.test.js` (18 cases).
 
 ---
 

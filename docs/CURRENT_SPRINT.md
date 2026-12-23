@@ -3,9 +3,18 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-23)
+- **AI casts artifacts and enchantments** -- All 16 noncreature ones in the AI decks, including the abilities of
+  Icy Manipulator, Jayemdae Tome, Disrupting Scepter, Rod of Ruin, Nevinyrral's Disk and Pestilence. Owner
+  approved the edit to `AI.js`. The web game changes too. See `docs/MECHANICS_INDEX.md`.
+  - Difficulty: against a scripted player the ten affected decks went from 342 of 664 wins to 442 of 682.
+    Artifact Control moved most, 27 of 67 to 62 of 69.
+  - Checks: `@engine` Vitest 1474 passed. `@learn`, `@premodern` and `@overworld` Vitest 270 passed. All 225 deck
+    pairings finish. Three live web duels ran without a stall. `test:audit` was not run.
+    The `end-turn-*` and `ai-mana-tracking` Playwright specs pass. DEADLOCK-04 failed 2 of 25 runs, from a race in the
+    test that the old code has too: the AI can cast its Counterspell before the test does. The two AI smoke
+    specs fail on a 404 with and without the change.
 - **AI mana from Black Lotus and Fellwar Stone** -- Both give the AI real mana when tapped. Owner approved
-  edits to `DuelCore.js` and `AI.js`. No visible change in duels yet, because the AI never casts noncreature
-  artifacts (found here, not fixed, see `docs/GODOT_CONVERSION_PLAN.md`).
+  edits to `DuelCore.js` and `AI.js`.
   - Checks: `@engine` Vitest 1456 passed. `@learn`, `@premodern` and `@overworld` Vitest 270 passed. All 225 deck
     pairings finish. `lotus-cancel-undo` and `batch-simple-tier-forge-1` pass in Playwright (chromium, 16 cases).
     `test:audit` was not run.

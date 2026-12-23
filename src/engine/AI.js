@@ -17,9 +17,9 @@
 import { ARCHETYPES, getCardById } from '../data/cards.js';
 import KEYWORDS from '../data/keywords.js';
 import {
-  isLand, isCre, isInst, isSort, isArt,
+  isLand, isCre, isInst, isSort, isArt, isPerm,
   getBF, getPow, getTou, canBlockDuel,
-  parseMana, reflectedColor, hasKw,
+  parseMana, reflectedColor, hasKw, isProtectedFromSource,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
 import { getBestMove } from './MCTS.js';
@@ -209,7 +209,7 @@ function selectLandToDestroy(state) {
 // --- MANA SIMULATION HELPERS --------------------------------------------------
 // The mana abilities TAP_ART_MANA can pay out.
 const MANA_EFFECTS = new Set(['addMana', 'addManaAny', 'addMana3Any', 'addManaReflected']);
-const isManaSource = c => !isLand(c) && !c.tapped && !c.summoningSick && MANA_EFFECTS.has(c.activated?.effect);
+const isManaSource = c => !isLand(c) && !c.tapped && !(isCre(c) && c.summoningSick) && MANA_EFFECTS.has(c.activated?.effect);
 
 // What tapping this source gives. `color` is the one asked for, where there is a choice.
 function manaFrom(card, state, color = 'C') {
@@ -239,9 +239,43 @@ export function computeAvailableMana(state) {
   return pool;
 }
 
+// A Black Lotus is worth three mana. Don't spend it on a spell that needs less.
+const MIN_COST_FOR_LOTUS = 3;
+
 // Build TAP_LAND / TAP_ART_MANA actions to cover the cost of a spell.
 // Returns { tapActions, affordable } where tapActions is the DuelCore action list.
 export function buildTapActions(state, cost) {
+  let best = planTaps(state, cost);
+  if (best.affordable) {
+    // Leave out each artifact or creature that only adds mana nobody needs. It would burn.
+    const skip = new Set();
+    for (const { iid } of best.tapActions.filter(a => a.type === 'TAP_ART_MANA')) {
+      const without = planTaps(state, cost, new Set([...skip, iid]));
+      if (!without.affordable || without.spare >= best.spare) continue;
+      skip.add(iid);
+      best = without;
+    }
+    return { tapActions: best.tapActions, affordable: true };
+  }
+
+  // Sacrifice a Black Lotus, for the color that leaves the most other sources untapped.
+  const lotus = state.o.bf.find(x => isManaSource(x) && x.activated.effect === 'addMana3Any');
+  if (lotus && Object.values(parseMana(cost)).reduce((a, v) => a + v, 0) >= MIN_COST_FOR_LOTUS) {
+    const plans = ['W','U','B','R','G'].map(mana => {
+      const after = { ...state, o: { ...state.o,
+        bf: state.o.bf.filter(x => x !== lotus),
+        mana: { ...state.o.mana, [mana]: (state.o.mana[mana] || 0) + 3 },
+      } };
+      const rest = buildTapActions(after, cost);
+      return { ...rest, tapActions: [{ type: 'TAP_ART_MANA', who: 'o', iid: lotus.iid, mana }, ...rest.tapActions] };
+    }).filter(plan => plan.affordable);
+    if (plans.length) return plans.reduce((a, b) => (b.tapActions.length < a.tapActions.length ? b : a));
+  }
+  return { tapActions: best.tapActions, affordable: false };
+}
+
+// One way to pay without Black Lotus or anything in `skip`. `spare` is the mana left over.
+function planTaps(state, cost, skip = new Set()) {
   const req = parseMana(cost);
   const vPool = { ...state.o.mana };
   const tapActions = [];
@@ -257,7 +291,7 @@ export function buildTapActions(state, cost) {
   };
 
   // Tap artifact mana sources first. Black Lotus waits until nothing else can pay.
-  const sources = state.o.bf.filter(x => isManaSource(x) && x.activated.effect !== 'addMana3Any');
+  const sources = state.o.bf.filter(x => isManaSource(x) && x.activated.effect !== 'addMana3Any' && !skip.has(x.iid));
   // A source of any color (Birds of Paradise) makes the missing color that the
   // fewest other untapped permanents could make.
   const colorForAny = () => {
@@ -293,22 +327,142 @@ export function buildTapActions(state, cost) {
     }
   }
 
-  if (vCanPay()) return { tapActions, affordable: true };
+  const total = pool => Object.values(pool).reduce((a, v) => a + v, 0);
+  return { tapActions, affordable: vCanPay(), spare: total(vPool) - total(req) };
+}
 
-  // Sacrifice a Black Lotus, for the color that leaves the most other sources untapped.
-  const lotus = state.o.bf.find(x => isManaSource(x) && x.activated.effect === 'addMana3Any');
-  if (lotus) {
-    const plans = ['W','U','B','R','G'].map(mana => {
-      const after = { ...state, o: { ...state.o,
-        bf: state.o.bf.filter(x => x !== lotus),
-        mana: { ...state.o.mana, [mana]: (state.o.mana[mana] || 0) + 3 },
-      } };
-      const rest = buildTapActions(after, cost);
-      return { ...rest, tapActions: [{ type: 'TAP_ART_MANA', who: 'o', iid: lotus.iid, mana }, ...rest.tapActions] };
-    }).filter(plan => plan.affordable);
-    if (plans.length) return plans.reduce((a, b) => (b.tapActions.length < a.tapActions.length ? b : a));
+// --- ARTIFACTS AND ENCHANTMENTS -----------------------------------------------
+// The AI casts one of these only with a rule for it here. Anything else stays in hand.
+
+const canTarget = (c, source, state) => !isProtectedFromSource(c, source, state)
+  && !hasKw(c, KEYWORDS.SHROUD.id, state)
+  && !(c.controller === 'p' && hasKw(c, KEYWORDS.HEXPROOF.id, state));
+
+const bestBy = (cards, value) => (cards.length ? cards.reduce((a, b) => (value(b) > value(a) ? b : a)) : null);
+
+const toughnessLeft = (c, state) => getTou(c, state) - (c.damage || 0);
+
+// What a board is worth to a sweeper. Lands survive all of them.
+function sweptValue(cards, state) {
+  return cards.filter(c => !isLand(c))
+    .reduce((sum, c) => sum + (isCre(c) ? evaluateCreatureValue(c, state) : 30 + 15 * (c.cmc || 0)), 0);
+}
+
+const isManaArtifact = c => isArt(c) && !isCre(c) && MANA_EFFECTS.has(c.activated?.effect)
+  && ['T', 'T,sac'].includes(c.activated.cost);
+
+// Artifacts whose ability planPaidAbility knows how to use, best use of mana first.
+// By card, because others with the same effect cost life or have narrower targets.
+const PAID_ABILITIES = new Set(['icy_manipulator', 'jayemdae_tome', 'disrupting_scepter', 'rod_of_ruin']);
+
+// Targets for casting an artifact or enchantment now, or null to keep it in hand.
+function permanentTargets(card, state) {
+  if (isManaArtifact(card)) return [];
+  const mine = state.o.bf.filter(isCre);
+  const theirs = state.p.bf.filter(isCre);
+
+  switch (card.effect) {
+    case 'globalPump': {
+      const withIt = { ...state, o: { ...state.o, bf: [...state.o.bf, { ...card, controller: 'o' }] } };
+      return evaluateBoard(withIt) > evaluateBoard(state) ? [] : null;
+    }
+    case 'enchantCreature': {
+      // Plain boosts only. Auras that hinder a creature need a rule of their own.
+      const { power = 0, toughness = 0, ...rest } = card.mod || {};
+      if (Object.keys(rest).length || power < 0 || toughness < 0 || power + toughness === 0) return null;
+      const best = bestBy(mine.filter(c => !c.cantBeTargetOfAuraSpells && canTarget(c, card, state)),
+        c => evaluateCreatureValue(c, state));
+      return best && [best.iid];
+    }
+    case 'stealCreature': {
+      const best = bestBy(theirs.filter(c => !c.cantBeTargetOfAuraSpells && canTarget(c, card, state)),
+        c => scoreThreat(c, state));
+      return best && scoreThreat(best, state) >= 5 ? [best.iid] : null;
+    }
+    case 'reanimate': {
+      const best = bestBy([...state.o.gy, ...state.p.gy].filter(isCre), c => evaluateCreatureValue(c, state));
+      return best && [best.iid];
+    }
+    default:
   }
-  return { tapActions, affordable: false };
+
+  if (PAID_ABILITIES.has(card.id)) return [];
+  switch (card.activated?.effect) {
+    case 'armageddonDisk':
+      return theirs.length && sweptValue(theirs, state) >= sweptValue(state.o.bf, state) ? [] : null;
+    case 'pestilence':
+      return theirs.length && (state.o.life > state.p.life || sweptValue(theirs, state) >= sweptValue(mine, state)) ? [] : null;
+    default:
+      return null;
+  }
+}
+
+// The mana in an ability's cost: "3,T" -> "3".
+const manaCostOf = card => card.activated.cost.split(',').filter(part => part !== 'T' && part !== 'sac').join('');
+
+function activation(card, targets, state) {
+  const { tapActions, affordable } = buildTapActions(state, manaCostOf(card));
+  return affordable ? { type: 'ACTIVATE_ABILITY', sourceId: card.iid, targets, _tapActions: tapActions } : null;
+}
+
+// Nevinyrral's Disk and Pestilence, or null. Planned before spells, so the AI
+// doesn't cast creatures into its own sweep.
+function planSweep(state) {
+  // The Disk enters tapped, so the turn it was cast is too soon.
+  const disk = state.o.bf.find(c => c.activated?.effect === 'armageddonDisk' && !c.tapped && !c.summoningSick);
+  if (disk && sweptValue(state.p.bf, state) > sweptValue(state.o.bf, state) + 100) {
+    const fire = activation(disk, [], state);
+    if (fire) return fire;
+  }
+
+  const pestilence = state.o.bf.find(c => c.activated?.effect === 'pestilence');
+  if (!pestilence) return null;
+  const dying = (side, n) => sweptValue(state[side].bf.filter(c => isCre(c) && toughnessLeft(c, state) <= n), state);
+  for (let n = 1; n < state.o.life && buildTapActions(state, manaCostOf(pestilence).repeat(n)).affordable; n++) {
+    const wins = state.p.life <= n;
+    const pays = state.o.life - n >= 5 && dying('p', n) - dying('o', n) > 60 * n;
+    // One at a time. The next plan sees the damage and carries on.
+    if (wins || pays) return activation(pestilence, [], state);
+  }
+  return null;
+}
+
+const COUNTER_EFFECTS = new Set(['counter', 'counterCreature', 'powerSink']);
+
+// One use of a PAID_ABILITIES artifact with the mana that spells left over, or null.
+function planPaidAbility(state, phase) {
+  const theirs = state.p.bf.filter(isCre);
+  const targetsFor = {
+    icy_manipulator(card) {
+      // Clears the way for an attack.
+      const attacker = state.o.bf.some(c => isCre(c) && !c.tapped && !c.summoningSick && getPow(c, state) > 0);
+      if (phase !== PHASE.MAIN_1 || !attacker) return null;
+      const best = bestBy(theirs.filter(c => !c.tapped && canTarget(c, card, state)), c => evaluateCreatureValue(c, state));
+      return best && [best.iid];
+    },
+    jayemdae_tome: () => (state.o.hand.length < 7 && state.o.lib.length > 5 ? ['o'] : null),
+    disrupting_scepter: () => (state.p.hand.length ? ['p'] : null),
+    rod_of_ruin(card) {
+      const best = bestBy(theirs.filter(c => toughnessLeft(c, state) === 1 && canTarget(c, card, state)), c => scoreThreat(c, state));
+      return [best ? best.iid : 'p'];
+    },
+  };
+
+  // Mana for a counterspell in hand is better kept.
+  const counters = state.o.hand.filter(c => COUNTER_EFFECTS.has(c.effect));
+  const canCounter = st => counters.filter(c => buildTapActions(st, c.cost.replace(/X/gi, '')).affordable).length;
+
+  for (const id of PAID_ABILITIES) {
+    for (const card of state.o.bf.filter(c => c.id === id && !c.tapped)) {
+      const targets = targetsFor[id](card);
+      const use = targets && activation(card, targets, state);
+      if (!use) continue;
+      const spent = new Set(use._tapActions.map(a => a.iid));
+      const after = { ...state, o: { ...state.o, bf: state.o.bf.filter(c => !spent.has(c.iid)) } };
+      if (canCounter(after) === canCounter(state)) return use;
+    }
+  }
+  return null;
 }
 
 // --- ACTIVATED ABILITIES ------------------------------------------------------
@@ -382,7 +536,8 @@ function planActivatedAbilities(state, profile) {
 // selectPlayableCards(state, phase) -> { card, effectiveCost, xVal, effectiveCmc }[]
 //   Pure filter: which cards in AI hand could legally be cast right now?
 //   Considers timing (sorcery vs instant speed), cast restrictions, and mana ceiling.
-//   Does NOT evaluate strategic value. Order is determined by selectBestCurve.
+//   Does NOT evaluate strategic value, except that artifacts and enchantments
+//   need a rule in permanentTargets that wants them cast now. Order is determined by selectBestCurve.
 //
 // selectBestCurve(candidates, manaBudget) -> candidates[]
 //   Greedy mana-fit: picks the combination that maximises mana spent without
@@ -429,7 +584,8 @@ export function selectPlayableCards(state, phase) {
 
     const isSorceryOk = (isCre(card) || isSort(card)) && stackEmpty;
     const isInstantOk = isInst(card);
-    if (!isSorceryOk && !isInstantOk) continue;
+    const isPermanentOk = isPerm(card) && !isCre(card) && stackEmpty && permanentTargets(card, state) !== null;
+    if (!isSorceryOk && !isInstantOk && !isPermanentOk) continue;
 
     if (card.castRestriction === 'beforeCombatDamage') {
       if (!BEFORE_COMBAT_DAMAGE_PHASES.has(phase)) continue;
@@ -494,6 +650,8 @@ export function selectBestCurve(candidates, manaBudget) {
 
 // Returns target array for a spell, or null if no valid target / shouldn't cast.
 function selectTarget(card, state, profile, xVal = null) {
+  if (isPerm(card) && !isCre(card)) return permanentTargets(card, state);
+
   const isCounter = card.effect === 'counter' || card.effect === 'counterCreature';
   if (isCounter) {
     const top = state.stack[state.stack.length - 1];
@@ -838,6 +996,27 @@ function planMain(state, profile, phase) {
     };
   }
 
+  const sweep = planSweep(virtualState);
+  if (sweep) return { phase, actions: [...actions, sweep, { type: 'PASS_PRIORITY' }] };
+
+  // Mana artifacts that make more than they cost go first (Moxes, Black Lotus,
+  // Sol Ring, Mana Vault), so the rest of the turn can use them.
+  if (!state.stack?.length) {
+    const quick = virtualState.o.hand
+      .filter(c => isManaArtifact(c) && manaFrom(c, virtualState).length > c.cmc)
+      .sort((a, b) => a.cmc - b.cmc);
+    for (const card of quick) {
+      const cast = evaluateAndCast({ card, effectiveCost: card.cost, xVal: null }, [], virtualState, profile);
+      if (!cast) continue;
+      actions.push(...cast.actions);
+      const { o } = cast.newVirtualState;
+      virtualState = { ...cast.newVirtualState, o: { ...o,
+        hand: o.hand.filter(c => c.iid !== card.iid),
+        bf: [...o.bf, { ...card, controller: 'o', tapped: false }],
+      } };
+    }
+  }
+
   // 3. Generate primary plan (greedy curve fit via selectBestCurve).
   // After any addMana spell resolves, re-select playable cards from the updated
   // virtual state so that ramp-unlocked follow-ups enter the iteration.
@@ -932,6 +1111,8 @@ function planMain(state, profile, phase) {
   // 6. Activated abilities (Tier 2).
   const activated = planActivatedAbilities(chosenVirtual, profile);
   for (const a of activated) actions.push(a);
+  const paid = planPaidAbility(chosenVirtual, phase);
+  if (paid) actions.push(paid);
 
   actions.push({ type: 'PASS_PRIORITY' });
   return { phase, actions };
@@ -1610,6 +1791,7 @@ export function aiDecide(state) {
       }
 
       case 'ACTIVATE_ABILITY': {
+        dcActions.push(...(action._tapActions ?? []));
         dcActions.push({ type: 'ACTIVATE_ABILITY', who: 'o', iid: action.sourceId, tgt: action.targets?.[0] || null });
         break;
       }
