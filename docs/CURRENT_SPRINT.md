@@ -3,6 +3,12 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-23)
+- **Brass Man and Colossus of Sardia stay tapped until paid for, and the AI untaps Basalt Monolith** -- Owner
+  approved the edits to `cards.js`, `DuelCore.js` and `AI.js`. The web game changes too. See `docs/MECHANICS_INDEX.md`.
+  - Difficulty: Artifact Control against a scripted player went from 746 of 870 wins to 698 of 839 (86% to 83%).
+  - Checks: `@engine` Vitest 1497 passed. `@learn`, `@premodern` and `@overworld` Vitest 270 passed. All 225 deck
+    pairings finish. Four related Playwright specs give the same 17 passes and 6 failures with and without the
+    change, all 6 in `ability-stack-bugs`. `test:audit` was not run.
 - **Mana Vault, Basalt Monolith and Nevinyrral's Disk follow their text** -- The first two stay tapped until paid
   for, a tapped Vault deals 1 damage each draw step, and the Disk enters tapped. Owner approved the edits to
   `cards.js` and `DuelCore.js`. The web game changes too. See `docs/MECHANICS_INDEX.md`.

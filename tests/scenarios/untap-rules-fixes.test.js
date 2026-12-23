@@ -1,9 +1,11 @@
 /**
  * @module-tag engine
  */
-// Mana Vault, Basalt Monolith and Nevinyrral's Disk against their printed text.
+// Mana Vault, Basalt Monolith, Nevinyrral's Disk, Brass Man and Colossus of
+// Sardia against their printed text, and the AI untapping them.
 import { describe, it, expect } from 'vitest';
 import { duelReducer } from '../../src/engine/DuelCore.js';
+import { aiDecide } from '../../src/engine/AI.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { getCardById } from '../../src/data/cards.js';
 import { makeState, makeCreature, makeLand } from '../../src/engine/__tests__/_factory.js';
@@ -111,5 +113,67 @@ describe("@engine Scenario: Nevinyrral's Disk", () => {
     expect(find(s, 'p', 'nevinyrral_disk').tapped).toBe(false);
     const fired = run(s, { type: 'TAP_LAND', who: 'p', iid: 'R0', mana: 'R' }, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'nevinyrral_disk' }, { type: 'RESOLVE_STACK' });
     expect(fired.p.bf.map(c => c.iid)).toEqual(['R0']);
+  });
+});
+
+describe.each([['brass_man', 1], ['colossus_of_sardia', 9]])('@engine Scenario: %s', (id, cost) => {
+  const start = () => upkeepOf('p', [real(id, 'p', tapped), ...lands('p', cost)]);
+
+  it('stays tapped if you do not pay', () => {
+    const s = start();
+    expect(s.pendingUpkeepChoice).toMatchObject({ handlerKey: 'payToUntapSelf', untapCost: String(cost) });
+    const after = toDraw(run(s, { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'DECLINE' }));
+    expect(find(after, 'p', id).tapped).toBe(true);
+    expect(after.p.life).toBe(s.p.life);
+  });
+
+  it(`untaps for {${cost}} in your upkeep, and only then`, () => {
+    const taps = lands('p', cost).map(l => ({ type: 'TAP_LAND', who: 'p', iid: l.iid, mana: 'R' }));
+    expect(find(run(start(), ...taps, { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'PAY' }), 'p', id).tapped).toBe(false);
+    const later = makeState({ phase: PHASE.MAIN_1, pBf: [real(id, 'p', tapped), ...lands('p', cost)] });
+    const tried = run(later, ...taps, { type: 'ACTIVATE_ABILITY', who: 'p', iid: id }, { type: 'RESOLVE_STACK' });
+    expect(find(tried, 'p', id).tapped).toBe(true);
+  });
+});
+
+describe('@engine Scenario: the AI pays to untap', () => {
+  const upkeep = bf => upkeepOf('o', bf.map(c => ({ ...c, controller: 'o' })));
+  const isTapped = (s, iid) => find(s, 'o', iid).tapped;
+
+  it('Brass Man, when two lands stay untapped', () => {
+    expect(isTapped(upkeep([real('brass_man', 'o', tapped), ...lands('o', 3)]), 'brass_man')).toBe(false);
+    expect(isTapped(upkeep([real('brass_man', 'o', tapped), ...lands('o', 2)]), 'brass_man')).toBe(true);
+  });
+
+  it('Colossus of Sardia with everything it has, and nothing left to burn', () => {
+    const rich = upkeep([real('colossus_of_sardia', 'o', tapped), real('sol_ring', 'o'), real('mox_ruby', 'o'), real('mana_vault', 'o'), ...lands('o', 4)]);
+    expect(isTapped(rich, 'colossus_of_sardia')).toBe(false);
+    expect(Object.values(rich.o.mana).reduce((a, b) => a + b)).toBe(0);
+    const poor = upkeep([real('colossus_of_sardia', 'o', tapped), real('sol_ring', 'o'), ...lands('o', 6)]);
+    expect(isTapped(poor, 'colossus_of_sardia')).toBe(true);
+    expect(poor.o.bf.filter(c => c.tapped)).toHaveLength(1);
+  });
+
+  const main = (bf, hand = []) => makeState({ active: 'o', phase: PHASE.MAIN_1, oBf: [real('basalt_monolith', 'o', tapped), ...bf], oHand: hand });
+  const played = s => run(s, ...aiDecide(s));
+
+  it('Basalt Monolith, with three mana to spare', () => {
+    const after = played(main(lands('o', 3)));
+    expect(isTapped(after, 'basalt_monolith')).toBe(false);
+    expect(after.o.bf.filter(c => c.tapped)).toHaveLength(3);
+    expect(isTapped(played(main(lands('o', 2))), 'basalt_monolith')).toBe(true);
+  });
+
+  it('but not with a Black Lotus or Mana Vault', () => {
+    const after = played(main([real('black_lotus', 'o'), real('mana_vault', 'o')]));
+    expect(isTapped(after, 'basalt_monolith')).toBe(true);
+    expect(after.o.bf).toHaveLength(3);
+    expect(isTapped(after, 'mana_vault')).toBe(false);
+  });
+
+  it('and not with the mana for a counterspell in hand', () => {
+    const counter = { ...getCardById('counterspell'), iid: 'counter' };
+    expect(isTapped(played(main(lands('o', 4, 'U'), [counter])), 'basalt_monolith')).toBe(true);
+    expect(isTapped(played(main(lands('o', 5, 'U'), [counter])), 'basalt_monolith')).toBe(false);
   });
 });

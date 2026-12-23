@@ -77,12 +77,11 @@ const ABILITY_TARGETS = {
   destroyTapped: 'tappedCreature',
   tapTarget: 'tappable',
   ...Object.fromEntries([
-    'pumpPower', 'pumpSelf', 'gainFlying', 'regenerate', 'untapSelf', 'pestilence', 'draw1', 'discardOne',
+    'pumpPower', 'pumpSelf', 'gainFlying', 'regenerate', 'pestilence', 'draw1', 'discardOne',
     'armageddonDisk', 'addMana', 'addManaAny', 'addMana3Any',
   ].map(effect => [effect, 'none'])),
 };
 
-const ON_ITSELF = new Set(['regenerate', 'untapSelf']);
 const PERMANENT_EFFECTS = new Set([undefined, 'lordEffect']);
 
 /** Abilities worth a stop at the end of the opponent's turn. The rest only matter in a fight or on your own turn. */
@@ -128,10 +127,8 @@ export function abilityOf(card, state, sorcerySpeed) {
   if (act.cost === 'counter' && !(card.counters?.P1P1 > 0)) return null;
   if (act.effect === 'regenerate' && card.regenerating) return null;
   if (act.effect === 'gainFlying' && hasKw(card, KEYWORDS.FLYING.id, state)) return null;
-  // The printed cards untap in their own upkeep. This flow offers it on the player's own main phases instead.
-  if (act.effect === 'untapSelf' && !(card.tapped && sorcerySpeed)) return null;
   if (/only during your turn/i.test(card.text ?? '') && state.active !== 'p') return null;
   const targets = TARGETS[ABILITY_TARGETS[act.effect]](state, card);
   if (targets?.length === 0) return null;
-  return { cost: abilityMana(act.cost), targets, self: ON_ITSELF.has(act.effect), mana };
+  return { cost: abilityMana(act.cost), targets, self: act.effect === 'regenerate', mana };
 }

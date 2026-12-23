@@ -6818,11 +6818,26 @@ entered untapped, all against their own text.
 - **Copies:** `applyPermanentCopy` now carries the three untap fields, so a Copy Artifact of either card stays tapped too.
 - **Choice window:** `payToUntapSelf` had none, so the web duel stopped for good on Island Fish Jasconius.
   `PayToUntapPrompt` covers it. The Godot duel asks only when the player can pay.
-- **Known gaps:** the AI never untaps Basalt Monolith, so it gets one use (`AI.js`). Brass Man and Colossus of
-  Sardia still untap for free, the same mistake in the card data.
 
 **Tests:** `tests/scenarios/untap-rules-fixes.test.js` (11 cases, 6 fail without the fix) and three in
 `src/session/__tests__/duelFlow.test.js`.
+
+## Brass Man, Colossus of Sardia and the AI's Basalt Monolith -- 2026-12-23
+
+Owner approved edits to `cards.js`, `DuelCore.js` and `AI.js`. Both creatures untapped for free every turn, and
+could also pay at any time. The AI never untapped its Monolith.
+
+- **Creatures:** both use `payToUntapSelf` like Mana Vault, for {1} and {9}. The old `untapSelf` ability had no
+  other user and is gone. SIMPLIFICATION: the Colossus is asked about once, at the start of the upkeep, instead
+  of having an ability for the whole upkeep.
+- **AI upkeep:** Brass Man follows the Mana Vault rule, two lands must stay untapped. For an attacker with five or
+  more power it uses everything, mana artifacts included, picking sources that leave nothing to burn.
+- **AI and Basalt Monolith:** `planPaidAbility` untaps it last, with mana nothing else used. Never with Black Lotus
+  or a card that stays tapped itself, and never with mana a counterspell in hand needs.
+- **Known gap:** in the Godot duel the player can't tap Mana Vault or Basalt Monolith during the upkeep, so they
+  can't help pay for the Colossus.
+
+**Tests:** `tests/scenarios/untap-rules-fixes.test.js` (9 more cases, 8 fail without the fix).
 
 ---
 

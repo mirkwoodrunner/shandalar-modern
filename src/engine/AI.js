@@ -429,7 +429,7 @@ function planSweep(state) {
 
 const COUNTER_EFFECTS = new Set(['counter', 'counterCreature', 'powerSink']);
 
-// One use of a PAID_ABILITIES artifact with the mana that spells left over, or null.
+// One use of a PAID_ABILITIES artifact, or untapping Basalt Monolith, with the mana that spells left over. Or null.
 function planPaidAbility(state, phase) {
   const theirs = state.p.bf.filter(isCre);
   const targetsFor = {
@@ -462,7 +462,20 @@ function planPaidAbility(state, phase) {
       if (canCounter(after) === canCounter(state)) return use;
     }
   }
-  return null;
+
+  // Basalt Monolith: "{3}: Untap this artifact." Three mana kept for a later turn.
+  // Not paid with a card that is used up, or stays tapped, itself.
+  const monolith = state.o.bf.find(c => c.tapped && c.activatedAbilities?.some(a => a.effect === 'payToUntapSelf'));
+  if (!monolith) return null;
+  const { id, cost } = monolith.activatedAbilities.find(a => a.effect === 'payToUntapSelf');
+  const payers = state.o.bf.filter(c => !c.doesNotUntapNormally && c.activated?.effect !== 'addMana3Any');
+  const { tapActions, affordable } = buildTapActions({ ...state, o: { ...state.o, bf: payers } }, String(cost.generic));
+  if (!affordable) return null;
+  const spent = new Set(tapActions.map(a => a.iid));
+  const after = { ...state, o: { ...state.o,
+    bf: state.o.bf.filter(c => !spent.has(c.iid)).map(c => (c === monolith ? { ...c, tapped: false } : c)) } };
+  if (canCounter(after) < canCounter(state)) return null;
+  return { type: 'ACTIVATE_ABILITY', sourceId: monolith.iid, abilityId: id, targets: [], _tapActions: tapActions };
 }
 
 // --- ACTIVATED ABILITIES ------------------------------------------------------
@@ -1792,7 +1805,8 @@ export function aiDecide(state) {
 
       case 'ACTIVATE_ABILITY': {
         dcActions.push(...(action._tapActions ?? []));
-        dcActions.push({ type: 'ACTIVATE_ABILITY', who: 'o', iid: action.sourceId, tgt: action.targets?.[0] || null });
+        dcActions.push({ type: 'ACTIVATE_ABILITY', who: 'o', iid: action.sourceId, tgt: action.targets?.[0] || null,
+          ...(action.abilityId && { abilityId: action.abilityId }) });
         break;
       }
 

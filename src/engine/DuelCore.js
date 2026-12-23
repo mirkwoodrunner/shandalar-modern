@@ -3143,11 +3143,6 @@ const tland = tgtC || ns[caster].bf.filter(isLand)[0];
 if (tland) ns = { ...ns, [tland.controller]: { ...ns[tland.controller], bf: ns[tland.controller].bf.map(c => c.iid === tland.iid ? { ...c, tapped: false } : c) } };
 break;
 }
-case "untapSelf": {
-const self = tgtC || ns[caster].bf.find(c => c.id === card.id);
-if (self) ns = { ...ns, [self.controller]: { ...ns[self.controller], bf: ns[self.controller].bf.map(c => c.iid === self.iid ? { ...c, tapped: false } : c) } };
-break;
-}
 case "berserk": {
 if (!tgtC) {
 ns = dlog(ns, `Berserk fizzled — no valid target.`, "effect");
@@ -6924,14 +6919,26 @@ case "dropOfHoneyUpkeep": {
 case "payToUntapSelf": {
   if (w !== ns.active || !c.tapped) break;
   if (w === "o") {
-    // SIMPLIFICATION: the AI pays a generic cost (Mana Vault) whenever two lands
-    // stay untapped, using the color it has most of. It has no floating mana yet.
-    if (/^\d+$/.test(c.untapCost) && ns.o.bf.filter(l => isLand(l) && !l.tapped).length >= Number(c.untapCost) + 2) {
+    // SIMPLIFICATION: the AI pays a generic cost (Mana Vault, Brass Man) whenever
+    // two lands stay untapped, using the color it has most of. A big attacker
+    // (Colossus of Sardia) is worth all its mana, artifacts included.
+    // It has no floating mana yet.
+    const big = isCre(c) && c.power >= 5;
+    const makes = x => x.tapped ? 0 : isLand(x) ? 1
+      : big && isArt(x) && !isCre(x) && x.activated?.effect === "addMana" ? x.activated.mana.length : 0;
+    const total = ns.o.bf.reduce((n, x) => n + makes(x), 0);
+    if (/^\d+$/.test(c.untapCost) && total >= Number(c.untapCost) + (big ? 0 : 2)) {
       while (!canPay(ns.o.mana, c.untapCost)) {
-        const free = ns.o.bf.filter(l => isLand(l) && !l.tapped);
-        const makes = l => free.filter(x => x.produces?.[0] === l.produces?.[0]).length;
-        const land = free.reduce((a, b) => (makes(b) > makes(a) ? b : a));
-        ns = applyOvergrowthTap(ns, "o", land.iid, land.produces?.[0]);
+        const free = ns.o.bf.filter(x => makes(x));
+        const owed = Number(c.untapCost) - Object.values(ns.o.mana).reduce((a, b) => a + b, 0);
+        // The most mana that doesn't leave any over to burn.
+        const fits = free.filter(x => makes(x) <= owed);
+        const same = x => free.filter(y => isLand(y) && y.produces?.[0] === x.produces?.[0]).length;
+        const pick = fits.length
+          ? fits.reduce((a, b) => ((makes(b) - makes(a) || same(b) - same(a)) > 0 ? b : a))
+          : free.reduce((a, b) => (makes(b) < makes(a) ? b : a));
+        ns = isLand(pick) ? applyOvergrowthTap(ns, "o", pick.iid, pick.produces?.[0])
+          : duelReducer(ns, { type: "TAP_ART_MANA", who: "o", iid: pick.iid });
       }
     }
     if (canPay(ns.o.mana, c.untapCost)) {

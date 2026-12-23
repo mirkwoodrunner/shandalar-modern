@@ -191,10 +191,10 @@ The AI also casts artifacts and enchantments now, and uses the ones with abiliti
 and Enchantments" in the same file.
 
 **Gaps in the card data** (protected file, waiting for the owner):
-- Brass Man and Colossus of Sardia untap every turn. Their own text says they don't. Both are in Artifact Control.
+- None known.
 
-**Gap in the AI** (protected file, waiting for the owner):
-- The AI never pays {3} to untap Basalt Monolith, so it gets one use from it.
+**Gap in the duel flow:** the player can't tap Mana Vault or Basalt Monolith during their upkeep, so those can't
+help pay {9} for Colossus of Sardia.
 
 ### G4. Overworld
 - Pull map, quest, shop, encounter and reward logic into `src/session/`.
