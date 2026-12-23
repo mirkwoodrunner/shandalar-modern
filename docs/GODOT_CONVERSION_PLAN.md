@@ -191,8 +191,10 @@ The AI also casts artifacts and enchantments now, and uses the ones with abiliti
 and Enchantments" in the same file.
 
 **Gaps in the card data** (protected file, waiting for the owner):
-- Mana Vault and Basalt Monolith untap every turn. Their own text says they don't. Both sides gain from it.
-- Nevinyrral's Disk enters untapped. Its text says tapped. The AI waits a turn anyway, the player doesn't have to.
+- Brass Man and Colossus of Sardia untap every turn. Their own text says they don't. Both are in Artifact Control.
+
+**Gap in the AI** (protected file, waiting for the owner):
+- The AI never pays {3} to untap Basalt Monolith, so it gets one use from it.
 
 ### G4. Overworld
 - Pull map, quest, shop, encounter and reward logic into `src/session/`.

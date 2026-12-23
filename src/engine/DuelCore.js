@@ -1561,6 +1561,8 @@ function applyPermanentCopy(state, sourceCardIid, targetCard, opts = {}) {
     text: staticDef.text, keywords: [...(staticDef.keywords ?? [])], effect: staticDef.effect,
     rarity: staticDef.rarity, id: staticDef.id, layerDef: staticDef.layerDef,
     activated: staticDef.activated, upkeep: staticDef.upkeep, mod: staticDef.mod,
+    doesNotUntapNormally: staticDef.doesNotUntapNormally, untapCost: staticDef.untapCost,
+    activatedAbilities: staticDef.activatedAbilities,
   };
   for (const who of ['p', 'o']) {
     if (state[who].bf.some(c => c.iid === sourceCardIid)) {
@@ -6056,7 +6058,7 @@ const optionalUntapTargets = ns[ns.active].bf.filter(c => c.optionalUntap && c.t
 const preUntapCoffins = ns[ns.active].bf.filter(c => c.id === 'tawnos_coffin' && c.tapped && c.exiledCreatureIid);
 ns = { ...ns, [ns.active]: { ...ns[ns.active], bf: ns[ns.active].bf.map(c => {
 const base = { ...c, summoningSick:false, damage:0 };
-// Island Fish Jasconius / Leviathan / Time Vault: "doesn't untap during your
+// Island Fish Jasconius / Leviathan / Time Vault / Mana Vault / Basalt Monolith: "doesn't untap during your
 // untap step" -- only untaps via an explicit pay-cost action (payToUntapSelf
 // upkeep case, or Time Vault's extra-turn ability), never automatically here.
 // Adapted from Card-Forge/forge (i/island_fish_jasconius.txt, l/leviathan.txt,
@@ -6922,6 +6924,16 @@ case "dropOfHoneyUpkeep": {
 case "payToUntapSelf": {
   if (w !== ns.active || !c.tapped) break;
   if (w === "o") {
+    // SIMPLIFICATION: the AI pays a generic cost (Mana Vault) whenever two lands
+    // stay untapped, using the color it has most of. It has no floating mana yet.
+    if (/^\d+$/.test(c.untapCost) && ns.o.bf.filter(l => isLand(l) && !l.tapped).length >= Number(c.untapCost) + 2) {
+      while (!canPay(ns.o.mana, c.untapCost)) {
+        const free = ns.o.bf.filter(l => isLand(l) && !l.tapped);
+        const makes = l => free.filter(x => x.produces?.[0] === l.produces?.[0]).length;
+        const land = free.reduce((a, b) => (makes(b) > makes(a) ? b : a));
+        ns = applyOvergrowthTap(ns, "o", land.iid, land.produces?.[0]);
+      }
+    }
     if (canPay(ns.o.mana, c.untapCost)) {
       ns = { ...ns, o: { ...ns.o, mana: payMana(ns.o.mana, c.untapCost) } };
       ns = { ...ns, o: { ...ns.o, bf: ns.o.bf.map(x => x.iid === c.iid ? { ...x, tapped: false } : x) } };
@@ -7142,6 +7154,11 @@ if (ns.fogActive) ns = { ...ns, fogActive: false };
 }
 
 if (next === PHASE.DRAW) {
+// Mana Vault: "At the beginning of your draw step, if this artifact is tapped,
+// it deals 1 damage to you."
+for (const vault of ns[ns.active].bf.filter(c => c.id === "mana_vault" && c.tapped)) {
+  ns = hurt(ns, ns.active, 1, vault.name, { sourceIid: vault.iid, sourceType: inferSourceType(vault) });
+}
 // Nafs Asp: "...that player loses 1 life at the beginning of their next draw
 // step unless they pay {1} before that draw step." SIMPLIFICATION: auto-pays
 // when affordable (same convention as other such "unless you pay" effects).
@@ -9999,6 +10016,19 @@ case "ACTIVATE_ABILITY": {
       let ns = { ...s, [w]: { ...s[w], mana: payMana(s[w].mana, ab.mana) } };
       ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => c.iid === iid ? { ...c, eotBuffs: [...(c.eotBuffs || []), { power: 1 }] } : c) } };
       return dlog(ns, `${card.name} gets +1/+0 until end of turn.`, "effect");
+    }
+
+    // Basalt Monolith: "{3}: Untap this artifact."
+    if (ab.effect === "payToUntapSelf") {
+      const cost = String(ab.cost?.generic ?? 0);
+      if (!card.tapped) return dlog(s, `${card.name} is already untapped.`, "info");
+      if (!canPay(s[w].mana, cost)) return dlog(s, `Not enough mana to untap ${card.name}.`, "info");
+      let ns = { ...s, [w]: { ...s[w], mana: payMana(s[w].mana, cost) } };
+      // Haunting Wind and Powerleech watch for an artifact's ability without {T}.
+      ns = emitEvent(ns, { type: 'ON_ABILITY_ACTIVATED_NO_TAP', payload: { cardId: iid, controller: w } });
+      ns = processTriggerQueue(ns);
+      ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => c.iid === iid ? { ...c, tapped: false } : c) } };
+      return dlog(ns, `${w} pays {${cost}} to untap ${card.name}.`, "mana");
     }
 
     // Safe Haven: "{2}, {T}: Exile target creature you control." Tracks the

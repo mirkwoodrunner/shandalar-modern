@@ -87,12 +87,13 @@ const PERMANENT_EFFECTS = new Set([undefined, 'lordEffect']);
 
 /** Abilities worth a stop at the end of the opponent's turn. The rest only matter in a fight or on your own turn. */
 const USE_AT_END = new Set(['ping', 'damage1', 'orcishArtillery', 'draw1', 'destroyTapped']);
-export const usefulAtEnd = card => USE_AT_END.has(card.activated?.effect);
+export const usefulAtEnd = card => USE_AT_END.has(card.activated?.effect)
+  || Boolean(card.tapped && card.activatedAbilities?.some(a => a.effect === 'payToUntapSelf'));
 
 export function unsupportedCards(cards) {
   return [...new Set(cards.filter(card => {
     if (card.activated && !(card.activated.effect in ABILITY_TARGETS)) return true;
-    if (card.activatedAbilities || card.additionalCost) return true;
+    if (card.additionalCost || card.activatedAbilities?.some(a => a.effect !== 'payToUntapSelf')) return true;
     if (isLand(card)) return false;
     if (isCre(card) || card.effect === undefined) return !PERMANENT_EFFECTS.has(card.effect);
     return !(card.effect in SPELL_TARGETS);
@@ -113,6 +114,12 @@ export function spellTargets(card, state) {
  * player something, because paying for a spell taps those by itself.
  */
 export function abilityOf(card, state, sorcerySpeed) {
+  // Basalt Monolith. Worth offering on your own turn, or with the mana left at the end of the opponent's.
+  const untap = card.tapped && card.activatedAbilities?.find(a => a.effect === 'payToUntapSelf');
+  if (untap) {
+    return sorcerySpeed || state.phase === PHASE.END
+      ? { cost: String(untap.cost.generic), targets: null, self: true, mana: false, abilityId: untap.id } : null;
+  }
   const act = card.activated;
   if (!act) return null;
   const mana = act.effect.startsWith('addMana');

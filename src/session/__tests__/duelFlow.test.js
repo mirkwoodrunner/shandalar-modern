@@ -50,6 +50,44 @@ beforeEach(() => {
 afterEach(() => host.end());
 
 describe('@engine Duel flow', () => {
+  describe('artifacts that stay tapped', () => {
+    const card = (id, over) => ({ ...CARD_DB.find(c => c.id === id), iid: id, controller: 'p', tapped: true, summoningSick: false, counters: {}, enchantments: [], ...over });
+    const upkeep = lands => {
+      untilAsked();
+      position({ phase: 'END', active: 'o', p: { bf: [card('mana_vault'), ...mountains(lands)], hand: [] }, o: { bf: [], hand: [] } });
+      return untilAsked();
+    };
+    const vault = view => view.battlefield.find(c => c.iid === 'mana_vault');
+
+    it('offers to untap Mana Vault in the upkeep, and pays for it', () => {
+      const asked = upkeep(4);
+      expect(asked.waiting).toMatchObject({ kind: 'choice', title: 'Untap Mana Vault?' });
+      act({ type: 'choose', id: 'PAY' });
+      const { view, waiting } = untilAsked();
+      expect(waiting.kind).toBe('main');
+      expect(vault(view).tapped).toBe(false);
+      expect(view.you.life).toBe(asked.view.you.life);
+    });
+
+    it('does not ask when the player cannot pay', () => {
+      const { view, waiting } = upkeep(3);
+      expect(waiting.kind).toBe('main');
+      expect(vault(view).tapped).toBe(true);
+    });
+
+    it('lets the player untap Basalt Monolith with three mana', () => {
+      untilAsked();
+      position({ phase: 'MAIN_1', active: 'p', p: { bf: [card('basalt_monolith'), ...mountains(3)], hand: [] }, o: { bf: [], hand: [] } });
+      const offer = () => untilAsked().waiting.playable.find(o => o.iid === 'basalt_monolith');
+      flow.act(JSON.stringify({ type: 'endTurn' }));
+      position({ phase: 'MAIN_1', active: 'p' });
+      expect(offer()).toMatchObject({ kind: 'ability' });
+      act({ type: 'play', iid: 'basalt_monolith' });
+      expect(host.current().p.bf.find(c => c.iid === 'basalt_monolith').tapped).toBe(false);
+      expect(offer()).toMatchObject({ kind: 'mana' });
+    });
+  });
+
   it('asks about the opening hand first, then the main phase', () => {
     flow.begin(JSON.stringify(SETUP));
     expect(untilAsked().waiting.kind).toBe('mulligan');

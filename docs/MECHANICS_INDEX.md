@@ -6802,6 +6802,28 @@ The AI casts a noncreature artifact or enchantment only when `permanentTargets` 
 
 **Tests:** `tests/scenarios/ai-artifacts-enchantments.test.js` (18 cases).
 
+## Mana Vault, Basalt Monolith and Nevinyrral's Disk -- 2026-12-23
+
+Owner approved edits to `cards.js` and `DuelCore.js`. The first two untapped for free every turn, and the Disk
+entered untapped, all against their own text.
+
+| Card | Card data | Rule |
+|---|---|---|
+| Mana Vault | `doesNotUntapNormally`, `upkeep:"payToUntapSelf"`, `untapCost:"4"` | Upkeep choice to pay {4}. 1 damage at its controller's draw step while tapped |
+| Basalt Monolith | `doesNotUntapNormally`, `activatedAbilities:[basalt_untap]` | `{3}: Untap`, resolved at once in `ACTIVATE_ABILITY` |
+| Nevinyrral's Disk | `entersTapped` | Can't be used the turn it is cast |
+
+- **AI:** in its upkeep it pays for Mana Vault when two lands stay untapped afterwards (`payToUntapSelf` in
+  `DuelCore.js`). Before this it could only pay from floating mana, which it never has there.
+- **Copies:** `applyPermanentCopy` now carries the three untap fields, so a Copy Artifact of either card stays tapped too.
+- **Choice window:** `payToUntapSelf` had none, so the web duel stopped for good on Island Fish Jasconius.
+  `PayToUntapPrompt` covers it. The Godot duel asks only when the player can pay.
+- **Known gaps:** the AI never untaps Basalt Monolith, so it gets one use (`AI.js`). Brass Man and Colossus of
+  Sardia still untap for free, the same mistake in the card data.
+
+**Tests:** `tests/scenarios/untap-rules-fixes.test.js` (11 cases, 6 fail without the fix) and three in
+`src/session/__tests__/duelFlow.test.js`.
+
 ---
 
 # End of MECHANICS INDEX v1.50

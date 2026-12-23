@@ -233,6 +233,16 @@ export function createDuelFlow(host) {
         answer(id) { if (id === 'PAY_GGGG') pay('GGGG'); settle(id); },
       };
     }
+    if (s.pendingUpkeepChoice?.handlerKey === 'payToUntapSelf') {
+      const { cardName, untapCost } = s.pendingUpkeepChoice;
+      const settle = choice => apply({ type: 'UPKEEP_CHOICE_RESOLVE', choice });
+      if (!affords(untapCost)) return { answer: () => settle('DECLINE') };
+      return {
+        title: `Untap ${cardName}?`,
+        options: [option('PAY', `Pay ${untapCost}`), option('DECLINE', 'Leave it tapped')],
+        answer(id) { if (id === 'PAY') pay(untapCost); settle(id); },
+      };
+    }
     return null;
   }
 
@@ -319,11 +329,11 @@ export function createDuelFlow(host) {
       if (option.targets && !option.targets.includes(target)) throw new Error('That target is not legal.');
       if (option.kind !== 'spell') {
         const card = getBF(state(), iid);
-        const { cost, self } = abilityOf(card, state(), true);
+        const { cost, self, abilityId } = abilityOf(card, state(), true);
         pay(applyCostTax(cost, card, state(), true), 0, iid);
         const used = option.kind === 'mana' && card.activated.effect === 'addMana'
           ? apply({ type: 'TAP_ART_MANA', who: 'p', iid })
-          : apply({ type: 'ACTIVATE_ABILITY', who: 'p', iid, tgt: self ? iid : target });
+          : apply({ type: 'ACTIVATE_ABILITY', who: 'p', iid, tgt: self ? iid : target, ...(abilityId && { abilityId }) });
         if (!used) throw new Error(`The rules engine refused ${card.name}.`);
         return used;
       }

@@ -3,6 +3,13 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-23)
+- **Mana Vault, Basalt Monolith and Nevinyrral's Disk follow their text** -- The first two stay tapped until paid
+  for, a tapped Vault deals 1 damage each draw step, and the Disk enters tapped. Owner approved the edits to
+  `cards.js` and `DuelCore.js`. The web game changes too. See `docs/MECHANICS_INDEX.md`.
+  - Difficulty: Artifact Control against a scripted player went from 592 of 670 wins to 558 of 654 (88% to 85%).
+  - Checks: `@engine` Vitest 1487 passed, 1 failed (`AI.sim` determinism, a known random failure, 3 of 3 on
+    re-run). `@learn`, `@premodern` and `@overworld` Vitest 270 passed. All 225 deck pairings finish. Four related
+    Playwright specs pass, 20 of 20. `test:audit` was not run.
 - **AI casts artifacts and enchantments** -- All 16 noncreature ones in the AI decks, including the abilities of
   Icy Manipulator, Jayemdae Tome, Disrupting Scepter, Rod of Ruin, Nevinyrral's Disk and Pestilence. Owner
   approved the edit to `AI.js`. The web game changes too. See `docs/MECHANICS_INDEX.md`.
