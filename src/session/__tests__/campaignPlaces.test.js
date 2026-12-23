@@ -7,7 +7,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createCampaign } from '../campaign.js';
 import { QUESTS, cardPrice, sellPrice } from '../campaignPlaces.js';
-import { ATTACK, FOOD } from '../campaignThreats.js';
+import { ATTACK, FOOD, TRUCE } from '../campaignThreats.js';
 import { CARDS, POOL } from '../cardPool.js';
 import { deckFaces } from '../duelView.js';
 
@@ -158,11 +158,76 @@ describe('@engine @overworld Campaign places', () => {
       expect(run()).toMatchObject({ delivery: null, you: { gold: 120 } });
     });
 
-    it('never offers a delivery that would strengthen a mage', () => {
-      for (let seed = 1; seed < 8; seed++) {
+    it('pays a favor where the map maker would strengthen a mage', () => {
+      const paid = new Set();
+      for (let seed = 1; seed < 30; seed++) {
         start(seed);
-        expect(of('TOWN').filter(t => t.townData.errand?.rewardType === 'manalink')).toEqual([]);
+        for (const { townData: { quest, errand } } of of('TOWN')) {
+          if (!errand) continue;
+          if (quest.rewardType === 'manalink') paid.add(errand.rewardType);
+          else expect(errand.rewardType).toBe(quest.rewardType);
+        }
       }
+      expect([...paid].sort()).toEqual(['hold', 'life', 'truce']);
+    });
+
+    describe('can pay with', () => {
+      /** Takes the delivery in one town and brings it to another. */
+      function bring(rewardType) {
+        const [from, to] = of('TOWN').filter(t => !t.manaLink);
+        from.townData.errand = { item: 'a letter', desc: 'Bring it.', destTownName: to.townData.name, rewardType, rewardGold: 0 };
+        visit(from);
+        const { lines } = choose('guild').window;
+        choose('deliver');
+        choose('back');
+        choose('leave');
+        return { promise: lines.join(' '), view: visit(to) };
+      }
+      function hold(color, count) {
+        const towns = of('TOWN').filter(t => !t.manaLink).slice(-count);
+        for (const t of towns) { t.manaLink = color; t.townData.conquered = true; }
+        run().links[color] += count;
+        return towns;
+      }
+
+      it('a permanent life', () => {
+        const { life, maxLife } = run().you;
+        const { promise, view } = bring('life');
+        expect(promise).toContain('Pays 1 permanent life.');
+        expect(view.you).toMatchObject({ life: life + 1, maxLife: maxLife + 1 });
+      });
+
+      it('a town of the mage closest to winning', () => {
+        const [safe] = hold('U', 1);
+        const lost = hold('R', 2);
+        const { promise, view } = bring('hold');
+        expect(promise).toContain('Pays a town freed from a mage.');
+        expect(run().links).toMatchObject({ U: 1, R: 1 });
+        expect(lost.filter(t => !t.manaLink && !t.townData.conquered)).toHaveLength(1);
+        expect(safe.manaLink).toBe('U');
+        expect(news(view)).toContain('is free of Karag');
+      });
+
+      it('a town of a living mage before one a defeated mage still holds', () => {
+        hold('R', 2);
+        const [town] = hold('U', 1);
+        run().defeated.push('R');
+        bring('hold');
+        expect(town.manaLink).toBeNull();
+        expect(run().links.R).toBe(2);
+      });
+
+      it('a life when no mage holds a town', () => {
+        const { maxLife } = run().you;
+        expect(bring('hold').view.you.maxLife).toBe(maxLife + 1);
+      });
+
+      it('time without new attacks', () => {
+        expect(bring('truce').promise).toContain('Pays 2 minutes without new attacks on towns.');
+        choose('leave');
+        const until = world().time + TRUCE;
+        expect(wait(v => v.attacks.length, 500).time).toBeGreaterThan(until);
+      });
     });
   });
 

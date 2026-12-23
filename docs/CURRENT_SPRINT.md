@@ -3,6 +3,9 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-23)
+- **Deliveries pay favors** -- In the Godot version, a delivery that would have given a mage a mana link now pays the
+  player 1 permanent life, a town freed from a mage, or 120 seconds without new attacks. Rules in `docs/SYSTEMS.md`
+  Section 34.6.
 - **Mage's Focus and Holy Ground take effect** -- Owner approved the edits to `DuelCore.js`. Delenia's castle now takes
   landwalk from the player's creatures (`docs/SYSTEMS.md` Section 19), in the web game too. Mage's Focus deals one more
   card, in the Godot version only.
@@ -13,7 +16,6 @@
   - Attacks at the web game's pace lost the campaign in 22 seconds, so they come less often. See Section 34.4.
   - Fixed in the Godot version: lands with only four castles, Gaea's Liege breaking the card faces, extra lands with
     Fastbond, lands offered under Worms of the Earth, and double mana under Overgrowth.
-  - Open for the owner: what a mana link delivery should pay.
   - Checks: `@engine` Vitest 1560 passed. `@learn`, `@premodern` and `@overworld` Vitest 324 passed. C# tests 52
     passed. `--walk=check` passes on nine lands. 140 random journeys through every window with made-up duel results, 1100 played-out castle duels and 288 duels with
     random decks finished. `test:audit` was not run.

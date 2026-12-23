@@ -9,6 +9,7 @@ import {
 } from '../engine/MapGenerator.js';
 import { isCre, isLand } from '../engine/DuelCore.js';
 import { CARDS, POOL, ofRarity } from './cardPool.js';
+import { TRUCE } from './campaignThreats.js';
 
 export const QUESTS = [
   { title: 'Trial by Combat', desc: 'Win 3 duels anywhere in Shandalar.', gold: 50, condition: { type: 'duel_wins', target: 3 } },
@@ -24,6 +25,13 @@ export const RELICS = {
   focus: { name: "Mage's Focus", desc: 'You start each duel with 1 more card.', from: 'R' },
   ward: { name: "Arzakon's Ward", desc: 'A mage needs 5 towns to win, not 3.', from: 'W' },
   stone: { name: 'Scrying Stone', desc: 'One free dungeon clue each time you visit a sage.', from: 'U' },
+};
+
+/** What a delivery pays where the web game would hand a mage another mana link. */
+const FAVORS = {
+  life: '1 permanent life',
+  hold: 'a town freed from a mage',
+  truce: `${TRUCE / 60} minutes without new attacks on towns`,
 };
 
 const LAIR = {
@@ -184,7 +192,7 @@ export function createPlaces(campaign, threats) {
     }
     if (delivery) lines.push(`You are bringing ${delivery.item} to ${delivery.destTownName}.`);
     else if (errand && !errand.accepted) {
-      lines.push(`${errand.desc} ${errand.rewardType === 'gold' ? `Pays ${errand.rewardGold} gold.` : 'Pays a card.'}`);
+      lines.push(`${errand.desc} Pays ${errand.rewardType === 'gold' ? `${errand.rewardGold} gold` : FAVORS[errand.rewardType] ?? 'a card'}.`);
       choices.push({ id: 'deliver', label: 'Take the delivery', do() {
         errand.accepted = true;
         run().delivery = errand;
@@ -201,6 +209,13 @@ export function createPlaces(campaign, threats) {
     say(`You deliver ${item}.`, 'good');
     if (rewardType === 'gold') { you().gold += rewardGold; say(`You are paid ${rewardGold} gold.`, 'good'); }
     if (rewardType === 'card') collect(pick(POOL));
+    if (rewardType === 'truce') threats.truce();
+    // With no town to free, the favor is worth a life instead.
+    if (rewardType === 'life' || (rewardType === 'hold' && !threats.loosen())) {
+      you().maxLife++;
+      you().life++;
+      say('You have 1 more life for good.', 'good');
+    }
   }
 
   const minion = (tile, color, name) => ({ deck: MAGE_ARCHS[color], name, tier: 3, color });
@@ -487,10 +502,11 @@ export function createPlaces(campaign, threats) {
       for (const { townData } of tilesOf('TOWN')) {
         const { quest } = townData;
         if (quest?.conditionType !== 'delivery') { if (quest) townData.offer = pick(QUESTS); continue; }
-        // A delivery that pays a mana link would strengthen a mage (Section 26.5), so nobody offers one.
-        // The map maker can also drown the town it should go to.
+        // The map maker can drown the town it should go to.
         const exists = tilesOf('TOWN').some(t => t.townData.name === quest.destTownName);
-        if (exists && quest.rewardType !== 'manalink') townData.errand = { ...quest };
+        if (!exists) continue;
+        // A mana link would strengthen a mage (Section 26.5), so the player gets a favor instead.
+        townData.errand = { ...quest, rewardType: quest.rewardType === 'manalink' ? pick(Object.keys(FAVORS)) : quest.rewardType };
       }
     },
 

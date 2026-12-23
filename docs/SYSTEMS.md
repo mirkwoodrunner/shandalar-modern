@@ -3594,8 +3594,12 @@ These points differ or were open:
 - Dominion (Arzakon) has no effect, so his window doesn't mention it.
 - Mage's Focus deals the player one more card at the start of a duel, and after each mulligan. The web game
   shows the relic but doesn't use it yet.
-- A delivery that pays a mana link (Section 26.5) gives a mage one more, which only hurts the player. No town
-  offers one here until the owner decides what it should do.
+- A delivery that pays a mana link in the web game (Section 26.5) pays a favor here, because the link would only help a
+  mage. Which of the three is drawn when the land is made, and the guild hall names it before the player accepts:
+  - 1 permanent life.
+  - The mage with the most towns loses one of them, living mages first. If no mage holds a town, it pays 1 permanent
+    life instead.
+  - No mage starts a new attack on a town for 120 seconds. Attacks under way go on, and a second truce adds its time.
 - A deck may hold 4 copies of a card other than basic lands, any number with the Tome of Enlightenment.
 - A dungeon is a row of duels, room after room, as in the web game's older dungeon flow. Life carries over
   between rooms. The dungeon map of Section 9 comes with plan step G5.

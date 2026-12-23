@@ -11,6 +11,8 @@ export const FOOD = { gold: 8, seconds: 7.5 };
  * within half a minute of walking.
  */
 export const ATTACK = { every: 90, sooner: 15, least: 45, chance: 0.55, respond: 15 };
+/** Seconds a truce keeps the mages from starting an attack. */
+export const TRUCE = 120;
 export const HENCHMEN = { after: 40, every: 0.5, chance: 0.04 };
 export const FIND_MAGIC = 0.03;
 /** More towns lost than this, and Shandalar is lost. */
@@ -90,9 +92,17 @@ export function createThreats(campaign) {
     say(`${name} is hunting you.`, 'bad');
   }
 
+  /** A town is free again. */
+  function free(tile) {
+    campaign.run.links[tile.manaLink]--;
+    tile.manaLink = null;
+    tile.townData.conquered = false;
+    changed(tile);
+  }
+
   return {
     begin() {
-      state = { hunger: 0, attacks: [], nextId: 0, rolls: {}, hunt: HENCHMEN.after };
+      state = { hunger: 0, truce: 0, attacks: [], nextId: 0, rolls: {}, hunt: HENCHMEN.after };
       for (const color of campaign.alive()) state.rolls[color] = wait(color) * (0.5 + campaign.run.random());
     },
 
@@ -106,12 +116,27 @@ export function createThreats(campaign) {
     seize,
     lost,
 
-    /** A town is free again. */
-    free(tile) {
-      campaign.run.links[tile.manaLink]--;
-      tile.manaLink = null;
-      tile.townData.conquered = false;
-      changed(tile);
+    free,
+
+    /** The mage closest to winning loses a town. False if none of them holds one. */
+    loosen() {
+      const { links } = campaign.run;
+      const all = tilesOf('TOWN').filter(t => t.manaLink);
+      // A defeated mage can't win any more, so their towns come last.
+      const living = all.filter(t => campaign.alive().includes(t.manaLink));
+      const held = living.length ? living : all;
+      if (!held.length) return false;
+      const most = Math.max(...held.map(t => links[t.manaLink]));
+      const tile = pick(held.filter(t => links[t.manaLink] === most));
+      say(`${tile.townData.name} is free of ${MAGE_NAMES[tile.manaLink]}.`, 'good');
+      free(tile);
+      return true;
+    },
+
+    /** The mages start no new attacks for a while. The ones under way go on. */
+    truce() {
+      state.truce += TRUCE;
+      say(`The mages hold back for ${TRUCE / 60} minutes.`, 'good');
     },
 
     /** A mage is gone, and so are their armies on the way. */
@@ -144,7 +169,8 @@ export function createThreats(campaign) {
     /** One slice of time. True if it ended the campaign. */
     tick(slice) {
       eat(slice);
-      for (const color of Object.keys(state.rolls)) {
+      state.truce = Math.max(0, state.truce - slice);
+      for (const color of state.truce ? [] : Object.keys(state.rolls)) {
         state.rolls[color] -= slice;
         if (state.rolls[color] > 0) continue;
         state.rolls[color] += wait(color);
