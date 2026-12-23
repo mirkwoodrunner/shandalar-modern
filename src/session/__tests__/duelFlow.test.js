@@ -98,6 +98,25 @@ describe('@engine Duel flow', () => {
     expect(untilAsked().view.opponent.life).toBe(17);
   });
 
+  it('aims Fireball at a creature and shows the damage', () => {
+    const fireball = makeSpell('ball', { name: 'Fireball', type: 'Sorcery', color: 'R', cost: 'XR', cmc: 1, effect: 'damageX' });
+    position({ p: { hand: [fireball], bf: mountains(4) }, o: { hand: [], bf: [theirs('bear', { power: 2, toughness: 2 })] } });
+    expect(untilAsked().waiting.playable[0].targets).toEqual(['o', 'p', 'bear']);
+    act({ type: 'play', iid: 'ball', target: 'bear', x: 2 });
+    const { events, view } = untilAsked();
+    expect(events).toContainEqual(expect.objectContaining({ type: 'hit', source: 'ball', target: 'bear', amount: 2 }));
+    expect(view.opponent.life).toBe(20);
+  });
+
+  it('lets the player choose what Animate Dead brings back, from either graveyard', () => {
+    const swamps = [1, 2].map(n => makeLand(`s${n}`, { controller: 'p', name: 'Swamp', produces: ['B'], tapped: false }));
+    const animate = { ...CARD_DB.find(c => c.id === 'animate_dead'), iid: 'animate', controller: 'p' };
+    position({ p: { hand: [animate], bf: swamps, gy: [mine('own'), bolt] }, o: { hand: [], gy: [theirs('first'), theirs('last')] } });
+    expect(untilAsked().waiting.playable[0].targets).toEqual(['first', 'last', 'own']);
+    act({ type: 'play', iid: 'animate', target: 'first' });
+    expect(untilAsked().view.battlefield).toContainEqual(expect.objectContaining({ iid: 'first', controller: 'p' }));
+  });
+
   it('has the AI block when the player attacks', () => {
     position({ p: { hand: [], bf: [mine('small', { power: 2, toughness: 2 })] }, o: { hand: [], bf: [theirs('big', { power: 6, toughness: 6 })] } });
     expect(untilAsked().waiting.canAttack).toBe(true);

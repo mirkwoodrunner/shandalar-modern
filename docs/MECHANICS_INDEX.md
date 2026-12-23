@@ -2188,6 +2188,10 @@ ACTIVE
 
 ### Power Sink cost correction
 
+**Superseded 2026-12-23** by "Rules Fixes for Six Cards" below. The caster now pays for X. The web UI
+still skips the X step for this card, so there X is whatever that UI sends, capped by the mana left in
+the pool.
+
 Power Sink (`power_sink`) costs `{U}` to cast. Its `{X}` is not a caster-side
 mana selection -- it is the *target spell controller's total available mana* at
 resolution time (the worst-case-for-defender model of "pay any amount you choose").
@@ -6732,6 +6736,28 @@ the player: an open priority window where the AI has already passed
 blockers). `s.priorityPasser` was added to the effect's dependencies so the
 timer resets when the AI passes. Pending choices owned by the player during
 the opponent's turn are not exempted (not reproduced, left as-is).
+
+## Rules Fixes for Six Cards -- 2026-12-23
+
+Owner approved edits to `DuelCore.js`, `cards.js` and `AI.js`. Each card now follows its printed text,
+apart from the simplifications listed.
+
+| Card | Was | Now |
+|---|---|---|
+| Fireball (`damageX`, shared with Pyrotechnics) | Always hit a player | Hits the creature it is aimed at. SIMPLIFICATION: one target, damage is not divided |
+| Orcish Artillery (`orcishArtillery`) | Always hit a player | Hits any target. Still deals 3 to its controller |
+| Animate Dead (`reanimate`) | Took the opponent's latest creature | Takes the chosen creature card from either graveyard. With no choice made (the AI, and the web UI unless a graveyard card is picked) it still takes the opponent's latest |
+| Power Sink (`powerSink`) | X was the target's own floating mana, so it could always be paid | The caster pays X, capped by the mana left in the pool, and the target's controller must pay the same. The AI puts all its mana into X |
+| Mana Vault | `mana:"CC"` | `mana:"CCC"` |
+| Birds of Paradise, AI only | `TAP_ART_MANA` tapped it for nothing | `TAP_ART_MANA` takes an optional `mana` color for `addManaAny`, and `buildTapActions` asks for the missing color the fewest other sources can make |
+
+A chosen target that is gone when the first three resolve makes the spell or ability do nothing.
+
+**Web game:** the X step still skips Power Sink, because that lives in `useDuelController.ts`. It sends the
+last X used, 1 by default, and DuelCore caps it by the mana left. Tapping only {U} still works and asks for 0.
+
+**Tests:** `tests/scenarios/card-rules-fixes.test.js` (17 cases, 12 fail without the fixes) and two cases in
+`src/session/__tests__/duelFlow.test.js`.
 
 ---
 

@@ -123,6 +123,7 @@ function newLog(prev, next) {
 const SPELL_DAMAGE = {
   damage3: () => 3,
   psionicBlast: () => 4,
+  damageX: item => item.xVal,
   disintegrate: item => item.xVal,
   drainLife: item => item.xVal,
   earthquake: item => item.xVal,
@@ -130,6 +131,7 @@ const SPELL_DAMAGE = {
   ping: () => 1,
   damage1: () => 1,
   triskelionPing: () => 1,
+  orcishArtillery: () => 2,
   pestilence: () => 1,
 };
 

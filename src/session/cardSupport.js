@@ -22,7 +22,6 @@ const TARGETS = {
   none: () => null,
   any: (s, card) => ['o', 'p', ...creatures(s, card)],
   player: () => ['o', 'p'],
-  opponent: () => ['o'],
   creature: (s, card) => creatures(s, card),
   tappedCreature: (s, card) => creatures(s, card, c => c.tapped),
   // Terror and Dark Banishing name what they can't touch.
@@ -33,14 +32,14 @@ const TARGETS = {
   tappable: (s, card) => permanents(s, card, c => isArt(c) || isCre(c) || isLand(c)),
   land: (s, card) => permanents(s, card, isLand),
   ownGraveyard: s => iids(s.p.gy),
+  graveyardCreature: s => iids([...s.o.gy, ...s.p.gy].filter(isCre)),
   // Spells are named by their card. The flow turns that into the stack item DuelCore wants.
   spell: s => s.stack.filter(i => i.caster === 'o' && !i.isAbility).map(i => i.card.iid),
   creatureSpell: s => s.stack.filter(i => i.caster === 'o' && !i.isAbility && isCre(i.card)).map(i => i.card.iid),
 };
 
-// Where DuelCore gives no choice, neither does this. Fireball and Mind Twist
-// always hit the opponent, Braingeyser always draws for its caster, and Animate
-// Dead picks the creature itself.
+// Where DuelCore gives no choice, neither does this. Mind Twist always hits the
+// opponent and Braingeyser always draws for its caster.
 const SPELL_TARGETS = {
   damage3: 'any',
   psionicBlast: 'any',
@@ -49,7 +48,7 @@ const SPELL_TARGETS = {
   damage5: 'player',
   draw3: 'player',
   manaShort: 'player',
-  damageX: 'opponent',
+  damageX: 'any',
   exileCreature: 'creature',
   enchantCreature: 'creature',
   stealCreature: 'creature',
@@ -60,12 +59,13 @@ const SPELL_TARGETS = {
   destroyArtOrEnch: 'artifactOrEnchantment',
   destroyTargetLand: 'land',
   regrowth: 'ownGraveyard',
+  reanimate: 'graveyardCreature',
   counter: 'spell',
   powerSink: 'spell',
   counterCreature: 'creatureSpell',
   ...Object.fromEntries([
     'earthquake', 'hurricane', 'wrathAll', 'destroyAllLands', 'destroyAllEnchantments', 'balance', 'extraTurn',
-    'drawX', 'discardX', 'addMana', 'tutor', 'reanimate', 'globalPump',
+    'drawX', 'discardX', 'addMana', 'tutor', 'globalPump',
   ].map(effect => [effect, 'none'])),
 };
 
@@ -73,8 +73,7 @@ const ABILITY_TARGETS = {
   ping: 'any',
   damage1: 'any',
   triskelionPing: 'any',
-  // DuelCore's Orcish Artillery can't aim at creatures.
-  orcishArtillery: 'player',
+  orcishArtillery: 'any',
   destroyTapped: 'tappedCreature',
   tapTarget: 'tappable',
   ...Object.fromEntries([
@@ -104,7 +103,6 @@ export function unsupportedCards(cards) {
 export function spellTargets(card, state) {
   if (card.castRestriction === 'beforeCombatDamage'
     && PHASE_SEQUENCE.indexOf(state.phase) >= PHASE_SEQUENCE.indexOf(PHASE.COMBAT_DAMAGE)) return [];
-  if (card.effect === 'reanimate' && ![...state.p.gy, ...state.o.gy].some(isCre)) return [];
   const kind = isCre(card) ? 'none' : (SPELL_TARGETS[card.effect] ?? 'none');
   return TARGETS[kind](state, card);
 }

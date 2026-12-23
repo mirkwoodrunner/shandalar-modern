@@ -308,8 +308,8 @@ public partial class PlayerInput : Node
     {
         if (option.TargetsGraveyard(Board.View!))
         {
-            var cards = Board.View!.You.Graveyard.Where(c => option.Targets!.Contains(c.Iid)).Select(c => new ChoiceOption(c.Iid, c.Name, c));
-            Pick("Choose a card from your graveyard", cards, target => Commit(option, target), ("Cancel", Cancel));
+            var cards = option.GraveyardTargets(Board.View!).Select(c => new ChoiceOption(c.Iid, c.Name, c));
+            Pick("Choose a card from the graveyard", cards, target => Commit(option, target), ("Cancel", Cancel));
         }
         else if (NeedsAim(option)) StartAiming(option, card);
         else Commit(option, option.Targets?[0]);

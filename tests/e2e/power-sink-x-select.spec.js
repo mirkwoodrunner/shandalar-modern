@@ -111,8 +111,8 @@ test.describe('@engine-cast-flow-ui-2 @mobile Power Sink + X-select -- Desktop 1
     expect(totalMana).toBe(0);
   });
 
-  // Test 2: Power Sink resolution scales to defender's mana.
-  test('T2: Power Sink pendingConditionalCounter.cost equals opponent total mana at resolution', async ({ page }) => {
+  // Test 2: Power Sink asks for the X its caster paid.
+  test('T2: Power Sink pendingConditionalCounter.cost equals the X its caster paid', async ({ page }) => {
     await sandboxGoto(page);
 
     await forceHand(page, ['power_sink']);
@@ -136,11 +136,11 @@ test.describe('@engine-cast-flow-ui-2 @mobile Power Sink + X-select -- Desktop 1
     // Opponent has 4 mana available.
     await setOppMana(page, { W: 0, U: 0, B: 0, R: 4, G: 0, C: 0 });
 
-    // Player has enough to cast Power Sink ({U}).
+    // Player has enough to cast Power Sink with X=1.
     await setPlayerMana(page, { W: 0, U: 2, B: 0, R: 0, G: 0, C: 0 });
 
     await page.evaluate((iid) => {
-      window.__duelDispatch({ type: 'CAST_SPELL', who: 'p', iid, tgt: 'fake-stack-item-2', xVal: 0 });
+      window.__duelDispatch({ type: 'CAST_SPELL', who: 'p', iid, tgt: 'fake-stack-item-2', xVal: 1 });
     }, psIid);
 
     // Resolve Power Sink.
@@ -148,9 +148,9 @@ test.describe('@engine-cast-flow-ui-2 @mobile Power Sink + X-select -- Desktop 1
 
     const s1 = await page.evaluate(() => window.__duelState());
 
-    // pendingConditionalCounter.cost must be 4 (opponent's total mana).
+    // pendingConditionalCounter.cost must be 1 (the X paid).
     expect(s1.pendingConditionalCounter).toBeTruthy();
-    expect(s1.pendingConditionalCounter.cost).toBe(4);
+    expect(s1.pendingConditionalCounter.cost).toBe(1);
     expect(s1.pendingConditionalCounter.canPay).toBe(true);
 
     // Decline to pay -- opponent's mana should drain.
@@ -320,8 +320,8 @@ test.describe('@engine-cast-flow-ui-2 @mobile Power Sink + X-select -- Desktop 1
     expect(await plusBtn.isDisabled()).toBe(true);
   });
 
-  // Test 6: AI casts Power Sink for {U} only (does not over-spend).
-  test('T6: AI casts Power Sink using only {U} -- does not exhaust extra mana', async ({ page }) => {
+  // Test 6: AI puts all its mana into X.
+  test('T6: AI casts Power Sink with all its mana in X', async ({ page }) => {
     await sandboxGoto(page);
 
     // Force power_sink into AI hand.
@@ -361,10 +361,9 @@ test.describe('@engine-cast-flow-ui-2 @mobile Power Sink + X-select -- Desktop 1
     const s = await page.evaluate(() => window.__duelState());
 
     if (s.pendingConditionalCounter?.cardId === 'power_sink') {
-      // AI cast Power Sink. Verify it only spent 1U (total mana 3 before, 2 after).
       const oppManaTotal = Object.values(s.o.mana).reduce((acc, v) => acc + v, 0);
-      // AI had 4 mana, should have spent exactly 1 (the U), leaving 3.
-      expect(oppManaTotal).toBe(3);
+      // AI had 4 mana: {U} plus X=3.
+      expect(oppManaTotal).toBe(0);
     }
   });
 });

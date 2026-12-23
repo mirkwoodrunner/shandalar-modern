@@ -32,8 +32,7 @@ const REPLY_PHASES = new Set([PHASE.UPKEEP, PHASE.COMBAT_AFTER_ATTACKERS, PHASE.
 const DECLARE_PHASES = new Set([PHASE.COMBAT_ATTACKERS, PHASE.COMBAT_BLOCKERS, PHASE.COMBAT_DAMAGE]);
 const MAX_STEPS = 200;
 
-// DuelCore sets Power Sink's X itself.
-const hasX = card => /X/.test(card.cost ?? '') && card.effect !== 'powerSink';
+const hasX = card => /X/.test(card.cost ?? '');
 
 const COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
 

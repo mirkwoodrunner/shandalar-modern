@@ -19,7 +19,7 @@ import KEYWORDS from '../data/keywords.js';
 import {
   isLand, isCre, isInst, isSort, isArt,
   getBF, getPow, getTou, canBlockDuel,
-  canPay, parseMana, hasKw,
+  parseMana, hasKw,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
 import { getBestMove } from './MCTS.js';
@@ -244,10 +244,21 @@ export function buildTapActions(state, cost) {
   };
 
   // Tap artifact mana sources first
-  for (const c of state.o.bf.filter(x => !isLand(x) && !x.tapped && !x.summoningSick && x.activated?.effect?.startsWith('addMana'))) {
+  const sources = state.o.bf.filter(x => !isLand(x) && !x.tapped && !x.summoningSick && x.activated?.effect?.startsWith('addMana'));
+  // A source of any color (Birds of Paradise) makes the missing color that the
+  // fewest other untapped permanents could make.
+  const colorForAny = () => {
+    const missing = ['W','U','B','R','G'].filter(cl => (vPool[cl] || 0) < (req[cl] || 0));
+    const others = cl => state.o.bf.filter(x => isLand(x) && !x.tapped && x.produces?.includes(cl)).length
+      + sources.filter(x => x.activated.mana?.includes(cl) && !tappedIids.has(x.iid)).length;
+    return missing.length ? missing.reduce((a, b) => (others(b) < others(a) ? b : a)) : 'G';
+  };
+  for (const c of sources) {
     if (vCanPay()) break;
-    tapActions.push({ type: 'TAP_ART_MANA', who: 'o', iid: c.iid });
-    const ms = c.activated.mana || 'C';
+    const any = c.activated.effect === 'addManaAny' ? colorForAny() : null;
+    tapActions.push({ type: 'TAP_ART_MANA', who: 'o', iid: c.iid, ...(any && { mana: any }) });
+    tappedIids.add(c.iid);
+    const ms = any || c.activated.mana || 'C';
     for (const ch of ms) if ('WUBRGC'.includes(ch)) vPool[ch] = (vPool[ch] || 0) + 1;
   }
 
@@ -395,15 +406,6 @@ export function selectPlayableCards(state, phase) {
 
     if (card.castRestriction === 'beforeCombatDamage') {
       if (!BEFORE_COMBAT_DAMAGE_PHASES.has(phase)) continue;
-    }
-
-    // Power Sink costs {U} to cast -- its X is the defender's obligation at resolution,
-    // not a caster-side mana selection. Bypass the X-maximizing heuristic and cmc filter.
-    if (card.id === 'power_sink') {
-      if (canPay(computeAvailableMana(state), 'U', 0)) {
-        candidates.push({ card, effectiveCost: 'U', xVal: null, effectiveCmc: 1 });
-      }
-      continue;
     }
 
     if (card.cmc > totalManaCeiling) continue;
@@ -620,8 +622,9 @@ function evaluateAndCast(playable, spellTargets, virtualState, profile) {
         },
       };
       // Credit each mana character this artifact produces.
-      if (src?.activated?.mana) {
-        for (const ch of src.activated.mana) {
+      const made = ta.mana || src?.activated?.mana;
+      if (made) {
+        for (const ch of made) {
           if ('WUBRGC'.includes(ch)) vManaAfterTap[ch] = (vManaAfterTap[ch] || 0) + 1;
         }
       }
@@ -1400,7 +1403,16 @@ function planInstantResponse(state, profile) {
 
     if (spellTargets === null) continue;
 
-    const { tapActions, affordable } = buildTapActions(virtualState, card.cost);
+    // Power Sink: put everything into X, so the player has as much as possible to pay.
+    let cost = card.cost;
+    let xVal = null;
+    if (card.effect === 'powerSink') {
+      xVal = Object.values(computeAvailableMana(virtualState)).reduce((s, v) => s + v, 0) - 1;
+      if (xVal < 1) continue;
+      cost = `${xVal}U`;
+    }
+
+    const { tapActions, affordable } = buildTapActions(virtualState, cost);
     if (!affordable) continue;
 
     for (const ta of tapActions) {
@@ -1415,7 +1427,7 @@ function planInstantResponse(state, profile) {
       }
     }
 
-    actions.push({ type: 'PLAY_CARD', cardId: card.iid, targets: spellTargets, _tapActions: tapActions });
+    actions.push({ type: 'PLAY_CARD', cardId: card.iid, targets: spellTargets, _tapActions: tapActions, _xVal: xVal });
     // One instant per priority window — re-evaluate on the next tick.
     break;
   }

@@ -60,8 +60,9 @@ public sealed record ChoiceOption(string Id, string Label, CardView? Card);
 /// <param name="MaxX">The largest X the player can pay for, or null if the card has no X.</param>
 public sealed record PlayOption(string Iid, string Kind, string[]? Targets, int? MaxX)
 {
-    /// <summary>The targets lie in the player's graveyard, a pile nobody could aim into.</summary>
-    public bool TargetsGraveyard(DuelView view) => Targets is { Length: > 0 } && Targets.All(t => view.You.Graveyard.Any(c => c.Iid == t));
+    /// <summary>The targets lie in a graveyard, a pile nobody could aim into.</summary>
+    public bool TargetsGraveyard(DuelView view) => Targets is { Length: > 0 } && GraveyardTargets(view).Length == Targets.Length;
+    public CardView[] GraveyardTargets(DuelView view) => [.. view.Opponent.Graveyard.Concat(view.You.Graveyard).Where(c => Targets!.Contains(c.Iid))];
 
     /// <summary>
     /// Must the player point at something? Not if the only target is the opponent or their spell. A lone

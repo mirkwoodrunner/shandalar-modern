@@ -3,6 +3,13 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-23)
+- **Rules fixes for six cards** -- Fireball, Orcish Artillery, Animate Dead, Power Sink, Mana Vault, and the
+  AI's Birds of Paradise. Owner approved edits to the protected `DuelCore.js`, `cards.js` and `AI.js`.
+  The web game shares these files, so it changes too. See `docs/MECHANICS_INDEX.md`.
+  - Checks: `@engine` Vitest 1448 passed, with only the known `AI.sim.test.js` flake failing (2 of 12 runs, 3 of
+    12 without the change). All 225 deck pairings finish. The four Playwright specs that use these cards
+    give the same 98 results as before the change, 61 of them failures that were already there. `test:audit`
+    was not run. The `@overworld`, `@premodern` and `@learn` Vitest halves pass.
 - **Godot conversion G3, first part: every AI deck** -- all 15 decks playable on both sides, with a deck
   screen, card and button choices, counterspells, automatic payment and a mana display. What is left is in
   `docs/GODOT_CONVERSION_PLAN.md` (G3).

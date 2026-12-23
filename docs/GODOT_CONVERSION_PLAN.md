@@ -137,8 +137,6 @@ adjustments to the duel, not yet listed.
   card names its artist. Art comes from Scryfall on first run and stays on the
   player's computer. Without a connection, cards show a plain painted picture.
 - There is no sound yet.
-- **Fireball can only be aimed at the opponent.** The current rules code sends its damage there
-  whatever the target, so the duel offers nothing else. Fixing it means editing DuelCore.
 - **The opponent blocks here and never does in the web game.** `AI.js` can plan blocks, but
   `useDuelController.ts` never asks it to. The Godot duel does ask, so it is harder. The web game stays
   as it is (decision 5).
@@ -183,13 +181,12 @@ with each AI deck.
 
 **Still to do:** the rest of the 744-card pool and its prompts, banding, ante, gamepad.
 
-**Gaps in the rules code** (protected files, waiting for the owner):
-- Fireball only hits the opponent, and Orcish Artillery can't hit creatures.
-- Animate Dead picks its own creature.
-- Mana Vault gives two mana. Its own text says three.
-- Power Sink almost never counters, because its X comes from the target's leftover mana.
-- `AI.js` counts Birds of Paradise as a mana source but the engine gives it none, so the AI sometimes taps
-  lands for a spell it can't pay for.
+**Rules code fixed (owner approved, 2026-12-23):** Fireball, Orcish Artillery, Animate Dead, Power Sink,
+Mana Vault, and the AI's Birds of Paradise. See `docs/MECHANICS_INDEX.md`, "Rules Fixes for Six Cards".
+
+**Gap in the rules code** (protected file, waiting for the owner):
+- `AI.js` counts Black Lotus as a mana source, but tapping it that way gives the AI nothing. It wastes the
+  card and the spell. Three AI decks hold one. Fellwar Stone does the same, though no AI deck has it.
 
 ### G4. Overworld
 - Pull map, quest, shop, encounter and reward logic into `src/session/`.

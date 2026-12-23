@@ -1672,7 +1672,14 @@ else if (tgtC) ns = hurtCreature(ns, tgtC.iid, 3, card.name, { sourceIid: card.i
 break;
 }
 case "damage5":    { const t5 = tgt === "p" || tgt === "o" ? tgt : opp; ns = hurt(ns, t5, 5, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) }); break; }
-case "damageX":    { const t2 = tgt === "p" || tgt === "o" ? tgt : opp; ns = hurt(ns, t2, xVal, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) }); break; }
+// Fireball / Pyrotechnics. SIMPLIFICATION: one target, not divided among several.
+case "damageX": {
+const metaX = { sourceIid: card.iid, sourceType: inferSourceType(card) };
+if (tgtC) ns = hurtCreature(ns, tgtC.iid, xVal, card.name, metaX);
+else if (!tgt || tgt === "p" || tgt === "o") ns = hurt(ns, tgt || opp, xVal, card.name, metaX);
+else ns = dlog(ns, `${card.name} fizzles -- its target is gone.`, "effect");
+break;
+}
 case "psionicBlast": {
 if (tgt === "p" || tgt === "o") {
   ns = hurt(ns, tgt, 4, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
@@ -1726,7 +1733,7 @@ case "powerSink": {
 const top = findStackTarget(ns.stack, tgt, item.id);
 if (!top) { ns = dlog(ns, `${card.name} fizzles -- no target on stack.`, "effect"); break; }
 const totalMana = Object.values(ns[top.caster].mana).reduce((acc, v) => acc + v, 0);
-const psX = totalMana;
+const psX = xVal; // What the caster paid for X. See CAST_SPELL.
 ns = dlog(ns, `Power Sink targets ${top.card?.name}. ${top.caster} may pay {${psX}}.`, "effect");
 return { ...ns, pendingConditionalCounter: {
   cardId: 'power_sink',
@@ -2105,9 +2112,17 @@ break;
 }
 case "reanimate": {
 const allGY = [...ns[opp].gy, ...ns[caster].gy].filter(isCre);
+const chosen = allGY.find(c => c.iid === tgt);
+// No target at all, or one that isn't a graveyard card, means the caster was
+// never asked (the AI, and the web UI's battlefield targeting). Those still get
+// the automatic pick below. A chosen card that has since left its graveyard doesn't.
+if (tgt && !chosen && !tgtC && tgt !== "p" && tgt !== "o") {
+ns = dlog(ns, `${card.name} fizzles -- its target is gone.`, "effect");
+break;
+}
 if (allGY.length) {
 const oppCres = ns[opp].gy.filter(isCre);
-const target = oppCres.length ? oppCres[oppCres.length - 1] : allGY[allGY.length - 1];
+const target = chosen ?? (oppCres.length ? oppCres[oppCres.length - 1] : allGY[allGY.length - 1]);
 const fromWho = ns[opp].gy.find(c => c.iid === target.iid) ? opp : caster;
 ns = zMove(ns, target.iid, fromWho, caster, "bf");
 ns = dlog(ns, `${card.name} returns ${target.name} under ${caster}'s control.`, "effect");
@@ -2555,8 +2570,12 @@ ns = checkDeath(ns);
 break;
 }
 case "orcishArtillery": {
-ns = hurt(ns, tgt === "o" || tgt === "p" ? tgt : opp, 2, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
-ns = hurt(ns, caster, 3, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
+const metaOA = { sourceIid: card.iid, sourceType: inferSourceType(card) };
+if (tgtC) ns = hurtCreature(ns, tgtC.iid, 2, card.name, metaOA);
+else if (!tgt || tgt === "p" || tgt === "o") ns = hurt(ns, tgt || opp, 2, card.name, metaOA);
+// With its only target gone the whole ability does nothing, so no 3 damage either.
+else { ns = dlog(ns, `${card.name} fizzles -- its target is gone.`, "effect"); break; }
+ns = hurt(ns, caster, 3, card.name, metaOA);
 break;
 }
 case "fog": {
@@ -9178,7 +9197,8 @@ case "TAP_ART_MANA": {
       },
     };
   }
-  const ms = c.activated.mana || "";
+  // Birds of Paradise makes whichever color the action asks for, as TAP_LAND does.
+  const ms = c.activated.effect === "addManaAny" ? (action.mana || "") : (c.activated.mana || "");
   ns = tapPermanent(ns, w, action.iid);
   const mp = { ...ns[w].mana };
   for (const ch of ms) if ("WUBRGC".includes(ch)) mp[ch] = (mp[ch] || 0) + 1;
@@ -9375,10 +9395,15 @@ case "CAST_SPELL": {
       return dlog(s, `${c.name} can't target ${tgtPerm.name} (protection from ${quality}).`, 'rule');
     }
   }
-  const xSpend = (c.cost?.toUpperCase().includes('X') && c.id !== 'power_sink')
-    ? (action.xVal || s.xVal || 1)
-    : 0;
   const taxedCastCost = applyCostTax(c.cost, c, s);
+  let xSpend = c.cost?.toUpperCase().includes('X') ? (action.xVal || s.xVal || 1) : 0;
+  if (c.id === 'power_sink') {
+    // The caster pays for X like any other X spell, but never more than is left in
+    // the pool. The web UI has no X step for this card and may have tapped only {U}.
+    const pool = Object.values(s[w].mana).reduce((a, v) => a + v, 0);
+    const fixed = Object.values(parseMana(taxedCastCost)).reduce((a, v) => a + v, 0);
+    xSpend = Math.max(0, Math.min(action.xVal ?? pool, pool - fixed));
+  }
   if (!canPay(s[w].mana, taxedCastCost, xSpend)) return s;
   if (w === "p" && s.castleMod?.name === "Tidal Lock" && (s.spellsThisTurn || 0) >= 1) return dlog(s, "Tidal Lock: only one spell per turn.", "effect");
   // Additional cost to cast (Sacrifice): paid atomically as part of this same
@@ -9430,7 +9455,7 @@ case "CAST_SPELL": {
     manaAfterPay = xmp;
   }
   s = { ...s, [w]: { ...s[w], mana: manaAfterPay, hand: s[w].hand.filter(x => x.iid !== action.iid) } };
-  const item = { id: makeId(), card: c, caster: w, targets: action.tgt ? [action.tgt] : [], xVal: action.xVal || s.xVal || 1,
+  const item = { id: makeId(), card: c, caster: w, targets: action.tgt ? [action.tgt] : [], xVal: c.id === 'power_sink' ? xSpend : (action.xVal || s.xVal || 1),
     fromColor: action.fromColor, toColor: action.toColor, fromKw: action.fromKw, toKw: action.toKw, additionalCostPaid };
   if (w === "p") s = { ...s, spellsThisTurn: (s.spellsThisTurn || 0) + 1 };
   if (w === "p") s = { ...s, totalCardsCast: (s.totalCardsCast || 0) + 1 };
