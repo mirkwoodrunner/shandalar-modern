@@ -10,7 +10,7 @@
     Artifact Control moved most, 27 of 67 to 62 of 69.
   - Checks: `@engine` Vitest 1474 passed. `@learn`, `@premodern` and `@overworld` Vitest 270 passed. All 225 deck
     pairings finish. Three live web duels ran without a stall. `test:audit` was not run.
-    The `end-turn-*` and `ai-mana-tracking` Playwright specs pass. DEADLOCK-04 failed 2 of 25 runs, from a race in the
+    The `end-turn-*` and `ai-mana-tracking` Playwright specs pass. DEADLOCK-04 failed 2 of 13 runs, from a race in the
     test that the old code has too: the AI can cast its Counterspell before the test does. The two AI smoke
     specs fail on a 404 with and without the change.
 - **AI mana from Black Lotus and Fellwar Stone** -- Both give the AI real mana when tapped. Owner approved
