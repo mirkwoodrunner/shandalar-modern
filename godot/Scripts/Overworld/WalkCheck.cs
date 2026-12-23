@@ -11,13 +11,16 @@ namespace ShandalarModern;
 /// Checks the map by using it: steers with the keys, then clicks its way to the nearest places, and
 /// fails if the figure does not get there. It fights the first two enemies it meets, with the duel
 /// playing itself, and gets out of the way of the others if it can. With --save it then leaves through the
-/// menu, continues from the start screen, finds everything as it was, and does it all again.
+/// menu, continues from the start screen, finds everything as it was, and does it all again. If a sage or a
+/// won card told it of a dungeon, it also goes there and sees it through. When it starts in a dungeon, with
+/// --continue, it does only that.
 /// </summary>
 public partial class WalkCheck : Node
 {
     public required MapScene Map { get; init; }
     private int _picture;
     private int _fights;
+    private bool _beenBelow;
     private readonly HashSet<string> _done = [];
     /// <summary>The campaign as it was left, for the check that goes on with it.</summary>
     private static MapView? _left;
@@ -29,6 +32,12 @@ public partial class WalkCheck : Node
             if (_left is { } left) Same(left, Map.View);
             await Seconds(0.2);
             await Picture();
+            if (Map.View.Dungeon is not null)
+            {
+                await Dungeon();
+                GetTree().Quit(0);
+                return;
+            }
             await Keys();
             await Deck();
             var visited = new HashSet<string>();
@@ -38,10 +47,17 @@ public partial class WalkCheck : Node
                 var next = Map.Map.Places.Where(p => !visited.Contains($"{p.X},{p.Y}")).MinBy(p => Math.Abs(p.X + 0.5 - player.X) + Math.Abs(p.Y + 0.5 - player.Y))!;
                 visited.Add($"{next.X},{next.Y}");
                 await WalkTo(next.X + 0.5, next.Y + 0.5);
+                if (Map.View.Dungeon is not null) { await Dungeon(); continue; }
                 if (Map.View.Place?.Name != next.Name) throw new InvalidOperationException($"Stopped at {Map.View.Player.X:0.00}, {Map.View.Player.Y:0.00} instead of {next.Name}");
                 GD.Print($"Reached {next.Kind} {next.Name} after {Map.View.Time:0.0} seconds");
                 await Seconds(0.8);
                 await Picture();
+            }
+            if (!_beenBelow && Map.Places.FirstOrDefault(p => p.Kind == "DUNGEON") is { } dungeon)
+            {
+                await WalkTo(dungeon.X + 0.5, dungeon.Y + 0.5);
+                if (Map.View.Dungeon is null) throw new InvalidOperationException($"{dungeon.Name} did not open");
+                await Dungeon();
             }
             if (Map.Store is not null && Map.Setup is not null) await LeaveAndContinue();
             else GetTree().Quit(0);
@@ -122,6 +138,10 @@ public partial class WalkCheck : Node
     private IEnumerable<string> Wanted(MapWindow window, List<string> open) => window.Kind switch
     {
         "encounter" => _fights >= 2 ? ["withdraw", "fight"] : ["fight"],
+        "dungeon" => ["enter"],
+        "stairs" => ["hoard", "stay"],
+        "sage" when Map.Places.All(p => p.Kind != "DUNGEON") => ["clue", "back"],
+        "town" when !_done.Contains($"{window.Title} sage") && open.Contains("sage") => ["sage"],
         "town" when !_done.Contains($"{window.Title} shop") => ["shop"],
         "town" when !_done.Contains($"{window.Title} sell") => ["sell"],
         "shop" when open[^1].StartsWith("buy") && !_done.Contains($"{window.Title} {open[^1]}") => [open[^1]],
@@ -186,6 +206,7 @@ public partial class WalkCheck : Node
     {
         for (var tries = 0; tries < 160; tries++)
         {
+            if (Map.View.Dungeon is not null) return;
             var player = Map.View.Player;
             var (dx, dy) = (x - player.X, y - player.Y);
             var far = Math.Sqrt(dx * dx + dy * dy);
@@ -196,6 +217,47 @@ public partial class WalkCheck : Node
             await Seconds(0.7);
             if (tries % 8 == 2) await Picture();
         }
+    }
+
+    /// <summary>Explores the dungeon by clicking, fights everybody in it, and takes the hoard, unless it loses.</summary>
+    private async Task Dungeon()
+    {
+        _beenBelow = true;
+        var (name, id) = (Map.View.Dungeon!.Name, Map.View.Dungeon.Id);
+        for (var tries = 0; Map.View.Dungeon is { } dungeon && dungeon.Id == id; tries++)
+        {
+            if (tries == 400) throw new InvalidOperationException($"Got lost in {name} with {dungeon.Foes} enemies left");
+            var rows = dungeon.Rows;
+            char At(int x, int y) => y < 0 || y >= rows.Length || x < 0 || x >= rows[y].Length ? '#' : rows[y][x];
+            (int X, int Y)[] sides = [(0, 1), (0, -1), (1, 0), (-1, 0)];
+            var foes = Map.View.Enemies.Select(e => ((int)e.X, (int)e.Y)).ToHashSet();
+            bool Wanted((int X, int Y) at) => foes.Contains(at) || sides.Any(s => At(at.X + s.X, at.Y + s.Y) == ' ')
+                || (dungeon.Foes == 0 && dungeon.Things.Any(t => (t.X, t.Y) == at && !t.Open && t.Kind != "ENTRANCE"));
+            // The nearest thing to do, tile by tile.
+            var start = ((int)Map.View.Player.X, (int)Map.View.Player.Y);
+            var from = new Dictionary<(int X, int Y), (int, int)> { [start] = start };
+            var line = new Queue<(int X, int Y)>([start]);
+            (int X, int Y)? found = null;
+            while (found is null && line.TryDequeue(out var at))
+            {
+                if (at != start && Wanted(at)) found = at;
+                foreach (var (dx, dy) in sides)
+                {
+                    var next = (at.X + dx, at.Y + dy);
+                    if (At(next.Item1, next.Item2) == '.' && from.TryAdd(next, at)) line.Enqueue(next);
+                }
+            }
+            if (found is not { } goal) throw new InvalidOperationException($"Nowhere to go in {name} with {dungeon.Foes} enemies left");
+            var way = new List<(int X, int Y)>();
+            for (var at = goal; at != start; at = from[at]) way.Insert(0, at);
+            var spot = way[Math.Min(way.Count, 4) - 1];
+            Click(Map.OnScreen(spot.X + 0.5, spot.Y + 0.5));
+            await Seconds(0.7);
+            if (tries % 5 == 1) await Picture();
+        }
+        GD.Print($"Out of {name} with {Map.View.You.Life} life after {Map.View.Time:0.0} seconds");
+        await Seconds(0.3);
+        await Picture();
     }
 
     private async Task Picture()

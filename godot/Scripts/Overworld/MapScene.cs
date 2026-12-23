@@ -36,6 +36,9 @@ public partial class MapScene : Node3D
     private readonly MeshInstance3D _marker = new();
     private Figure _you = null!;
     private Camera3D _camera = null!;
+    private Cave? _cave;
+    private Godot.Environment _air = null!;
+    private Godot.Environment _daylight = null!;
     private OverworldGame? _game;
     private Journey? _map;
     private double _clock;
@@ -76,6 +79,8 @@ public partial class MapScene : Node3D
     /// <summary>The newest moment of the journey.</summary>
     public MapView View => _views[^1];
     public Journey Map => _map!;
+    /// <summary>Every place on the map so far.</summary>
+    public IReadOnlyList<Place> Places => _places;
 
     public override async void _Ready()
     {
@@ -87,6 +92,8 @@ public partial class MapScene : Node3D
         try
         {
             _camera = GetNode<Camera3D>("Camera");
+            _air = GetNode<WorldEnvironment>("Environment").Environment;
+            _daylight = (Godot.Environment)_air.Duplicate();
             _game = new(EngineFiles.Read("engine.bundle.js"));
             if (Setup is not null)
             {
@@ -120,9 +127,7 @@ public partial class MapScene : Node3D
             _clock = _map.View.Time;
             _land.Reveal(_map.View.Opened, atOnce: true);
             ShowPlaces(_map.View.Opened);
-            Draw();
-            _looking = _you.Position;
-            PlaceCamera();
+            Settle(_map.View);
             _stopped = false;
             _hud.Hint(OS.HasFeature("steamdeck") ? "Walk with the left stick" : "Walk with WASD, the arrow keys, the left stick or a click");
             _hud.Show(_map.View);
@@ -226,7 +231,13 @@ public partial class MapScene : Node3D
         for (var first = true; ; first = false)
         {
             if (_closing.IsCancellationRequested) return;
-            _views.Add(view);
+            if (view.Dungeon?.Id != _cave?.Id)
+            {
+                await _hud.Change(() => Settle(view));
+                if (_closing.IsCancellationRequested) return;
+            }
+            else _views.Add(view);
+            if (view.Dungeon is { } dungeon) _cave!.Show(dungeon, _you.Position, atOnce: false);
             _land.Reveal(view.Opened);
             foreach (var place in view.Found)
             {
@@ -303,6 +314,33 @@ public partial class MapScene : Node3D
 
     // -- Picture -----------------------------------------------------------------------------------------------
 
+    /// <summary>Goes straight to this moment, on the land or in a dungeon, with nothing left of the one before.</summary>
+    private void Settle(MapView view)
+    {
+        foreach (var figure in _enemies.Values) figure.QueueFree();
+        _enemies.Clear();
+        _views.Clear();
+        _views.Add(view);
+        _clock = view.Time;
+        _cave?.QueueFree();
+        _cave = null;
+        if (view.Dungeon is { } dungeon)
+        {
+            AddChild(_cave = new() { Id = dungeon.Id });
+            _cave.Show(dungeon, Vector3.Zero, atOnce: true);
+        }
+        var below = _cave is not null;
+        (_land.Visible, _scenery.Visible, GetNode<Node3D>("Sun").Visible) = (!below, !below, !below);
+        _air.BackgroundColor = below ? new("050406") : _daylight.BackgroundColor;
+        (_air.AmbientLightColor, _air.AmbientLightEnergy) = below ? (new("7a86b8"), 0.32f) : (_daylight.AmbientLightColor, _daylight.AmbientLightEnergy);
+        _zoom = _zoomWanted = below ? 9 : 11;
+        Draw();
+        _looking = _you.Position;
+        PlaceCamera();
+    }
+
+    private Vector3 On(double x, double y) => _cave is null ? _land.On(x, y) : new((float)x, 0, (float)y);
+
     private void Draw()
     {
         while (_views.Count > 2 && _views[1].Time <= _clock) _views.RemoveAt(0);
@@ -325,13 +363,14 @@ public partial class MapScene : Node3D
             _enemies.Remove(id);
         }
         _marker.Visible = to.Goal is not null;
-        if (to.Goal is { } goal) _marker.Position = _land.On(goal.X, goal.Y) + new Vector3(0, 0.03f, 0);
+        if (to.Goal is { } goal) _marker.Position = On(goal.X, goal.Y) + new Vector3(0, 0.03f, 0);
         _hud.Where(to.Place, to.Ground);
+        _cave?.Follow(_you.Position);
     }
 
     private void Set(Figure figure, Traveller from, Traveller to, double part)
     {
-        figure.Position = _land.On(Mathf.Lerp(from.X, to.X, part), Mathf.Lerp(from.Y, to.Y, part));
+        figure.Position = On(Mathf.Lerp(from.X, to.X, part), Mathf.Lerp(from.Y, to.Y, part));
         figure.Facing = new((float)to.Dx, (float)to.Dy);
         figure.Walking = to.Moving && !_stopped;
     }
@@ -373,7 +412,7 @@ public partial class MapScene : Node3D
         for (var far = 0f; far < 60; far += 0.05f)
         {
             var spot = origin + way * far;
-            if (spot.Y > 0 && spot.Y > _land.At(spot.X, spot.Z)) continue;
+            if (spot.Y > 0 && (_cave is not null || spot.Y > _land.At(spot.X, spot.Z))) continue;
             _click = new(spot.X, spot.Z);
             return;
         }
@@ -385,7 +424,7 @@ public partial class MapScene : Node3D
     public Button? Button(string text) => _hud.Find(text);
 
     /// <summary>Where a spot on the land is on the screen.</summary>
-    public Vector2 OnScreen(double x, double y) => _camera.UnprojectPosition(_land.On(x, y));
+    public Vector2 OnScreen(double x, double y) => _camera.UnprojectPosition(On(x, y));
 
     private void OpenMenu()
     {

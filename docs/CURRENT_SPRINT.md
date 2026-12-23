@@ -3,6 +3,12 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-23)
+- **Walkable dungeons (Godot G5)** -- Dungeons are rooms and corridors to explore, with enemies, chests and a hoard,
+  instead of a row of duels. Rules in `docs/SYSTEMS.md` Section 34.8. The web game is unchanged. The dungeon modifiers
+  still do nothing in a duel, which would need `DuelCore.js`.
+  - Checks: `@engine` Vitest 1632 passed. `@overworld`, `@premodern` and `@learn` Vitest 351 passed. C# tests 55
+    passed. About 1,000 random visits to dungeons, saved and loaded on the way, had no fault. `--walk=check` finds,
+    enters and leaves one, and clears one by mouse. `test:audit` was not run.
 - **Saving (Godot G6)** -- The campaign saves by itself, and "Continue" on the start screen goes on with it. One save,
   as in `docs/DECISIONS.md`. Rules in `docs/SYSTEMS.md` Section 34.7. The web game is unchanged.
   - Checks: `@engine` Vitest 1619 passed. `@overworld`, `@premodern` and `@learn` Vitest 338 passed. `AI.sim.test.js`

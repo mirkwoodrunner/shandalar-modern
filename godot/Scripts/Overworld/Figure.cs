@@ -96,6 +96,8 @@ public partial class Figure : Node3D
             case "Goblin Raider": Fighter(0.75f, new("6b7d33"), new("7f9440"), new("7d3a22"), new("9a9a94"), ears: true); break;
             case "Mountain Ogre": Fighter(1.3f, new("a0714c"), new("b07e55"), new("5e4330"), wood, wide: 1.35f); break;
             case "Fire Giant": Fighter(1.5f, new("7a2a14"), new("c24a1d"), new("2f2523"), new("e8b04a"), wide: 1.2f, burning: true); break;
+            case "Iron Sentinel": Fighter(1.3f, new("6a707c"), new("565c68"), new("454a55"), steel, wide: 1.25f); break;
+            case "Clockwork Guardian": Fighter(1.2f, new("a8803c"), new("c79a4a"), new("6b5230"), new("d8c08a"), shield: true); break;
             case "Reef Dancer": Fighter(0.92f, new("3d8f95"), new("63b7ae"), new("2b5f86"), new("d7c98c"), fins: true); break;
             default: Robe(Color, skin, wood, new("7fe3ff"), hood: Who != "Tidal Sorcerer", beard: Who == "Tidal Sorcerer" ? new("c9d9e4") : null); break;
         }

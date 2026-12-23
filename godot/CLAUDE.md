@@ -28,6 +28,8 @@ Setup on Windows and the next steps are in `docs/LOCAL_SETUP.md`.
 - Everything around walking is in `src/session/campaign.js`. It opens windows as data (title, lines, cards, choices)
   and `WindowPanel` draws any of them. New campaign screens need no new C#. Places are in `campaignPlaces.js`, and
   food, attacks and henchmen in `campaignThreats.js`.
+- In a dungeon (`src/session/dungeon.js`) the view has `dungeon`, and everybody's position is in there. `MapScene`
+  then shows a `Cave` in the place of the `Land`. Both walk with `src/session/walking.js`.
 - The campaign must be able to save at any moment, so its state is data only. An open page is a name in `pages` and its
   arguments, and what a duel changes is a name in `outcomes` and its arguments. Raise `FORMAT` in `campaignSave.js`
   when old saves can no longer be read.
@@ -45,7 +47,7 @@ npm run godot:export -- windows             # or deck, into godot/build/<target>
 "$GODOT" --headless --path godot -- --engine-check    # full check inside Godot, exits 0 or 1
 "$GODOT" --headless --path godot --fixed-fps 30 -- --autoplay=mouse --seed=2   # a whole duel by mouse, exits 0 or 1
 "$GODOT" --headless --path godot --fixed-fps 30 -- --walk=check --seed=7       # walk to four places, fight on the way, exits 0 or 1
-# the same with --save=some/file.json also leaves and continues
+# the same with --save=some/file.json also leaves and continues, and goes through a dungeon if it hears of one
 npx vitest run --tags-filter engine         # covers src/session/ too
 ```
 

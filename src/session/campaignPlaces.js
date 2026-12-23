@@ -4,7 +4,7 @@
 // describes. docs/SYSTEMS.md, Sections 23 to 26 and 34.
 
 import {
-  CASTLE_MODIFIERS, CASTLE_NAMES, DUNGEON_ARCHETYPES, MAGE_ARCHS, MAGE_BOSS_ARCHS, MAGE_NAMES, MAGE_TITLES,
+  CASTLE_MODIFIERS, CASTLE_NAMES, MAGE_ARCHS, MAGE_BOSS_ARCHS, MAGE_NAMES, MAGE_TITLES,
   WORLD_MAGICS, pickMonster,
 } from '../engine/MapGenerator.js';
 import { isCre, isLand } from '../engine/DuelCore.js';
@@ -314,16 +314,20 @@ export function createPlaces(campaign, threats) {
       tile.ruinData.hasGuardian = false;
       show('ruin', tile);
     },
-    descend(won, tile, room) {
-      if (!won) { say('You flee the dungeon. All progress is lost.', 'bad'); return; }
-      if (room + 1 < tile.dungeonData.rooms) { show('dungeon', tile, room + 1); return; }
-      run().cleared++;
-      progress('dungeons_cleared');
-      const [gold, found] = [20 + roll(40), 1 + roll(2)];
+    descend(won, id) {
+      const { dungeon: at } = run();
+      // A save from before dungeons could be walked has a duel in none.
+      if (!at) return;
+      if (!won) {
+        run().dungeon = null;
+        say(`You are thrown out of ${at.name}.`, 'bad');
+        return;
+      }
+      campaign.dungeon.remove(id);
+      const gold = 5 + roll(15);
       you().gold += gold;
-      you().gems += found;
-      say(`The dungeon is cleared. You find ${gold} gold and ${found === 1 ? 'a gem' : `${found} gems`}.`, 'good');
-      collect(pick(ofRarity('R')));
+      say(`Victory. You find ${gold} gold.`, 'good');
+      if (!at.foes.length) say('The last enemy falls. The hoard is yours when you climb out.', 'good');
     },
   };
 
@@ -394,25 +398,58 @@ export function createPlaces(campaign, threats) {
     };
   };
 
-  /** A plain way through a dungeon, fight after fight, until dungeons can be walked (plan G5). */
-  const dungeon = (tile, room) => {
-    const { name, rooms } = tile.dungeonData;
+  const dungeon = tile => ({
+    kind: 'dungeon', title: tile.dungeonData.name,
+    lines: ['A place of shadow and terrible power.', 'Your life carries over from duel to duel, and there is nowhere to rest.'],
+    choices: [
+      { id: 'enter', label: 'Enter', tone: 'fight', do() { close(); campaign.dungeon.enter(tile); } },
+      leave(),
+    ],
+  });
+
+  /** The player has come to a chest or a staircase. True if that opened a page. */
+  function find(thing) {
+    if (thing.kind !== 'CHEST') { show('stairs'); return true; }
+    const guard = run().dungeon.foes.find(foe => foe.room === thing.room);
+    if (guard) { say(`${guard.name} guards this chest.`); return false; }
+    thing.open = true;
+    you().gold += thing.gold;
+    if (thing.rarity) { show('chest', thing.gold, pick(ofRarity(thing.rarity))); return true; }
+    say(`The chest holds ${thing.gold} gold.`, 'good');
+    return false;
+  }
+
+  const chest = (gold, card) => {
+    const take = () => { collect(card); close(); };
     return {
-      kind: 'dungeon', title: name,
-      lines: room
-        ? [`Room ${room} of ${rooms} is behind you. You have ${you().life} life.`, 'If you turn back now, all progress is lost.']
-        : [`A place of shadow and terrible power. ${rooms} rooms.`, 'Your life does not come back between rooms.'],
-      choices: [
-        { id: 'descend', label: room ? 'Go deeper' : 'Enter', tone: 'fight', do: () => descend(tile, room) },
-        leave(room ? 'Turn back' : 'Leave'),
-      ],
+      kind: 'reward', title: 'Treasure', lines: [`The chest holds ${gold} gold and a card.`],
+      cards: [{ id: 'card', card: card.id, do: take }],
+      choices: [{ id: 'card', label: `Take ${card.name}`, do: take }],
     };
   };
 
-  function descend(tile, room) {
-    const { rooms } = tile.dungeonData;
-    challenge({ deck: pick(DUNGEON_ARCHETYPES), name: `Room ${room + 1} of ${rooms}`, tier: Math.min(room + 1, 3) }, ['descend', tile, room]);
-  }
+  /** The way out, at either end. Only an empty dungeon pays its hoard. */
+  const stairs = () => {
+    const { name, foes } = run().dungeon;
+    const out = () => { close(); run().dungeon = null; world.rest(); };
+    return foes.length ? {
+      kind: 'stairs', title: name,
+      lines: [`${foes.length === 1 ? 'One enemy still guards' : `${foes.length} enemies still guard`} the hoard.`, 'If you leave now, the dungeon will have changed when you come back.'],
+      choices: [{ id: 'stay', label: 'Stay', do: close }, { id: 'out', label: 'Climb out', tone: 'leave', do: out }],
+    } : {
+      kind: 'stairs', title: name, lines: ['Nobody is left to guard the hoard.'],
+      choices: [{ id: 'hoard', label: 'Take the hoard', do() {
+        out();
+        run().cleared++;
+        progress('dungeons_cleared');
+        const [gold, found] = [20 + roll(40), 1 + roll(2)];
+        you().gold += gold;
+        you().gems += found;
+        say(`The dungeon is cleared. You find ${gold} gold and ${found === 1 ? 'a gem' : `${found} gems`}.`, 'good');
+        collect(pick(ofRarity('R')));
+      } }],
+    };
+  };
 
   // -- What the player carries ---------------------------------------------------
 
@@ -495,7 +532,7 @@ export function createPlaces(campaign, threats) {
     if (tile.structure === 'TOWN') return [tile.townData.conquered ? 'conquered' : 'town', tile];
     if (tile.structure === 'CASTLE') return tile.castleData.defeated ? null : ['castle', tile];
     if (tile.structure === 'RUIN') return tile.ruinData.looted ? null : ['ruin', tile];
-    return tile.dungeonData?.clued ? ['dungeon', tile, 0] : null;
+    return tile.dungeonData?.clued ? ['dungeon', tile] : null;
   }
 
   /** The player has reached this place. True if that opened a page. */
@@ -516,7 +553,8 @@ export function createPlaces(campaign, threats) {
 
   return {
     arrive,
-    pages: { town, shop, market, sell, gems, sage, guild, conquered, castle, victory, arzakon, ruin, dungeon, deck, magic },
+    find,
+    pages: { town, shop, market, sell, gems, sage, guild, conquered, castle, victory, arzakon, ruin, dungeon, chest, stairs, deck, magic },
     outcomes,
 
     /** Decides what each guild hall offers. A town has one if the map gave it a quest. */
@@ -535,6 +573,8 @@ export function createPlaces(campaign, threats) {
 
     /** Pages the player can open at any time. */
     menu() {
+      // The web game has no way to the deck from a dungeon, and World Magics work on the land.
+      if (run().dungeon) return [];
       const here = world.placeHere();
       const page = here && pageOf(here);
       return [

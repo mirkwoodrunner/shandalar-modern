@@ -55,9 +55,20 @@ public sealed record MapView
     public Attack[] Attacks { get; init; } = [];
     /// <summary>Windows the player can open now.</summary>
     public MenuEntry[] Menu { get; init; } = [];
+    /// <summary>The dungeon the player is in, if any. Everybody's position is in there then, not on the land.</summary>
+    public DungeonView? Dungeon { get; init; }
     /// <summary>won or lost, once the campaign has ended.</summary>
     public string? Over { get; init; }
 }
+
+/// <param name="Id">Different for each dungeon, and for the same one after leaving it.</param>
+/// <param name="Rows">What the player has seen: a dot is floor, # is wall, and a space is unknown.</param>
+/// <param name="Foes">How many enemies are left, seen or not.</param>
+public sealed record DungeonView(int Id, string Name, string[] Rows, int Foes, DungeonThing[] Things);
+
+/// <param name="Kind">ENTRANCE, EXIT or CHEST.</param>
+/// <param name="Open">The chest is empty.</param>
+public sealed record DungeonThing(int Id, int X, int Y, string Kind, bool Open);
 
 /// <param name="Links">How many towns they control.</param>
 public sealed record Mage(string Color, string Name, int Links, bool Defeated);
