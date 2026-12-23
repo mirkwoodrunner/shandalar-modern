@@ -23,7 +23,7 @@ public partial class Figure : Node3D
 
     private MeshInstance3D Part(Sculptor shape, Node3D? parent = null, Material? material = null)
     {
-        var part = new MeshInstance3D { Mesh = shape.Finish(material ?? Painted) };
+        var part = new MeshInstance3D { Mesh = shape.Finish(material ?? Painted).Kept() };
         (parent ?? _body).AddChild(part);
         return part;
     }
@@ -119,7 +119,7 @@ public partial class Figure : Node3D
         if (staff is not { } wood) return;
         Part(new Sculptor().Box(new(0.145f, lift + 0.29f, 0.07f), new(0.018f, 0.58f, 0.018f), wood).Box(new(0.11f, lift + 0.29f, 0.055f), new(0.09f, 0.045f, 0.045f), cloth.Darkened(0.08f)));
         Part(new Sculptor().Ball(new(0.145f, lift + 0.61f, 0.07f), Vector3.One * 0.034f, glow, 7), null,
-            new StandardMaterial3D { AlbedoColor = glow, EmissionEnabled = true, Emission = glow, EmissionEnergyMultiplier = 2.2f });
+            new StandardMaterial3D { AlbedoColor = glow, EmissionEnabled = true, Emission = glow, EmissionEnergyMultiplier = 2.2f }.Kept());
     }
 
     private void Fighter(float size, Color limbs, Color head, Color cloth, Color? weapon, bool shield = false, bool ears = false, bool fins = false, bool reach = false, bool burning = false, float wide = 1)

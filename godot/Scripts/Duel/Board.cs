@@ -41,12 +41,12 @@ public partial class Board : Node3D
     {
         foreach (var who in new[] { "p", "o" })
         {
-            var side = new StandardMaterial3D { AlbedoColor = new("2a1c12"), Roughness = 0.8f };
-            var pile = new MeshInstance3D { Mesh = new BoxMesh { Size = new(0.8f, 1, 1.12f), Material = side } };
+            var side = new StandardMaterial3D { AlbedoColor = new("2a1c12"), Roughness = 0.8f }.Kept();
+            var pile = new MeshInstance3D { Mesh = new BoxMesh { Size = new(0.8f, 1, 1.12f), Material = side }.Kept() };
             pile.AddChild(new MeshInstance3D
             {
                 Name = "Top",
-                Mesh = new QuadMesh { Size = new(0.8f, 1.12f), Material = new StandardMaterial3D { AlbedoTexture = Faces.Back, Roughness = 0.6f } },
+                Mesh = new QuadMesh { Size = new(0.8f, 1.12f), Material = new StandardMaterial3D { AlbedoTexture = Faces.Back, Roughness = 0.6f }.Kept() }.Kept(),
                 RotationDegrees = new(-90, 0, 0),
             });
             AddChild(pile);

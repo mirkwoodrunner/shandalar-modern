@@ -30,6 +30,8 @@ public partial class Main : Node
         return given is null ? null : given.Contains('=') ? given.Split('=', 2)[1] : "";
     }
 
+    public override void _Process(double delta) => Held.Sweep();
+
     public override void _Ready()
     {
         if (Argument("engine-check") is not null)
@@ -101,7 +103,7 @@ public partial class Main : Node
     /// <summary>Opens the map for a new campaign, or without a setup for the saved one.</summary>
     private void Walk(JourneySetup? setup)
     {
-        var map = GD.Load<PackedScene>("res://Scenes/Overworld.tscn").Instantiate<MapScene>();
+        var map = Held.Load<PackedScene>("res://Scenes/Overworld.tscn").Instantiate<MapScene>();
         (map.Setup, map.Store, map.Left, map.Fight) = (setup, _store, Menu, duel => Fight(map, duel));
         map.Refused = () => Menu("This version can't open your saved campaign", saved: false);
         Open(_map = map);
@@ -114,7 +116,7 @@ public partial class Main : Node
     private async Task<DuelResult> Fight(MapScene map, DuelSetup setup)
     {
         var result = new TaskCompletionSource<DuelResult>();
-        var duel = GD.Load<PackedScene>("res://Scenes/Duel.tscn").Instantiate<DuelScene>();
+        var duel = Held.Load<PackedScene>("res://Scenes/Duel.tscn").Instantiate<DuelScene>();
         (duel.Setup, duel.Finished, duel.Unattended) = (setup, result.SetResult, Argument("walk") is { Length: > 0 });
         map.Away = true;
         RemoveChild(map);
@@ -129,14 +131,17 @@ public partial class Main : Node
 
     public override void _ExitTree()
     {
-        if (!IsInstanceValid(_map) || _map!.IsInsideTree()) return;
-        _map.End();
-        _map.Free();
+        if (IsInstanceValid(_map) && !_map!.IsInsideTree())
+        {
+            _map.End();
+            _map.Free();
+        }
+        Held.Close();
     }
 
     private void Duel()
     {
-        var duel = GD.Load<PackedScene>("res://Scenes/Duel.tscn").Instantiate<DuelScene>();
+        var duel = Held.Load<PackedScene>("res://Scenes/Duel.tscn").Instantiate<DuelScene>();
         duel.Left = Menu;
         Open(duel);
     }

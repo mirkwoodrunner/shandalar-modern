@@ -33,6 +33,9 @@ Setup on Windows and the next steps are in `docs/LOCAL_SETUP.md`.
 - The campaign must be able to save at any moment, so its state is data only. An open page is a name in `pages` and its
   arguments, and what a duel changes is a name in `outcomes` and its arguments. Raise `FORMAT` in `campaignSave.js`
   when old saves can no longer be read.
+- Anything made for a node (mesh, material, texture, style box, gradient, curve) ends in `.Kept()`, and scenes and
+  shaders load with `Held.Load`, or stay in a static field. Otherwise .NET frees them on its own thread, and the game
+  crashes now and then (`Held.cs`).
 - The map and a duel each have their own engine. `Main.Fight` carries the setup in and the result out.
 - `generated/` is built from `src/` and git-ignored. Don't edit it.
 

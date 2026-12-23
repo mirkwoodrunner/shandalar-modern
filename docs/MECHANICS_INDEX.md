@@ -1660,6 +1660,14 @@ src/ui/duel/TransmutePayModal.tsx: mana payment UI
 
 ## Bug Fix Log
 
+### Fix: the Godot version crashed now and then in play and when closing (GODOT-FINALIZER-1)
+
+- .NET frees unused Godot resources on a thread of its own. That crashed the game when Godot freed a node showing
+  the same resource at that moment, when the same scene or shader was loaded again, or while the game closed.
+- `godot/Scripts/Held.cs` now lets go of them on the main thread, keeps scenes and shaders loaded, and stops the
+  clean-up before the game closes. Each map has its own copy of its light, since the scene file stays loaded.
+- Before: 7 of 84 dungeon runs and 6 of 44 duels crashed, mostly when closing. After: 0 of 48 and 0 of 80.
+
 ### Fix: desktop duel board clipped the player's creatures below ~1000px viewport height (DUEL-BOARD-HEIGHT-1)
 
 - **Real Shandalar bug, reachable in every campaign duel on a common laptop screen.** At

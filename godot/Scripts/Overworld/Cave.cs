@@ -47,7 +47,7 @@ public partial class Cave : Node3D
         _clouds ??= Land.Clouds();
         foreach (var (material, name) in new[] { (Damp, "damp"), (Vapor, "vapor") })
         {
-            material.Shader ??= GD.Load<Shader>($"res://Shaders/{name}.gdshader");
+            material.Shader ??= Held.Load<Shader>($"res://Shaders/{name}.gdshader");
             material.SetShaderParameter("clouds", _clouds);
         }
         Damp.SetShaderParameter("shift", new Vector2(Id % 97, Id % 89) * 0.37f);
@@ -161,17 +161,17 @@ public partial class Cave : Node3D
     private static readonly TorusMesh Ring = new() { InnerRadius = 0.95f, OuterRadius = 1, Rings = 28, RingSegments = 4 };
     private static readonly StandardMaterial3D Water = new() { AlbedoColor = new("5f8794"), EmissionEnabled = true, Emission = new("5f8794"), EmissionEnergyMultiplier = 0.12f, Transparency = BaseMaterial3D.TransparencyEnum.Alpha };
 
-    private static StandardMaterial3D Glowing(Color color, float strength) => new() { AlbedoColor = color, EmissionEnabled = true, Emission = color, EmissionEnergyMultiplier = strength };
+    private static StandardMaterial3D Glowing(Color color, float strength) => new StandardMaterial3D { AlbedoColor = color, EmissionEnabled = true, Emission = color, EmissionEnergyMultiplier = strength }.Kept();
 
     private void Torch(int x, int y, Vector3 from, bool atOnce)
     {
         var torch = new Node3D { Position = Middle(x, y) + new Vector3(0, 0.36f, 0.56f) };
         AddChild(torch);
-        torch.AddChild(new MeshInstance3D { Mesh = new Sculptor().Box(new(0, -0.05f, -0.03f), new(0.09f, 0.05f, 0.06f), Iron).At(new(0, -0.12f, 0), 0, 0.3f).Cone(0, 0.2f, 0.018f, 0.03f, Wood, 6).Finish(Painted) });
+        torch.AddChild(new MeshInstance3D { Mesh = new Sculptor().Box(new(0, -0.05f, -0.03f), new(0.09f, 0.05f, 0.06f), Iron).At(new(0, -0.12f, 0), 0, 0.3f).Cone(0, 0.2f, 0.018f, 0.03f, Wood, 6).Finish(Painted).Kept() });
         var flame = new Node3D { Position = new(0, 0.1f, 0.05f) };
         torch.AddChild(flame);
-        flame.AddChild(new MeshInstance3D { Mesh = new Sculptor().Cone(0, 0.17f, 0.045f, 0, Colors.White, 6).Finish(Glowing(new("ff8a2a"), 3f)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-        flame.AddChild(new MeshInstance3D { Mesh = new Sculptor().Cone(0.01f, 0.1f, 0.025f, 0, Colors.White, 6).Finish(Glowing(new("ffe08a"), 4f)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Position = new(0, 0, 0.025f) });
+        flame.AddChild(new MeshInstance3D { Mesh = new Sculptor().Cone(0, 0.17f, 0.045f, 0, Colors.White, 6).Finish(Glowing(new("ff8a2a"), 3f)).Kept(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        flame.AddChild(new MeshInstance3D { Mesh = new Sculptor().Cone(0.01f, 0.1f, 0.025f, 0, Colors.White, 6).Finish(Glowing(new("ffe08a"), 4f)).Kept(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Position = new(0, 0, 0.025f) });
         var light = new OmniLight3D { Position = new(0, 0.2f, 0.25f), LightColor = new("ff9550"), OmniRange = 2.6f, OmniAttenuation = 1.5f, LightEnergy = 0 };
         torch.AddChild(light);
         _fires.Add((light, flame, Chance(x, y, 3) * 20));
@@ -198,12 +198,12 @@ public partial class Cave : Node3D
         // At the back of the tile, so whoever comes or goes stands in front.
         for (var i = 0; i < 5; i++) s.Box(new(0, 0.04f + i * 0.045f, -0.07f - i * 0.09f), new(0.72f, 0.08f + i * 0.09f, 0.09f), Paving.Lightened(0.12f).Darkened(i % 2 * 0.1f));
         foreach (var side in new[] { -1, 1 }) s.Box(new(side * 0.4f, 0.23f, -0.25f), new(0.08f, 0.46f, 0.46f), Rock.Darkened(0.1f)).Box(new(side * 0.4f, 0.48f, -0.05f), new(0.12f, 0.06f, 0.12f), Rock.Lightened(0.1f));
-        at.AddChild(new MeshInstance3D { Mesh = s.Finish(Damp) });
-        var shaft = new ShaderMaterial { Shader = GD.Load<Shader>("res://Shaders/shaft.gdshader") };
+        at.AddChild(new MeshInstance3D { Mesh = s.Finish(Damp).Kept() });
+        var shaft = new ShaderMaterial { Shader = Held.Load<Shader>("res://Shaders/shaft.gdshader") }.Kept();
         shaft.SetShaderParameter("color", light);
         at.AddChild(new MeshInstance3D
         {
-            Mesh = new CylinderMesh { TopRadius = 0.5f, BottomRadius = 0.42f, Height = 2.6f, CapTop = false, CapBottom = false, RadialSegments = 32, Rings = 6 },
+            Mesh = new CylinderMesh { TopRadius = 0.5f, BottomRadius = 0.42f, Height = 2.6f, CapTop = false, CapBottom = false, RadialSegments = 32, Rings = 6 }.Kept(),
             MaterialOverride = shaft, Position = new(0, 1.35f, -0.2f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         });
         at.AddChild(new OmniLight3D { Position = new(0, 1.1f, 0.2f), LightColor = light, LightEnergy = 1.5f, OmniRange = 3f });
@@ -214,13 +214,13 @@ public partial class Cave : Node3D
         at.AddChild(new MeshInstance3D
         {
             Mesh = new Sculptor().Box(new(0, 0.1f, 0), new(0.42f, 0.2f, 0.28f), Wood).Box(new(0, 0.196f, 0), new(0.36f, 0.012f, 0.22f), new("1a100a"))
-                .Box(new(-0.15f, 0.1f, 0), new(0.04f, 0.205f, 0.292f), Iron).Box(new(0.15f, 0.1f, 0), new(0.04f, 0.205f, 0.292f), Iron).Finish(Painted),
+                .Box(new(-0.15f, 0.1f, 0), new(0.04f, 0.205f, 0.292f), Iron).Box(new(0.15f, 0.1f, 0), new(0.04f, 0.205f, 0.292f), Iron).Finish(Painted).Kept(),
         });
         var lid = new Node3D { Position = new(0, 0.205f, -0.14f) };
         at.AddChild(lid);
         var arch = new Sculptor().Box(new(0, 0.035f, 0.14f), new(0.43f, 0.07f, 0.29f), Wood.Lightened(0.06f)).Box(new(0, 0.085f, 0.14f), new(0.43f, 0.04f, 0.19f), Wood.Lightened(0.1f));
         foreach (var side in new[] { -1, 1 }) arch.Box(new(side * 0.15f, 0.045f, 0.14f), new(0.042f, 0.128f, 0.3f), Iron.Lightened(0.05f));
-        lid.AddChild(new MeshInstance3D { Mesh = arch.Box(new(0, 0.01f, 0.292f), new(0.07f, 0.09f, 0.02f), Gold).Finish(Painted) });
+        lid.AddChild(new MeshInstance3D { Mesh = arch.Box(new(0, 0.01f, 0.292f), new(0.07f, 0.09f, 0.02f), Gold).Finish(Painted).Kept() });
         if (thing.Open) lid.RotationDegrees = new(-105, 0, 0);
         else _lids[thing.Id] = lid;
     }
@@ -240,7 +240,7 @@ public partial class Cave : Node3D
         {
             Position = new(0, 0.22f, 0), Amount = 26, OneShot = true, Explosiveness = 0.85f, Lifetime = 1.1, Direction = Vector3.Up, Spread = 28,
             InitialVelocityMin = 1.4f, InitialVelocityMax = 2.6f, Gravity = new(0, -5.5f, 0), AngularVelocityMin = -400, AngularVelocityMax = 400,
-            Mesh = new BoxMesh { Size = new(0.035f, 0.035f, 0.01f), Material = Glowing(Gold, 0.9f) }, Emitting = true,
+            Mesh = new BoxMesh { Size = new(0.035f, 0.035f, 0.01f), Material = Glowing(Gold, 0.9f) }.Kept(), Emitting = true,
         };
         chest.AddChild(coins);
         coins.Finished += coins.QueueFree;

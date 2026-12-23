@@ -60,7 +60,8 @@ public partial class Hud : CanvasLayer
             void fragment() { float d = length((UV - 0.5) * vec2(1.05, 1.0)); COLOR = vec4(0.85, 0.05, 0.0, smoothstep(0.42, 0.78, d) * amount); }
             """ } };
         _vignette.SetShaderParameter("amount", 0f);
-        _hurt.Material = _vignette;
+        _hurt.Material = _vignette.Kept();
+        _vignette.Shader.Kept();
         Pin(root, _hurt, 0, 0, 1, 1, 0, 0, 0, 0);
         Pin(root, _preview, 0, 0.5f, 0, 0.5f, 18, -236, 318, 184);
         Pin(root, _phase, 1, 1, 1, 1, -420, -40, -28, -12);
@@ -317,7 +318,7 @@ public partial class Hud : CanvasLayer
 
     internal static StyleBoxFlat Box(Color fill, Color border, int radius, int margin)
     {
-        var box = new StyleBoxFlat { BgColor = fill, BorderColor = border, ShadowColor = new(0, 0, 0, 0.5f), ShadowSize = 8 };
+        var box = new StyleBoxFlat { BgColor = fill, BorderColor = border, ShadowColor = new(0, 0, 0, 0.5f), ShadowSize = 8 }.Kept();
         box.SetCornerRadiusAll(radius);
         box.SetBorderWidthAll(2);
         box.SetContentMarginAll(margin);

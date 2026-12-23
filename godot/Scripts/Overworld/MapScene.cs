@@ -92,8 +92,10 @@ public partial class MapScene : Node3D
         try
         {
             _camera = GetNode<Camera3D>("Camera");
-            _air = GetNode<WorldEnvironment>("Environment").Environment;
-            _daylight = (Godot.Environment)_air.Duplicate();
+            // A copy for this map, since the scene file stays loaded and dungeons change the light.
+            var world = GetNode<WorldEnvironment>("Environment");
+            _daylight = world.Environment;
+            world.Environment = _air = ((Godot.Environment)_daylight.Duplicate()).Kept();
             _game = new(EngineFiles.Read("engine.bundle.js"));
             if (Setup is not null)
             {
@@ -118,7 +120,7 @@ public partial class MapScene : Node3D
             AddChild(_scenery);
             _you = new() { Who = "You", Color = new("35508f") };
             AddChild(_you);
-            _marker.Mesh = new TorusMesh { InnerRadius = 0.13f, OuterRadius = 0.17f, Material = new StandardMaterial3D { AlbedoColor = new("ffe3a0"), EmissionEnabled = true, Emission = new("ffcf6a"), EmissionEnergyMultiplier = 1.2f } };
+            _marker.Mesh = new TorusMesh { InnerRadius = 0.13f, OuterRadius = 0.17f, Material = new StandardMaterial3D { AlbedoColor = new("ffe3a0"), EmissionEnabled = true, Emission = new("ffcf6a"), EmissionEnergyMultiplier = 1.2f }.Kept() }.Kept();
             AddChild(_marker);
 
             _places.AddRange(_map.Places);

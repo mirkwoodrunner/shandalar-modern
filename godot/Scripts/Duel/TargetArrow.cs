@@ -6,14 +6,14 @@ namespace ShandalarModern;
 public partial class TargetArrow : MeshInstance3D
 {
     private readonly ImmediateMesh _mesh = new();
-    private readonly ShaderMaterial _material = new() { Shader = GD.Load<Shader>("res://Shaders/arrow.gdshader"), RenderPriority = 10 };
+    private readonly ShaderMaterial _material = new() { Shader = Held.Load<Shader>("res://Shaders/arrow.gdshader"), RenderPriority = 10 };
 
     public required Camera3D Camera { get; init; }
 
     public override void _Ready()
     {
-        Mesh = _mesh;
-        MaterialOverride = _material;
+        Mesh = _mesh.Kept();
+        MaterialOverride = _material.Kept();
         CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         Visible = false;
     }

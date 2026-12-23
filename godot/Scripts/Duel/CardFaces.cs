@@ -52,7 +52,12 @@ public sealed partial class CardFaces
     /// <summary>Lets go of every face but these. Each one takes a few megabytes.</summary>
     public void Keep(IEnumerable<string> cardIds)
     {
-        foreach (var id in _faces.Keys.Except(cardIds).ToList()) _faces.Remove(id);
+        foreach (var id in _faces.Keys.Except(cardIds).ToList())
+        {
+            _faces.Remove(id, out var face);
+            face!.Full.Kept();
+            face.Tile.Kept();
+        }
     }
 
     public Face this[string cardId] => _faces.TryGetValue(cardId, out var face)
@@ -239,7 +244,7 @@ public sealed partial class CardFaces
 
         public void OldFrame(FrameLook look, float border, Rect2 window, Rect2 box)
         {
-            var paint = new ShaderMaterial { Shader = GD.Load<Shader>("res://Shaders/old_frame.gdshader") };
+            var paint = new ShaderMaterial { Shader = Held.Load<Shader>("res://Shaders/old_frame.gdshader") }.Kept();
             paint.SetShaderParameter("card", Size);
             paint.SetShaderParameter("border", border);
             paint.SetShaderParameter("window", new Vector4(window.Position.X, window.Position.Y, window.Size.X, window.Size.Y));
