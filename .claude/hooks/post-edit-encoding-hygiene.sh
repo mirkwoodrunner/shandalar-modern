@@ -13,15 +13,21 @@
 
 set -euo pipefail
 
+# Windows may only have "python", and a "python3" that just opens the Store.
+PY=python3
+"$PY" -c '' 2>/dev/null || PY=python
+export PYTHONUTF8=1
+
 INPUT=$(cat)
 
-FILE_PATH=$(echo "$INPUT" | python3 -c "
+FILE_PATH=$(echo "$INPUT" | "$PY" -c "
 import sys, json
 data = json.load(sys.stdin)
+data = data.get('tool_input') or data
 print(data.get('path') or data.get('file_path') or data.get('target_file') or '')
 " 2>/dev/null || echo "")
 
-NORM_PATH=$(echo "$FILE_PATH" | tr '\\' '/')
+NORM_PATH=$(echo "$FILE_PATH" | tr '\\' '/' | tr -d '\r')
 
 # Only scan JS/TS source files.
 if [[ "$NORM_PATH" != *.js && "$NORM_PATH" != *.jsx && \
@@ -42,7 +48,7 @@ if [ ! -f "$TARGET" ]; then
 fi
 
 # Python does the Unicode scanning -- bash can't reliably handle multi-byte.
-VIOLATIONS=$(python3 - "$TARGET" << 'PYEOF'
+VIOLATIONS=$("$PY" - "$TARGET" << 'PYEOF'
 import sys, re
 
 path = sys.argv[1]

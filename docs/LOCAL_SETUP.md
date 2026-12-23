@@ -54,10 +54,9 @@ Builds land in `godot/build/`. All other commands are in `godot/CLAUDE.md`.
 ## 3. Windows traps
 
 - **The hook that guards the protected files can fail without a word.** It does nothing if its script has Windows
-  line endings, or if `python3` isn't a real Python.
-  - The `core.autocrlf=input` part of the clone command keeps the line endings right.
-  - In Git Bash, `python3 --version` must print a version. If it doesn't, the Python install has no `python3`
-    command, or Windows is opening its Store shortcut instead.
+  line endings, or without a real Python.
+  - `.gitattributes` keeps the line endings right.
+  - In Git Bash, `python3 --version` or `python --version` must print a version. The Store shortcut doesn't count.
   - To test it, ask Claude for a small edit to `src/engine/DuelCore.js`. It should be blocked.
 - **`npm run test:targeted` and `npm run test:audit` probably won't work.** They call Linux tools, and the browser
   half expects a browser at a cloud path. Use `npx vitest run --tags-filter engine` for the rules, and the same with

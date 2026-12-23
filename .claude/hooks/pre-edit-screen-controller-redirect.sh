@@ -18,11 +18,17 @@
 
 set -euo pipefail
 
+# Windows may only have "python", and a "python3" that just opens the Store.
+PY=python3
+"$PY" -c '' 2>/dev/null || PY=python
+export PYTHONUTF8=1
+
 INPUT=$(cat)
 
-FILE_PATH=$(echo "$INPUT" | python3 -c "
+FILE_PATH=$(echo "$INPUT" | "$PY" -c "
 import sys, json
 data = json.load(sys.stdin)
+data = data.get('tool_input') or data
 print(data.get('path') or data.get('file_path') or data.get('target_file') or '')
 " 2>/dev/null || echo "")
 
@@ -30,7 +36,7 @@ if [ -z "$FILE_PATH" ]; then
   exit 0
 fi
 
-NORM_PATH=$(echo "$FILE_PATH" | tr '\\' '/')
+NORM_PATH=$(echo "$FILE_PATH" | tr '\\' '/' | tr -d '\r')
 
 # Only fire for the two duel screen files.
 if [[ "$NORM_PATH" != *"DuelScreen.tsx"* && "$NORM_PATH" != *"DuelScreenMobile.tsx"* ]]; then
@@ -38,9 +44,10 @@ if [[ "$NORM_PATH" != *"DuelScreen.tsx"* && "$NORM_PATH" != *"DuelScreenMobile.t
 fi
 
 # Extract the proposed content being written.
-NEW_CONTENT=$(echo "$INPUT" | python3 -c "
+NEW_CONTENT=$(echo "$INPUT" | "$PY" -c "
 import sys, json
 data = json.load(sys.stdin)
+data = data.get('tool_input') or data
 # For Edit tool: new_string. For Write/Create: content or file_text.
 print(
   data.get('new_string') or
