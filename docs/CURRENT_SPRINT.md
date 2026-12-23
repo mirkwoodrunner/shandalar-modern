@@ -3,6 +3,12 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-23)
+- **AI mana from Black Lotus and Fellwar Stone** -- Both give the AI real mana when tapped. Owner approved
+  edits to `DuelCore.js` and `AI.js`. No visible change in duels yet, because the AI never casts noncreature
+  artifacts (found here, not fixed, see `docs/GODOT_CONVERSION_PLAN.md`).
+  - Checks: `@engine` Vitest 1456 passed. `@learn`, `@premodern` and `@overworld` Vitest 270 passed. All 225 deck
+    pairings finish. `lotus-cancel-undo` and `batch-simple-tier-forge-1` pass in Playwright (chromium, 16 cases).
+    `test:audit` was not run.
 - **Rules fixes for six cards** -- Fireball, Orcish Artillery, Animate Dead, Power Sink, Mana Vault, and the
   AI's Birds of Paradise. Owner approved edits to the protected `DuelCore.js`, `cards.js` and `AI.js`.
   The web game shares these files, so it changes too. See `docs/MECHANICS_INDEX.md`.

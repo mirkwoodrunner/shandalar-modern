@@ -6759,6 +6759,23 @@ last X used, 1 by default, and DuelCore caps it by the mana left. Tapping only {
 **Tests:** `tests/scenarios/card-rules-fixes.test.js` (17 cases, 12 fail without the fixes) and two cases in
 `src/session/__tests__/duelFlow.test.js`.
 
+## AI Mana from Black Lotus and Fellwar Stone -- 2026-12-23
+
+Owner approved edits to `DuelCore.js` and `AI.js`. `TAP_ART_MANA` tapped both cards for nothing, while
+`buildTapActions` counted them as paying.
+
+- **`TAP_ART_MANA`:** `addMana3Any` with a `mana` color sacrifices the card for three of it. `addManaReflected`
+  gives the color picked by the new `reflectedColor(s, who)`, which the ability's own resolution now shares.
+  The player's Lotus still uses `ACTIVATE_ABILITY` and its color picker.
+- **`AI.js`:** `manaFrom` is the one place that says what a source gives. The AI sacrifices a Lotus only when
+  nothing else can pay, in the color that leaves the most other sources untapped, and never for a spell it
+  still can't afford.
+- **Side effect:** `isManaSource` lists the four abilities `TAP_ART_MANA` can pay out, so the AI no longer taps
+  Coal Golem, whose mana costs {3} and a sacrifice.
+- **Known gap:** the AI never casts noncreature artifacts, so in a real duel it has no Lotus in play to use.
+
+**Tests:** `tests/scenarios/card-rules-fixes.test.js` (7 more cases, all fail without the fix).
+
 ---
 
 # End of MECHANICS INDEX v1.50

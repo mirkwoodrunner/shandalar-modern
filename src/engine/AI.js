@@ -19,7 +19,7 @@ import KEYWORDS from '../data/keywords.js';
 import {
   isLand, isCre, isInst, isSort, isArt,
   getBF, getPow, getTou, canBlockDuel,
-  parseMana, hasKw,
+  parseMana, reflectedColor, hasKw,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
 import { getBestMove } from './MCTS.js';
@@ -207,6 +207,20 @@ function selectLandToDestroy(state) {
 }
 
 // --- MANA SIMULATION HELPERS --------------------------------------------------
+// The mana abilities TAP_ART_MANA can pay out.
+const MANA_EFFECTS = new Set(['addMana', 'addManaAny', 'addMana3Any', 'addManaReflected']);
+const isManaSource = c => !isLand(c) && !c.tapped && !c.summoningSick && MANA_EFFECTS.has(c.activated?.effect);
+
+// What tapping this source gives. `color` is the one asked for, where there is a choice.
+function manaFrom(card, state, color = 'C') {
+  switch (card.activated.effect) {
+    case 'addManaAny': return color;
+    case 'addMana3Any': return color.repeat(3);
+    case 'addManaReflected': return reflectedColor(state, 'o');
+    default: return card.activated.mana || '';
+  }
+}
+
 // Compute how much mana the AI can access (current pool + untapped lands).
 
 export function computeAvailableMana(state) {
@@ -216,9 +230,8 @@ export function computeAvailableMana(state) {
       const color = c.produces?.[0] || 'C';
       pool[color] = (pool[color] || 0) + 1;
     }
-    if (!isLand(c) && !c.tapped && !c.summoningSick && c.activated?.effect?.startsWith('addMana')) {
-      const ms = c.activated.mana || 'C';
-      for (const ch of ms) {
+    if (isManaSource(c)) {
+      for (const ch of manaFrom(c, state)) {
         if ('WUBRGC'.includes(ch)) pool[ch] = (pool[ch] || 0) + 1;
       }
     }
@@ -243,8 +256,8 @@ export function buildTapActions(state, cost) {
     return Object.values(a).reduce((s, v) => s + v, 0) >= (req.generic || 0);
   };
 
-  // Tap artifact mana sources first
-  const sources = state.o.bf.filter(x => !isLand(x) && !x.tapped && !x.summoningSick && x.activated?.effect?.startsWith('addMana'));
+  // Tap artifact mana sources first. Black Lotus waits until nothing else can pay.
+  const sources = state.o.bf.filter(x => isManaSource(x) && x.activated.effect !== 'addMana3Any');
   // A source of any color (Birds of Paradise) makes the missing color that the
   // fewest other untapped permanents could make.
   const colorForAny = () => {
@@ -258,8 +271,7 @@ export function buildTapActions(state, cost) {
     const any = c.activated.effect === 'addManaAny' ? colorForAny() : null;
     tapActions.push({ type: 'TAP_ART_MANA', who: 'o', iid: c.iid, ...(any && { mana: any }) });
     tappedIids.add(c.iid);
-    const ms = any || c.activated.mana || 'C';
-    for (const ch of ms) if ('WUBRGC'.includes(ch)) vPool[ch] = (vPool[ch] || 0) + 1;
+    for (const ch of manaFrom(c, state, any ?? undefined)) if ('WUBRGC'.includes(ch)) vPool[ch] = (vPool[ch] || 0) + 1;
   }
 
   if (!vCanPay()) {
@@ -281,7 +293,22 @@ export function buildTapActions(state, cost) {
     }
   }
 
-  return { tapActions, affordable: vCanPay() };
+  if (vCanPay()) return { tapActions, affordable: true };
+
+  // Sacrifice a Black Lotus, for the color that leaves the most other sources untapped.
+  const lotus = state.o.bf.find(x => isManaSource(x) && x.activated.effect === 'addMana3Any');
+  if (lotus) {
+    const plans = ['W','U','B','R','G'].map(mana => {
+      const after = { ...state, o: { ...state.o,
+        bf: state.o.bf.filter(x => x !== lotus),
+        mana: { ...state.o.mana, [mana]: (state.o.mana[mana] || 0) + 3 },
+      } };
+      const rest = buildTapActions(after, cost);
+      return { ...rest, tapActions: [{ type: 'TAP_ART_MANA', who: 'o', iid: lotus.iid, mana }, ...rest.tapActions] };
+    }).filter(plan => plan.affordable);
+    if (plans.length) return plans.reduce((a, b) => (b.tapActions.length < a.tapActions.length ? b : a));
+  }
+  return { tapActions, affordable: false };
 }
 
 // --- ACTIVATED ABILITIES ------------------------------------------------------
@@ -622,9 +649,8 @@ function evaluateAndCast(playable, spellTargets, virtualState, profile) {
         },
       };
       // Credit each mana character this artifact produces.
-      const made = ta.mana || src?.activated?.mana;
-      if (made) {
-        for (const ch of made) {
+      if (src) {
+        for (const ch of manaFrom(src, virtualState, ta.mana)) {
           if ('WUBRGC'.includes(ch)) vManaAfterTap[ch] = (vManaAfterTap[ch] || 0) + 1;
         }
       }

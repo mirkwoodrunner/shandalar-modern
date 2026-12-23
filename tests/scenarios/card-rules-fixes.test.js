@@ -3,7 +3,7 @@
  */
 // tests/scenarios/card-rules-fixes.test.js
 // Fireball, Orcish Artillery, Animate Dead, Power Sink, Mana Vault and Birds of
-// Paradise, each against its printed text.
+// Paradise, each against its printed text. Then the AI's Black Lotus and Fellwar Stone.
 
 import { describe, it, expect } from 'vitest';
 import { duelReducer } from '../../src/engine/DuelCore.js';
@@ -124,15 +124,16 @@ describe('@engine Scenario: Mana Vault', () => {
   });
 });
 
-describe('@engine Scenario: Birds of Paradise in the AI\'s hands', () => {
-  const land = (iid, color) => makeLand(iid, { controller: 'o', produces: [color], tapped: false });
-  const pay = (bf, cost) => {
-    const s = makeState({ oBf: bf });
-    const { tapActions, affordable } = buildTapActions(s, cost);
-    expect(affordable).toBe(true);
-    return { tapActions, after: run(s, ...tapActions) };
-  };
+const land = (iid, color, controller = 'o') => makeLand(iid, { controller, produces: [color], tapped: false });
+/** Has the AI pay a cost, for real. */
+const pay = (oBf, cost, pBf = []) => {
+  const s = makeState({ oBf, pBf });
+  const { tapActions, affordable } = buildTapActions(s, cost);
+  expect(affordable).toBe(true);
+  return { tapActions, after: run(s, ...tapActions) };
+};
 
+describe('@engine Scenario: Birds of Paradise in the AI\'s hands', () => {
   it('gives the mana the AI planned on', () => {
     const { after } = pay([real('birds_of_paradise', 'bird', 'o'), land('f', 'G')], '1G');
     expect(Object.values(after.o.mana).reduce((a, b) => a + b, 0)).toBe(2);
@@ -141,5 +142,53 @@ describe('@engine Scenario: Birds of Paradise in the AI\'s hands', () => {
   it('makes the color the lands cannot', () => {
     const { after } = pay([real('birds_of_paradise', 'bird', 'o'), land('f', 'G')], 'GU');
     expect(after.o.mana).toMatchObject({ G: 1, U: 1 });
+  });
+});
+
+describe('@engine Scenario: Black Lotus in the AI\'s hands', () => {
+  const lotus = () => real('black_lotus', 'lotus', 'o');
+
+  it('is sacrificed for three mana of the color the spell needs', () => {
+    const { after } = pay([lotus(), land('m', 'R')], '1RRR');
+    expect(after.o.mana.R).toBe(4);
+    expect(after.o.gy.map(c => c.iid)).toEqual(['lotus']);
+    expect(after.o.bf.map(c => c.iid)).toEqual(['m']);
+  });
+
+  it('stays in play while other sources can pay', () => {
+    const { tapActions } = pay([lotus(), land('m1', 'R'), land('m2', 'R')], '1R');
+    expect(tapActions.map(a => a.iid).sort()).toEqual(['m1', 'm2']);
+  });
+
+  it('spares the lands it makes unnecessary, so less mana burns', () => {
+    const { tapActions, after } = pay([lotus(), land('m1', 'R'), land('m2', 'R'), land('m3', 'R')], '3R');
+    expect(tapActions).toHaveLength(2);
+    expect(Object.values(after.o.mana).reduce((a, b) => a + b, 0)).toBe(4);
+  });
+
+  it('is not sacrificed for a spell it still could not pay for', () => {
+    const s = makeState({ oBf: [lotus()] });
+    const { tapActions, affordable } = buildTapActions(s, 'RU');
+    expect(affordable).toBe(false);
+    expect(tapActions).toEqual([]);
+  });
+
+  it('lets the AI cast its spell', () => {
+    const giant = real('hill_giant', 'hill', 'o');
+    const s = makeState({ active: 'o', oHand: [giant], oBf: [lotus(), land('m', 'R')] });
+    const done = run(s, ...aiDecide(s).filter(a => a.type !== 'PASS_PRIORITY'));
+    expect([...done.stack.map(i => i.card.iid), ...done.o.bf.map(c => c.iid)]).toContain('hill');
+  });
+});
+
+describe('@engine Scenario: Fellwar Stone', () => {
+  it('gives the AI a color your lands could make', () => {
+    const { after } = pay([real('fellwar_stone', 'stone', 'o')], 'G', [land('f', 'G', 'p')]);
+    expect(after.o.mana.G).toBe(1);
+  });
+
+  it('gives the player the same when tapped for mana', () => {
+    const s = makeState({ pBf: [real('fellwar_stone', 'stone', 'p')], oBf: [land('i', 'U')] });
+    expect(run(s, { type: 'TAP_ART_MANA', who: 'p', iid: 'stone' }).p.mana.U).toBe(1);
   });
 });

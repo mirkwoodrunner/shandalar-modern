@@ -175,6 +175,16 @@ p.generic += parseInt(n);
 return p;
 }
 
+/**
+ * The color Fellwar Stone makes for this player.
+ * SIMPLIFICATION: no color-choice UI wired for reflected mana; deterministic
+ * first color in WUBRG order rather than a player-facing picker.
+ */
+export function reflectedColor(s, who) {
+const made = s[who === "p" ? "o" : "p"].bf.filter(isLand).flatMap(l => l.produces || []);
+return ["W", "U", "B", "R", "G"].find(cl => made.includes(cl)) || "C";
+}
+
 export function canPay(pool, cost, xVal = 0) {
 const r = parseMana(cost);
 r.generic = (r.generic || 0) + xVal;
@@ -3895,11 +3905,7 @@ case "shuffleGYIntoLibrary": {
 }
 case "addManaReflected": {
   // Adapted from Card-Forge/forge (f/fellwar_stone.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
-  // SIMPLIFICATION: no color-choice UI wired for reflected mana; deterministic
-  // first color in WUBRG order rather than a player-facing picker.
-  const reflectColors = new Set();
-  for (const l of ns[opp].bf.filter(isLand)) for (const p of (l.produces || [])) if ("WUBRG".includes(p)) reflectColors.add(p);
-  const reflectPick = ["W", "U", "B", "R", "G"].find(cl => reflectColors.has(cl)) || "C";
+  const reflectPick = reflectedColor(ns, caster);
   const fwMp = { ...ns[caster].mana }; fwMp[reflectPick] = (fwMp[reflectPick] || 0) + 1;
   ns = { ...ns, [caster]: { ...ns[caster], mana: fwMp } };
   ns = dlog(ns, `${card.name} adds 1${reflectPick} (reflected).`, "mana");
@@ -9197,9 +9203,16 @@ case "TAP_ART_MANA": {
       },
     };
   }
-  // Birds of Paradise makes whichever color the action asks for, as TAP_LAND does.
-  const ms = c.activated.effect === "addManaAny" ? (action.mana || "") : (c.activated.mana || "");
+  // Birds of Paradise and Black Lotus make whichever color the action asks for, as
+  // TAP_LAND does. The player's Lotus goes through ACTIVATE_ABILITY and its picker.
+  const asked = "WUBRG".includes(action.mana) ? action.mana : "";
+  const ms = { addManaAny: asked, addMana3Any: asked.repeat(3), addManaReflected: reflectedColor(s, w) }[c.activated.effect]
+    ?? (c.activated.mana || "");
   ns = tapPermanent(ns, w, action.iid);
+  if (c.activated.effect === "addMana3Any" && asked) {
+    ns = zMove(ns, c.iid, w, w, "gy");
+    if (w === 'p') ns = { ...ns, manaTapSnapshot: null }; // A sacrifice can't be undone.
+  }
   const mp = { ...ns[w].mana };
   for (const ch of ms) if ("WUBRGC".includes(ch)) mp[ch] = (mp[ch] || 0) + 1;
   return dlog({ ...ns, [w]: { ...ns[w], mana: mp } }, `${w} taps ${c.name} for mana.`, "mana");

@@ -184,9 +184,14 @@ with each AI deck.
 **Rules code fixed (owner approved, 2026-12-23):** Fireball, Orcish Artillery, Animate Dead, Power Sink,
 Mana Vault, and the AI's Birds of Paradise. See `docs/MECHANICS_INDEX.md`, "Rules Fixes for Six Cards".
 
+Black Lotus and Fellwar Stone now give the AI real mana too, once they are in play. See "AI Mana from Black
+Lotus and Fellwar Stone" in the same file.
+
 **Gap in the rules code** (protected file, waiting for the owner):
-- `AI.js` counts Black Lotus as a mana source, but tapping it that way gives the AI nothing. It wastes the
-  card and the spell. Three AI decks hold one. Fellwar Stone does the same, though no AI deck has it.
+- The AI never casts an artifact or enchantment unless it is a creature. `selectPlayableCards` in `AI.js` only
+  considers creatures, sorceries and instants. In 60 duels it drew 122 of them and cast none. Artifact
+  Control loses 18 of its 50 cards to this, Five-Color Chaos 12 of 45. So the AI's Black Lotus never leaves
+  its hand today, and the Lotus fix shows only once this is fixed.
 
 ### G4. Overworld
 - Pull map, quest, shop, encounter and reward logic into `src/session/`.
