@@ -3,6 +3,11 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-23)
+- **Saving (Godot G6)** -- The campaign saves by itself, and "Continue" on the start screen goes on with it. One save,
+  as in `docs/DECISIONS.md`. Rules in `docs/SYSTEMS.md` Section 34.7. The web game is unchanged.
+  - Checks: `@engine` Vitest 1619 passed. `@overworld`, `@premodern` and `@learn` Vitest 338 passed. `AI.sim.test.js`
+    still fails at random now and then, as before. C# tests 54 passed. `--walk=check --save=file` leaves and continues. 27
+    random journeys with about 2,000 reloads went exactly as without. `test:audit` was not run.
 - **Playtest fixes** -- Protection against Pestilence and the like, abilities of Auras, Auras leaving with their
   creature, Berserk, choices for Disrupting Scepter and Balance, Clockwork Beast's counters, regeneration against
   "destroy", the AI's aim with Shatter, and wrong keywords or costs on 34 cards. The Godot duel also tucks Auras under

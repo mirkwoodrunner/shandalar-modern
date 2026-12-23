@@ -138,7 +138,7 @@ describe('@engine @overworld Campaign places', () => {
       expect(choose('accept').task).toBe('Trial by Combat, 0 of 3');
       choose('back');
       choose('leave');
-      for (let i = 0; i < 3; i++) { run().duel = {}; run().settle = () => {}; finish(true); }
+      for (let i = 0; i < 3; i++) { run().duel = {}; run().outcome = ['callOff', tile]; finish(true); }
       const other = of('TOWN').find(t => t !== tile && !t.manaLink);
       Object.assign(other.townData, { offer: undefined, errand: undefined });
       visit(other);

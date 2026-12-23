@@ -10,7 +10,8 @@ namespace ShandalarModern;
 /// <summary>
 /// Checks the map by using it: steers with the keys, then clicks its way to the nearest places, and
 /// fails if the figure does not get there. It fights the first two enemies it meets, with the duel
-/// playing itself, and gets out of the way of the others if it can.
+/// playing itself, and gets out of the way of the others if it can. With --save it then leaves through the
+/// menu, continues from the start screen, finds everything as it was, and does it all again.
 /// </summary>
 public partial class WalkCheck : Node
 {
@@ -18,11 +19,14 @@ public partial class WalkCheck : Node
     private int _picture;
     private int _fights;
     private readonly HashSet<string> _done = [];
+    /// <summary>The campaign as it was left, for the check that goes on with it.</summary>
+    private static MapView? _left;
 
     public override async void _Ready()
     {
         try
         {
+            if (_left is { } left) Same(left, Map.View);
             await Seconds(0.2);
             await Picture();
             await Keys();
@@ -39,13 +43,49 @@ public partial class WalkCheck : Node
                 await Seconds(0.8);
                 await Picture();
             }
-            GetTree().Quit(0);
+            if (Map.Store is not null && Map.Setup is not null) await LeaveAndContinue();
+            else GetTree().Quit(0);
         }
         catch (Exception e)
         {
             GD.PrintErr(e);
             GetTree().Quit(1);
         }
+    }
+
+    private async Task LeaveAndContinue()
+    {
+        while (Map.Window.Open is { } window) await Answer(window);
+        await Seconds(0.1);
+        Press(Key.Escape, true);
+        Press(Key.Escape, false);
+        await Until(() => Map.Button("Save and leave"), "The menu did not open");
+        await Picture();
+        _left = Map.View;
+        Click(Map.Button("Save and leave")!.GetGlobalRect().GetCenter());
+        var start = GetParent().GetChildren().OfType<Hud>().First();
+        await Until(() => start.FindChoice("continue"), "The start screen does not offer to continue");
+        for (var i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await Picture();
+        GD.Print($"Left after {_left.Time:0.0} seconds");
+        Click(start.FindChoice("continue")!.GetGlobalRect().GetCenter());
+    }
+
+    /// <summary>Waits until a button is there and laid out.</summary>
+    private async Task Until(Func<Button?> button, string trouble)
+    {
+        for (var since = Time.GetTicksMsec(); button()?.IsVisibleInTree() != true;)
+        {
+            if (Time.GetTicksMsec() - since > 10_000) throw new InvalidOperationException(trouble);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    private static void Same(MapView left, MapView now)
+    {
+        if (now.You != left.You || now.Task != left.Task || !now.Mages.SequenceEqual(left.Mages)) throw new InvalidOperationException($"{left.You} came back as {now.You}");
+        if ((now.Time, now.Player.X, now.Player.Y) != (left.Time, left.Player.X, left.Player.Y)) throw new InvalidOperationException("Time or place changed while away");
     }
 
     /// <summary>Waits for time to pass on the map, since frames can come much faster than that.</summary>

@@ -28,6 +28,8 @@ globalThis.Shandalar = {
   act: json => flow.act(json),
   // A journey: start it, let time pass, answer its windows, and bring back duel results.
   startJourney: json => campaign.start(json),
+  saveJourney: () => campaign.save(),
+  resumeJourney: text => campaign.resume(text),
   passTime: (slices, json) => campaign.pass(slices, json),
   choose: id => campaign.choose(id),
   openPage: id => campaign.open(id),

@@ -129,6 +129,13 @@ public sealed class OverworldGame(string bundle, Action<string, string>? log = n
     public async Task<Journey> StartAsync(JourneySetup setup) =>
         DuelJson.Read<Journey>(await _script.CallAsync<string>("startJourney", DuelJson.Write(setup)));
 
+    /// <summary>Everything about the campaign at this moment, as text for a file.</summary>
+    public Task<string> SaveAsync() => _script.CallAsync<string>("saveJourney");
+
+    /// <summary>Goes on with a saved campaign. Fails if the text is damaged or from a version this one can't read.</summary>
+    public async Task<Journey> ResumeAsync(string saved) =>
+        DuelJson.Read<Journey>(await _script.CallAsync<string>("resumeJourney", saved));
+
     public Task<MapView> PassAsync(int slices, WalkInput input) => Call("passTime", slices, DuelJson.Write(input));
     public Task<MapView> ChooseAsync(string id) => Call("choose", id);
     /// <summary>Opens one of the windows in the view's menu.</summary>

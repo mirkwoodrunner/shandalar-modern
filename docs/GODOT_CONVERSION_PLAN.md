@@ -240,14 +240,15 @@ seconds) lost the campaign in 22 seconds, so they come far less often. Both stil
 
 **Done when** you can walk the map, enter a duel, and return with the right result.
 
-### G5. Everything else
+### G5. Everything else (after G6)
 - Walkable dungeons, title, settings. Deck editing and difficulty came with G4.
 
 **Done when** a full campaign can be won in one sitting.
 
-### G6. Campaign save
+### G6. Campaign save (built 2026-12-23, moved before G5 by the owner)
 - The web game never had this. Closing the tab loses the run.
-- Needs the slot and autosave choices left open in `docs/DECISIONS.md`.
+- One save, written automatically. Rules in `docs/SYSTEMS.md` Section 34.7, code in `src/session/campaignSave.js`.
+- A duel starts again from its beginning when the game is closed during it.
 
 **Done when** quitting and reopening continues the same campaign.
 

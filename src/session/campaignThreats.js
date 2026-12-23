@@ -106,6 +106,10 @@ export function createThreats(campaign) {
       for (const color of campaign.alive()) state.rolls[color] = wait(color) * (0.5 + campaign.run.random());
     },
 
+    /** What a saved campaign needs to know. */
+    save: () => state,
+    resume(saved) { state = saved; },
+
     /** The attacks under way, for the host to show. */
     view: () => state.attacks.map(({ id, color, minion, tile, left }) => ({
       id, color, minion, town: tile.townData.name, x: tile.x, y: tile.y, left: Math.max(0, left),
