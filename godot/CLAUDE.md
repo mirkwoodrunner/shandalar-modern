@@ -22,6 +22,8 @@ applies. The plan, milestones and decisions are in `docs/GODOT_CONVERSION_PLAN.m
 - Cards use the old border look. `CardFaces` paints each one once, before the first duel that needs it.
 - A card that needs a target or has an ability must be listed in `src/session/cardSupport.js`. A deck with a card
   the duel can't handle is refused up front, never half-played.
+- The journey (`src/session/overworld.js`) advances in fixed slices of time. `MapScene` asks for slices as the clock
+  runs and draws between the last two. It never moves anyone by itself.
 - `generated/` is built from `src/` and git-ignored. Don't edit it.
 
 ## Commands
@@ -34,9 +36,10 @@ npm run godot:bundle                        # rebuild generated/ by hand (the C#
 npm run godot:export -- windows             # or deck, into godot/build/<target>/
 "$GODOT" --headless --path godot -- --engine-check    # full check inside Godot, exits 0 or 1
 "$GODOT" --headless --path godot --fixed-fps 30 -- --autoplay=mouse --seed=2   # a whole duel by mouse, exits 0 or 1
+"$GODOT" --headless --path godot --fixed-fps 30 -- --walk=check --seed=7       # walk to four places, exits 0 or 1
 npx vitest run --tags-filter engine         # covers src/session/ too
 ```
 
-`Scripts/Duel/DuelScene.cs` lists the other arguments, such as `--from-turn=15` to start at a late moment.
+`Scripts/Main.cs`, `DuelScene.cs` and `MapScene.cs` list the other arguments, such as `--from-turn=15` to start at a late moment.
 
 A parity failure means this host ran the engine differently from Node. Fix the host, never `parity.json`.

@@ -1,6 +1,6 @@
 # Godot Conversion Plan
 
-**Status:** approved 2026-12-22. G1 and G2 are built. The owner played G2 and said go (2026-12-23). G3 is in progress.
+**Status:** approved 2026-12-22. G1 and G2 are built. The owner played G2 and said go (2026-12-23). G3 is in progress. G4 step 1 is built.
 **Date:** 2026-12-22. **Base:** `main` at `ad15e37`.
 **Targets:** Windows and Steam Deck.
 **Goal:** much better duel animation and feel than the web build can give.
@@ -228,11 +228,10 @@ seconds only reaches a town about ten tiles away.
 - New rules in `src/session/`, advanced in small fixed time slices with the seeded random numbers. The same seed
   and input always give the same result. Godot draws smoothly between slices.
 - The web game keeps its steps. `useOverworldController.js` is not touched.
-- `docs/SYSTEMS.md` needs a section with these rules first, because it only allows what it defines. Needs the
-  owner's approval.
+- The rules are in `docs/SYSTEMS.md`, Section 31 (owner approved, 2026-12-23).
 
 **Order**
-1. **Walk the map.** Free movement, terrain speed, fog, roaming enemies. Check here that travel feels right.
+1. **Walk the map.** Built 2026-12-23. Free movement, terrain speed, fog, roaming enemies. Check here that travel feels right.
 2. Meeting an enemy, the duel, and coming back with the right result.
 3. Towns, shops, quests, food, town attacks, World Magics, castles.
 

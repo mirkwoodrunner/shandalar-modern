@@ -3522,4 +3522,47 @@ No new component. `ChoiceModal.tsx` (Section 27.1) already renders any
 `{id,label}[]` options array generically; `legendRuleChoice` needed zero UI
 changes.
 
-# End of SYSTEMS v1.9
+# Section 31 -- Real-Time Overworld (Godot)
+
+Approved by the owner on 2026-12-23. Applies to the Godot version only. The web game keeps the
+step rules in Sections 7, 23 and 27. Lives in `src/session/overworld.js`.
+
+## 31.1 Time
+
+- Time passes in fixed slices of 1/30 second. One of the web game's steps equals 0.5 seconds.
+- The clock runs while the player stands still. It stops in towns, castles, ruins, dungeons, duels
+  and every open window.
+- All chance comes from one seeded stream. The same seed and input give the same journey.
+- The numbers below are first values, to be tuned by playing.
+
+## 31.2 Walking
+
+- The player moves freely in any direction. Water blocks, and the player slides along it.
+- A tile takes 0.25 seconds times its terrain cost (`moveC`): plains 1, forest, mountain and island
+  2, swamp 3. The web game shows these costs but never charges them.
+- Magical Boots lower the cost by 1, to no less than 1. Dwarven Pick makes mountains cost 1, and
+  Amulet of Swampwalk makes swamps cost 1.
+- Steering by key or stick, or walking to a chosen spot by the quickest known way. Unknown tiles
+  count as land of cost 2, and the way is planned again whenever new tiles come into view.
+- Fog clears in a 5x5 box around the player's tile, as on the web.
+
+## 31.3 Enemies
+
+- Placed as on the web: at most 40, tier by distance from the middle of the map.
+- They move one tile per 0.6 seconds on any terrain, never onto water or a structure.
+- Within two tiles, counted across and down, they walk straight at the player. Otherwise they
+  wander tile by tile, with a 30% chance to wait 0.6 seconds instead.
+- They stand still for 1.5 seconds when a journey starts, and after each meeting.
+- An enemy meets the player at 0.6 tiles. It then leaves the map. A player on a structure can't be met.
+
+## 31.4 Timed events
+
+| Rule | Value |
+|---|---|
+| Food | 8 gold every 7.5 seconds |
+| A mage's attack on a town | A roll every 3 to 6 seconds, sooner with more mana links. 5 seconds to respond |
+| Nomad's Map | Every 10 seconds |
+| Finding a World Magic | 3% on entering a new tile, never for waiting |
+| Henchmen | After 40 seconds, 4% every 0.5 seconds |
+
+# End of SYSTEMS v1.10

@@ -1,0 +1,95 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+
+namespace ShandalarModern;
+
+/// <summary>
+/// Checks the map by using it: steers with the keys, then clicks its way to the nearest places, and
+/// fails if the figure does not get there.
+/// </summary>
+public partial class WalkCheck : Node
+{
+    public required MapScene Map { get; init; }
+    private int _picture;
+
+    public override async void _Ready()
+    {
+        try
+        {
+            await Seconds(0.2);
+            await Picture();
+            await Keys();
+            var visited = new HashSet<string>();
+            for (var i = 0; i < 4; i++)
+            {
+                var player = Map.View.Player;
+                var next = Map.Map.Places.Where(p => !visited.Contains($"{p.X},{p.Y}")).MinBy(p => Math.Abs(p.X + 0.5 - player.X) + Math.Abs(p.Y + 0.5 - player.Y))!;
+                visited.Add($"{next.X},{next.Y}");
+                await WalkTo(next.X + 0.5, next.Y + 0.5);
+                if (Map.View.Place?.Name != next.Name) throw new InvalidOperationException($"Stopped at {Map.View.Player.X:0.00}, {Map.View.Player.Y:0.00} instead of {next.Name}");
+                GD.Print($"Reached {next.Kind} {next.Name} after {Map.View.Time:0.0} seconds");
+                await Seconds(0.8);
+                await Picture();
+            }
+            GetTree().Quit(0);
+        }
+        catch (Exception e)
+        {
+            GD.PrintErr(e);
+            GetTree().Quit(1);
+        }
+    }
+
+    /// <summary>Waits for time to pass on the map, since frames can come much faster than that.</summary>
+    private async Task Seconds(double wait)
+    {
+        for (var until = Map.View.Time + wait; Map.View.Time < until;) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    /// <summary>Each direction for a moment. At least one of them has to be open land.</summary>
+    private async Task Keys()
+    {
+        var moved = 0.0;
+        foreach (var key in new[] { Key.D, Key.S, Key.Left, Key.Up })
+        {
+            var before = Map.View.Player;
+            Press(key, true);
+            await Seconds(0.6);
+            Press(key, false);
+            await Seconds(0.2);
+            moved += Math.Abs(Map.View.Player.X - before.X) + Math.Abs(Map.View.Player.Y - before.Y);
+        }
+        if (moved < 1) throw new InvalidOperationException($"Four keys only moved the player {moved:0.00} tiles");
+    }
+
+    private static void Press(Key key, bool down) => Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = down });
+
+    /// <summary>Clicks toward the spot, again and again, as far as the screen shows.</summary>
+    private async Task WalkTo(double x, double y)
+    {
+        for (var tries = 0; tries < 160; tries++)
+        {
+            var player = Map.View.Player;
+            var (dx, dy) = (x - player.X, y - player.Y);
+            var far = Math.Sqrt(dx * dx + dy * dy);
+            if (far < 0.1) return;
+            // The detour around a lake can need a few clicks, so aim straight at the goal once it is on screen.
+            var part = Math.Min(1, 3.2 / far);
+            var at = Map.OnScreen(player.X + dx * part, player.Y + dy * part);
+            at = GetViewport().GetFinalTransform() * at;
+            foreach (var down in new[] { true, false }) GetViewport().PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = down, Position = at, GlobalPosition = at });
+            await Seconds(0.7);
+            if (tries % 8 == 2) await Picture();
+        }
+    }
+
+    private async Task Picture()
+    {
+        if (Main.Argument("shots") is not { Length: > 0 } folder) return;
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        GetViewport().GetTexture().GetImage().SavePng($"{folder}/{_picture++:00}.png");
+    }
+}

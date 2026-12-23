@@ -272,14 +272,14 @@ public partial class Hud : CanvasLayer
 
     // -- Look --------------------------------------------------------------------------------------------------
 
-    private static void Pin(Control parent, Control child, float left, float top, float right, float bottom, float l, float t, float r, float b)
+    internal static void Pin(Control parent, Control child, float left, float top, float right, float bottom, float l, float t, float r, float b)
     {
         parent.AddChild(child);
         (child.AnchorLeft, child.AnchorTop, child.AnchorRight, child.AnchorBottom) = (left, top, right, bottom);
         (child.OffsetLeft, child.OffsetTop, child.OffsetRight, child.OffsetBottom) = (l, t, r, b);
     }
 
-    private static Label Titled(string text)
+    internal static Label Titled(string text)
     {
         var label = Text(76, HorizontalAlignment.Center);
         label.Text = text;
@@ -287,7 +287,7 @@ public partial class Hud : CanvasLayer
         return label;
     }
 
-    private static Label Text(int size, HorizontalAlignment align)
+    internal static Label Text(int size, HorizontalAlignment align)
     {
         var label = new Label { HorizontalAlignment = align, VerticalAlignment = VerticalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
         label.AddThemeFontOverride("font", CardFaces.Title);
@@ -298,7 +298,7 @@ public partial class Hud : CanvasLayer
         return label;
     }
 
-    private static Button Action(int size, Color color)
+    internal static Button Action(int size, Color color)
     {
         var button = new Button { FocusMode = Control.FocusModeEnum.None };
         button.AddThemeFontOverride("font", CardFaces.Title);
@@ -310,7 +310,7 @@ public partial class Hud : CanvasLayer
         return button;
     }
 
-    private static StyleBoxFlat Box(Color fill, Color border, int radius, int margin)
+    internal static StyleBoxFlat Box(Color fill, Color border, int radius, int margin)
     {
         var box = new StyleBoxFlat { BgColor = fill, BorderColor = border, ShadowColor = new(0, 0, 0, 0.5f), ShadowSize = 8 };
         box.SetCornerRadiusAll(radius);

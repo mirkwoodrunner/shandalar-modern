@@ -3,6 +3,11 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-23)
+- **Godot G4 step 1, walk the map in real time** -- Free movement by keys, stick or click, terrain speed, fog and
+  roaming enemies on a modelled 3D land. Rules in `docs/SYSTEMS.md` Section 31 (owner approved), code in
+  `src/session/overworld.js`. A start screen now leads to the map or a duel. The web game is unchanged.
+  - Checks: `@engine` Vitest 1515 passed. `@learn`, `@premodern` and `@overworld` Vitest 288 passed. C# tests 49
+    passed. `--walk=check` reaches four places on each of seven lands. `test:audit` was not run.
 - **Brass Man and Colossus of Sardia stay tapped until paid for, and the AI untaps Basalt Monolith** -- Owner
   approved the edits to `cards.js`, `DuelCore.js` and `AI.js`. The web game changes too. See `docs/MECHANICS_INDEX.md`.
   - Difficulty: Artifact Control against a scripted player went from 746 of 870 wins to 698 of 839 (86% to 83%).

@@ -11,7 +11,6 @@ namespace ShandalarModern;
 /// <summary>
 /// The playable duel, with any deck against any other.
 /// <code>
-/// -- --engine-check   open the engine check instead
 /// -- --autoplay       play one duel unattended, then exit 0, or 1 if anything failed
 /// -- --autoplay=mouse play it by really moving, clicking and dragging the mouse
 /// -- --seed=7         play a particular duel
@@ -22,7 +21,6 @@ namespace ShandalarModern;
 /// </summary>
 public partial class DuelScene : Node3D
 {
-
     private readonly CancellationTokenSource _closing = new();
     private readonly Hud _hud = new();
     private readonly CardFaces _faces = new();
@@ -34,16 +32,13 @@ public partial class DuelScene : Node3D
     private MouseCheck? _mouse;
     private bool _autoplay;
 
-    private static string? Argument(string name) => OS.GetCmdlineUserArgs()
-        .FirstOrDefault(a => a == $"--{name}" || a.StartsWith($"--{name}="))?.Split('=', 2).ElementAtOrDefault(1) ?? (OS.GetCmdlineUserArgs().Contains($"--{name}") ? "" : null);
+    /// <summary>Called when the player is done with duels.</summary>
+    public Action? Left { get; set; }
+
+    private static string? Argument(string name) => Main.Argument(name);
 
     public override async void _Ready()
     {
-        if (Argument("engine-check") is not null)
-        {
-            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Scenes/EngineCheck.tscn");
-            return;
-        }
         _autoplay = Argument("autoplay") is not null;
         if (Argument("speed") is { } speed) Engine.TimeScale = speed.ToFloat();
         try
@@ -79,15 +74,6 @@ public partial class DuelScene : Node3D
         _game?.Dispose();
     }
 
-    public override void _UnhandledKeyInput(InputEvent @event)
-    {
-        if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.F11 })
-        {
-            var full = DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen;
-            DisplayServer.WindowSetMode(full ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
-        }
-    }
-
     // -- The table --------------------------------------------------------------------------------------------
 
     private async Task Prepare()
@@ -116,7 +102,7 @@ public partial class DuelScene : Node3D
         _hud.Loading("");
         var picked = new TaskCompletionSource<string>();
         var choices = decks.Select(d => new Choice(d.Id, d.Name, Color: d.Color.Length > 1 ? new("7d6426") : CardFaces.Tint(d.Color).Darkened(0.35f)));
-        _hud.Choose(question, [.. choices], id => picked.TrySetResult(id), ("Quit", () => GetTree().Quit()));
+        _hud.Choose(question, [.. choices], id => picked.TrySetResult(id), ("Back", () => Left?.Invoke()));
         if (_mouse is not null) await _mouse.Pick(unattended);
         return await picked.Task;
     }

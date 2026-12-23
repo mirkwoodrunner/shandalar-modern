@@ -6842,3 +6842,13 @@ could also pay at any time. The AI never untapped its Monolith.
 ---
 
 # End of MECHANICS INDEX v1.50
+
+## Real-Time Overworld -- 2026-12-23
+
+Godot only. Rules: `docs/SYSTEMS.md` Section 31.
+
+| Mechanic | Code | Tests |
+|---|---|---|
+| Time slices, walking, fog, enemies | `src/session/overworld.js` | `src/session/__tests__/overworld.test.js` |
+| Bridge to C# | `godot/Core/Overworld/OverworldGame.cs` | `godot/Core.Tests/OverworldGameTests.cs` |
+| Map on screen, controls | `godot/Scripts/Overworld/` | `-- --walk=check` |
