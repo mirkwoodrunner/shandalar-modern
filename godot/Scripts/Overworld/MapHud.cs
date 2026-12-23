@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Godot;
 using ShandalarModern.Overworld;
 
@@ -13,6 +14,7 @@ public partial class MapHud : CanvasLayer
     private readonly Label _ground = Hud.Text(18, HorizontalAlignment.Left);
     private readonly Label _hint = Hud.Text(18, HorizontalAlignment.Center);
     private readonly Label _you = Hud.Text(20, HorizontalAlignment.Right);
+    private readonly ColorRect _dark = new() { Color = new(0.02f, 0.015f, 0.025f), Modulate = new(1, 1, 1, 0), MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly VBoxContainer _news = new() { Alignment = BoxContainer.AlignmentMode.End, MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly Button _menu = Hud.Action(18, new("3a3440"));
     private readonly PanelContainer _box = new() { Visible = false };
@@ -37,6 +39,7 @@ public partial class MapHud : CanvasLayer
         var root = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
         root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(root);
+        Hud.Pin(root, _dark, 0, 0, 1, 1, 0, 0, 0, 0);
         Hud.Pin(root, _place, 0, 0, 0, 0, 28, 18, 640, 56);
         Hud.Pin(root, _ground, 0, 0, 0, 0, 28, 56, 640, 82);
         Hud.Pin(root, _hint, 0, 1, 1, 1, 0, -54, 0, -22);
@@ -64,6 +67,21 @@ public partial class MapHud : CanvasLayer
     {
         _place.Text = place?.Name ?? ground;
         _ground.Text = place is null ? "" : place.Kind[0] + place.Kind[1..].ToLowerInvariant();
+    }
+
+    /// <summary>The picture goes dark, changes, and comes back.</summary>
+    public async Task Change(Action change)
+    {
+        await Shade(1, 0.3);
+        change();
+        _ = Shade(0, 0.5);
+    }
+
+    private async Task Shade(float to, double seconds)
+    {
+        var tween = CreateTween();
+        tween.TweenProperty(_dark, "modulate:a", to, seconds);
+        await ToSignal(tween, Tween.SignalName.Finished);
     }
 
     public void Hint(string text)

@@ -1660,6 +1660,15 @@ src/ui/duel/TransmutePayModal.tsx: mana payment UI
 
 ## Bug Fix Log
 
+### Fix: the Godot version crashed now and then in play and when closing (GODOT-FINALIZER-1)
+
+- .NET frees unused Godot resources on a thread of its own. That crashed the game when Godot freed a node showing
+  the same resource at that moment, when the same scene or shader was loaded again, or while the game closed.
+- `godot/Scripts/Held.cs` now lets go of them on the main thread, keeps scenes and shaders loaded, and stops the
+  clean-up before the game closes. Each map has its own copy of its light, since the scene file stays loaded.
+- The first two causes crashed 4 of 11 stress runs before and 0 of 27 after. With only those fixed, 7 of 84 dungeon
+  runs and 6 of 44 duels still crashed. With the third fixed too, it was 0 of 48 and 0 of 80.
+
 ### Fix: desktop duel board clipped the player's creatures below ~1000px viewport height (DUEL-BOARD-HEIGHT-1)
 
 - **Real Shandalar bug, reachable in every campaign duel on a common laptop screen.** At
@@ -6888,6 +6897,7 @@ Godot only. Rules: `docs/SYSTEMS.md` Section 34.
 | Time slices, walking, fog, enemies | `src/session/overworld.js` | `src/session/__tests__/overworld.test.js` |
 | Player, starting deck, meetings, duel results, rewards | `src/session/campaign.js` | `src/session/__tests__/campaign.test.js` |
 | Towns, castles, ruins, dungeons, quests, deck, World Magics | `src/session/campaignPlaces.js` | `src/session/__tests__/campaignPlaces.test.js` |
+| Walkable dungeons | `src/session/dungeon.js`, `walking.js`, pages in `campaignPlaces.js`, `godot/Scripts/Overworld/Cave.cs` | `src/session/__tests__/dungeon.test.js`, `OverworldGameTests.cs` |
 | Saving the campaign | `src/session/campaignSave.js`, `save` and `resume` in `campaign.js`, `godot/Core/Overworld/CampaignFile.cs` | `src/session/__tests__/campaignSave.test.js`, `OverworldGameTests.cs` |
 | Delivery favors (life, freed town, truce) | `src/session/campaignPlaces.js`, `campaignThreats.js` | `src/session/__tests__/campaignPlaces.test.js` |
 | Food, town attacks, henchmen, losing | `src/session/campaignThreats.js` | `src/session/__tests__/campaignPlaces.test.js` |

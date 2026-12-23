@@ -9,7 +9,7 @@ public partial class Medallion : Node3D
 
     private readonly Label3D _life = new();
     private readonly MeshInstance3D _halo = new();
-    private readonly ShaderMaterial _haloLight = new() { Shader = GD.Load<Shader>("res://Shaders/spark.gdshader") };
+    private readonly ShaderMaterial _haloLight = new() { Shader = Held.Load<Shader>("res://Shaders/spark.gdshader") };
     private StandardMaterial3D _gem = null!;
     private Color _color;
     private float _shown;
@@ -24,13 +24,15 @@ public partial class Medallion : Node3D
     {
         Position = Board.PlayerSpot(Who) with { Y = 0.1f };
         RotationDegrees = new(14, 0, 0);
-        var metal = new StandardMaterial3D { AlbedoColor = new("c39447"), Metallic = 0.85f, Roughness = 0.3f };
+        var metal = new StandardMaterial3D { AlbedoColor = new("c39447"), Metallic = 0.85f, Roughness = 0.3f }.Kept();
         _gem = new() { AlbedoColor = Color.Darkened(0.45f), Roughness = 0.12f, EmissionEnabled = true, Emission = Color, EmissionEnergyMultiplier = 0.35f };
-        AddChild(new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = Radius * 0.84f, OuterRadius = Radius, Material = metal }, Position = new(0, 0.05f, 0) });
-        AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = Radius * 0.88f, Height = 0.34f, Material = _gem } });
+        AddChild(new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = Radius * 0.84f, OuterRadius = Radius, Material = metal }.Kept(), Position = new(0, 0.05f, 0) });
+        AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = Radius * 0.88f, Height = 0.34f, Material = _gem }.Kept() });
         _haloLight.SetShaderParameter("billboard", false);
         _haloLight.SetShaderParameter("ring", 1f);
-        _halo.Mesh = new QuadMesh { Size = Vector2.One * Radius * 3.1f, Material = _haloLight };
+        _halo.Mesh = new QuadMesh { Size = Vector2.One * Radius * 3.1f, Material = _haloLight }.Kept();
+        _gem.Kept();
+        _haloLight.Kept();
         _halo.RotationDegrees = new(-90, 0, 0);
         _halo.Position = new(0, 0.06f, 0);
         AddChild(_halo);

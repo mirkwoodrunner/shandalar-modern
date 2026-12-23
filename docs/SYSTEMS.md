@@ -3603,8 +3603,7 @@ These points differ or were open:
     life instead.
   - No mage starts a new attack on a town for 120 seconds. Attacks under way go on, and a second truce adds its time.
 - A deck may hold 4 copies of a card other than basic lands, any number with the Tome of Enlightenment.
-- A dungeon is a row of duels, room after room, as in the web game's older dungeon flow. Life carries over
-  between rooms. The dungeon map of Section 9 comes with plan step G5.
+- Dungeons are in Section 34.8.
 - About one land in six comes from `MapGenerator.js` with only four castles, which can never be won. The missing
   one is put on the land farthest from the others. The web game still has this fault.
 
@@ -3622,5 +3621,24 @@ These points differ or were open:
   exist and `FORMAT` in `src/session/campaignSave.js` is the same. A save it can't read is refused, not changed.
 - The campaign's state is data only. An open window is the name of a page and its arguments, and what a duel changes
   is the name of an outcome and its arguments. Saving fails loudly if anything else gets in.
+
+## 34.8 Dungeons
+
+Lives in `src/session/dungeon.js`. Section 9 applies, with the web game's layouts (`DungeonGenerator.js`). These points
+differ or were open:
+
+- The player walks freely, as on the land (Section 34.2). Walls block, and a tile takes 0.35 seconds.
+- The land stands still meanwhile. Nobody eats, and no town is attacked.
+- An enemy meets the player at 0.6 tiles, and there is no way around the duel. Walking to a spot leads around the
+  enemies in view.
+- A chest opens once nobody is left in its room, and the first room has none. On the web, the first chest is free
+  and comes back each time.
+- Both staircases lead out. Leaving while enemies are left pays nothing beyond what was found. Once all are beaten,
+  leaving pays the hoard: 20 to 59 gold, 1 or 2 gems and a rare card. Only that counts as clearing a dungeon. On the
+  web, reaching the exit is enough, and pays nothing.
+- The deck can't be changed inside, and World Magics can't be used, as on the web.
+- The six dungeon modifiers have no effect in a duel, on the web or here, so the window doesn't mention them.
+- Losing a duel leads back to the land with 1 life. What was found stays with the player.
+- The dungeon is saved with everything in it (Section 34.7).
 
 # End of SYSTEMS v1.11

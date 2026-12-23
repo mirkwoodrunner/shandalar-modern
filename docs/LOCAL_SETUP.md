@@ -29,7 +29,7 @@ setx GODOT "C:\path\to\Godot_v4.7.2-stable_mono_win64_console.exe"
 Open a new PowerShell window, so it knows `GODOT`, and go back to the folder. Then build and check:
 
 ```powershell
-npm run godot:test                                     # builds everything, 54 tests should pass
+npm run godot:test                                     # builds everything, 55 tests should pass
 & $env:GODOT --headless --path godot --import          # once per copy
 & $env:GODOT --headless --path godot -- --engine-check
 $LASTEXITCODE                                          # 0 means it passed
@@ -88,7 +88,8 @@ Builds land in `godot/build/`. All other commands are in `godot/CLAUDE.md`.
 | Duel animation speed | `godot/Scripts/Duel/Director.cs` and `Effects.cs` |
 
 **Then build**, in the suggested order:
-1. **Walkable dungeons (G5).** They are a row of duels for now.
+1. **Dungeon modifiers.** The six in the map data do nothing in a duel. Making them work needs edits to `DuelCore.js`,
+   which the owner has to approve.
 2. **Duel adjustments.** Bugs found by playing are fixed. Any other wishes for how it looks and feels are still open.
 3. **The rest of G3.** 394 of 744 cards can appear. Ante and gamepad play in duels are also missing.
 4. **Sound.** There is none yet.

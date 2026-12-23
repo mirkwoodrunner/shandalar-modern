@@ -56,19 +56,19 @@ public partial class Land : Node3D
         var bed = Image.CreateEmpty(Width * Fine + 1, Depth * Fine + 1, false, Image.Format.Rf);
         for (var j = 0; j <= Depth * Fine; j++) for (var i = 0; i <= Width * Fine; i++) bed.SetPixel(i, j, new(_heights[i, j], 0, 0));
         _fog = Image.CreateEmpty(Width, Depth, false, Image.Format.R8);
-        _fogTexture = ImageTexture.CreateFromImage(_fog);
+        _fogTexture = ImageTexture.CreateFromImage(_fog).Kept();
 
         var size = new Vector2(Width, Depth);
-        var clouds = Clouds();
-        AddChild(new MeshInstance3D { Mesh = Ground(), MaterialOverride = Shaded("land", ("clouds", clouds), ("first", ImageTexture.CreateFromImage(first)), ("second", ImageTexture.CreateFromImage(second)), ("size", size)) });
-        AddChild(Sheet(0, 60, Shaded("sea", ("clouds", clouds), ("bed", ImageTexture.CreateFromImage(bed)), ("size", size))));
+        var clouds = Clouds().Kept();
+        AddChild(new MeshInstance3D { Mesh = Ground().Kept(), MaterialOverride = Shaded("land", ("clouds", clouds), ("first", ImageTexture.CreateFromImage(first).Kept()), ("second", ImageTexture.CreateFromImage(second).Kept()), ("size", size)) });
+        AddChild(Sheet(0, 60, Shaded("sea", ("clouds", clouds), ("bed", ImageTexture.CreateFromImage(bed).Kept()), ("size", size))));
         var fog = Sheet(FogHeight, 60, Shaded("mist", ("clouds", clouds), ("known", _fogTexture), ("size", size)));
         ((ShaderMaterial)fog.MaterialOverride).RenderPriority = 10;
         AddChild(fog);
     }
 
     /// <summary>Two kinds of noise that repeat without a seam, one rich in detail and one soft.</summary>
-    private static ImageTexture Clouds()
+    public static ImageTexture Clouds()
     {
         const int Side = 512;
         var rich = new FastNoiseLite { Seed = 3, Frequency = 0.03f, FractalOctaves = 5 }.GetSeamlessImage(Side, Side);
@@ -83,14 +83,14 @@ public partial class Land : Node3D
 
     private static ShaderMaterial Shaded(string shader, params (string Name, Variant Value)[] values)
     {
-        var material = new ShaderMaterial { Shader = GD.Load<Shader>($"res://Shaders/{shader}.gdshader") };
+        var material = new ShaderMaterial { Shader = Held.Load<Shader>($"res://Shaders/{shader}.gdshader") }.Kept();
         foreach (var (name, value) in values) material.SetShaderParameter(name, value);
         return material;
     }
 
     private MeshInstance3D Sheet(float height, float margin, Material material) => new()
     {
-        Mesh = new PlaneMesh { Size = new(Width + margin * 2, Depth + margin * 2) },
+        Mesh = new PlaneMesh { Size = new(Width + margin * 2, Depth + margin * 2) }.Kept(),
         Position = new(Width / 2f, height, Depth / 2f),
         MaterialOverride = material,
         CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,

@@ -236,12 +236,13 @@ seconds) lost the campaign in 22 seconds, so they come far less often. Both stil
 1. **Walk the map.** Built 2026-12-23. Free movement, terrain speed, fog, roaming enemies. Check here that travel feels right.
 2. **Meeting an enemy, the duel, and coming back with the right result.** Built 2026-12-23.
 3. **Towns, shops, quests, food, town attacks, World Magics, castles.** Built 2026-12-23. Also deck editing, ruins,
-   Arzakon, and winning or losing. Dungeons are a row of duels until G5.
+   Arzakon, and winning or losing. Dungeons came with G5.
 
 **Done when** you can walk the map, enter a duel, and return with the right result.
 
 ### G5. Everything else (after G6)
-- Walkable dungeons, title, settings. Deck editing and difficulty came with G4.
+- **Walkable dungeons.** Built 2026-12-23. Rules in `docs/SYSTEMS.md` Section 34.8.
+- Title, settings. Deck editing and difficulty came with G4.
 
 **Done when** a full campaign can be won in one sitting.
 

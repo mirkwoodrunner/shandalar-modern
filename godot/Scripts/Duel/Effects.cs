@@ -37,7 +37,7 @@ public partial class Effects : Node3D
 
     private static ShaderMaterial Light(Color color, bool ring = false, bool billboard = true)
     {
-        var material = new ShaderMaterial { Shader = Spark };
+        var material = new ShaderMaterial { Shader = Spark }.Kept();
         material.SetShaderParameter("tint", color);
         material.SetShaderParameter("ring", ring ? 1f : 0f);
         material.SetShaderParameter("billboard", billboard);
@@ -51,7 +51,7 @@ public partial class Effects : Node3D
     public void Flash(Vector3 at, Color color, float size, float seconds = 0.35f)
     {
         var material = Light(color);
-        var quad = new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One, Material = material }, Position = at, Scale = Vector3.One * size * 0.4f };
+        var quad = new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One, Material = material }.Kept(), Position = at, Scale = Vector3.One * size * 0.4f };
         var lamp = new OmniLight3D { LightColor = color, LightEnergy = Mathf.Min(5 * size, 9), OmniRange = size * 2.6f, OmniAttenuation = 1.6f, Position = at + Vector3.Up * 0.6f };
         AddChild(quad);
         AddChild(lamp);
@@ -69,7 +69,7 @@ public partial class Effects : Node3D
         var material = Light(color, ring: true, billboard: false);
         var quad = new MeshInstance3D
         {
-            Mesh = new QuadMesh { Size = Vector2.One, Material = material },
+            Mesh = new QuadMesh { Size = Vector2.One, Material = material }.Kept(),
             Position = at with { Y = 0.05f }, RotationDegrees = new(-90, 0, 0), Scale = Vector3.One * 0.3f,
         };
         AddChild(quad);
@@ -81,14 +81,14 @@ public partial class Effects : Node3D
 
     public void Burst(Vector3 at, Color color, int count, float speed, float size = 0.12f, float seconds = 0.6f, float gravity = -5, float flat = 0, Vector3? box = null)
     {
-        var fade = new Gradient { Offsets = [0, 0.4f, 1], Colors = [new(1, 1, 1, 1), new(1, 1, 1, 0.8f), new(1, 1, 1, 0)] };
-        var shrink = new Curve();
+        var fade = new Gradient { Offsets = [0, 0.4f, 1], Colors = [new(1, 1, 1, 1), new(1, 1, 1, 0.8f), new(1, 1, 1, 0)] }.Kept();
+        var shrink = new Curve().Kept();
         shrink.AddPoint(new(0, 1));
         shrink.AddPoint(new(1, 0.15f));
         var sparks = new CpuParticles3D
         {
             Amount = count, OneShot = true, Explosiveness = box is null ? 0.95f : 0.4f, Lifetime = seconds, LifetimeRandomness = 0.5f,
-            Mesh = new QuadMesh { Size = Vector2.One * size, Material = Light(color) },
+            Mesh = new QuadMesh { Size = Vector2.One * size, Material = Light(color) }.Kept(),
             Direction = Vector3.Up, Spread = 180, Flatness = flat, Gravity = new(0, gravity, 0),
             InitialVelocityMin = speed * 0.35f, InitialVelocityMax = speed, DampingMin = 1, DampingMax = 3,
             ScaleAmountMin = 0.5f, ScaleAmountMax = 1.3f, ScaleAmountCurve = shrink, ColorRamp = fade, Position = at,
@@ -142,7 +142,7 @@ public partial class Effects : Node3D
     /// <summary>Mana leaves the lands and runs into the card being cast.</summary>
     public void Mana(Vector3 from, Func<Vector3> to, Color color, float delay)
     {
-        var orb = new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One * 0.42f, Material = Light(color) }, Position = from };
+        var orb = new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One * 0.42f, Material = Light(color) }.Kept(), Position = from };
         AddChild(orb);
         var bend = new Vector3(_random.RandfRange(-0.9f, 0.9f), _random.RandfRange(0.9f, 1.8f), 0);
         var tween = orb.CreateTween();
@@ -158,12 +158,12 @@ public partial class Effects : Node3D
     /// <summary>Forked lightning. Redrawn a few times so it crackles.</summary>
     public async Task Bolt(Vector3 from, Vector3 to, Color color)
     {
-        var mesh = new ImmediateMesh();
+        var mesh = new ImmediateMesh().Kept();
         var glow = new StandardMaterial3D
         {
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = color.Lightened(0.6f) * 1.5f, NoDepthTest = true,
             CullMode = BaseMaterial3D.CullModeEnum.Disabled, BlendMode = BaseMaterial3D.BlendModeEnum.Add, Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-        };
+        }.Kept();
         var line = new MeshInstance3D { Mesh = mesh, MaterialOverride = glow, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         AddChild(line);
         for (var strike = 0; strike < 5; strike++)
@@ -203,15 +203,15 @@ public partial class Effects : Node3D
     {
         var big = 0.55f + Mathf.Min(size, 10) * 0.09f;
         var ball = new Node3D { Position = from };
-        ball.AddChild(new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One * big * 2.6f, Material = Light(new("ff5a14")) } });
-        ball.AddChild(new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One * big * 1.3f, Material = Light(new("ffe9a0")) } });
+        ball.AddChild(new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One * big * 2.6f, Material = Light(new("ff5a14")) }.Kept() });
+        ball.AddChild(new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One * big * 1.3f, Material = Light(new("ffe9a0")) }.Kept() });
         ball.AddChild(new OmniLight3D { LightColor = new("ff7a2a"), LightEnergy = 4, OmniRange = 4 });
         ball.AddChild(new CpuParticles3D
         {
             Amount = 46, Lifetime = 0.42, LocalCoords = false, Direction = Vector3.Up, Spread = 60, Gravity = new(0, 1.5f, 0),
             EmissionShape = CpuParticles3D.EmissionShapeEnum.Sphere, EmissionSphereRadius = big * 0.35f, InitialVelocityMin = 0.2f, InitialVelocityMax = 1,
-            Mesh = new QuadMesh { Size = Vector2.One * big * 0.8f, Material = Light(new("ff6a1c")) },
-            ColorRamp = new Gradient { Offsets = [0, 1], Colors = [Colors.White, new(1, 0.4f, 0.2f, 0)] },
+            Mesh = new QuadMesh { Size = Vector2.One * big * 0.8f, Material = Light(new("ff6a1c")) }.Kept(),
+            ColorRamp = new Gradient { Offsets = [0, 1], Colors = [Colors.White, new(1, 0.4f, 0.2f, 0)] }.Kept(),
         });
         AddChild(ball);
         ball.Scale = Vector3.One * 0.1f;
@@ -259,7 +259,7 @@ public partial class Effects : Node3D
         var material = Light(color, billboard: false);
         var shaft = new MeshInstance3D
         {
-            Mesh = new QuadMesh { Size = new(1.7f, 11), Material = material }, Position = at + new Vector3(0, 2.6f, 0),
+            Mesh = new QuadMesh { Size = new(1.7f, 11), Material = material }.Kept(), Position = at + new Vector3(0, 2.6f, 0),
             Basis = Camera.GlobalBasis,
         };
         AddChild(shaft);

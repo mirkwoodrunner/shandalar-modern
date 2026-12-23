@@ -22,6 +22,7 @@ import { ARCHETYPES } from '../data/cards.js';
 import DIFFICULTIES, { ARTIFACT_RARITY_MAP, RARITY_WEIGHTS, generateStartingDeck } from '../data/difficulties.js';
 import { createOverworld } from './overworld.js';
 import { CARDS, POOL } from './cardPool.js';
+import { createDungeon } from './dungeon.js';
 import { createPlaces } from './campaignPlaces.js';
 import { createThreats } from './campaignThreats.js';
 import { readSave, writeSave } from './campaignSave.js';
@@ -98,6 +99,7 @@ export function createCampaign() {
   };
   const threats = createThreats(campaign);
   const places = createPlaces(campaign, threats);
+  campaign.dungeon = createDungeon(campaign, { reached: thing => places.find(thing) });
 
   // -- The player ----------------------------------------------------------------
 
@@ -237,17 +239,19 @@ export function createCampaign() {
   // -- What the host sees --------------------------------------------------------
 
   function result(met = null) {
-    const { you, news, found, duel, quest, delivery, defeated, links, over } = run;
+    const { you, news, found, duel, quest, delivery, defeated, links, over, dungeon } = run;
     run.news = [];
     run.found = [];
-    const task = delivery ? `Bring ${delivery.item} to ${delivery.destTownName}`
+    const task = dungeon ? `${dungeon.foes.length || 'No'} ${dungeon.foes.length === 1 ? 'enemy' : 'enemies'} left`
+      : delivery ? `Bring ${delivery.item} to ${delivery.destTownName}`
       : quest ? `${quest.title}, ${quest.count} of ${quest.condition.target}` : null;
+    const view = dungeon ? campaign.dungeon.view(met) : world.view(met);
     return JSON.stringify({
-      ...world.view(met),
+      ...view, time: view.time + run.below,
       you: { ...you, deck: run.deck.length, binder: run.binder.length }, task,
       mages: COLORS.map(color => ({ color, name: MAGE_NAMES[color], links: links[color], defeated: defeated.includes(color) })),
       threshold: campaign.threshold(),
-      attacks: threats.view(),
+      attacks: dungeon ? [] : threats.view(),
       menu: run.page || duel || over ? [] : places.menu(),
       news, found, window: open(), duel, over,
     });
@@ -271,7 +275,7 @@ export function createCampaign() {
         you: { color, life, maxLife: life, gold: START_GOLD[color], gems: 0, redAmulets: 0 },
         deck: [], binder: [], magics: [], relics: [], quest: null, delivery: null,
         defeated: [], saved: 0, cleared: 0, links: { W: 0, U: 0, B: 0, R: 0, G: 0 },
-        page: null, duel: null, outcome: null, over: null, news: [], found: [],
+        page: null, duel: null, outcome: null, over: null, dungeon: null, below: 0, news: [], found: [],
       };
       world.start(seed);
       places.settle();
@@ -289,12 +293,20 @@ export function createCampaign() {
       run = saved.run;
       world.resume(saved.world);
       threats.resume(saved.threats);
+      // Saves from before dungeons could be walked don't have it.
+      run.below ??= 0;
+      campaign.dungeon.resume();
       return journey();
     },
 
     /** Lets time pass. See overworld.js for the input. Does nothing while a page is open. */
     pass(slices, inputJson) {
       if (busy()) return result();
+      if (run.dungeon) {
+        const foe = campaign.dungeon.pass(slices, JSON.parse(inputJson));
+        if (foe) challenge({ deck: foe.deck, name: foe.name, tier: foe.tier, color: foe.color }, ['descend', foe.id]);
+        return result(foe);
+      }
       const met = world.pass(slices, JSON.parse(inputJson));
       if (met) meet(met);
       return result(met);
@@ -327,7 +339,7 @@ export function createCampaign() {
         run.you.life = Math.max(1, life);
         if (won) progress('duel_wins');
         call(outcomes, run.outcome, won);
-      }
+      } else if (run.dungeon) campaign.dungeon.remove(run.outcome[1]); // Or they would meet again at once.
       world.rest();
       return result();
     },

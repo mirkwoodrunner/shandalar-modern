@@ -374,21 +374,6 @@ describe('@engine @overworld Campaign places', () => {
     expect(visit(tile).window).toBeNull();
   });
 
-  it('opens a dungeon only to those who know of it, room after room', () => {
-    const tile = of('DUNGEON')[0];
-    expect(visit(tile).window).toBeNull();
-    tile.dungeonData.clued = true;
-    visit(tile);
-    for (let room = 0; room < tile.dungeonData.rooms; room++) {
-      choose('descend');
-      choose('fight');
-      finish(true);
-    }
-    expect(run()).toMatchObject({ cleared: 1, page: null });
-    expect(run().you.gems).toBeGreaterThan(0);
-    expect(CARDS.get(run().binder[0]).rarity).toBe('R');
-  });
-
   describe('on the way', () => {
     it('eats while walking, not while standing', () => {
       wait(v => v.time > FOOD.seconds + 1, 20);

@@ -83,6 +83,33 @@ public class OverworldGameTests
     }
 
     [Test]
+    public async Task A_dungeon_takes_the_place_of_the_land()
+    {
+        await _game.StartAsync(new(7, "G"));
+        // Put the player at the door of one they know of.
+        var save = System.Text.Json.Nodes.JsonNode.Parse(await _game.SaveAsync())!;
+        var rows = save["tiles"]!.AsArray();
+        var (x, y) = Enumerable.Range(0, rows.Count).SelectMany(r => Enumerable.Range(0, rows[r]!.AsArray().Count).Select(c => (X: c, Y: r)))
+            .First(t => (string?)rows[t.Y]![t.X]!["structure"] == "DUNGEON");
+        rows[y]![x]!["dungeonData"]!["clued"] = true;
+        var world = save["state"]!["world"]!;
+        (world["player"]!["x"], world["player"]!["y"], world["visited"]) = (x + 0.5, y + 0.5, null);
+        world["enemies"] = new System.Text.Json.Nodes.JsonArray();
+        await _game.ResumeAsync(save.ToJsonString());
+        Assert.That((await _game.PassAsync(1, new())).Window!.Kind, Is.EqualTo("dungeon"));
+
+        var inside = await _game.ChooseAsync("enter");
+        Assert.That(inside.Dungeon!.Rows, Has.Length.EqualTo(16).And.All.Length.EqualTo(24));
+        Assert.That(inside.Dungeon.Foes, Is.Positive);
+        Assert.That(inside.Dungeon.Rows[(int)inside.Player.Y][(int)inside.Player.X], Is.EqualTo('.'));
+        Assert.That(inside.Dungeon.Things[0], Is.EqualTo(new DungeonThing(0, (int)inside.Player.X, (int)inside.Player.Y, "ENTRANCE", false)));
+
+        var again = await _game.ResumeAsync(await _game.SaveAsync());
+        Assert.That(again.View.Dungeon!.Id, Is.EqualTo(inside.Dungeon.Id));
+        Assert.That(again.View.Dungeon.Rows, Is.EqualTo(inside.Dungeon.Rows));
+    }
+
+    [Test]
     public async Task A_card_without_fixed_strength_has_a_face()
     {
         Assert.That((await _game.FacesAsync("gaea_liege")).Single().Strength, Is.EqualTo("*/*"));

@@ -9,24 +9,17 @@
 import { COLORS, MAGE_NAMES, generateMap, pickMonster, MAP_W, MAP_H, TERRAIN } from '../engine/MapGenerator.js';
 import { ARCHETYPES } from '../data/cards.js';
 import { createSeededRandom } from './seededRandom.js';
+import { ARRIVE, REACH, SLICE, createWalking, step, tileAt as find } from './walking.js';
 
-export const SLICE = 1 / 30;
-/** Seconds to cross a tile that costs 1. */
-export const PACE = 0.25;
+export { ARRIVE, BODY, PACE, REACH, SLICE } from './walking.js';
 export const ENEMY_PACE = 0.6;
 /** Seconds the enemies stand still when a journey starts or goes on. */
 export const SAFE_START = 1.5;
 export const SIGHT = 2;
-export const REACH = 0.6;
-/** How near the middle of a place you have to come to arrive there. */
-export const ARRIVE = 0.45;
-/** Half a traveller's width. Water stops you at this distance. */
-export const BODY = 0.3;
 
 const STAY = 0.3;
 const UNKNOWN_COST = 2;
 const SIDES = [[0, -1], [0, 1], [-1, 0], [1, 0]];
-const CORNERS = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
 const DATA = { TOWN: 'townData', DUNGEON: 'dungeonData', CASTLE: 'castleData', RUIN: 'ruinData' };
 
 /**
@@ -49,25 +42,16 @@ export function createOverworld(campaign = {}) {
     if (!world) throw new Error('No journey has been started.');
     return world;
   };
-  const tileAt = (x, y) => world.tiles[Math.floor(y)]?.[Math.floor(x)];
+  const tileAt = (x, y) => find(world.tiles, x, y);
   const isWater = tile => !tile || tile.terrain === TERRAIN.WATER;
   const enemyMayStand = tile => !isWater(tile) && !tile.structure;
-  const costOf = tile => rules.cost(tile);
-
-  const fits = (x, y, open) => [[-BODY, -BODY], [BODY, -BODY], [-BODY, BODY], [BODY, BODY]]
-    .every(([dx, dy]) => open(tileAt(x + dx, y + dy)));
-
-  /** Moves toward a point, sliding along whatever is in the way. Returns the distance covered. */
-  function step(who, dx, dy, distance, open) {
-    const length = Math.sqrt(dx * dx + dy * dy);
-    if (length < 1e-9) return 0;
-    const far = Math.min(distance, length);
-    const { x, y } = who;
-    if (fits(x + dx / length * far, y, open)) who.x += dx / length * far;
-    if (fits(who.x, y + dy / length * far, open)) who.y += dy / length * far;
-    who.dir = [dx / length, dy / length];
-    return Math.abs(who.x - x) + Math.abs(who.y - y);
-  }
+  // Unknown tiles count as land, so the way is planned again whenever some come into view.
+  const walking = createWalking({
+    open: tile => !isWater(tile),
+    likely: tile => !(tile.revealed && isWater(tile)),
+    cost: rules.cost,
+    guess: tile => (tile.revealed ? rules.cost(tile) : UNKNOWN_COST),
+  });
 
   /** What the player may know about this place, or null if there is nothing to know. */
   function placeOn(tile) {
@@ -132,87 +116,7 @@ export function createOverworld(campaign = {}) {
       wait: world.random() * ENEMY_PACE, tier, name, archKey, henchman, color: ARCHETYPES[archKey].color[0] });
   }
 
-  // -- Walking -------------------------------------------------------------------
-
-  /** Seconds to walk straight there, or null if something unknown or wet is in the way. */
-  function straightLine(from, to) {
-    const [dx, dy] = [to.x - from.x, to.y - from.y];
-    const parts = Math.ceil(Math.sqrt(dx * dx + dy * dy) / 0.1);
-    let cost = 0;
-    for (let i = 1; i <= parts; i++) {
-      const [x, y] = [from.x + dx * i / parts, from.y + dy * i / parts];
-      const tile = tileAt(x, y);
-      if (!tile?.revealed || !fits(x, y, t => !isWater(t))) return null;
-      cost += costOf(tile) / parts;
-    }
-    return cost * Math.sqrt(dx * dx + dy * dy);
-  }
-
-  /**
-   * The quickest way to the goal, or as near to it as known land goes. Unknown
-   * tiles count as land, so the walk is planned again whenever some come into view.
-   */
-  function planWalk() {
-    const { player, goal, tiles } = world;
-    const start = tileAt(player.x, player.y);
-    const open = t => t && !(t.revealed && isWater(t));
-    const cost = new Map([[start, 0]]);
-    const from = new Map();
-    const buckets = [[start]];
-    const gap = t => (t.x + 0.5 - goal.x) ** 2 + (t.y + 0.5 - goal.y) ** 2;
-    let best = start;
-    // Costs are whole tenths, so a list per cost keeps the tiles in order.
-    for (let c = 0; c < buckets.length; c++) {
-      for (const tile of buckets[c] ?? []) {
-        if (cost.get(tile) !== c) continue;
-        if (gap(tile) < gap(best)) best = tile;
-        const go = (dx, dy, length) => {
-          const next = tiles[tile.y + dy]?.[tile.x + dx];
-          if (!open(next)) return;
-          const total = c + Math.round(length * ((tile.revealed ? costOf(tile) : UNKNOWN_COST) + (next.revealed ? costOf(next) : UNKNOWN_COST)) / 2);
-          if (total >= (cost.get(next) ?? Infinity)) return;
-          cost.set(next, total);
-          from.set(next, tile);
-          (buckets[total] ??= []).push(next);
-        };
-        for (const [dx, dy] of SIDES) go(dx, dy, 10);
-        for (const [dx, dy] of CORNERS) {
-          if (open(tiles[tile.y]?.[tile.x + dx]) && open(tiles[tile.y + dy]?.[tile.x])) go(dx, dy, 14);
-        }
-      }
-    }
-    const route = [];
-    for (let tile = best; tile !== start; tile = from.get(tile)) route.unshift({ x: tile.x + 0.5, y: tile.y + 0.5 });
-    const end = best === tileAt(goal.x, goal.y) && fits(goal.x, goal.y, t => !isWater(t)) ? goal : null;
-    if (end) route.splice(-1, 1, end);
-    const direct = end && straightLine(player, end);
-    world.route = direct != null && direct <= cost.get(best) / 10 + 0.5 ? [end] : route;
-  }
-
-  function movePlayer(input) {
-    const { player } = world;
-    const before = { x: player.x, y: player.y };
-    const open = t => !isWater(t);
-    let budget = SLICE / PACE / costOf(tileAt(player.x, player.y));
-    if (input.dx || input.dy) {
-      world.goal = null;
-      world.route = [];
-      const tilt = Math.min(1, Math.sqrt(input.dx * input.dx + input.dy * input.dy));
-      step(player, input.dx * 1000, input.dy * 1000, budget * tilt, open);
-    } else {
-      while (world.route.length && budget > 1e-6) {
-        const [next] = world.route;
-        const covered = step(player, next.x - player.x, next.y - player.y, budget, open);
-        const left = Math.abs(next.x - player.x) + Math.abs(next.y - player.y);
-        if (left < 1e-6) world.route.shift();
-        else if (covered < 1e-6) world.route = [];
-        else break;
-        budget -= covered;
-      }
-      if (!world.route.length) world.goal = null;
-    }
-    player.moving = Math.abs(player.x - before.x) + Math.abs(player.y - before.y) > 1e-6;
-  }
+  // -- Moving --------------------------------------------------------------------
 
   function moveEnemy(enemy) {
     const { player, random } = world;
@@ -222,7 +126,7 @@ export function createOverworld(campaign = {}) {
     if (Math.abs(here.x - there.x) + Math.abs(here.y - there.y) <= SIGHT) {
       enemy.goal = null;
       enemy.wait = 0;
-      enemy.moving = step(enemy, player.x - enemy.x, player.y - enemy.y, speed, enemyMayStand) > 1e-6;
+      enemy.moving = step(world.tiles, enemy, player.x - enemy.x, player.y - enemy.y, speed, enemyMayStand) > 1e-6;
       return;
     }
     if (enemy.wait > 0) { enemy.wait -= SLICE; return; }
@@ -233,7 +137,7 @@ export function createOverworld(campaign = {}) {
       enemy.goal = { x: next.x + 0.5, y: next.y + 0.5 };
     }
     const { goal } = enemy;
-    enemy.moving = step(enemy, goal.x - enemy.x, goal.y - enemy.y, speed, enemyMayStand) > 1e-6;
+    enemy.moving = step(world.tiles, enemy, goal.x - enemy.x, goal.y - enemy.y, speed, enemyMayStand) > 1e-6;
     if (!enemy.moving || Math.abs(goal.x - enemy.x) + Math.abs(goal.y - enemy.y) < 1e-6) enemy.goal = null;
   }
 
@@ -325,8 +229,8 @@ export function createOverworld(campaign = {}) {
     /** Goes on with a saved journey. The player stands still, and so do the enemies for a moment. */
     resume(saved) {
       world = saved;
-      Object.assign(world, { goal: null, route: [], safe: SAFE_START, unseen: [...world.opened].map(t => t.y * MAP_W + t.x) });
-      world.player.moving = false;
+      walking.halt(world);
+      Object.assign(world, { safe: SAFE_START, unseen: [...world.opened].map(t => t.y * MAP_W + t.x) });
     },
 
     /** Everything about the land that stays the same, and where its places are. */
@@ -343,18 +247,15 @@ export function createOverworld(campaign = {}) {
      */
     pass(slices, input) {
       current();
-      if (input.x != null && input.y != null) {
-        world.goal = { x: Math.min(Math.max(input.x, 0), MAP_W - 0.01), y: Math.min(Math.max(input.y, 0), MAP_H - 0.01) };
-        planWalk();
-      }
+      walking.aim(world, input);
       for (let i = 0; i < slices; i++) {
         world.time += SLICE;
         const before = tileAt(world.player.x, world.player.y);
-        movePlayer(input);
+        walking.walk(world, input);
         const tile = tileAt(world.player.x, world.player.y);
         const seen = reveal();
         world.unseen.push(...seen);
-        if (seen.length && world.goal) planWalk();
+        if (seen.length && world.goal) walking.plan(world);
         if (tile !== before && rules.entered(tile, seen.length)) return null;
         const place = arriving();
         if (place && rules.arrived(place)) return null;
@@ -364,8 +265,8 @@ export function createOverworld(campaign = {}) {
         const met = caughtBy();
         if (met) {
           world.enemies = world.enemies.filter(e => e !== met);
-          Object.assign(world, { goal: null, route: [], safe: SAFE_START });
-          world.player.moving = false;
+          walking.halt(world);
+          world.safe = SAFE_START;
           return met;
         }
       }

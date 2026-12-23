@@ -12,7 +12,7 @@ public partial class Scenery : Node3D
     private const int Block = 6; // Tiles along one side.
     private static readonly Color Bark = new("4a3322"), Stone = new("8d8577"), Slate = new("4c4a55");
     private static readonly StandardMaterial3D Painted = new() { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.9f, MetallicSpecular = 0.25f };
-    private static readonly ShaderMaterial Leafy = new() { Shader = GD.Load<Shader>("res://Shaders/leaves.gdshader") };
+    private static readonly ShaderMaterial Leafy = new() { Shader = Held.Load<Shader>("res://Shaders/leaves.gdshader") };
 
     private readonly Dictionary<int, (Place Place, Node3D Node)> _places = [];
     private Land _land = null!;
@@ -37,10 +37,10 @@ public partial class Scenery : Node3D
                 if (!taken.Contains((x, y))) Plant(spots, map.Terrain[y][x], x, y);
             }
         }
-        var models = spots.Keys.Select(s => s.Kind).Distinct().ToDictionary(kind => kind, Model);
+        var models = spots.Keys.Select(s => s.Kind).Distinct().ToDictionary(kind => kind, kind => Model(kind).Kept());
         foreach (var ((kind, _, _), list) in spots)
         {
-            var many = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = models[kind], InstanceCount = list.Count };
+            var many = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = models[kind], InstanceCount = list.Count }.Kept();
             for (var i = 0; i < list.Count; i++)
             {
                 many.SetInstanceTransform(i, list[i].At);
@@ -137,7 +137,7 @@ public partial class Scenery : Node3D
             old.Node.QueueFree();
         }
         var node = new Node3D { Position = _land.On(place.X + 0.5, place.Y + 0.5) };
-        node.AddChild(new MeshInstance3D { Mesh = PlaceModel(place) });
+        node.AddChild(new MeshInstance3D { Mesh = PlaceModel(place).Kept() });
         if (place is { Kind: "CASTLE", Done: false }) node.AddChild(new OmniLight3D { Position = new(0, 0.5f, 0.35f), LightColor = CardFaces.Tint(place.Color ?? "").Lightened(0.3f), LightEnergy = 0.7f, OmniRange = 1.4f });
         if (place.Kind == "TOWN") node.AddChild(new OmniLight3D { Position = new(0, 0.35f, 0.1f), LightColor = place.Held is { } mage ? CardFaces.Tint(mage).Lightened(0.2f) : new("ffb765"), LightEnergy = place.Held is null ? 0.5f : 1.1f, OmniRange = 1.0f });
         AddChild(node);

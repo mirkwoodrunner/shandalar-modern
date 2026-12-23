@@ -76,11 +76,11 @@ public partial class CardNode : Node3D
     {
         _pivot.Name = "Pivot";
         AddChild(_pivot);
-        _quad.Material = _material;
-        _front.Mesh = _quad;
+        _quad.Material = _material.Kept();
+        _front.Mesh = _quad.Kept();
         _pivot.AddChild(_front);
-        _glowQuad.Material = _glow;
-        _pivot.AddChild(new MeshInstance3D { Mesh = _glowQuad, Position = new(0, 0, -0.004f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        _glowQuad.Material = _glow.Kept();
+        _pivot.AddChild(new MeshInstance3D { Mesh = _glowQuad.Kept(), Position = new(0, 0, -0.004f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 
         // Written straight on the frame, as on the old cards.
         Style(_strength, CardFaces.BodyBold, 96, 0.0033f, Vector3.Zero);
