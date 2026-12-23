@@ -1666,7 +1666,8 @@ src/ui/duel/TransmutePayModal.tsx: mana payment UI
   the same resource at that moment, when the same scene or shader was loaded again, or while the game closed.
 - `godot/Scripts/Held.cs` now lets go of them on the main thread, keeps scenes and shaders loaded, and stops the
   clean-up before the game closes. Each map has its own copy of its light, since the scene file stays loaded.
-- Before: 7 of 84 dungeon runs and 6 of 44 duels crashed, mostly when closing. After: 0 of 48 and 0 of 80.
+- The first two causes crashed 4 of 11 stress runs before and 0 of 27 after. With only those fixed, 7 of 84 dungeon
+  runs and 6 of 44 duels still crashed. With the third fixed too, it was 0 of 48 and 0 of 80.
 
 ### Fix: desktop duel board clipped the player's creatures below ~1000px viewport height (DUEL-BOARD-HEIGHT-1)
 
