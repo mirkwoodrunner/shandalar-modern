@@ -199,6 +199,8 @@ public partial class Director : Node
                 await Pause(0.28f);
             }
             Board.Put(card, Zone.Battlefield, item.Who);
+            // An Aura goes straight to the permanent it was cast on.
+            if (data.Subtype.Contains("Aura")) card.AttachedTo = item.Targets.FirstOrDefault();
             Board.Layout();
             card.Fly(grand ? 0.46f : 0.38f, grand ? 2.4f : 1.2f, landed: () =>
             {

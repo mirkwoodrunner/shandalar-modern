@@ -38,6 +38,10 @@ public partial class MouseCheck : Node
                 else foreach (var iid in wanted.Iids) await Click(On(Card(iid)));
                 await Click(On(wanted.Iids.Length == 0 ? "No attack" : $"Attack with {wanted.Iids.Length}"));
                 break;
+            case "band":
+                foreach (var iid in wanted.Iids!) await Click(On(Card(iid)));
+                await Click(On(wanted.Iids.Length == 0 ? "No band" : "Band together"));
+                break;
             case "block":
                 foreach (var (blocker, attacker) in wanted.Blocks!)
                 {
@@ -93,7 +97,7 @@ public partial class MouseCheck : Node
     // -- Where things are ---------------------------------------------------------------------------------------
 
     private CardNode Card(string iid) => Board.Find(iid) ?? throw new InvalidOperationException($"{iid} is not on screen");
-    private Vector2 On(CardNode card) => Board.Camera.UnprojectPosition(card.Centre);
+    private Vector2 On(CardNode card) => Board.Camera.UnprojectPosition(card.Grip);
     private Vector2 On(string target, bool _) => target is "p" or "o" ? Board.Camera.UnprojectPosition(Players[target].GlobalPosition) : On(Card(target));
     private Vector2 On(string button) => (Hud.Find(button) ?? throw new InvalidOperationException($"There is no \"{button}\" button")).GetGlobalRect().GetCenter();
 

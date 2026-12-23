@@ -287,7 +287,7 @@ describe('@engine-batch-stubs-3 Scenario: discard centralization Phase 1', () =>
     expect(s2.log.some(l => l.text === 'Wheel of Fortune!')).toBe(true);
   });
 
-  it('DISC-P07: Balance discards down to the smaller hand, verbatim dlog', () => {
+  it('DISC-P07: Balance discards down to the smaller hand, the player choosing, verbatim dlog', () => {
     const balance = makeCardInstance('balance', 'p');
     const pHandCards = ['ph1', 'ph2', 'ph3'].map(id => makeSpell(id, { id: 'lightning_bolt', name: id }));
     const oHandCards = ['oh1'].map(id => makeSpell(id, { id: 'lightning_bolt', name: id }));
@@ -295,13 +295,15 @@ describe('@engine-batch-stubs-3 Scenario: discard centralization Phase 1', () =>
     const withMana = { ...state, p: { ...state.p, mana: { W: 1, U: 0, B: 0, R: 0, G: 0, C: 1 } } };
 
     const s1 = duelReducer(withMana, { type: 'CAST_SPELL', who: 'p', iid: balance.iid });
-    const s2 = duelReducer(s1, { type: 'RESOLVE_STACK' });
+    const asked = duelReducer(s1, { type: 'RESOLVE_STACK' });
+    expect(asked.pendingCleanupDiscard).toMatchObject({ controller: 'p', count: 2, sourceName: 'Balance' });
+    const s2 = duelReducer(asked, { type: 'RESOLVE_CLEANUP_DISCARD', iids: ['ph3', 'ph2'] });
 
     expect(s2.p.hand.map(c => c.iid)).toEqual(['ph1']);
     // Balance itself (a sorcery) joins its caster's gy after resolving -- the
     // generic non-permanent-spell cleanup in RESOLVE_STACK, unrelated to and
     // unaffected by this migration.
-    expect(s2.p.gy.map(c => c.iid)).toEqual(['ph3', 'ph2', balance.iid]);
+    expect(s2.p.gy.map(c => c.iid)).toEqual([balance.iid, 'ph3', 'ph2']);
     expect(s2.o.hand.map(c => c.iid)).toEqual(['oh1']);
     expect(s2.log.some(l => l.text === 'Balance: permanents and hands equalized.')).toBe(true);
   });

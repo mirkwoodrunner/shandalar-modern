@@ -17,7 +17,7 @@
 import { ARCHETYPES, getCardById } from '../data/cards.js';
 import KEYWORDS from '../data/keywords.js';
 import {
-  isLand, isCre, isInst, isSort, isArt, isPerm,
+  isLand, isCre, isInst, isSort, isArt, isEnch, isPerm,
   getBF, getPow, getTou, canBlockDuel,
   parseMana, reflectedColor, hasKw, isProtectedFromSource,
 } from './DuelCore.js';
@@ -417,7 +417,8 @@ function planSweep(state) {
 
   const pestilence = state.o.bf.find(c => c.activated?.effect === 'pestilence');
   if (!pestilence) return null;
-  const dying = (side, n) => sweptValue(state[side].bf.filter(c => isCre(c) && toughnessLeft(c, state) <= n), state);
+  const dying = (side, n) => sweptValue(state[side].bf.filter(c => isCre(c) && toughnessLeft(c, state) <= n
+    && !isProtectedFromSource(c, pestilence, state)), state);
   for (let n = 1; n < state.o.life && buildTapActions(state, manaCostOf(pestilence).repeat(n)).affordable; n++) {
     const wins = state.p.life <= n;
     const pays = state.o.life - n >= 5 && dying('p', n) - dying('o', n) > 60 * n;
@@ -687,7 +688,9 @@ function selectTarget(card, state, profile, xVal = null) {
   const isRemoval = ['destroy','exileCreature','bounce','destroyTapped',
     'destroyArtifact','destroyArtOrEnch'].includes(card.effect);
   if (isRemoval) {
-    let threats = state.p.bf.filter(isCre);
+    // Shatter and Disenchant say what they can hit, creature or not.
+    const legal = { destroyArtifact: isArt, destroyArtOrEnch: c => isArt(c) || isEnch(c) }[card.effect] ?? isCre;
+    let threats = state.p.bf.filter(c => legal(c) && !isProtectedFromSource(c, card, state));
 
     // Respect card restrictions so the AI never selects an illegal target.
     if (card.restriction === 'nonArtifactNonBlack') {
@@ -702,10 +705,10 @@ function selectTarget(card, state, profile, xVal = null) {
     }
 
     if (!threats.length) return null;
-    const target = threats.reduce((a, b) =>
-      scoreThreat(a, state) >= scoreThreat(b, state) ? a : b
-    );
-    const targetScore = scoreThreat(target, state);
+    // What isn't a creature has no fight to score, so its mana value stands in.
+    const worth = c => (isCre(c) ? scoreThreat(c, state) : c.cmc ?? 0);
+    const target = threats.reduce((a, b) => worth(a) >= worth(b) ? a : b);
+    const targetScore = worth(target);
     const minThreatForRemoval = card.cmc >= 4 ? 5 : 2;
     if (targetScore < minThreatForRemoval && state.p.life > 8) return null;
     return [target.iid];

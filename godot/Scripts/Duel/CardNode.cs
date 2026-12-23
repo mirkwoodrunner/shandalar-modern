@@ -52,6 +52,10 @@ public partial class CardNode : Node3D
     /// <summary>Position among the cards of the same zone. Set when the card enters it.</summary>
     public int Order { get; set; }
     public Transform3D Home { get; set; } = Transform3D.Identity;
+    /// <summary>The permanent this Aura enchants. It is drawn tucked under that one.</summary>
+    public string? AttachedTo { get; set; }
+    /// <summary>The card this one is tucked under, once the board has laid it out.</summary>
+    public CardNode? Host { get; set; }
 
     /// <summary>A push away from home in world space, for lunges, recoils and shakes.</summary>
     [Export] public Vector3 Nudge { get; set; }
@@ -65,6 +69,8 @@ public partial class CardNode : Node3D
     public bool Flying => _flight is not null;
     /// <summary>Where effects should hit, which is where the card is drawn right now.</summary>
     public Vector3 Centre => _pivot.GlobalPosition;
+    /// <summary>A spot on the card that can be seen and clicked. Only the right edge of a tucked Aura shows.</summary>
+    public Vector3 Grip => Host is null ? Centre : _pivot.GlobalTransform * new Vector3(TileSize.X / 2 - Board.Peek / 2, 0, 0);
 
     public override void _Ready()
     {
@@ -111,8 +117,13 @@ public partial class CardNode : Node3D
             _material.SetShaderParameter("tile", faces[data.Id].Tile);
         }
         Data = data;
+        AttachedTo = data.AttachedTo;
         ShowStrength(data.Power, data.Toughness, data.Damage);
-        _note.Text = string.Join(", ", data.Regenerating ? data.Auras.Append("Regenerating") : data.Auras);
+        // Each Aura shows beside the creature, so names that would not fit are left to those.
+        var auras = data.Band is not null ? [] : data.Auras.Length > 1 ? [$"{data.Auras.Length} Auras"] : data.Auras;
+        _note.Text = string.Join(", ", auras
+            .Concat(data.Regenerating ? ["Regenerating"] : Array.Empty<string>())
+            .Concat(data.Band is null ? [] : new[] { "Banded" }));
     }
 
     /// <summary>Power and what is left of toughness: green when raised, red when hurt.</summary>
@@ -189,9 +200,12 @@ public partial class CardNode : Node3D
         // Lean into the movement, in the card's own space.
         var lean = Basis.Orthonormalized().Inverse() * _velocity;
         var turn = Basis.FromEuler(new(Mathf.Clamp(-lean.Y * 0.045f, -0.5f, 0.5f), Mathf.Clamp(lean.X * 0.045f, -0.5f, 0.5f), 0));
-        var hover = OnTable && Data is { Creature: true, Flying: true } && _flight is null
-            ? Vector3.Up * (0.24f + Mathf.Sin(_time * 1.7f + _phase) * 0.055f) : Vector3.Zero;
-        if (hover != Vector3.Zero) turn *= Basis.FromEuler(new(Mathf.Sin(_time * 1.3f + _phase) * 0.025f, Mathf.Cos(_time * 1.1f + _phase) * 0.03f, 0));
+        // An Aura floats along with whatever it is on.
+        var floats = Host ?? this;
+        var beat = floats._time;
+        var hover = OnTable && floats.Data is { Creature: true, Flying: true } && _flight is null
+            ? Vector3.Up * (0.24f + Mathf.Sin(beat * 1.7f + floats._phase) * 0.055f) : Vector3.Zero;
+        if (hover != Vector3.Zero) turn *= Basis.FromEuler(new(Mathf.Sin(beat * 1.3f + floats._phase) * 0.025f, Mathf.Cos(beat * 1.1f + floats._phase) * 0.03f, 0));
         _pivot.Basis = _pivot.Basis.Slerp(turn, 1 - Mathf.Exp(-dt * 16)).Orthonormalized();
         var offset = Basis.Inverse() * (Nudge + hover);
         // Lunges must be exact. Only the hover is eased.

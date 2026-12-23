@@ -29,7 +29,7 @@ setx GODOT "C:\path\to\Godot_v4.7.2-stable_mono_win64_console.exe"
 Open a new PowerShell window, so it knows `GODOT`, and go back to the folder. Then build and check:
 
 ```powershell
-npm run godot:test                                     # builds everything, 52 tests should pass
+npm run godot:test                                     # builds everything, 53 tests should pass
 & $env:GODOT --headless --path godot --import          # once per copy
 & $env:GODOT --headless --path godot -- --engine-check
 $LASTEXITCODE                                          # 0 means it passed

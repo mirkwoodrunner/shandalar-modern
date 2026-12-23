@@ -49,6 +49,19 @@ public class DuelGameTests
         return seen;
     }
 
+    [Test]
+    public void Only_one_member_of_a_band_may_lack_banding()
+    {
+        var ask = new Waiting { Kind = "band", Attackers = ["hero", "pegasus", "giant", "lions"], Banding = ["hero", "pegasus"] };
+        Assert.That(ask.CanJoin([], "giant"), Is.True);
+        Assert.That(ask.CanJoin(["giant"], "lions"), Is.False);
+        Assert.That(ask.CanJoin(["giant"], "hero"), Is.True);
+        Assert.That(ask.CanJoin(["hero"], "someone else"), Is.False);
+        Assert.That(ask.IsBand(["hero"]), Is.False);
+        Assert.That(ask.IsBand(["hero", "pegasus", "giant"]), Is.True);
+        Assert.That(ask.IsBand(["hero", "giant", "lions"]), Is.False);
+    }
+
     private static void AssertComplete(DuelEvent e)
     {
         switch (e.Type)

@@ -193,6 +193,102 @@ describe('@engine Duel flow', () => {
     expect(untilAsked().view.opponent.life).toBe(14);
   });
 
+  describe('found by playing, 2026-12-23', () => {
+    const real = (id, controller = 'p', over = {}) => {
+      const card = CARD_DB.find(c => c.id === id);
+      return { ...card, iid: id, controller, tapped: false, summoningSick: false, damage: 0, counters: { ...(card.etbCounters ?? {}) }, enchantments: [], eotBuffs: [], ...over };
+    };
+    const lands = (id, n, controller = 'p') => Array.from({ length: n }, (_, i) => real(id, controller, { iid: `${controller}-${id}${i}` }));
+    const seen = (view, iid) => view.battlefield.find(c => c.iid === iid);
+    const start = (p, o = {}, rest = {}) => {
+      untilAsked();
+      position({ p: { hand: [], bf: [], ...p }, o: { hand: [], bf: [], ...o }, ...rest });
+      return untilAsked();
+    };
+
+    it('shows which creature an Aura is on, and offers the ability of the Aura', () => {
+      start({ hand: [real('blessing')], bf: [real('white_knight'), ...lands('plains', 4)] });
+      act({ type: 'play', iid: 'blessing', target: 'white_knight' });
+      const { view, waiting } = untilAsked();
+      expect(seen(view, 'blessing').attachedTo).toBe('white_knight');
+      expect(seen(view, 'white_knight').attachedTo).toBeNull();
+      expect(waiting.playable).toContainEqual({ iid: 'blessing', kind: 'ability', targets: null });
+      act({ type: 'play', iid: 'blessing' });
+      expect(seen(untilAsked().view, 'white_knight')).toMatchObject({ power: 3, toughness: 3 });
+    });
+
+    it('asks which card Disrupting Scepter takes', () => {
+      const asked = start({ hand: [real('plains'), real('white_knight')] }, { bf: [real('disrupting_scepter', 'o'), ...lands('swamp', 3, 'o')] }, { active: 'o', phase: 'MAIN_1' });
+      expect(asked.waiting).toEqual({ kind: 'discard', count: 1, title: 'Disrupting Scepter' });
+      act({ type: 'discard', iids: ['plains'] });
+      expect(untilAsked().view.you.hand.map(c => c.id)).toContain('white_knight');
+    });
+
+    it('asks what Balance takes, one land at a time', () => {
+      const asked = start({ bf: lands('plains', 4) }, { hand: [real('balance', 'o')], bf: lands('plains', 2, 'o') }, { active: 'o', phase: 'MAIN_1' });
+      expect(asked.waiting).toMatchObject({ kind: 'choice', title: 'Balance: sacrifice a land, 2 to go' });
+      act({ type: 'choose', id: 'p-plains0' });
+      expect(untilAsked().waiting.title).toBe('Balance: sacrifice a land, 1 to go');
+      act({ type: 'choose', id: 'p-plains2' });
+      expect(untilAsked().view.battlefield.filter(c => c.controller === 'p' && c.land).map(c => c.iid)).toEqual(expect.arrayContaining(['p-plains1', 'p-plains3']));
+    });
+
+    it('asks for a reply to Shatter, and regenerating saves Living Wall', () => {
+      const asked = start({ bf: [real('living_wall'), ...lands('plains', 1)] }, { hand: [real('shatter', 'o')], bf: lands('mountain', 2, 'o') }, { active: 'o', phase: 'MAIN_1' });
+      expect(asked.waiting).toMatchObject({ kind: 'reply', playable: [{ iid: 'living_wall', kind: 'ability' }] });
+      act({ type: 'play', iid: 'living_wall' });
+      expect(seen(untilAsked().view, 'living_wall')).toBeDefined();
+    });
+
+    it('offers to wind up Clockwork Beast in the upkeep, only by what it has lost', () => {
+      const upkeep = counters => start({ bf: [real('clockwork_beast', 'p', { counters: { P1P0: counters } }), ...lands('plains', 4)] }, {}, { active: 'p', phase: 'UPKEEP' });
+      const asked = upkeep(4);
+      expect(asked.waiting).toMatchObject({ kind: 'reply', playable: [{ iid: 'clockwork_beast', maxX: 3 }] });
+      act({ type: 'play', iid: 'clockwork_beast', x: 2 });
+      const { view, waiting } = untilAsked();
+      expect(waiting.kind).toBe('main');
+      expect(seen(view, 'clockwork_beast')).toMatchObject({ power: 6, tapped: true });
+    });
+
+    describe('bands', () => {
+      const attackWith = iids => {
+        start({ bf: [real('benalish_hero'), real('mesa_pegasus'), real('hill_giant'), real('savannah_lions')] }, { bf: [real('scryb_sprites', 'o', { tapped: true })] });
+        act({ type: 'toCombat' });
+        untilAsked();
+        act({ type: 'attack', iids });
+        return untilAsked();
+      };
+
+      it('asks once the attackers are declared, and shows the band', () => {
+        const { waiting } = attackWith(['benalish_hero', 'hill_giant', 'savannah_lions']);
+        expect(waiting).toEqual({ kind: 'band', attackers: ['benalish_hero', 'hill_giant', 'savannah_lions'], banding: ['benalish_hero'] });
+        act({ type: 'band', iids: ['benalish_hero', 'hill_giant'] });
+        const bands = host.current().p.bf.filter(c => c.bandId);
+        expect(bands.map(c => c.iid)).toEqual(['benalish_hero', 'hill_giant']);
+        expect(new Set(bands.map(c => c.bandId)).size).toBe(1);
+        expect(host.current().phase).not.toBe('COMBAT_ATTACKERS');
+      });
+
+      it('asks again while another band is possible, and an empty answer ends it', () => {
+        attackWith(['benalish_hero', 'mesa_pegasus', 'hill_giant', 'savannah_lions']);
+        act({ type: 'band', iids: ['benalish_hero', 'hill_giant'] });
+        expect(untilAsked().waiting).toMatchObject({ kind: 'band', banding: ['mesa_pegasus'] });
+        act({ type: 'band', iids: [] });
+        expect(untilAsked().waiting.kind).not.toBe('band');
+      });
+
+      it('refuses two members without banding, and never asks without any', () => {
+        attackWith(['benalish_hero', 'hill_giant', 'savannah_lions']);
+        expect(() => act({ type: 'band', iids: ['benalish_hero', 'hill_giant', 'savannah_lions'] })).toThrow('only one');
+        act({ type: 'band', iids: [] });
+      });
+
+      it('never asks when no attacker has banding', () => {
+        expect(attackWith(['hill_giant', 'savannah_lions']).waiting.kind).not.toBe('band');
+      });
+    });
+  });
+
   describe('cards from outside the ready-made decks', () => {
     const real = (id, over) => ({ ...CARD_DB.find(c => c.id === id), iid: id, controller: 'p', tapped: false, summoningSick: false, counters: {}, enchantments: [], eotBuffs: [], damage: 0, ...over });
     const upkeep = bf => {

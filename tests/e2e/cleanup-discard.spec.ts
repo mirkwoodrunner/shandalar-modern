@@ -65,6 +65,51 @@ function runSuite(viewport: { width: number; height: number }, label: string, ur
       await waitForMain1(page);
     });
 
+    // Disrupting Scepter and Balance ask the player during the AI's turn. The AI
+    // loop has to wait, and its 10 second stall watchdog must not fire meanwhile.
+    test("the AI waits on its own turn while the player picks", async ({ page }) => {
+      test.setTimeout(60_000);
+      const errors: string[] = [];
+      page.on('console', m => { if (/watchdog/i.test(m.text())) errors.push(m.text()); });
+      await page.evaluate(() => {
+        const s = (window as any).__duelState();
+        const card = (iid: string, over = {}) => ({
+          iid, id: 'lightning_bolt', name: iid, type: 'Instant', color: 'R', cmc: 1, cost: 'R', keywords: [], tapped: false,
+          damage: 0, counters: {}, eotBuffs: [], enchantments: [], controller: 'p', ...over,
+        });
+        const land = (iid: string) => card(iid, { id: 'plains', type: 'Land', subtype: 'Basic Plains', produces: ['W'], cost: '', cmc: 0 });
+        (window as any).__duelDispatch({
+          type: 'DEBUG_SET_ACTIVE',
+          patch: {
+            phase: 'MAIN_1', active: 'o', priorityWindow: false, stack: [],
+            p: { ...s.p, hand: [card('ask-a'), card('ask-b')], bf: [land('ask-l1'), land('ask-l2')] }, o: { ...s.o, hand: [], bf: [] },
+            pendingCleanupDiscard: { controller: 'p', count: 1, sourceName: 'Disrupting Scepter' },
+          },
+        });
+      });
+      await expect(page.getByTestId('cleanup-discard-modal')).toContainText('Disrupting Scepter: Discard');
+      await page.waitForTimeout(11_500);
+      const phase = () => page.evaluate(() => { const s = (window as any).__duelState(); return s.active + ':' + s.phase; });
+      expect(await phase()).toBe('o:MAIN_1');
+      // The same for a permanent Balance takes, which uses the choice list.
+      await page.evaluate(() => (window as any).__duelDispatch({ type: 'DEBUG_SET_ACTIVE', patch: {
+        pendingCleanupDiscard: null,
+        pendingChoice: { id: 'c', kind: 'balanceSacrifice', stage: 'land', sourceCardId: 'balance', controller: 'p', prompt: 'Balance: sacrifice a land, 1 to go', options: [{ id: 'ask-l1', label: 'Plains' }, { id: 'ask-l2', label: 'Plains' }] },
+      } }));
+      await expect(page.getByTestId('choice-modal')).toContainText('Balance: sacrifice a land');
+      await page.waitForTimeout(2_000);
+      expect(await phase()).toBe('o:MAIN_1');
+      await page.evaluate(() => (window as any).__duelDispatch({ type: 'DEBUG_SET_ACTIVE', patch: {
+        pendingChoice: null, pendingCleanupDiscard: { controller: 'p', count: 1, sourceName: 'Disrupting Scepter' },
+      } }));
+      await page.getByTestId('cleanup-discard-card-ask-b').click();
+      await page.getByTestId('cleanup-discard-confirm').click();
+      // The AI carries on: it plays its main phase and offers the player a reply.
+      await page.waitForFunction(() => { const s = (window as any).__duelState(); return s.priorityWindow && s.priorityPasser === 'o'; }, undefined, { timeout: 8_000 });
+      expect(await page.evaluate(() => (window as any).__duelState().p.gy.some((c: any) => c.iid === 'ask-b'))).toBe(true);
+      expect(errors).toEqual([]);
+    });
+
     test('confirm button disabled before any selection', async ({ page }) => {
       await openCleanupDiscardModal(page, 2, 9);
       await expect(page.locator('[data-testid="cleanup-discard-confirm"]')).toBeDisabled();

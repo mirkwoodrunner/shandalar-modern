@@ -11,10 +11,10 @@ namespace ShandalarModern.Duel;
 public static class Autoplayer
 {
     /// <summary>Cards to use on the player's own side. Everything else is aimed at the opponent.</summary>
-    private static readonly HashSet<string> Helpful = ["holy_strength", "holy_armor", "giant_growth", "berserk", "ancestral_recall"];
+    private static readonly HashSet<string> Helpful = ["holy_strength", "holy_armor", "blessing", "firebreathing", "giant_growth", "berserk", "ancestral_recall"];
     /// <summary>Abilities worth using on sight. Each taps its card, so none can go on forever.</summary>
     private static readonly HashSet<string> UseOnSight =
-        ["prodigal_sorcerer", "rod_of_ruin", "royal_assassin", "icy_manipulator", "jayemdae_tome", "disrupting_scepter"];
+        ["prodigal_sorcerer", "rod_of_ruin", "royal_assassin", "icy_manipulator", "jayemdae_tome", "disrupting_scepter", "clockwork_beast"];
 
     public static PlayerAction Choose(DuelStep step)
     {
@@ -25,6 +25,10 @@ public static class Autoplayer
             case "mulligan": return new("keep");
             case "discard": return new("discard") { Iids = view.You.Hand.TakeLast(ask.Count).Select(c => c.Iid).ToArray() };
             case "block": return new("block") { Blocks = Blocks(ask, view) };
+            case "band":
+                // The first with banding takes the strongest other along.
+                var strongest = ask.Attackers.Where(iid => iid != ask.Banding[0]).MaxBy(iid => Find(view, iid)?.Power ?? 0)!;
+                return new("band") { Iids = [ask.Banding[0], strongest] };
             case "choice": return new("choose") { Id = Pick(ask, view) };
             case "attack":
                 var biggestBlocker = view.Battlefield.Where(c => c.Controller == "o" && c.Creature && !c.Tapped)
@@ -73,9 +77,10 @@ public static class Autoplayer
         if (option.Targets is not null && BestTarget(option, view) is null) return false;
         if (UseOnSight.Contains(card.Id)) return true;
         if (card.Id == "nevinyrral_disk") return view.Battlefield.Count(c => c.Controller == "o" && c.Creature) >= 3;
-        // Grow or shield a creature that is fighting.
-        return option.Targets is null && view.Phase == "COMBAT_AFTER_BLOCKERS" && card.Creature && !card.Regenerating
-            && (card is { Attacking: true, Flying: true } || card.Blocking is not null);
+        // Grow or shield a creature that is fighting, with its own ability or its Aura's.
+        var fighter = card.AttachedTo is { } host ? Find(view, host) : card;
+        return option.Targets is null && view.Phase == "COMBAT_AFTER_BLOCKERS" && fighter is { Controller: "p", Creature: true, Regenerating: false }
+            && (fighter is { Attacking: true, Flying: true } || fighter.Blocking is not null);
     }
 
     /// <summary>The target to use this on, or null if none is worth it.</summary>
