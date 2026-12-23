@@ -17,6 +17,7 @@ public partial class WalkCheck : Node
     public required MapScene Map { get; init; }
     private int _picture;
     private int _fights;
+    private readonly HashSet<string> _done = [];
 
     public override async void _Ready()
     {
@@ -25,6 +26,7 @@ public partial class WalkCheck : Node
             await Seconds(0.2);
             await Picture();
             await Keys();
+            await Deck();
             var visited = new HashSet<string>();
             for (var i = 0; i < 4; i++)
             {
@@ -62,13 +64,57 @@ public partial class WalkCheck : Node
         // Two frames, because the buttons have no place on the screen before they are laid out.
         for (var i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         await Picture();
-        var open = window.Choices.Where(c => !c.Off).Select(c => c.Id).ToList();
-        var pick = window.Kind == "encounter" && open.Contains("withdraw") && _fights >= 2 ? "withdraw" : open[0];
+        var open = window.Choices.Concat(window.Cards.Select(c => new WindowChoice(c.Id, "", c.Off))).Where(c => !c.Off).Select(c => c.Id).ToList();
+        var pick = Wanted(window, open).FirstOrDefault(open.Contains) ?? open[0];
+        _done.Add($"{window.Title} {pick}");
         if (pick == "fight") _fights++;
         GD.Print($"{window.Title}, {pick}. {string.Join(" ", window.Lines)}");
-        Click(Map.Window.Find(pick)!.GetGlobalRect().GetCenter());
+        // A card can be further down the list.
+        var button = Map.Window.Find(pick)!;
+        button.GrabFocus();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Click(button.GetGlobalRect().GetCenter());
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         if (Map.Window.Open == window) throw new InvalidOperationException($"Clicking {pick} did nothing");
+    }
+
+    /// <summary>What to do in a window, best first. In each town that is one round through its card shop.</summary>
+    private IEnumerable<string> Wanted(MapWindow window, List<string> open) => window.Kind switch
+    {
+        "encounter" => _fights >= 2 ? ["withdraw", "fight"] : ["fight"],
+        "town" when !_done.Contains($"{window.Title} shop") => ["shop"],
+        "town" when !_done.Contains($"{window.Title} sell") => ["sell"],
+        "shop" when open[^1].StartsWith("buy") && !_done.Contains($"{window.Title} {open[^1]}") => [open[^1]],
+        "sell" when !_done.Contains($"{window.Title} {open[^1]}") => [open[^1]],
+        "ruin" => ["search", "leave"],
+        "reward" => ["card"],
+        _ => ["back", "leave"],
+    };
+
+    /// <summary>Opens the deck with its button, takes a card out, and puts it back in.</summary>
+    private async Task Deck()
+    {
+        while (Map.Button("Deck") is null) await Seconds(0.1);
+        Click(Map.Button("Deck")!.GetGlobalRect().GetCenter());
+        for (var since = Time.GetTicksMsec(); Map.Window.Open is null;)
+        {
+            if (Time.GetTicksMsec() - since > 10_000) throw new InvalidOperationException("The deck did not open");
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+        var size = Map.View.You.Deck;
+        var card = Map.Window.Open.Cards.Last(c => c.Id.StartsWith("out:")).Card;
+        foreach (var (id, left) in new[] { ($"out:{card}", size - 1), ($"in:{card}", size) })
+        {
+            for (var i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await Picture();
+            var button = Map.Window.Find(id)!;
+            button.GrabFocus();
+            for (var i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Click(button.GetGlobalRect().GetCenter());
+            while (Map.Window.Open is null) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (Map.View.You.Deck != left) throw new InvalidOperationException($"{id} left {Map.View.You.Deck} cards in the deck, not {left}");
+        }
+        GD.Print($"Deck of {size}, {card} out and back in");
     }
 
     private void Click(Vector2 at)

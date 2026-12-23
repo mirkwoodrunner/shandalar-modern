@@ -33,6 +33,7 @@ public sealed partial class CardFaces
     public static readonly CardFaces Shared = new();
     private readonly SemaphoreSlim _busy = new(1);
 
+    public int Count => _faces.Count;
     public bool Has(string cardId) => _faces.ContainsKey(cardId);
 
     /// <summary>Fetches the art and paints every card that has no face yet. One caller at a time.</summary>
@@ -166,7 +167,7 @@ public sealed partial class CardFaces
         var text = card.Land && !card.Text.Contains('{') ? $"Tap to add {{{card.Text.TrimEnd('.')[^1..]}}} to your mana pool." : card.Text;
         p.Paragraph(Body, text, box.Grow(-15), Ink);
         if (artist is not null) p.Raised(Body, $"Illus. {artist}", new(54, 666), 290, 24);
-        if (card.Creature) p.Raised(BodyBold, $"{card.BasePower}/{card.BaseToughness}", new(350, 672), 118, 40, HorizontalAlignment.Right);
+        if (card.Creature) p.Raised(BodyBold, card.Strength, new(350, 672), 118, 40, HorizontalAlignment.Right);
     }
 
     private static void PaintTile(Painter p, CardView card, Texture2D? art)

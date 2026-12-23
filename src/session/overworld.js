@@ -6,7 +6,7 @@
 // in fixed slices with one seeded random stream, so the same seed and the same
 // input always give the same journey, on any machine at any frame rate.
 
-import { generateMap, pickMonster, MAP_W, MAP_H, TERRAIN } from '../engine/MapGenerator.js';
+import { COLORS, MAGE_NAMES, generateMap, pickMonster, MAP_W, MAP_H, TERRAIN } from '../engine/MapGenerator.js';
 import { ARCHETYPES } from '../data/cards.js';
 import { createSeededRandom } from './seededRandom.js';
 
@@ -93,6 +93,24 @@ export function createOverworld(campaign = {}) {
       }
     }
     return opened;
+  }
+
+  /**
+   * The map maker leaves a mage without a castle now and then, and then nobody could ever defeat
+   * all five. Puts it on the land farthest from the other castles.
+   */
+  function addMissingCastles() {
+    const land = world.tiles.flat();
+    const far = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+    for (const color of COLORS) {
+      const castles = land.filter(t => t.structure === 'CASTLE');
+      if (castles.some(t => t.castleData.color === color)) continue;
+      const places = land.filter(t => t.structure);
+      const lonely = tile => Math.min(...castles.map(c => far(tile, c)));
+      const tile = land.filter(t => enemyMayStand(t) && !t.revealed && places.every(p => far(t, p) > 2))
+        .reduce((a, b) => (lonely(b) > lonely(a) ? b : a));
+      Object.assign(tile, { structure: 'CASTLE', castleData: { color, mage: MAGE_NAMES[color], defeated: false } });
+    }
   }
 
   function spawnEnemies() {
@@ -232,6 +250,8 @@ export function createOverworld(campaign = {}) {
     const tile = tileAt(player.x, player.y);
     if (world.visited && world.visited !== tile) world.visited = null;
     if (world.visited || !placeOn(tile)) return null;
+    // On the way to somewhere else, just walk through.
+    if (world.goal && tileAt(world.goal.x, world.goal.y) !== tile) return null;
     if ((tile.x + 0.5 - player.x) ** 2 + (tile.y + 0.5 - player.y) ** 2 > ARRIVE * ARRIVE) return null;
     world.visited = tile;
     return tile;
@@ -261,6 +281,11 @@ export function createOverworld(campaign = {}) {
     addEnemy,
     enemyMayStand,
     view,
+    /** The tile the player stands on, if there is a place on it. */
+    placeHere() {
+      const tile = tileAt(world.player.x, world.player.y);
+      return placeOn(tile) && tile;
+    },
 
     /** Clears the fog further out than walking does. */
     lookAround(far) { world.unseen.push(...reveal(far)); },
@@ -291,6 +316,7 @@ export function createOverworld(campaign = {}) {
         player: { x: startX + 0.5, y: startY + 0.5, dir: [0, 1], moving: false }, enemies: [], nextId: 0,
         goal: null, route: [], visited: null,
       };
+      addMissingCastles();
       spawnEnemies();
       world.enemies = world.enemies.filter(e => Math.abs(e.x - world.player.x) + Math.abs(e.y - world.player.y) > SIGHT);
       world.unseen.push(...reveal());

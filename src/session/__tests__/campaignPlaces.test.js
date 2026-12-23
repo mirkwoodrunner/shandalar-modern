@@ -1,0 +1,359 @@
+/**
+ * @module-tag engine
+ * @module-tag overworld
+ */
+// Towns, castles, ruins, dungeons and what threatens them, against docs/SYSTEMS.md, Sections 22 to 27 and 34.
+
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createCampaign } from '../campaign.js';
+import { QUESTS, cardPrice, sellPrice } from '../campaignPlaces.js';
+import { ATTACK, FOOD } from '../campaignThreats.js';
+import { CARDS, POOL } from '../cardPool.js';
+import { deckFaces } from '../duelView.js';
+
+let campaign;
+beforeEach(() => { campaign = createCampaign(); start(7); });
+
+const start = (seed, setup = {}) => JSON.parse(campaign.start(JSON.stringify({ seed, ...setup })));
+const pass = (slices, input = {}) => JSON.parse(campaign.pass(slices, JSON.stringify(input)));
+const choose = id => JSON.parse(campaign.choose(id));
+const open = id => JSON.parse(campaign.open(id));
+const finish = (won, life = 9) => JSON.parse(campaign.finishDuel(JSON.stringify({ won, life })));
+const world = () => campaign.world.current();
+const run = () => campaign.current();
+const of = kind => world().tiles.flat().filter(t => t.structure === kind);
+const ids = window => window.choices.map(c => c.id);
+const news = view => view.news.map(n => n.text).join(' ');
+
+/** Stands the player on this place and lets them arrive. Nobody else is about. */
+function visit(tile) {
+  world().enemies = [];
+  campaign.world.jump(tile);
+  world().visited = null;
+  return pass(1);
+}
+const town = (over = {}) => {
+  const tile = of('TOWN').find(t => !t.manaLink);
+  Object.assign(tile.townData, over);
+  return tile;
+};
+/** Stands still until this is true of a view, at most this many seconds. */
+function wait(test, seconds) {
+  for (let i = 0; i < seconds * 3; i++) {
+    world().enemies = [];
+    const view = pass(10);
+    if (test(view)) return view;
+  }
+  throw new Error('It never happened.');
+}
+
+describe('@engine @overworld Campaign places', () => {
+  describe('a town', () => {
+    it('stops the clock, and lets it go on after leaving', () => {
+      const view = visit(town());
+      expect(view.window.kind).toBe('town');
+      expect(pass(30).time).toBe(view.time);
+      expect(choose('leave').window).toBeNull();
+      expect(pass(30).time).toBeGreaterThan(view.time);
+    });
+
+    it('sells its cards for the web price', () => {
+      const tile = town();
+      visit(tile);
+      run().you.gold = 1000;
+      const { window } = choose('shop');
+      expect(window.cards).toHaveLength(tile.townData.stock.length);
+      const card = tile.townData.stock[0];
+      expect(window.cards[0]).toMatchObject({ card: card.id, off: false, label: `${cardPrice(card)} gold` });
+      const after = choose('buy0');
+      expect(after.you).toMatchObject({ gold: 1000 - cardPrice(card), binder: 1 });
+      expect(after.window.kind).toBe('shop');
+      run().you.gold = 0;
+      expect(() => choose('buy0')).toThrow('can be chosen');
+    });
+
+    it('buys only cards outside the deck, one at a time', () => {
+      visit(town());
+      run().binder = ['lightning_bolt', 'lightning_bolt'];
+      expect(choose('sell').window.cards).toEqual([expect.objectContaining({ id: 'lightning_bolt', copies: 2 })]);
+      expect(choose('lightning_bolt').you).toMatchObject({ gold: 40 + sellPrice(CARDS.get('lightning_bolt')), binder: 1 });
+      expect(run().binder).toEqual(['lightning_bolt']);
+    });
+
+    it('trades commons and uncommons up', () => {
+      visit(town());
+      expect(choose('shop').window.choices.find(c => c.id === 'commons').off).toBe(true);
+      const commons = POOL.filter(c => c.rarity === 'C').slice(0, 4).map(c => c.id);
+      run().binder = [...commons];
+      choose('commons');
+      expect(run().binder).toHaveLength(2);
+      expect(run().binder[0]).toBe(commons[3]);
+      expect(CARDS.get(run().binder[1]).rarity).toBe('U');
+    });
+
+    it('heals for 3 gold a life, half as much again under a mage', () => {
+      const tile = town();
+      visit(tile);
+      Object.assign(run().you, { life: 11, gold: 100 });
+      expect(choose('rest').you).toMatchObject({ life: 20, gold: 73 });
+      run().you.life = 11;
+      choose('leave');
+      tile.manaLink = 'U';
+      visit(tile);
+      expect(choose('rest').you).toMatchObject({ life: 20, gold: 73 - 41 });
+    });
+
+    it('has a sage who knows dungeons and World Magics', () => {
+      const tile = town({ hasSage: true });
+      visit(tile);
+      run().you.gold = 200;
+      choose('sage');
+      choose('clue');
+      expect(of('DUNGEON').filter(t => t.dungeonData.clued)).toHaveLength(1);
+      expect(choose('magic').you.gold).toBe(25);
+      expect(run().magics).toHaveLength(1);
+      run().relics.push('stone');
+      choose('back');
+      choose('leave');
+      visit(tile);
+      choose('sage');
+      expect(choose('clue').you.gold).toBe(25);
+      expect(choose('clue').you.gold).toBe(0);
+    });
+
+    it('trades gems', () => {
+      run().you.gems = 10;
+      visit(town());
+      choose('gems');
+      expect(choose('rare').you).toMatchObject({ gems: 7, binder: 1 });
+      expect(choose('life').you).toMatchObject({ gems: 2, life: 25, maxLife: 25 });
+      run().you.life = 3;
+      expect(choose('heal').you).toMatchObject({ gems: 0, life: 25 });
+    });
+
+    it('gives one quest at a time and pays at any guild hall', () => {
+      const tile = town({ offer: QUESTS[0], errand: undefined });
+      visit(tile);
+      choose('guild');
+      expect(choose('accept').task).toBe('Trial by Combat, 0 of 3');
+      choose('back');
+      choose('leave');
+      for (let i = 0; i < 3; i++) { run().duel = {}; run().settle = () => {}; finish(true); }
+      const other = of('TOWN').find(t => t !== tile && !t.manaLink);
+      Object.assign(other.townData, { offer: undefined, errand: undefined });
+      visit(other);
+      choose('guild');
+      expect(choose('claim')).toMatchObject({ task: null, you: { gold: 90 } });
+    });
+
+    it('takes a delivery on arrival', () => {
+      const [from, to] = of('TOWN').filter(t => !t.manaLink);
+      from.townData.errand = { item: 'a letter', desc: 'Bring it.', destTownName: to.townData.name, rewardType: 'gold', rewardGold: 80 };
+      visit(from);
+      choose('guild');
+      choose('deliver');
+      choose('back');
+      choose('leave');
+      expect(news(visit(to))).toContain('You deliver a letter');
+      expect(run()).toMatchObject({ delivery: null, you: { gold: 120 } });
+    });
+
+    it('never offers a delivery that would strengthen a mage', () => {
+      for (let seed = 1; seed < 8; seed++) {
+        start(seed);
+        expect(of('TOWN').filter(t => t.townData.errand?.rewardType === 'manalink')).toEqual([]);
+      }
+    });
+  });
+
+  describe('the mages', () => {
+    const attacked = () => {
+      const view = wait(v => v.attacks.length, 400);
+      return { view, tile: world().tiles[view.attacks[0].y][view.attacks[0].x] };
+    };
+
+    it('take a town nobody defends', () => {
+      const { view, tile } = attacked();
+      const { color } = view.attacks[0];
+      expect(view.attacks[0].left).toBeLessThanOrEqual(ATTACK.respond);
+      const after = wait(v => !v.attacks.some(a => a.id === view.attacks[0].id), ATTACK.respond + 1);
+      expect(after.found).toContainEqual(expect.objectContaining({ x: tile.x, y: tile.y, held: color }));
+      expect(tile).toMatchObject({ manaLink: color, townData: { conquered: true } });
+      expect(after.mages.find(m => m.color === color).links).toBe(1);
+      expect(ids(visit(tile).window)).toEqual(['liberate', 'leave']);
+      expect(ids(choose('liberate').window)).toEqual(['fight']);
+      expect(choose('fight').duel.opponentLife).toBe(20);
+      expect(finish(true).mages.find(m => m.color === color).links).toBe(0);
+      expect(tile).toMatchObject({ manaLink: null, townData: { conquered: false } });
+      expect(visit(tile).window.kind).toBe('town');
+    });
+
+    it('are turned away by a player who gets there and wins', () => {
+      const { tile } = attacked();
+      expect(visit(tile).window.kind).toBe('encounter');
+      choose('fight');
+      const after = finish(true);
+      expect(after.attacks).toEqual([]);
+      expect(after.window.kind).toBe('town');
+      expect(tile.manaLink).toBeFalsy();
+      expect(run().saved).toBe(1);
+    });
+
+    it('hold the town after beating the player there, until they win it back', () => {
+      const { tile } = attacked();
+      visit(tile);
+      choose('fight');
+      finish(false, 0);
+      expect(tile).toMatchObject({ manaLink: expect.any(String), townData: { conquered: false } });
+      expect(run().you.life).toBe(1);
+      expect(visit(tile).window.choices[0].id).toBe('reclaim');
+      choose('reclaim');
+      choose('fight');
+      finish(true);
+      expect(tile.manaLink).toBeNull();
+    });
+
+    it('win with three towns, five against the Ward', () => {
+      run().links.B = 2;
+      expect(pass(1).over).toBeNull();
+      run().links.B = 3;
+      run().relics.push('ward');
+      expect(pass(1).over).toBeNull();
+      run().relics = [];
+      const view = pass(1);
+      expect(view).toMatchObject({ over: 'lost', window: { kind: 'over' }, menu: [] });
+      expect(choose('leave')).toMatchObject({ window: null, over: 'lost' });
+      expect(pass(30).time).toBe(view.time);
+    });
+
+    it('win by holding most towns', () => {
+      of('TOWN').forEach(t => { t.townData.conquered = true; });
+      expect(pass(1).over).toBe('lost');
+    });
+  });
+
+  describe('a castle', () => {
+    const castle = color => of('CASTLE').find(t => t.castleData.color === color);
+
+    it('costs a hard duel and gives a relic', () => {
+      const tile = castle('B');
+      expect(visit(tile).window.kind).toBe('castle');
+      expect(ids(choose('challenge').window)).toEqual(['fight']);
+      const { duel } = choose('fight');
+      expect(duel).toMatchObject({ opponentLife: 20, castleMod: { name: "Death's Embrace" } });
+      expect(duel.opponent).toMatch(/^BOSS_/);
+      const after = finish(true, 6);
+      expect(after.you).toMatchObject({ life: 11, maxLife: 25 });
+      expect(after.mages.find(m => m.color === 'B').defeated).toBe(true);
+      choose('leave');
+      expect(visit(tile).window).toBeNull();
+    });
+
+    it('stays when the player loses', () => {
+      visit(castle('R'));
+      choose('challenge');
+      choose('fight');
+      expect(finish(false, 0)).toMatchObject({ window: null, you: { life: 1 } });
+      expect(visit(castle('R')).window.kind).toBe('castle');
+    });
+
+    it('makes the next mage stronger, and the last one brings Arzakon', () => {
+      const lives = ['W', 'U', 'B', 'R', 'G'].map(color => {
+        visit(castle(color));
+        choose('challenge');
+        const { duel } = choose('fight');
+        finish(true, 20);
+        choose(color === 'G' ? 'arzakon' : 'leave');
+        return duel.opponentLife;
+      });
+      expect(lives).toEqual([...lives].sort((a, b) => a - b));
+      expect(new Set(lives).size).toBe(5);
+      choose('leave');
+      expect(open('arzakon').window.kind).toBe('arzakon');
+      choose('challenge');
+      expect(choose('fight').duel).toMatchObject({ opponent: 'FIVE_COLOR_BOMB', life: 20 });
+      expect(finish(true)).toMatchObject({ over: 'won', window: { title: 'Shandalar is free' } });
+    });
+  });
+
+  it('guards some ruins, and empties them once', () => {
+    const tile = of('RUIN')[0];
+    tile.ruinData.hasGuardian = true;
+    expect(ids(visit(tile).window)).toEqual(['guardian', 'leave']);
+    choose('guardian');
+    choose('fight');
+    expect(ids(finish(true).window)).toEqual(['search', 'leave']);
+    const after = choose('search');
+    expect(after.you.binder).toBe(1);
+    expect(after.you.gold).toBeGreaterThanOrEqual(45);
+    expect(after.found).toContainEqual(expect.objectContaining({ x: tile.x, y: tile.y, done: true }));
+    expect(visit(tile).window).toBeNull();
+  });
+
+  it('opens a dungeon only to those who know of it, room after room', () => {
+    const tile = of('DUNGEON')[0];
+    expect(visit(tile).window).toBeNull();
+    tile.dungeonData.clued = true;
+    visit(tile);
+    for (let room = 0; room < tile.dungeonData.rooms; room++) {
+      choose('descend');
+      choose('fight');
+      finish(true);
+    }
+    expect(run()).toMatchObject({ cleared: 1, page: null });
+    expect(run().you.gems).toBeGreaterThan(0);
+    expect(CARDS.get(run().binder[0]).rarity).toBe('R');
+  });
+
+  describe('on the way', () => {
+    it('eats while walking, not while standing', () => {
+      wait(v => v.time > FOOD.seconds + 1, 20);
+      expect(run().you.gold).toBe(40);
+      const plain = world().tiles.flat().find(t => t.terrain.moveC < 99 && !t.structure);
+      campaign.world.jump(plain);
+      // To and fro on one tile, a slice each way.
+      for (let i = 0; i < FOOD.seconds * 30 + 1; i++) { world().enemies = []; pass(1, { dx: i % 2 ? -1 : 1, dy: 0 }); }
+      expect(run().you.gold).toBe(40 - FOOD.gold);
+    });
+
+    it('moves cards between deck and collection, four alike at most', () => {
+      const { window } = open('deck');
+      const card = window.cards.find(c => c.id.startsWith('out:'));
+      const size = run().deck.length;
+      expect(choose(card.id).you).toMatchObject({ deck: size - 1, binder: 1 });
+      expect(choose(`in:${card.card}`).you).toMatchObject({ deck: size, binder: 0 });
+      run().binder = ['lightning_bolt'];
+      run().deck = Array(4).fill('lightning_bolt');
+      expect(() => choose('in:lightning_bolt')).toThrow('can be chosen');
+      run().magics.push('tome_of_enlightenment');
+      expect(choose('in:lightning_bolt').you.deck).toBe(5);
+    });
+
+    it('uses World Magics', () => {
+      run().magics.push('staff_of_thunder', 'nomads_map', 'sword_of_resistance');
+      run().you.redAmulets = 1;
+      const enemies = world().enemies.length;
+      open('magic');
+      expect(choose('staff_of_thunder').you.redAmulets).toBe(0);
+      expect(world().enemies).toHaveLength(enemies - 1);
+      open('magic');
+      expect(() => choose('staff_of_thunder')).toThrow('can be chosen');
+      expect(() => choose('sword_of_resistance')).toThrow('can be chosen');
+      expect(choose('nomads_map').opened.length).toBeGreaterThan(0);
+      open('magic');
+      expect(() => choose('nomads_map')).toThrow('can be chosen');
+      choose('leave');
+      const tile = town();
+      tile.manaLink = 'W';
+      open('magic');
+      expect(choose('sword_of_resistance').window).toMatchObject({ kind: 'town', color: 'W' });
+    });
+  });
+
+  it('can show the face of every card it deals', () => {
+    const faces = deckFaces(POOL.map(c => c.id));
+    expect(faces).toHaveLength(POOL.length);
+    expect(faces.filter(f => ![f.power, f.toughness, f.basePower, f.baseToughness].every(Number.isInteger))).toEqual([]);
+    expect(faces.find(f => f.id === 'gaea_liege').strength).toBe('*/*');
+  });
+});

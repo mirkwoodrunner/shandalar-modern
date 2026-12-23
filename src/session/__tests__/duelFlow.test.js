@@ -261,6 +261,40 @@ describe('@engine Duel flow', () => {
     expect(() => act({ type: 'block', blocks: {} })).toThrow(/Nothing is asking/);
   });
 
+  describe('what the rules in play allow', () => {
+    const inPlay = id => ({ ...CARD_DB.find(c => c.id === id), iid: id, controller: 'p', tapped: false, summoningSick: false, counters: {}, enchantments: [] });
+    const options = setup => {
+      position({ phase: 'MAIN_1', active: 'p', landsPlayed: 0, castleMod: null, ...setup });
+      return untilAsked().waiting.playable.map(o => o.iid);
+    };
+    const [first, second] = mountains(2);
+
+    it('is one land a turn, any number with Fastbond, none with Worms of the Earth', () => {
+      const hand = [first, second];
+      expect(options({ p: { hand, bf: [] } })).toEqual(['m0', 'm1']);
+      expect(options({ p: { hand, bf: [] }, landsPlayed: 1 })).toEqual([]);
+      expect(options({ p: { hand, bf: [inPlay('fastbond')] }, landsPlayed: 1 })).toEqual(['m0', 'm1']);
+      act({ type: 'play', iid: 'm0' });
+      expect(host.current().p.bf.map(c => c.iid)).toContain('m0');
+      expect(options({ p: { hand, bf: [] }, o: { bf: [inPlay('worms_of_the_earth')] } })).toEqual([]);
+    });
+
+    it("is one spell a turn in Xylos's castle", () => {
+      const castle = { castleMod: { name: 'Tidal Lock' }, p: { hand: [bolt], bf: mountains(2) }, o: { bf: [], hand: [] } };
+      expect(options({ ...castle, spellsThisTurn: 0 })).toEqual(['bolt']);
+      expect(options({ ...castle, spellsThisTurn: 1 })).toEqual([]);
+    });
+
+    it("is twice the mana from each land in Sylvara's castle, and no more is tapped than needed", () => {
+      const two = makeSpell('two', { name: 'Two', type: 'Sorcery', color: 'R', cost: 'RR', cmc: 2, effect: 'damage3' });
+      const castle = { castleMod: { name: 'Overgrowth' }, p: { hand: [two], bf: mountains(3) }, o: { bf: [], hand: [] } };
+      expect(options(castle)).toEqual(['two']);
+      act({ type: 'play', iid: 'two', target: 'o' });
+      expect(host.current().p.bf.filter(c => c.tapped)).toHaveLength(1);
+      expect(Object.values(host.current().p.mana).reduce((a, b) => a + b, 0)).toBe(0);
+    });
+  });
+
   describe('with every deck', () => {
     const card = (id, over = {}) => ({ ...CARD_DB.find(c => c.id === id), iid: id, ...over });
     const bf = (id, over = {}) => card(id, {

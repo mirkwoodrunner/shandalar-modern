@@ -25,8 +25,10 @@ export const isCostlyMana = card => isManaAbility(card)
   && (card.activated.cost.includes('sac') || /doesn't untap/i.test(card.text ?? ''));
 
 /** What one tap of this card can make: a list of alternatives, each a list of colors. */
-function yieldsOf(card) {
-  if (isLand(card)) return (card.produces ?? ['C']).map(color => [color]);
+function yieldsOf(card, state) {
+  // Sylvara's Overgrowth doubles what lands give, for both players.
+  const taps = state.castleMod?.name === 'Overgrowth' ? 2 : 1;
+  if (isLand(card)) return (card.produces ?? ['C']).map(color => Array(taps).fill(color));
   if (card.activated.effect === 'addManaAny') return ['W', 'U', 'B', 'R', 'G'].map(color => [color]);
   return [[...(card.activated.mana ?? 'C')]];
 }
@@ -34,7 +36,7 @@ function yieldsOf(card) {
 function sourcesOf(state, exceptIid) {
   return state.p.bf
     .filter(c => c.iid !== exceptIid && canTap(c, state) && (isLand(c) || (isManaAbility(c) && !isCostlyMana(c))))
-    .map(c => ({ iid: c.iid, kind: isLand(c) ? 'land' : c.activated.effect, creature: isCre(c), yields: yieldsOf(c) }))
+    .map(c => ({ iid: c.iid, kind: isLand(c) ? 'land' : c.activated.effect, creature: isCre(c), yields: yieldsOf(c, state) }))
     // Creatures have other work to do, and flexible sources are worth keeping.
     .sort((a, b) => Number(a.creature) - Number(b.creature) || a.yields.length - b.yields.length);
 }
@@ -60,13 +62,20 @@ export function planPayment(state, cost, xVal = 0, exceptIid = null) {
   // Give each colored symbol its own source, trying again if an early pick was wrong.
   const place = (index, free, chosen) => {
     if (index === pips.length) return { free, chosen };
+    // What an earlier pick makes besides comes first.
+    const pip = pips[index];
+    const had = chosen.find(c => c.rest.includes(pip));
+    if (had) {
+      const rest = had.rest.filter((_, i) => i !== had.rest.indexOf(pip));
+      return place(index + 1, free, chosen.map(c => (c === had ? { ...had, rest } : c)));
+    }
     const tried = new Set();
     for (const source of free) {
-      const mana = source.yields.find(y => y.includes(pips[index]));
+      const mana = source.yields.find(y => y.includes(pip));
       const same = JSON.stringify([source.kind, source.yields]);
       if (!mana || tried.has(same)) continue;
       tried.add(same);
-      const found = place(index + 1, free.filter(s => s !== source), [...chosen, { source, mana, spare: mana.length - 1 }]);
+      const found = place(index + 1, free.filter(s => s !== source), [...chosen, { source, mana, rest: mana.filter((_, i) => i !== mana.indexOf(pip)) }]);
       if (found) return found;
     }
     return null;
@@ -75,7 +84,7 @@ export function planPayment(state, cost, xVal = 0, exceptIid = null) {
   if (!placed) return null;
 
   const { free, chosen } = placed;
-  let owed = need.generic + xVal - sum(pool) - chosen.reduce((n, c) => n + c.spare, 0);
+  let owed = need.generic + xVal - sum(pool) - chosen.reduce((n, c) => n + c.rest.length, 0);
   while (owed > 0) {
     // Exact first, so nothing is left over to burn. Then whatever wastes least.
     const fits = free.filter(s => s.yields[0].length <= owed);

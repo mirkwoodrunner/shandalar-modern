@@ -41,6 +41,8 @@ public partial class MapScene : Node3D
     private float _zoomWanted = 11;
     private Vector3 _looking;
     private Spot? _click;
+    private string? _page;
+    private int _painting;
     private readonly List<Place> _places = [];
     private readonly CancellationTokenSource _closing = new();
     private Node _home = null!;
@@ -66,6 +68,8 @@ public partial class MapScene : Node3D
     {
         AddChild(_hud);
         _hud.Menu += OpenMenu;
+        _hud.Page += id => _page = id;
+        _hud.Defend += Defend;
         var check = Main.Argument("walk") == "check";
         try
         {
@@ -93,7 +97,7 @@ public partial class MapScene : Node3D
             PlaceCamera();
             _stopped = false;
             _hud.Hint(OS.HasFeature("steamdeck") ? "Walk with the left stick" : "Walk with WASD, the arrow keys, the left stick or a click");
-            _hud.Show(_map.View.You);
+            _hud.Show(_map.View);
             if (check) GetParent().AddChild(new WalkCheck { Map = this });
             // So the first duel doesn't keep anybody waiting.
             Paint([.. _map.Deck]);
@@ -124,7 +128,12 @@ public partial class MapScene : Node3D
         {
             _clock = Math.Min(_clock + Math.Min(delta, 0.25), View.Time);
             var owed = (int)Math.Ceiling((_clock - View.Time) / _map.Slice + Lag);
-            if (owed > 0 && !_asking) Pass(owed);
+            if (!_asking && _page is { } page)
+            {
+                _page = null;
+                if (View.Menu.Any(m => m.Id == page)) Ask(() => _game!.OpenAsync(page));
+            }
+            else if (owed > 0 && !_asking) Ask(() => _game!.PassAsync(owed, Steering()));
         }
         Draw();
         var ease = 1 - Mathf.Exp(-6 * (float)delta);
@@ -133,12 +142,12 @@ public partial class MapScene : Node3D
         PlaceCamera();
     }
 
-    private async void Pass(int slices)
+    private async void Ask(Func<Task<MapView>> question)
     {
         _asking = true;
         try
         {
-            await Take(await _game!.PassAsync(slices, Steering()));
+            await Take(await question());
         }
         catch (ObjectDisposedException) { }
         catch (Exception e)
@@ -175,12 +184,16 @@ public partial class MapScene : Node3D
             if (_closing.IsCancellationRequested) return;
             _views.Add(view);
             _land.Reveal(view.Opened);
-            _places.AddRange(view.Found);
+            foreach (var place in view.Found)
+            {
+                _places.RemoveAll(p => (p.X, p.Y) == (place.X, place.Y));
+                _places.Add(place);
+            }
             ShowPlaces(view.Opened);
             foreach (var place in view.Found) _scenery.Show(place);
             foreach (var news in view.News) _hud.Tell(news);
-            _hud.Show(view.You);
-            _stopped = view.Window is not null || view.Duel is not null;
+            _hud.Show(view);
+            _stopped = view.Window is not null || view.Duel is not null || view.Over is not null;
             if (!_stopped) return;
             _clock = view.Time;
             if (view.Duel is { } duel)
@@ -188,9 +201,10 @@ public partial class MapScene : Node3D
                 view = await _game!.FinishDuelAsync(await Fight!(duel));
                 continue;
             }
+            if (view.Window is null) { Left?.Invoke(); return; }
             var answer = new TaskCompletionSource<string>();
-            _hud.Window.Show(view.Window!, answer.SetResult);
-            Paint([.. view.Window!.Cards.Select(c => c.Card)]);
+            _hud.Window.Show(view.Window, answer.SetResult);
+            Paint([.. view.Window.Cards.Select(c => c.Card)]);
             view = await _game!.ChooseAsync(await answer.Task);
         }
     }
@@ -198,10 +212,15 @@ public partial class MapScene : Node3D
     /// <summary>Paints cards one by one in the background. The open window shows each as it comes.</summary>
     private async void Paint(string[] cards)
     {
+        if (cards.Length == 0) return;
+        // A newer window's cards go first. Each face takes about 3 MB, so there is a limit to how many stay.
+        var turn = ++_painting;
+        if (CardFaces.Shared.Count > 150) CardFaces.Shared.Keep([.. cards, .. _map!.Deck]);
         try
         {
             foreach (var card in await _game!.FacesAsync(cards))
             {
+                if (turn != _painting) return;
                 await CardFaces.Shared.PrepareAsync(_home, [card], _closing.Token);
                 _hud.Window.Painted(card.Id);
             }
@@ -263,6 +282,7 @@ public partial class MapScene : Node3D
     {
         if (_map is null) return;
         if (@event.IsActionPressed("ui_cancel") || @event is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.Start }) OpenMenu();
+        else if (@event.IsActionPressed("ui_accept") && View.Attacks is [var first, ..]) Defend(first);
         else if (@event is InputEventMouseButton { Pressed: true } button)
         {
             if (button.ButtonIndex == MouseButton.Left) Click(button.Position);
@@ -285,6 +305,11 @@ public partial class MapScene : Node3D
             return;
         }
     }
+
+    private void Defend(Attack attack) => _click = new(attack.X + 0.5, attack.Y + 0.5);
+
+    /// <summary>The button on the map with this text, or none.</summary>
+    public Button? Button(string text) => _hud.Find(text);
 
     /// <summary>Where a spot on the land is on the screen.</summary>
     public Vector2 OnScreen(double x, double y) => _camera.UnprojectPosition(_land.On(x, y));

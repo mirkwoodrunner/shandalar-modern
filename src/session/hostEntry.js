@@ -30,6 +30,7 @@ globalThis.Shandalar = {
   startJourney: json => campaign.start(json),
   passTime: (slices, json) => campaign.pass(slices, json),
   choose: id => campaign.choose(id),
+  openPage: id => campaign.open(id),
   finishDuel: json => campaign.finishDuel(json),
   parityStep: () => parityStep(duel),
   // Used by the bundle script, in Node, to record the expected results.

@@ -19,13 +19,15 @@ public partial class WindowPanel : Control
     private readonly Label _title = Hud.Text(34, HorizontalAlignment.Center);
     private readonly ColorRect _rule = new() { CustomMinimumSize = new(0, 3) };
     private readonly VBoxContainer _lines = new();
-    private readonly ScrollContainer _scroll = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsVertical = SizeFlags.ExpandFill };
-    private readonly HFlowContainer _cards = new() { Alignment = FlowContainer.AlignmentMode.Center, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+    private readonly ScrollContainer _scroll = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsVertical = SizeFlags.ExpandFill, FollowFocus = true };
+    private readonly VBoxContainer _cards = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill };
     private readonly HFlowContainer _choices = new() { Alignment = FlowContainer.AlignmentMode.Center };
     private readonly TextureRect _preview = new() { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore, Visible = false };
     private readonly Dictionary<string, Button> _buttons = [];
     private readonly List<(string Card, Button Button)> _faces = [];
     private Action<string>? _picked;
+    private MapWindow? _last;
+    private string? _answer;
 
     /// <summary>What is open, or null.</summary>
     public MapWindow? Open { get; private set; }
@@ -39,8 +41,7 @@ public partial class WindowPanel : Control
         var column = new VBoxContainer();
         column.AddThemeConstantOverride("separation", 14);
         _lines.AddThemeConstantOverride("separation", 2);
-        foreach (var flow in new[] { _cards, _choices })
-            foreach (var gap in new[] { "h_separation", "v_separation" }) flow.AddThemeConstantOverride(gap, 12);
+        Space(_choices);
         _scroll.AddChild(_cards);
         foreach (var part in new Control[] { _title, _rule, _lines, _scroll, _choices }) column.AddChild(part);
         _box.AddChild(column);
@@ -51,7 +52,10 @@ public partial class WindowPanel : Control
 
     public void Show(MapWindow window, Action<string> picked)
     {
-        (Open, _picked) = (window, picked);
+        // The same window again after an answer, so the player stays where they were in it.
+        var again = _last?.Kind == window.Kind && _last.Title == window.Title;
+        var (scrolled, at, spot) = (_scroll.ScrollVertical, _answer, _faces.FindIndex(f => f.Button == Find(_answer ?? "")));
+        (Open, _last, _picked) = (window, window, picked);
         var accent = window.Color is null ? new Color("c39447") : CardFaces.Tint(window.Color).Lightened(0.1f);
         _box.AddThemeStyleboxOverride("panel", Hud.Box(new("17121af4"), accent, 14, 24));
         (_title.Text, _rule.Color) = (window.Title, accent);
@@ -61,7 +65,13 @@ public partial class WindowPanel : Control
         _preview.Hide();
 
         foreach (var line in window.Lines) _lines.AddChild(Line(line));
-        foreach (var card in window.Cards) _cards.AddChild(Card(card));
+        foreach (var group in window.Cards.GroupBy(c => c.Group))
+        {
+            if (group.Key is { } heading) _cards.AddChild(Line(heading));
+            var flow = Space(new HFlowContainer { Alignment = FlowContainer.AlignmentMode.Center });
+            foreach (var card in group) flow.AddChild(Card(card));
+            _cards.AddChild(flow);
+        }
         foreach (var choice in window.Choices)
         {
             var button = Pick(choice.Id, choice.Off, choice.Tone switch { "fight" => new("a4481f"), "leave" => new("3a3440"), _ => new("3f5a6b") });
@@ -71,7 +81,6 @@ public partial class WindowPanel : Control
         }
 
         _scroll.Visible = window.Cards.Length > 0;
-        _scroll.ScrollVertical = 0;
         var columns = Math.Clamp(window.Cards.Length, 1, 5);
         var rows = window.Cards.Length == 0 ? 0 : Math.Min(2, (window.Cards.Length + columns - 1) / columns);
         var wide = Math.Max(740, columns * (CardSize.X + 12) + 90);
@@ -81,7 +90,20 @@ public partial class WindowPanel : Control
         var tall = Math.Min(760, 140 + window.Lines.Length * 30 + rows * (CardSize.Y + 12) + buttonRows * 66);
         (_box.OffsetLeft, _box.OffsetRight, _box.OffsetTop, _box.OffsetBottom) = (-wide / 2 + shift, wide / 2 + shift, -tall / 2, tall / 2);
         Show();
-        (_choices.GetChildren().Cast<Button>().FirstOrDefault(b => !b.Disabled) ?? _buttons.Values.FirstOrDefault())?.GrabFocus();
+        (again ? Next(at!, spot) : _choices.GetChildren().Cast<Button>().FirstOrDefault(b => !b.Disabled))?.GrabFocus();
+        // The list only knows how long it is once it has been laid out.
+        _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, again ? scrolled : 0);
+    }
+
+    /// <summary>
+    /// Where the focus goes after an answer: the same button again, or whatever took its place if it
+    /// is gone, or the way out. Never another offer, so a second press doesn't buy something else.
+    /// </summary>
+    private Button? Next(string answer, int spot)
+    {
+        if (Find(answer) is { Disabled: false } same) return same;
+        if (Find(answer) is null && spot >= 0 && _faces.Count > 0 && _faces[Math.Min(spot, _faces.Count - 1)].Button is { Disabled: false } card) return card;
+        return _choices.GetChildren().Cast<Button>().LastOrDefault(b => !b.Disabled);
     }
 
     /// <summary>Shows a card's face once it has been painted.</summary>
@@ -96,7 +118,7 @@ public partial class WindowPanel : Control
         button.CustomMinimumSize = CardSize;
         button.MouseFilter = MouseFilterEnum.Pass; // So the wheel still scrolls the list.
         button.AddThemeFontSizeOverride("font_size", 17);
-        button.Text = card.Label ?? "";
+        button.Text = card.Copies > 1 ? $"{card.Copies} x  {card.Label}".TrimEnd() : card.Label ?? "";
         (button.IconAlignment, button.VerticalIconAlignment, button.ExpandIcon) = (HorizontalAlignment.Center, VerticalAlignment.Top, true);
         if (card.Off) button.Modulate = new(1, 1, 1, 0.55f);
         void Look(bool at)
@@ -125,7 +147,7 @@ public partial class WindowPanel : Control
         button.Pressed += () =>
         {
             // One answer for each window, however fast somebody clicks.
-            Open = null;
+            (Open, _answer) = (null, id);
             Hide();
             _picked!(id);
         };
@@ -139,6 +161,12 @@ public partial class WindowPanel : Control
         line.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         line.Text = text;
         return line;
+    }
+
+    private static HFlowContainer Space(HFlowContainer flow)
+    {
+        foreach (var gap in new[] { "h_separation", "v_separation" }) flow.AddThemeConstantOverride(gap, 12);
+        return flow;
     }
 
     private static void Empty(Node parent)

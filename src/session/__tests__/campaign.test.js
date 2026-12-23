@@ -6,7 +6,8 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { isLand } from '../../engine/DuelCore.js';
-import { CARDS, createCampaign } from '../campaign.js';
+import { createCampaign } from '../campaign.js';
+import { CARDS } from '../cardPool.js';
 import { unsupportedCards } from '../cardSupport.js';
 
 let campaign;
@@ -60,8 +61,7 @@ describe('@engine @overworld Campaign', () => {
 
     it('takes gold to be let go, if there is enough', () => {
       start(7);
-      meet();
-      const { price } = campaign.current().fight;
+      const price = Number(meet().window.choices.find(c => c.id === 'pay').label.match(/\d+/)[0]);
       expect(price).toBeGreaterThanOrEqual(15);
       expect(price).toBeLessThan(25);
       expect(choose('pay')).toMatchObject({ window: null, you: { gold: 40 - price } });
@@ -146,7 +146,7 @@ describe('@engine @overworld Campaign', () => {
       for (let i = 0; i < 400; i++) {
         const goal = tiles().filter(t => t.structure === 'TOWN')[i % 7];
         let v = pass(10, i % 20 ? {} : { x: goal.x + 0.5, y: goal.y + 0.5 });
-        if (v.window) v = choose(v.window.kind === 'encounter' ? 'fight' : 'card');
+        if (v.window) v = choose(v.window.choices.find(c => ['fight', 'card', 'leave'].includes(c.id)).id);
         if (v.duel) v = finish(i % 2 === 0, 10);
         seen.push([v.time, v.player.x, v.you.gold, v.you.binder]);
       }

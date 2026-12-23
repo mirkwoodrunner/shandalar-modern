@@ -41,7 +41,27 @@ public class OverworldGameTests
             await _game.ChooseAsync(view.Window.Choices.Any(c => c.Id == "withdraw") ? "withdraw" : "fight");
             view = await _game.PassAsync(1, walk);
         }
-        Assert.That(view.Place, Is.EqualTo(town));
+        Assert.That((view.Place!.X, view.Place.Y), Is.EqualTo((town.X, town.Y)));
+        Assert.That(view.Window!.Choices, Is.Not.Empty);
+    }
+
+    [Test]
+    public async Task The_deck_opens_from_the_menu_and_can_be_changed()
+    {
+        var map = await _game.StartAsync(new(7));
+        Assert.That(map.View.Menu, Does.Contain(new MenuEntry("deck", "Deck")));
+        Assert.That(map.View.Mages, Has.Length.EqualTo(5));
+        var deck = (await _game.OpenAsync("deck")).Window!;
+        Assert.That(deck.Cards.Sum(c => c.Copies), Is.EqualTo(map.View.You.Deck));
+        var view = await _game.ChooseAsync(deck.Cards[0].Id);
+        Assert.That((view.You.Deck, view.You.Binder), Is.EqualTo((map.View.You.Deck - 1, 1)));
+        Assert.That((await _game.ChooseAsync("leave")).Window, Is.Null);
+    }
+
+    [Test]
+    public async Task A_card_without_fixed_strength_has_a_face()
+    {
+        Assert.That((await _game.FacesAsync("gaea_liege")).Single().Strength, Is.EqualTo("*/*"));
     }
 
     [Test]
@@ -65,6 +85,7 @@ public class OverworldGameTests
         {
             Assert.That(i, Is.LessThan(5000));
             var town = map.Places.Where(p => p.Kind == "TOWN").ElementAt(i / 100 % 8);
+            if (view.Window is not null) await _game.ChooseAsync("leave");
             view = await _game.PassAsync(3, i % 100 == 0 ? new() { X = town.X + 0.5, Y = town.Y + 0.5 } : new());
         }
         view = await _game.ChooseAsync("fight");

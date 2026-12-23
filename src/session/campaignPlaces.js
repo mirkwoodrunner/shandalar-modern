@@ -1,0 +1,508 @@
+// src/session/campaignPlaces.js
+// What there is to do at a town, castle, ruin or dungeon, and what the player
+// carries around: deck, relics, World Magics. Every page is a function, as
+// described in campaign.js. docs/SYSTEMS.md, Sections 23 to 26 and 34.
+
+import {
+  CASTLE_MODIFIERS, CASTLE_NAMES, DUNGEON_ARCHETYPES, MAGE_ARCHS, MAGE_BOSS_ARCHS, MAGE_NAMES, MAGE_TITLES,
+  WORLD_MAGICS, pickMonster,
+} from '../engine/MapGenerator.js';
+import { isCre, isLand } from '../engine/DuelCore.js';
+import { CARDS, POOL, ofRarity } from './cardPool.js';
+
+export const QUESTS = [
+  { title: 'Trial by Combat', desc: 'Win 3 duels anywhere in Shandalar.', gold: 50, condition: { type: 'duel_wins', target: 3 } },
+  { title: 'Into the Dark', desc: 'Clear a dungeon.', gold: 75, condition: { type: 'dungeons_cleared', target: 1 } },
+  { title: 'Chart the Wilds', desc: 'See 5 new tiles.', gold: 40, condition: { type: 'tiles_revealed', target: 5 } },
+  { title: 'Purge the Risen', desc: 'Defeat 5 monsters in the wilds.', card: 'swords_to_plowshares', condition: { type: 'monster_wins', target: 5 } },
+  { title: 'Prove Your Power', desc: 'Defeat a mage in their castle.', card: 'wrath_of_god', condition: { type: 'mages_defeated', target: 1 } },
+];
+
+export const RELICS = {
+  boots: { name: 'Magical Boots', desc: 'You walk faster.', from: 'G' },
+  amulet: { name: 'Amulet of Life', desc: '5 more life.', from: 'B' },
+  focus: { name: "Mage's Focus", desc: 'Holds no power yet.', from: 'R' },
+  ward: { name: "Arzakon's Ward", desc: 'A mage needs 5 towns to win, not 3.', from: 'W' },
+  stone: { name: 'Scrying Stone', desc: 'One free dungeon clue each time you visit a sage.', from: 'U' },
+};
+
+const LAIR = {
+  W: 'Delenia rules with iron velvet. Her justice is merciless.',
+  U: 'Xylos has watched for centuries, pulling strings like a puppeteer.',
+  B: 'The stench of death precedes Mortis. Power is all he respects.',
+  R: 'Karag does not strategize. He burns. He relishes your challenge.',
+  G: 'Sylvara is ancient beyond reckoning. To fight her is to fight the land.',
+};
+
+/** The modifiers DuelCore acts on. The others are only a name there, so nobody is told about them. */
+const WORKING = new Set(['Tidal Lock', "Death's Embrace", 'Inferno', 'Overgrowth']);
+const working = mod => (WORKING.has(mod?.name) ? mod : undefined);
+
+/** Copies of one card a deck may hold, unless the player knows the Tome of Enlightenment. */
+export const COPIES = 4;
+const isBasic = card => /basic/i.test(`${card.type} ${card.subtype}`) || /^(Plains|Island|Swamp|Mountain|Forest)$/.test(card.name);
+
+export const cardPrice = c => Math.round((c.cmc || 1) * 8 + (c.rarity === 'R' ? 32 : c.rarity === 'U' ? 12 : 0));
+export const sellPrice = c => Math.max(1, Math.round(cardPrice(c) * 0.4));
+
+const byCost = (a, b) => (isLand(a) - isLand(b)) || (a.cmc - b.cmc) || a.name.localeCompare(b.name);
+/** Different cards among these ids, cheapest first, with how many there are of each. */
+function stacks(ids) {
+  const count = {};
+  for (const id of ids) count[id] = (count[id] ?? 0) + 1;
+  return Object.entries(count).map(([id, copies]) => ({ card: CARDS.get(id), copies })).sort((a, b) => byCost(a.card, b.card));
+}
+const without = (ids, id) => ids.filter((_, i) => i !== ids.indexOf(id));
+
+export function createPlaces(campaign, threats) {
+  const { world, roll, pick, say, has, owns, show, close, tilesOf, changed, collect, challenge, progress } = campaign;
+  const run = () => campaign.run;
+  const you = () => campaign.run.you;
+
+  const back = (page, label = 'Back') => ({ id: 'back', label, tone: 'leave', do: () => show(page) });
+  const leave = (label = 'Leave') => ({ id: 'leave', label, tone: 'leave', do: close });
+  const spend = gold => { you().gold -= gold; };
+
+  // -- Towns ---------------------------------------------------------------------
+
+  /** Everything this town sells, with the prices. */
+  function shelf(tile) {
+    const { stock, name } = tile.townData;
+    const goods = stock.filter(c => c.color !== tile.manaLink);
+    if (has('haggler_coin')) {
+      const seed = [...name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
+      for (const offset of [0, 1]) goods.push(POOL[(seed * 31 + offset * 17) % POOL.length]);
+    }
+    return goods;
+  }
+
+  const wares = (cards, price) => cards.map((card, i) => ({
+    id: `buy${i}`, card: card.id, label: `${price(card)} gold`, off: you().gold < price(card),
+    do() { spend(price(card)); collect(card, `${card.name} is yours for ${price(card)} gold.`); },
+  }));
+
+  const shop = tile => () => {
+    const owned = rarity => run().binder.filter(id => CARDS.get(id).rarity === rarity);
+    const trade = (id, count, from, to, label) => ({
+      id, label, off: owned(from).length < count,
+      do() {
+        for (const card of owned(from).slice(0, count)) run().binder = without(run().binder, card);
+        collect(pick(ofRarity(to)));
+      },
+    });
+    return {
+      kind: 'shop', title: `${tile.townData.name}, card shop`, lines: [`You have ${you().gold} gold.`],
+      cards: wares(shelf(tile), cardPrice),
+      choices: [
+        trade('commons', 3, 'C', 'U', 'Trade 3 commons for an uncommon'),
+        trade('uncommons', 5, 'U', 'R', 'Trade 5 uncommons for a rare'),
+        back(town(tile)),
+      ],
+    };
+  };
+
+  const market = tile => () => {
+    const price = card => Math.round(cardPrice(card) * 1.5);
+    const rares = tile.townData.stock.filter(c => c.rarity === 'R');
+    return {
+      kind: 'shop', title: `${tile.townData.name}, black market`,
+      lines: ["Don't ask where these came from.", rares.length ? `You have ${you().gold} gold.` : 'No rare goods today.'],
+      cards: wares(rares, price), choices: [back(town(tile))],
+    };
+  };
+
+  const sell = tile => () => ({
+    kind: 'sell', title: 'Sell cards',
+    lines: [run().binder.length ? `You have ${you().gold} gold. Only cards outside your deck are for sale.` : 'Every card you own is in your deck.'],
+    cards: stacks(run().binder).map(({ card, copies }) => ({
+      id: card.id, card: card.id, copies, label: `${sellPrice(card)} gold`,
+      do() {
+        run().binder = without(run().binder, card.id);
+        you().gold += sellPrice(card);
+        say(`Sold ${card.name} for ${sellPrice(card)} gold.`);
+      },
+    })),
+    choices: [back(town(tile))],
+  });
+
+  const gems = tile => () => {
+    const deal = (id, cost, label, act) => ({ id, label: `${label}, ${cost} gems`, off: you().gems < cost, do() { you().gems -= cost; act(); } });
+    return {
+      kind: 'gems', title: 'Gem trader', lines: ['I deal only in the rarest currency.', `You have ${you().gems} gems. Dungeons hold more.`],
+      choices: [
+        deal('rare', 3, 'A rare card', () => collect(pick(ofRarity('R')))),
+        deal('life', 5, '5 more life', () => { you().maxLife += 5; you().life += 5; }),
+        deal('heal', 2, 'Heal fully', () => { you().life = Math.max(you().life, you().maxLife); }),
+        back(town(tile)),
+      ],
+    };
+  };
+
+  const sage = tile => () => {
+    const free = owns('stone') && !tile.townData.asked;
+    const price = free ? 0 : 25;
+    const unknown = WORLD_MAGICS.filter(m => !has(m.id));
+    const hidden = tilesOf('DUNGEON').some(t => !t.dungeonData.clued);
+    return {
+      kind: 'sage', title: 'Sage', lines: ['The sage knows where dungeons lie, and teaches World Magics.', `You have ${you().gold} gold.`],
+      choices: [
+        { id: 'clue', label: `Dungeon clue, ${free ? 'free' : '25 gold'}`, off: !hidden || you().gold < price, do() {
+          spend(price);
+          tile.townData.asked = true;
+          campaign.reveal(campaign.clue());
+        } },
+        { id: 'magic', label: 'World Magic, 150 gold', off: !unknown.length || you().gold < 150, do() {
+          spend(150);
+          const learned = pick(unknown);
+          run().magics.push(learned.id);
+          say(`You learn ${learned.name}. ${describe(learned)}`, 'good');
+        } },
+        back(town(tile)),
+      ],
+    };
+  };
+
+  const guild = tile => () => {
+    const { quest, delivery } = run();
+    const { offer, errand } = tile.townData;
+    const pays = q => (q.gold ? `${q.gold} gold` : CARDS.get(q.card).name);
+    const lines = [];
+    const choices = [];
+    if (quest) {
+      const done = quest.count >= quest.condition.target;
+      lines.push(`${quest.title}. ${quest.desc} ${quest.count} of ${quest.condition.target}. Pays ${pays(quest)}.`);
+      choices.push(done
+        ? { id: 'claim', label: `Claim ${pays(quest)}`, do() {
+          run().quest = null;
+          if (quest.gold) { you().gold += quest.gold; say(`The guild pays ${quest.gold} gold.`, 'good'); } else collect(CARDS.get(quest.card));
+        } }
+        : { id: 'abandon', label: 'Give up the quest', do() { run().quest = null; } });
+    } else if (offer) {
+      lines.push(`${offer.title}. ${offer.desc} Pays ${pays(offer)}.`);
+      choices.push({ id: 'accept', label: 'Take the quest', do() { run().quest = { ...offer, count: 0 }; } });
+    }
+    if (delivery) lines.push(`You are bringing ${delivery.item} to ${delivery.destTownName}.`);
+    else if (errand && !errand.accepted) {
+      lines.push(`${errand.desc} ${errand.rewardType === 'gold' ? `Pays ${errand.rewardGold} gold.` : 'Pays a card.'}`);
+      choices.push({ id: 'deliver', label: 'Take the delivery', do() {
+        errand.accepted = true;
+        run().delivery = errand;
+        const goal = tilesOf('TOWN').find(t => t.townData.name === errand.destTownName);
+        if (!goal.revealed) world.chart(goal);
+      } });
+    }
+    return { kind: 'guild', title: 'Guild hall', lines: lines.length ? lines : ['No work today.'], choices: [...choices, back(town(tile))] };
+  };
+
+  function deliver() {
+    const { item, rewardType, rewardGold } = run().delivery;
+    run().delivery = null;
+    say(`You deliver ${item}.`, 'good');
+    if (rewardType === 'gold') { you().gold += rewardGold; say(`You are paid ${rewardGold} gold.`, 'good'); }
+    if (rewardType === 'card') collect(pick(POOL));
+  }
+
+  const minion = (tile, color, name) => ({ deck: MAGE_ARCHS[color], name, tier: 3, color });
+
+  const town = tile => () => {
+    const { townData: data, manaLink: held } = tile;
+    const { life, maxLife, gold } = you();
+    const rest = Math.ceil(Math.max(0, maxLife - life) * 3 * (held ? 1.5 : 1));
+    return {
+      kind: 'town', title: data.name, color: held ?? undefined,
+      lines: [
+        held ? `${MAGE_NAMES[held]} controls this town. Prices are up and wares are missing.` : 'A waypoint in Shandalar.',
+        `You have ${gold} gold and ${life} of ${maxLife} life.`,
+      ],
+      choices: [
+        ...(held ? [{ id: 'reclaim', label: `Fight ${MAGE_NAMES[held]}'s minion`, tone: 'fight', do: () => challenge(
+          minion(tile, held, `${MAGE_NAMES[held]}'s minion`),
+          won => {
+            if (!won) { say(`${data.name} stays under ${MAGE_NAMES[held]}'s control.`, 'bad'); return; }
+            threats.free(tile);
+            run().saved++;
+            say(`${data.name} is free.`, 'good');
+          }, {}) }] : []),
+        { id: 'shop', label: 'Card shop', do: () => show(shop(tile)) },
+        { id: 'sell', label: 'Sell cards', do: () => show(sell(tile)) },
+        { id: 'rest', label: rest ? `Rest, ${rest} gold` : 'You are rested', off: !rest || gold < rest, do() {
+          spend(rest);
+          you().life = maxLife;
+          say(`You sleep well. ${maxLife} life.`, 'good');
+        } },
+        ...(data.hasSage && !held ? [{ id: 'sage', label: 'Sage', do: () => show(sage(tile)) }] : []),
+        ...(data.hasBlackMarket ? [{ id: 'market', label: 'Black market', do: () => show(market(tile)) }] : []),
+        ...(you().gems ? [{ id: 'gems', label: 'Gem trader', do: () => show(gems(tile)) }] : []),
+        ...(data.offer || data.errand || run().quest ? [{ id: 'guild', label: 'Guild hall', do: () => show(guild(tile)) }] : []),
+        leave(),
+      ],
+    };
+  };
+
+  const conquered = tile => () => {
+    const mage = MAGE_NAMES[tile.manaLink];
+    return {
+      kind: 'conquered', title: tile.townData.name, color: tile.manaLink,
+      lines: [`${mage}'s garrison holds the town by force. Nobody dares to trade with you.`],
+      choices: [
+        { id: 'liberate', label: 'Liberate the town', tone: 'fight', do: () => challenge(
+          minion(tile, tile.manaLink, `${mage}'s Garrison`),
+          won => {
+            if (!won) { say(`Driven back. ${tile.townData.name} stays occupied.`, 'bad'); return; }
+            threats.free(tile);
+            run().saved++;
+            say(`${tile.townData.name} is free. The people cheer.`, 'good');
+          }) },
+        leave(),
+      ],
+    };
+  };
+
+  function defend(tile, attack) {
+    const mage = MAGE_NAMES[attack.color];
+    challenge(minion(tile, attack.color, attack.minion),
+      won => {
+        threats.end(attack);
+        if (won) { run().saved++; say(`${tile.townData.name} is safe.`, 'good'); show(town(tile)); return; }
+        threats.seize(tile, attack.color, false);
+        if (!threats.lost()) say(`${mage} drives you out.`, 'bad');
+      },
+      { paid: () => threats.end(attack) });
+  }
+
+  // -- Castles, ruins and dungeons -----------------------------------------------
+
+  const castle = tile => () => {
+    const { color } = tile.castleData;
+    return {
+      kind: 'castle', title: CASTLE_NAMES[color], color,
+      lines: [`${MAGE_NAMES[color]}, ${MAGE_TITLES[color]}`, LAIR[color]],
+      choices: [{ id: 'challenge', label: `Challenge ${MAGE_NAMES[color]}`, tone: 'fight', do: () => siege(tile) }, leave()],
+    };
+  };
+
+  function siege(tile) {
+    const { color } = tile.castleData;
+    challenge(
+      { deck: MAGE_BOSS_ARCHS[color], name: MAGE_NAMES[color], flavor: MAGE_TITLES[color], color, life: campaign.bossLife(), mod: working(CASTLE_MODIFIERS[color]) },
+      won => {
+        if (!won) { say(`${MAGE_NAMES[color]} drives you back.`, 'bad'); return; }
+        tile.castleData.defeated = true;
+        run().defeated.push(color);
+        threats.disband(color);
+        changed(tile);
+        progress('mages_defeated');
+        const relic = Object.keys(RELICS).find(id => RELICS[id].from === color);
+        run().relics.push(relic);
+        if (relic === 'amulet') { you().maxLife += 5; you().life += 5; }
+        if (color === 'R') you().redAmulets += 3;
+        show(() => ({
+          kind: 'victory', title: `${MAGE_NAMES[color]} is defeated`, color,
+          lines: [
+            `You take ${RELICS[relic].name}. ${RELICS[relic].desc}`,
+            ...(color === 'R' ? ['You find 3 red amulets.'] : []),
+            campaign.alive().length ? `${campaign.alive().length} mages remain.` : 'All five mages are gone. Arzakon himself is coming.',
+          ],
+          choices: [campaign.alive().length ? leave('Carry on') : { id: 'arzakon', label: 'Carry on', do: () => show(arzakon) }],
+        }));
+      });
+  }
+
+  const arzakon = () => ({
+    kind: 'arzakon', title: 'Arzakon', lines: ['Arzakon commands all five colors. The final battle for Shandalar begins when you are ready.', 'You fight him with 20 life, however hurt you are.'],
+    choices: [
+      { id: 'challenge', label: 'Face Arzakon', tone: 'fight', do: () => challenge(
+        { deck: 'FIVE_COLOR_BOMB', name: 'Arzakon', flavor: 'The final battle for Shandalar.', life: campaign.bossLife(), ownLife: 20 },
+        won => {
+          if (won) campaign.finish(true, 'Shandalar is free', 'Arzakon is defeated.');
+          else say('Arzakon repels you. Gather your strength and return.', 'bad');
+        }) },
+      leave('Not yet'),
+    ],
+  });
+
+  const ruin = tile => () => {
+    const { ruinData: data } = tile;
+    return {
+      kind: 'ruin', title: data.name,
+      lines: [data.hasGuardian ? 'Something still guards these stones.' : 'Dust, broken stone, and something that glitters.'],
+      choices: [
+        data.hasGuardian
+          ? { id: 'guardian', label: 'Fight the guardian', tone: 'fight', do() {
+            const { archKey } = pickMonster(2, run().random);
+            challenge({ deck: archKey, name: `${data.name} Guardian`, tier: 2 }, won => {
+              if (!won) { say('The guardian drives you back.', 'bad'); return; }
+              data.hasGuardian = false;
+              show(ruin(tile));
+            }, {});
+          } }
+          : { id: 'search', label: 'Search the ruins', do() {
+            data.looted = true;
+            changed(tile);
+            const gold = 5 + roll(11);
+            you().gold += gold;
+            say(`You find ${gold} gold.`, 'good');
+            const rarity = { C: 3, U: 2, R: 1 };
+            collect(pick(POOL.flatMap(c => Array(rarity[c.rarity] ?? 0).fill(c))));
+            close();
+          } },
+        leave(),
+      ],
+    };
+  };
+
+  /** A plain way through a dungeon, fight after fight, until dungeons can be walked (plan G5). */
+  const dungeon = (tile, room = 0) => () => {
+    const { name, rooms } = tile.dungeonData;
+    return {
+      kind: 'dungeon', title: name,
+      lines: room
+        ? [`Room ${room} of ${rooms} is behind you. You have ${you().life} life.`, 'If you turn back now, all progress is lost.']
+        : [`A place of shadow and terrible power. ${rooms} rooms.`, 'Your life does not come back between rooms.'],
+      choices: [
+        { id: 'descend', label: room ? 'Go deeper' : 'Enter', tone: 'fight', do: () => descend(tile, room) },
+        leave(room ? 'Turn back' : 'Leave'),
+      ],
+    };
+  };
+
+  function descend(tile, room) {
+    const { rooms } = tile.dungeonData;
+    challenge({ deck: pick(DUNGEON_ARCHETYPES), name: `Room ${room + 1} of ${rooms}`, tier: Math.min(room + 1, 3) }, won => {
+      if (!won) { say('You flee the dungeon. All progress is lost.', 'bad'); return; }
+      if (room + 1 < rooms) { show(dungeon(tile, room + 1)); return; }
+      run().cleared++;
+      progress('dungeons_cleared');
+      const [gold, found] = [20 + roll(40), 1 + roll(2)];
+      you().gold += gold;
+      you().gems += found;
+      say(`The dungeon is cleared. You find ${gold} gold and ${found === 1 ? 'a gem' : `${found} gems`}.`, 'good');
+      collect(pick(ofRarity('R')));
+    });
+  }
+
+  // -- What the player carries ---------------------------------------------------
+
+  const deck = () => {
+    const spells = run().deck.map(id => CARDS.get(id));
+    const count = test => spells.filter(test).length;
+    const free = has('tome_of_enlightenment');
+    const move = (from, to, id) => {
+      run()[from] = without(run()[from], id);
+      run()[to].push(id);
+    };
+    return {
+      kind: 'deck', title: 'Your deck',
+      lines: [`${count(isLand)} lands, ${count(isCre)} creatures, ${count(c => !isLand(c) && !isCre(c))} other spells. ${free ? 'Any number' : `Up to ${COPIES}`} of a card.`],
+      cards: [
+        ...stacks(run().deck).map(({ card, copies }) => ({
+          id: `out:${card.id}`, card: card.id, copies, group: `Deck, ${run().deck.length} cards`, do: () => move('deck', 'binder', card.id),
+        })),
+        ...stacks(run().binder).map(({ card, copies }) => ({
+          id: `in:${card.id}`, card: card.id, copies, group: `Collection, ${run().binder.length} cards`,
+          off: !free && !isBasic(card) && run().deck.filter(id => id === card.id).length >= COPIES,
+          do: () => move('binder', 'deck', card.id),
+        })),
+      ],
+      choices: [leave('Done')],
+    };
+  };
+
+  /** The web game's descriptions speak of steps and movement costs. */
+  const describe = magic => ({
+    dwarven_pick: 'You walk through mountains as fast as on plains.',
+    amulet_of_swampwalk: 'You walk through swamps as fast as on plains.',
+    nomads_map: 'Shows more land around you. Once every 10 seconds.',
+    sword_of_resistance: 'Takes you to a town under attack, or one a mage holds.',
+  }[magic.id] ?? magic.desc);
+
+  const USES = {
+    staff_of_thunder() {
+      const { enemies, player } = world.current();
+      if (!you().redAmulets || !enemies.length) return null;
+      return () => {
+        const far = e => Math.hypot(e.x - player.x, e.y - player.y);
+        const nearest = enemies.reduce((a, b) => (far(b) < far(a) ? b : a));
+        world.current().enemies = enemies.filter(e => e !== nearest);
+        you().redAmulets--;
+        say(`Lightning strikes ${nearest.name}.`, 'good');
+      };
+    },
+    sword_of_resistance() {
+      const target = tilesOf('TOWN').find(t => threats.on(t)) ?? tilesOf('TOWN').find(t => t.manaLink);
+      return target && (() => { world.jump(target); arrive(target); });
+    },
+    nomads_map() {
+      return world.current().time >= (run().mapReady ?? 0) && (() => {
+        world.lookAround(3);
+        run().mapReady = world.current().time + 10;
+      });
+    },
+  };
+
+  const magic = () => ({
+    kind: 'magic', title: 'Magic',
+    lines: [
+      ...run().relics.map(id => `${RELICS[id].name}. ${RELICS[id].desc}`),
+      ...WORLD_MAGICS.filter(m => has(m.id)).map(m => `${m.name}. ${describe(m)}`),
+    ],
+    choices: [
+      ...WORLD_MAGICS.filter(m => has(m.id) && USES[m.id]).map(m => {
+        const use = USES[m.id]();
+        return { id: m.id, label: `Use ${m.name}`, off: !use, do() { close(); use(); } };
+      }),
+      leave('Done'),
+    ],
+  });
+
+  // -- Coming and going ----------------------------------------------------------
+
+  /** The page of the place on this tile, or null if there is nothing left to do there. */
+  function pageOf(tile) {
+    if (tile.structure === 'TOWN') return tile.townData.conquered ? conquered(tile) : town(tile);
+    if (tile.structure === 'CASTLE') return tile.castleData.defeated ? null : castle(tile);
+    if (tile.structure === 'RUIN') return tile.ruinData.looted ? null : ruin(tile);
+    return tile.dungeonData?.clued ? dungeon(tile) : null;
+  }
+
+  /** The player has reached this place. True if that opened a page. */
+  function arrive(tile) {
+    if (tile.townData) {
+      tile.townData.asked = false;
+      if (run().delivery?.destTownName === tile.townData.name && !tile.townData.conquered) deliver();
+      const attack = threats.on(tile);
+      if (attack) { defend(tile, attack); return true; }
+    }
+    const page = pageOf(tile);
+    if (page) show(page);
+    return Boolean(page);
+  }
+
+  return {
+    arrive,
+
+    /** Decides what each guild hall offers. A town has one if the map gave it a quest. */
+    settle() {
+      for (const { townData } of tilesOf('TOWN')) {
+        const { quest } = townData;
+        if (quest?.conditionType !== 'delivery') { if (quest) townData.offer = pick(QUESTS); continue; }
+        // A delivery that pays a mana link would strengthen a mage (Section 26.5), so nobody offers one.
+        // The map maker can also drown the town it should go to.
+        const exists = tilesOf('TOWN').some(t => t.townData.name === quest.destTownName);
+        if (exists && quest.rewardType !== 'manalink') townData.errand = { ...quest };
+      }
+    },
+
+    /** Pages the player can open at any time. */
+    menu() {
+      const here = world.placeHere();
+      const page = here && pageOf(here);
+      return [
+        ...(page ? [{ id: 'place', label: world.placeOn(here).name, do: () => arrive(here) }] : []),
+        { id: 'deck', label: 'Deck', do: () => show(deck) },
+        ...(run().magics.length || run().relics.length ? [{ id: 'magic', label: 'Magic', do: () => show(magic) }] : []),
+        ...(campaign.alive().length ? [] : [{ id: 'arzakon', label: 'Face Arzakon', do: () => show(arzakon) }]),
+      ];
+    },
+  };
+}

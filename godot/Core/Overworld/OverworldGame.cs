@@ -19,7 +19,9 @@ public record Traveller
 public sealed record Enemy(int Id, string Name, string Color) : Traveller;
 
 /// <param name="Kind">TOWN, CASTLE, RUIN or DUNGEON.</param>
-public sealed record Place(int X, int Y, string Kind, string Name, string? Color);
+/// <param name="Held">The color of the mage who controls this town.</param>
+/// <param name="Done">Nothing is left to do here.</param>
+public sealed record Place(int X, int Y, string Kind, string Name, string? Color, string? Held = null, bool Done = false);
 
 public sealed record Spot(double X, double Y);
 
@@ -45,7 +47,25 @@ public sealed record MapView
     public MapWindow? Window { get; init; }
     /// <summary>A duel to be played now. Time stands still until its result is in.</summary>
     public DuelSetup? Duel { get; init; }
+    /// <summary>What the player has promised to do, if anything.</summary>
+    public string? Task { get; init; }
+    public Mage[] Mages { get; init; } = [];
+    /// <summary>A mage with this many towns wins.</summary>
+    public int Threshold { get; init; }
+    public Attack[] Attacks { get; init; } = [];
+    /// <summary>Windows the player can open now.</summary>
+    public MenuEntry[] Menu { get; init; } = [];
+    /// <summary>won or lost, once the campaign has ended.</summary>
+    public string? Over { get; init; }
 }
+
+/// <param name="Links">How many towns they control.</param>
+public sealed record Mage(string Color, string Name, int Links, bool Defeated);
+
+/// <summary>A mage's minion on its way to a town, there in Left seconds.</summary>
+public sealed record Attack(int Id, string Color, string Minion, string Town, int X, int Y, double Left);
+
+public sealed record MenuEntry(string Id, string Label);
 
 /// <param name="Deck">How many cards are in the deck, and Binder in the collection beside it.</param>
 public sealed record You(string Color, int Life, int MaxLife, int Gold, int Gems, int RedAmulets, int Deck, int Binder);
@@ -66,7 +86,8 @@ public sealed record MapWindow
 
 /// <param name="Card">The card's id in the card database.</param>
 /// <param name="Off">Shown, but not to be had right now.</param>
-public sealed record WindowCard(string Id, string Card, string? Label = null, bool Off = false);
+/// <param name="Group">Cards of one group follow each other, under this heading.</param>
+public sealed record WindowCard(string Id, string Card, string? Label = null, bool Off = false, int Copies = 1, string? Group = null);
 
 /// <param name="Tone">fight, leave, or null.</param>
 public sealed record WindowChoice(string Id, string Label, bool Off = false, string? Tone = null);
@@ -110,6 +131,8 @@ public sealed class OverworldGame(string bundle, Action<string, string>? log = n
 
     public Task<MapView> PassAsync(int slices, WalkInput input) => Call("passTime", slices, DuelJson.Write(input));
     public Task<MapView> ChooseAsync(string id) => Call("choose", id);
+    /// <summary>Opens one of the windows in the view's menu.</summary>
+    public Task<MapView> OpenAsync(string id) => Call("openPage", id);
     public Task<MapView> FinishDuelAsync(DuelResult result) => Call("finishDuel", DuelJson.Write(result));
 
     /// <summary>One entry for each different card among these ids.</summary>

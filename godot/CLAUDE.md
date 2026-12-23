@@ -25,7 +25,8 @@ applies. The plan, milestones and decisions are in `docs/GODOT_CONVERSION_PLAN.m
 - The journey (`src/session/overworld.js`) advances in fixed slices of time. `MapScene` asks for slices as the clock
   runs and draws between the last two. It never moves anyone by itself.
 - Everything around walking is in `src/session/campaign.js`. It opens windows as data (title, lines, cards, choices)
-  and `WindowPanel` draws any of them. New campaign screens need no new C#.
+  and `WindowPanel` draws any of them. New campaign screens need no new C#. Places are in `campaignPlaces.js`, and
+  food, attacks and henchmen in `campaignThreats.js`.
 - The map and a duel each have their own engine. `Main.Fight` carries the setup in and the result out.
 - `generated/` is built from `src/` and git-ignored. Don't edit it.
 

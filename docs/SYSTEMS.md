@@ -3559,11 +3559,16 @@ step rules in Sections 7, 23 and 27. Lives in `src/session/overworld.js`.
 
 | Rule | Value |
 |---|---|
-| Food | 8 gold every 7.5 seconds |
-| A mage's attack on a town | A roll every 3 to 6 seconds, sooner with more mana links. 5 seconds to respond |
+| Food | 8 gold every 7.5 seconds of walking. Standing still is free. Without gold nothing else happens |
+| A mage's attack on a town | Each living mage rolls every 90 seconds, 15 sooner for each town they hold, at least 45. 55% chance. 15 seconds to respond |
 | Nomad's Map | Every 10 seconds |
 | Finding a World Magic | 3% on entering a new tile, never for waiting |
-| Henchmen | After 40 seconds, 4% every 0.5 seconds |
+| Henchmen | After 40 seconds, 4% every 0.5 seconds, one at a time |
+
+A straight conversion of the web game's attack rule (a roll every 3 to 6 seconds, 5 seconds to respond) lost
+the campaign after 22 seconds of walking (median of 20 lands). With the numbers above it takes about 4.5
+minutes if the player never defends a town. If they win every defense they can reach in time, most campaigns go
+on past 20 minutes (12 lands).
 
 ## 34.5 The campaign around it
 
@@ -3574,5 +3579,24 @@ step rules in Sections 7, 23 and 27. Lives in `src/session/overworld.js`.
   this campaign. In a starting deck, each is replaced by a random card of the same color, picked with
   the same rarity weights.
 - A red amulet drops from an enemy playing a red deck, as on the web.
+- Life above the maximum, gained in a duel, is kept. A lost duel leaves 1 life.
+
+## 34.6 Towns, castles and other places
+
+Lives in `src/session/campaignPlaces.js` and `campaignThreats.js`. Prices, rewards and enemies are the web game's.
+These points differ or were open:
+
+- A place opens when the player reaches its middle. Walking through to somewhere else does not open it.
+- An attack shows its town on the map, even one nobody has seen.
+- The hosted game tells the player only about castle modifiers DuelCore acts on: Tidal Lock, Death's
+  Embrace, Inferno and Overgrowth. Holy Ground (Delenia) and Dominion (Arzakon) have no effect there yet.
+- Mage's Focus has no effect yet. The web game has none either.
+- A delivery that pays a mana link (Section 26.5) gives a mage one more, which only hurts the player. No town
+  offers one here until the owner decides what it should do.
+- A deck may hold 4 copies of a card other than basic lands, any number with the Tome of Enlightenment.
+- A dungeon is a row of duels, room after room, as in the web game's older dungeon flow. Life carries over
+  between rooms. The dungeon map of Section 9 comes with plan step G5.
+- About one land in six comes from `MapGenerator.js` with only four castles, which can never be won. The missing
+  one is put on the land farthest from the others. The web game still has this fault.
 
 # End of SYSTEMS v1.11

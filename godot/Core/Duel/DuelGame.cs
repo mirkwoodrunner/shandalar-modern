@@ -110,6 +110,8 @@ public sealed record CardView
     public int Toughness { get; init; }
     public int BasePower { get; init; }
     public int BaseToughness { get; init; }
+    /// <summary>As printed, such as 2/2 or */*.</summary>
+    public string Strength { get; init; } = "";
     // Set only for cards on the battlefield.
     public string? Controller { get; init; }
     public bool Tapped { get; init; }

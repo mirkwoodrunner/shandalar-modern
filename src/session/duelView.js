@@ -14,6 +14,9 @@ import { KEYWORDS } from '../data/keywords.js';
 const SIDES = ['p', 'o'];
 const KEYWORD_IDS = Object.values(KEYWORDS).map(k => k.id);
 
+/** A printed * counts as 0 until the engine works it out. */
+const numeric = strength => (Number.isFinite(strength) ? strength : 0);
+
 function cardView(card, state, onBattlefield = false) {
   const creature = isCre(card);
   const live = onBattlefield && creature ? computeCharacteristics(card, state) : null;
@@ -28,10 +31,11 @@ function cardView(card, state, onBattlefield = false) {
     text: card.text ?? '',
     land: isLand(card),
     creature,
-    power: creature ? (live?.power ?? card.power ?? 0) : 0,
-    toughness: creature ? (live?.toughness ?? card.toughness ?? 0) : 0,
-    basePower: card.power ?? 0,
-    baseToughness: card.toughness ?? 0,
+    power: creature ? numeric(live?.power ?? card.power) : 0,
+    toughness: creature ? numeric(live?.toughness ?? card.toughness) : 0,
+    basePower: numeric(card.power),
+    baseToughness: numeric(card.toughness),
+    strength: creature ? `${card.power ?? 0}/${card.toughness ?? 0}` : '',
   };
   if (!onBattlefield) return view;
   // The engine keeps its attacker list until the turn ends. The fight is over sooner.

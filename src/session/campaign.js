@@ -6,17 +6,20 @@
 // The duel itself runs elsewhere. This hands out its setup and takes back its
 // result, and that is all the two know about each other.
 //
-// Whatever needs the player is a window: { kind, title, lines, cards, choices }.
-// The host draws it and sends back the id of what was picked. Time stands still
-// while one is open.
+// Whatever needs the player is a page: a function that returns a window, as
+// { kind, title, lines, cards, choices }. Each card and choice has an id and
+// what picking it does. The host only sees the data, draws it, and sends back
+// an id. Time stands still while a page is open.
 //
 // Cards the hosted duel can't play yet (cardSupport.js) never turn up here.
 
-import { pickMonster } from '../engine/MapGenerator.js';
-import { isLand } from '../engine/DuelCore.js';
-import { ARCHETYPES, CARD_DB } from '../data/cards.js';
+import { COLORS, MAGE_NAMES } from '../engine/MapGenerator.js';
+import { ARCHETYPES } from '../data/cards.js';
 import DIFFICULTIES, { ARTIFACT_RARITY_MAP, RARITY_WEIGHTS, generateStartingDeck } from '../data/difficulties.js';
 import { createOverworld } from './overworld.js';
+import { CARDS, POOL } from './cardPool.js';
+import { createPlaces } from './campaignPlaces.js';
+import { createThreats } from './campaignThreats.js';
 import { unsupportedCards } from './cardSupport.js';
 import { createSeededRandom, installSeededRandom } from './seededRandom.js';
 
@@ -29,22 +32,66 @@ const FLAVOR = {
   bomb: 'Commands overwhelming magical force.',
 };
 
-export const CARDS = new Map(CARD_DB.map(c => [c.id, c]));
-/** Every card this campaign can hand out. */
-export const POOL = CARD_DB.filter(c => !isLand(c) && !c.anteOnly && !unsupportedCards([c]).length);
-
 export function createCampaign() {
-  const world = createOverworld({ shopPool: POOL });
+  /** Everything about this campaign. Plain data, apart from the open page. */
   let run = null;
 
-  // -- Chance --------------------------------------------------------------------
+  // -- What the parts of the campaign share --------------------------------------
 
   const roll = n => Math.floor(run.random() * n);
   const pick = list => list[roll(list.length)];
+  const say = (text, tone = 'info') => run.news.push({ text, tone });
+  const has = magic => run.magics.includes(magic);
+  const owns = relic => run.relics.includes(relic);
+
+  /** Opens a page, in place of the one that is open. */
+  const show = page => { run.page = page; };
+  const close = () => { run.page = null; };
+
+  const tilesOf = kind => world.current().tiles.flat().filter(t => t.structure === kind);
+  /** Tells the host that a place looks different now, or has just become known. */
+  const changed = tile => run.found.push(world.placeOn(tile));
+
+  const collect = (card, how) => {
+    run.binder.push(card.id);
+    say(how ?? `${card.name} joins your collection.`, 'good');
+  };
+
+  const world = createOverworld({
+    shopPool: POOL,
+    cost(tile) {
+      const { id, moveC } = tile.terrain;
+      if ((id === 'MOUNTAIN' && has('dwarven_pick')) || (id === 'SWAMP' && has('amulet_of_swampwalk'))) return 1;
+      return owns('boots') ? Math.max(1, moveC - 1) : moveC;
+    },
+    entered(tile, seen) { return threats.entered(tile, seen); },
+    arrived(tile) { return places.arrive(tile); },
+    tick(slice) { return threats.tick(slice); },
+  });
+
+  const campaign = {
+    get run() { return run; },
+    world, roll, pick, say, has, owns, show, close, tilesOf, changed, collect, challenge, progress, finish,
+    life: tier => DIFFICULTIES[run.difficulty].tierLife[Math.min(tier - 1, 2)],
+    bossLife: () => DIFFICULTIES[run.difficulty].bossBase + run.defeated.length * DIFFICULTIES[run.difficulty].bossPerKill,
+    alive: () => COLORS.filter(c => !run.defeated.includes(c)),
+    threshold: () => (owns('ward') ? 5 : 3),
+    /** Points the way to a dungeon nobody has told the player about yet. Null if there is none left. */
+    clue() {
+      const hidden = tilesOf('DUNGEON').filter(t => !t.dungeonData.clued);
+      return hidden.length ? pick(hidden) : null;
+    },
+    reveal(dungeon) {
+      dungeon.dungeonData.clued = true;
+      world.chart(dungeon);
+      changed(dungeon);
+      say(`${dungeon.dungeonData.name} is on your map.`, 'good');
+    },
+  };
+  const threats = createThreats(campaign);
+  const places = createPlaces(campaign, threats);
 
   // -- The player ----------------------------------------------------------------
-
-  const say = (text, tone = 'info') => run.news.push({ text, tone });
 
   /** The web game's starting deck, with cards the duel can't play yet drawn again from the same kind. */
   function startingDeck(color, difficulty, seed) {
@@ -66,151 +113,150 @@ export function createCampaign() {
     });
   }
 
-  const difficulty = () => DIFFICULTIES[run.difficulty];
+  /** Something a quest may be counting has happened. */
+  function progress(type, by = 1) {
+    const { quest } = run;
+    if (quest?.condition.type !== type || quest.count >= quest.condition.target) return;
+    quest.count = Math.min(quest.condition.target, quest.count + by);
+    if (quest.count === quest.condition.target) say(`${quest.title} is done. Any guild hall will pay you.`, 'good');
+  }
+
+  /** The end of the campaign, one way or the other. */
+  function finish(won, title, line) {
+    run.over = won ? 'won' : 'lost';
+    const { defeated, saved, cleared, deck, binder } = run;
+    show(() => ({
+      kind: 'over', title,
+      lines: [line, `Mages defeated ${defeated.length} of 5. Towns saved ${saved}. Dungeons cleared ${cleared}. Cards owned ${deck.length + binder.length}.`],
+      choices: [{ id: 'leave', label: 'Leave Shandalar', do: close }],
+    }));
+  }
 
   // -- Meeting somebody ----------------------------------------------------------
 
   /**
-   * Opens the window before a duel. foe: { deck, name, flavor, color, life, tier?, mod? }.
-   * context says what the result decides, for finishDuel.
+   * Opens the window before a duel.
+   * foe: { deck, name, tier or life, flavor?, color?, mod?, ownLife? }.
+   * settle(won) says what the result changes. Without a flee there is no way around it.
+   * flee: { paid, left } says what buying them off and walking away do.
    */
-  function challenge(foe, context, canFlee) {
-    const price = canFlee ? Math.max(5, foe.tier * 15 + roll(10)) : 0;
-    const { you } = run;
-    run.fight = { foe, context, price };
-    run.window = {
-      kind: 'encounter', title: foe.name, color: foe.color,
+  function challenge(foe, settle, flee = null) {
+    const { deck, name, tier, mod } = foe;
+    const life = foe.life ?? campaign.life(tier);
+    const price = flee ? Math.max(5, tier * 15 + roll(10)) : 0;
+    const flavor = foe.flavor ?? FLAVOR[ARCHETYPES[deck].strategy] ?? 'A dangerous adversary.';
+    const color = foe.color ?? ARCHETYPES[deck].color[0];
+    show(() => ({
+      kind: 'encounter', title: name, color,
       lines: [
-        foe.flavor,
-        ...(foe.mod ? [`${foe.mod.name}. ${foe.mod.desc}`] : []),
-        ...(foe.tier && run.magics.includes('orb_of_knowing') ? [`Tier ${foe.tier}`] : []),
-        `You have ${you.life} life. They have ${foe.life}.`,
-        ...(canFlee ? [] : ["This enemy can't be bought off."]),
+        flavor,
+        ...(mod ? [`${mod.name}. ${mod.desc}`] : []),
+        ...(tier && has('orb_of_knowing') ? [`Tier ${tier}.`] : []),
+        `You have ${foe.ownLife ?? run.you.life} life. They have ${life}.`,
+        ...(flee ? [] : ["There is no way out of this one."]),
       ],
       choices: [
-        { id: 'fight', label: 'Fight', tone: 'fight' },
-        ...(canFlee ? [
-          { id: 'pay', label: `Pay ${price} gold`, off: you.gold < price },
-          { id: 'withdraw', label: 'Withdraw', tone: 'leave' },
+        { id: 'fight', label: 'Fight', tone: 'fight', do: () => fight(foe, life, settle) },
+        ...(flee ? [
+          { id: 'pay', label: `Pay ${price} gold`, off: run.you.gold < price, do() {
+            run.you.gold -= price;
+            say(`You pay ${price} gold and go your way.`);
+            close();
+            flee.paid?.();
+          } },
+          { id: 'withdraw', label: 'Withdraw', tone: 'leave', do() {
+            say('You withdraw.');
+            close();
+            flee.left?.();
+          } },
         ] : []),
       ],
+    }));
+  }
+
+  function fight(foe, life, settle) {
+    close();
+    run.settle = settle;
+    run.duel = {
+      seed: roll(2 ** 31), opponent: foe.deck, opponentLife: life,
+      playerDeck: [...run.deck], life: foe.ownLife ?? run.you.life, binderIds: [...run.binder], castleMod: foe.mod,
     };
   }
 
   function meet(enemy) {
-    const arch = ARCHETYPES[enemy.archKey];
-    const life = difficulty().tierLife[Math.min(enemy.tier - 1, 2)];
-    challenge({ deck: enemy.archKey, name: enemy.name, flavor: FLAVOR[arch.strategy], color: enemy.color, life, tier: enemy.tier },
-      { type: 'monster' }, !enemy.henchman);
+    challenge({ deck: enemy.archKey, name: enemy.name, tier: enemy.tier, color: enemy.color },
+      won => {
+        if (!won) { say('Defeated.', 'bad'); return; }
+        progress('monster_wins');
+        const gold = 5 + roll(15);
+        run.you.gold += gold;
+        const amulet = enemy.color === 'R';
+        if (amulet) run.you.redAmulets++;
+        say(`Victory. You find ${gold} gold${amulet ? ' and a red amulet' : ''}.`, 'good');
+        reward(pick(POOL.filter(c => c.color === enemy.color)), campaign.clue());
+        threats.newcomer();
+      },
+      enemy.henchman ? null : {});
   }
 
-  function startDuel() {
-    const { foe } = run.fight;
-    run.window = null;
-    run.duel = {
-      seed: roll(2 ** 31), opponent: foe.deck, opponentLife: foe.life,
-      playerDeck: [...run.deck], life: run.you.life, binderIds: [...run.binder], castleMod: foe.mod,
-    };
-  }
-
-  // -- After a duel --------------------------------------------------------------
-
-  const RESULTS = {
-    monster(won) {
-      const { foe } = run.fight;
-      if (!won) { say('Defeated.', 'bad'); return; }
-      const gold = 5 + roll(15);
-      run.you.gold += gold;
-      const amulet = foe.color === 'R';
-      if (amulet) run.you.redAmulets++;
-      say(`Victory. You find ${gold} gold${amulet ? ' and a red amulet' : ''}.`, 'good');
-      const card = pick(POOL.filter(c => c.color === ARCHETYPES[foe.deck].color));
-      const hidden = world.current().tiles.flat().filter(t => t.dungeonData && !t.dungeonData.clued);
-      openReward(card, hidden.length ? pick(hidden) : null);
-      const dark = world.current().tiles.flat().filter(t => !t.revealed && world.enemyMayStand(t));
-      const tier = 1 + roll(2);
-      if (dark.length) world.addEnemy(pick(dark), { tier, ...pickMonster(tier, run.random) });
-    },
-  };
-
-  function openReward(card, dungeon) {
-    run.reward = { card, dungeon };
-    run.window = {
+  function reward(card, dungeon) {
+    const take = () => { collect(card); close(); };
+    show(() => ({
       kind: 'reward', title: 'Victory', lines: [dungeon ? 'Take the card, or learn where a dungeon lies.' : 'Take your reward.'],
-      cards: [{ id: 'card', card: card.id }],
+      cards: [{ id: 'card', card: card.id, do: take }],
       choices: [
-        { id: 'card', label: `Take ${card.name}` },
-        ...(dungeon ? [{ id: 'clue', label: `Find ${dungeon.dungeonData.name}` }] : []),
+        { id: 'card', label: `Take ${card.name}`, do: take },
+        ...(dungeon ? [{ id: 'clue', label: `Find ${dungeon.dungeonData.name}`, do() { campaign.reveal(dungeon); close(); } }] : []),
       ],
-    };
+    }));
   }
-
-  // -- Answers -------------------------------------------------------------------
-
-  const CHOICES = {
-    encounter: {
-      fight: startDuel,
-      pay() {
-        run.you.gold -= run.fight.price;
-        say(`You pay ${run.fight.price} gold and go your way.`);
-        run.window = null;
-      },
-      withdraw() {
-        say('You withdraw.');
-        run.window = null;
-      },
-    },
-    reward: {
-      card() {
-        run.binder.push(run.reward.card.id);
-        say(`${run.reward.card.name} joins your collection.`, 'good');
-        run.window = null;
-      },
-      clue() {
-        const { dungeon } = run.reward;
-        dungeon.dungeonData.clued = true;
-        world.chart(dungeon);
-        run.found.push(world.placeOn(dungeon));
-        say(`${dungeon.dungeonData.name} is on your map.`, 'good');
-        run.window = null;
-      },
-    },
-  };
 
   // -- What the host sees --------------------------------------------------------
 
   function result(met = null) {
-    const { you, news, found, window, duel } = run;
+    const { you, news, found, duel, quest, delivery, defeated, links, over } = run;
     run.news = [];
     run.found = [];
+    const task = delivery ? `Bring ${delivery.item} to ${delivery.destTownName}`
+      : quest ? `${quest.title}, ${quest.count} of ${quest.condition.target}` : null;
     return JSON.stringify({
-      ...world.view(met), you: { ...you, deck: run.deck.length, binder: run.binder.length }, news, found, window, duel,
+      ...world.view(met),
+      you: { ...you, deck: run.deck.length, binder: run.binder.length }, task,
+      mages: COLORS.map(color => ({ color, name: MAGE_NAMES[color], links: links[color], defeated: defeated.includes(color) })),
+      threshold: campaign.threshold(),
+      attacks: threats.view(),
+      menu: run.page || duel || over ? [] : places.menu(),
+      news, found, window: run.page?.() ?? null, duel, over,
     });
   }
 
-  const busy = () => Boolean(run.window || run.duel);
+  const busy = () => Boolean(run.page || run.duel || run.over);
 
   return {
-    /** For other src/session code and tests only. */
+    /** For tests and other src/session code only. */
     current: () => run,
     world,
 
     /** Starts a journey: { seed, color, difficulty }. Returns the map and the first view. */
     start(setupJson) {
-      const { seed, color = 'R', difficulty: level = 'APPRENTICE' } = JSON.parse(setupJson);
-      if (!START_GOLD[color] || !DIFFICULTIES[level]) throw new Error(`Unknown start: ${color}, ${level}`);
-      world.start(seed);
-      const life = DIFFICULTIES[level].startingLife;
+      const { seed, color = 'R', difficulty = 'APPRENTICE' } = JSON.parse(setupJson);
+      if (!START_GOLD[color] || !DIFFICULTIES[difficulty]) throw new Error(`Unknown start: ${color}, ${difficulty}`);
+      const life = DIFFICULTIES[difficulty].startingLife;
       run = {
-        random: createSeededRandom(seed ^ 0x1b873593), difficulty: level,
+        random: createSeededRandom(seed ^ 0x1b873593), difficulty,
         you: { color, life, maxLife: life, gold: START_GOLD[color], gems: 0, redAmulets: 0 },
-        deck: [], binder: [], magics: [], window: null, duel: null, fight: null, reward: null, news: [], found: [],
+        deck: [], binder: [], magics: [], relics: [], quest: null, delivery: null,
+        defeated: [], saved: 0, cleared: 0, links: { W: 0, U: 0, B: 0, R: 0, G: 0 },
+        page: null, duel: null, settle: null, over: null, news: [], found: [],
       };
-      run.deck = startingDeck(color, level, seed);
+      world.start(seed);
+      places.settle();
+      threats.begin();
+      run.deck = startingDeck(color, difficulty, seed);
       return JSON.stringify({ ...world.map(), deck: run.deck, view: JSON.parse(result()) });
     },
 
-    /** Lets time pass. See overworld.js for the input. Does nothing while a window is open. */
+    /** Lets time pass. See overworld.js for the input. Does nothing while a page is open. */
     pass(slices, inputJson) {
       if (busy()) return result();
       const met = world.pass(slices, JSON.parse(inputJson));
@@ -218,12 +264,21 @@ export function createCampaign() {
       return result(met);
     },
 
-    /** Answers the open window with the id of a choice or a card. */
+    /** Opens one of the pages in the view's menu. */
+    open(id) {
+      if (busy()) return result();
+      const entry = places.menu().find(m => m.id === id && !m.off);
+      if (!entry) throw new Error(`Nothing called ${id} can be opened now.`);
+      entry.do();
+      return result();
+    },
+
+    /** Answers the open page with the id of a choice or a card. */
     choose(id) {
-      const { window } = run;
-      const offered = window && [...(window.choices ?? []), ...(window.cards ?? [])].find(c => c.id === id && !c.off);
+      const page = run.page?.();
+      const offered = [...(page?.choices ?? []), ...(page?.cards ?? [])].find(c => c.id === id && !c.off);
       if (!offered) throw new Error(`Nothing called ${id} can be chosen now.`);
-      CHOICES[window.kind][id]();
+      offered.do();
       return result();
     },
 
@@ -234,7 +289,8 @@ export function createCampaign() {
       run.duel = null;
       if (won != null) {
         run.you.life = Math.max(1, life);
-        RESULTS[run.fight.context.type](won);
+        if (won) progress('duel_wins');
+        run.settle(won);
       }
       world.rest();
       return result();

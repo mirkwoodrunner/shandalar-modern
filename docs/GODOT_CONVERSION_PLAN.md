@@ -1,6 +1,6 @@
 # Godot Conversion Plan
 
-**Status:** approved 2026-12-22. G1 and G2 are built. The owner played G2 and said go (2026-12-23). G3 is in progress. G4 step 1 is built.
+**Status:** approved 2026-12-22. G1 and G2 are built. The owner played G2 and said go (2026-12-23). G3 is in progress. G4 is built.
 **Date:** 2026-12-22. **Base:** `main` at `ad15e37`.
 **Targets:** Windows and Steam Deck.
 **Goal:** much better duel animation and feel than the web build can give.
@@ -216,13 +216,13 @@ stand still. It stops in towns, windows, dungeons and duels. The numbers are fir
 | Enemies | Already on a clock, one tile per 0.6 seconds | The same speed, moving smoothly |
 | Safe start after a duel | Enemies wait for 3 steps | Enemies wait 1.5 seconds |
 | Food | 8 gold every 15 steps | 8 gold every 7.5 seconds |
-| A mage attacks a town | Rolls every 6 to 12 steps, 10 steps to respond | Rolls every 3 to 6 seconds, 5 seconds to respond |
+| A mage attacks a town | Rolls every 6 to 12 steps, 10 steps to respond | Rolls every 45 to 90 seconds, 15 seconds to respond |
 | Nomad's Map | Every 20 steps | Every 10 seconds |
 | Finding a World Magic | 3% per step | 3% on entering a new tile, so waiting around finds nothing |
 | Henchmen | After 80 steps, 4% per step | After 40 seconds, 4% every half second |
 
-**Most likely to need tuning:** food and town attacks. A straight conversion charges for standing still, and five
-seconds only reaches a town about ten tiles away.
+**Changed while building step 3:** food is only charged while walking. Attacks at the converted pace (every 3 to 6
+seconds) lost the campaign in 22 seconds, so they come far less often. Both still need tuning by playing.
 
 **How it is built**
 - New rules in `src/session/`, advanced in small fixed time slices with the seeded random numbers. The same seed
@@ -233,12 +233,13 @@ seconds only reaches a town about ten tiles away.
 **Order**
 1. **Walk the map.** Built 2026-12-23. Free movement, terrain speed, fog, roaming enemies. Check here that travel feels right.
 2. **Meeting an enemy, the duel, and coming back with the right result.** Built 2026-12-23.
-3. Towns, shops, quests, food, town attacks, World Magics, castles.
+3. **Towns, shops, quests, food, town attacks, World Magics, castles.** Built 2026-12-23. Also deck editing, ruins,
+   Arzakon, and winning or losing. Dungeons are a row of duels until G5.
 
 **Done when** you can walk the map, enter a duel, and return with the right result.
 
 ### G5. Everything else
-- Dungeons, deck and binder screens, title, difficulty, settings.
+- Walkable dungeons, title, settings. Deck editing and difficulty came with G4.
 
 **Done when** a full campaign can be won in one sitting.
 

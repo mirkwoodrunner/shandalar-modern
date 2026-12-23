@@ -14,7 +14,7 @@ public partial class Scenery : Node3D
     private static readonly StandardMaterial3D Painted = new() { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.9f, MetallicSpecular = 0.25f };
     private static readonly ShaderMaterial Leafy = new() { Shader = GD.Load<Shader>("res://Shaders/leaves.gdshader") };
 
-    private readonly Dictionary<int, Node3D> _places = [];
+    private readonly Dictionary<int, (Place Place, Node3D Node)> _places = [];
     private Land _land = null!;
 
     /// <summary>A number from 0 to 1 that is always the same for the same spot. For looks only.</summary>
@@ -127,16 +127,21 @@ public partial class Scenery : Node3D
 
     // -- Places ------------------------------------------------------------------------------------------------
 
-    /// <summary>Shows a place the first time it is seen.</summary>
+    /// <summary>Shows a place the first time it is seen, and again when it has changed.</summary>
     public void Show(Place place)
     {
-        if (_places.ContainsKey(place.Y * _land.Width + place.X)) return;
+        var key = place.Y * _land.Width + place.X;
+        if (_places.TryGetValue(key, out var old))
+        {
+            if (old.Place == place) return;
+            old.Node.QueueFree();
+        }
         var node = new Node3D { Position = _land.On(place.X + 0.5, place.Y + 0.5) };
         node.AddChild(new MeshInstance3D { Mesh = PlaceModel(place) });
-        if (place.Kind == "CASTLE") node.AddChild(new OmniLight3D { Position = new(0, 0.5f, 0.35f), LightColor = CardFaces.Tint(place.Color ?? "").Lightened(0.3f), LightEnergy = 0.7f, OmniRange = 1.4f });
-        if (place.Kind == "TOWN") node.AddChild(new OmniLight3D { Position = new(0, 0.35f, 0.1f), LightColor = new("ffb765"), LightEnergy = 0.5f, OmniRange = 1.0f });
+        if (place is { Kind: "CASTLE", Done: false }) node.AddChild(new OmniLight3D { Position = new(0, 0.5f, 0.35f), LightColor = CardFaces.Tint(place.Color ?? "").Lightened(0.3f), LightEnergy = 0.7f, OmniRange = 1.4f });
+        if (place.Kind == "TOWN") node.AddChild(new OmniLight3D { Position = new(0, 0.35f, 0.1f), LightColor = place.Held is { } mage ? CardFaces.Tint(mage).Lightened(0.2f) : new("ffb765"), LightEnergy = place.Held is null ? 0.5f : 1.1f, OmniRange = 1.0f });
         AddChild(node);
-        _places[place.Y * _land.Width + place.X] = node;
+        _places[key] = (place, node);
         node.Scale = Vector3.One * 0.01f;
         CreateTween().TweenProperty(node, "scale", Vector3.One, 0.5).SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
     }
@@ -150,6 +155,8 @@ public partial class Scenery : Node3D
             case "TOWN":
                 Color[] roofs = [new("9c4a2f"), new("7d3b2c"), new("5b6b7c"), new("a8623a")];
                 Color wall = new("d9c8a3");
+                // Under a mage the town goes dark, and only their banners have color.
+                if (place.Held is not null) (roofs, wall) = ([new("38323a"), new("2f2b33"), new("453c40"), new("332f3a")], new("8d8272"));
                 (float X, float Z, float Turn, float W, float H, float D)[] houses =
                 [
                     (-0.33f, -0.28f, 0.5f, 0.21f, 0.17f, 0.24f), (0.32f, -0.3f, -0.5f, 0.21f, 0.16f, 0.26f), (-0.37f, 0.08f, 1.4f, 0.18f, 0.14f, 0.2f),
@@ -163,14 +170,20 @@ public partial class Scenery : Node3D
                 }
                 s.At(new(-0.1f, 0, -0.42f)).Box(new(0, 0.18f, 0), new(0.12f, 0.36f, 0.12f), Stone.Lightened(0.15f)).Cone(0.36f, 0.24f, 0.105f, 0, new("4f5d72"), 4);
                 s.At(new(0, 0, -0.12f)).Cone(0, 0.045f, 0.06f, 0.06f, Stone, 8, new("3b6d86"));
+                // The mage's banners stand over a town they hold.
+                if (place.Held is { } mage)
+                    foreach (var x in new[] { -0.2f, 0.2f })
+                        s.At(new(x, 0, 0.1f)).Box(new(0, 0.38f, 0), new(0.02f, 0.76f, 0.02f), Bark).Box(new(0.1f, 0.6f, 0), new(0.18f, 0.28f, 0.012f), CardFaces.Tint(mage).Lightened(0.15f));
                 break;
             case "CASTLE":
-                var flag = place.Color == "W" ? new("d3a63f") : CardFaces.Tint(place.Color ?? "").Lightened(0.1f);
+                var flag = place.Done ? new("4b4744") : place.Color == "W" ? new("d3a63f") : CardFaces.Tint(place.Color ?? "").Lightened(0.1f);
                 var stone = place.Color == "B" ? new("5c5763") : place.Color == "R" ? new("8a6a58") : place.Color == "W" ? new("aba391") : Stone;
                 foreach (var (x, z) in new[] { (-0.4f, -0.42f), (0.4f, -0.42f), (-0.4f, -0.06f), (0.4f, -0.06f) }) s.At(new(x, 0, z)).Tower(0.5f, 0.085f, stone, flag);
                 s.At(Vector3.Zero).Box(new(0, 0.17f, -0.42f), new(0.8f, 0.34f, 0.07f), stone).Box(new(-0.4f, 0.17f, -0.24f), new(0.07f, 0.34f, 0.36f), stone).Box(new(0.4f, 0.17f, -0.24f), new(0.07f, 0.34f, 0.36f), stone);
                 s.Box(new(-0.25f, 0.17f, -0.06f), new(0.3f, 0.34f, 0.07f), stone).Box(new(0.25f, 0.17f, -0.06f), new(0.3f, 0.34f, 0.07f), stone);
                 s.Box(new(0, 0.2f, -0.05f), new(0.24f, 0.44f, 0.11f), stone.Lightened(0.06f)).Box(new(0, 0.1f, 0.008f), new(0.12f, 0.2f, 0.01f), new("1c1412"));
+                // Nobody has lived here since the mage fell, so the keep has lost its top.
+                if (place.Done) { s.At(new(0, 0, -0.26f)).Tower(0.5f, 0.15f, stone.Darkened(0.25f)); break; }
                 s.At(new(0, 0, -0.26f)).Tower(0.86f, 0.15f, stone.Lightened(0.05f), flag);
                 s.Box(new(0, 1.55f, 0), new(0.012f, 0.3f, 0.012f), Bark).Box(new(0.09f, 1.64f, 0), new(0.17f, 0.1f, 0.01f), flag.Lightened(0.2f));
                 break;

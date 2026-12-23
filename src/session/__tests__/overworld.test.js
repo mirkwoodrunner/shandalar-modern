@@ -47,6 +47,15 @@ describe('@engine @overworld Real-time overworld', () => {
     expect(places.some(p => p.kind === 'DUNGEON')).toBe(false);
   });
 
+  it('has all five castles, also where the map maker left one out', () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      start(seed);
+      const castles = world.current().tiles.flat().filter(t => t.structure === 'CASTLE');
+      expect(castles.map(t => t.castleData.color).sort().join('')).toBe('BGRUW');
+      expect(castles.filter(t => t.terrain === TERRAIN.WATER)).toEqual([]);
+    }
+  });
+
   it('gives the same journey for the same seed and input, whatever the frame rate', () => {
     const journey = slices => {
       start(11);

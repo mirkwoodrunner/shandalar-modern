@@ -3,6 +3,17 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-23)
+- **Godot G4 step 3, the campaign on the map** -- Towns (card shop, trades, selling, rest, sage, black market, gems,
+  guild quests, deliveries), deck editing, food, the mages' attacks, henchmen, World Magics, relics, ruins, dungeons
+  as a row of duels, castles, Arzakon, winning and losing. Rules in `docs/SYSTEMS.md` Section 34.6, code in
+  `src/session/campaignPlaces.js` and `campaignThreats.js`. The web game is unchanged.
+  - Attacks at the web game's pace lost the campaign in 22 seconds, so they come less often. See Section 34.4.
+  - Fixed in the Godot version: lands with only four castles, Gaea's Liege breaking the card faces, extra lands with
+    Fastbond, lands offered under Worms of the Earth, and double mana under Overgrowth.
+  - Open for the owner: what a mana link delivery should pay, and what Mage's Focus and Holy Ground should do.
+  - Checks: `@engine` Vitest 1560 passed. `@learn`, `@premodern` and `@overworld` Vitest 324 passed. C# tests 52
+    passed. `--walk=check` passes on nine lands. 140 random journeys through every window with made-up duel results, 1100 played-out castle duels and 288 duels with
+    random decks finished. `test:audit` was not run.
 - **Godot G4 step 2, fights on the road** -- An enemy that catches you opens a window (fight, pay, withdraw). The
   duel starts at your life, your life carries back, and a win pays gold and a card or a dungeon clue. Color and
   difficulty are chosen at the start. Rules in `src/session/campaign.js`.

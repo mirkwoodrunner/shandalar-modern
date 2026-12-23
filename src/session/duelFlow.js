@@ -125,13 +125,17 @@ export function createDuelFlow(host) {
     const s = state();
     if (s.over || DECLARE_PHASES.has(s.phase)) return [];
     const sorcerySpeed = s.active === 'p' && SORCERY_SPEED_PHASES.includes(s.phase) && !s.stack.length;
+    const landsAllowed = (s.landsPlayed < 1 || s.p.bf.some(c => c.id === 'fastbond'))
+      && ![...s.p.bf, ...s.o.bf].some(c => c.id === 'worms_of_the_earth');
+    // Xylos allows the player one spell each turn.
+    const locked = s.castleMod?.name === 'Tidal Lock' && s.spellsThisTurn >= 1;
     const options = [];
     for (const card of s.p.hand) {
       if (isLand(card)) {
-        if (sorcerySpeed && s.landsPlayed < 1) options.push({ iid: card.iid, kind: 'land' });
+        if (sorcerySpeed && landsAllowed) options.push({ iid: card.iid, kind: 'land' });
         continue;
       }
-      if (!sorcerySpeed && !isInst(card)) continue;
+      if (locked || (!sorcerySpeed && !isInst(card))) continue;
       const cost = applyCostTax(card.cost, card, s);
       let targets = spellTargets(card, s);
       if (targets?.length === 0 || !affords(cost)) continue;
@@ -378,7 +382,10 @@ export function createDuelFlow(host) {
     play({ iid, target = null, x = 0 }) {
       const option = playable().find(o => o.iid === iid);
       if (!option) throw new Error("That can't be played now.");
-      if (option.kind === 'land') return apply({ type: 'PLAY_LAND', who: 'p', iid });
+      if (option.kind === 'land') {
+        if (!apply({ type: 'PLAY_LAND', who: 'p', iid })) throw new Error('The rules engine refused the land.');
+        return true;
+      }
       if (option.targets && !option.targets.includes(target)) throw new Error('That target is not legal.');
       if (option.kind !== 'spell') {
         const card = getBF(state(), iid);
