@@ -171,7 +171,7 @@ public partial class MapHud : CanvasLayer
     {
         foreach (var old in _buttons.GetChildren()) { _buttons.RemoveChild(old); old.QueueFree(); }
         var pages = _entries.Select(e => (e.Label, new Color("3f5a6b"), (Action)(() => { carryOn(); Page?.Invoke(e.Id); })));
-        (string, Color, Action)[] all = [("Carry on", new("3f6b2f"), carryOn), .. pages, ("Leave Shandalar", new("a4481f"), leave)];
+        (string, Color, Action)[] all = [("Carry on", new("3f6b2f"), carryOn), .. pages, ("Save and leave", new("a4481f"), leave)];
         foreach (var (text, color, act) in all)
         {
             var button = Hud.Action(24, color);

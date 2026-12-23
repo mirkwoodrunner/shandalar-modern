@@ -59,6 +59,30 @@ public class OverworldGameTests
     }
 
     [Test]
+    public async Task A_saved_campaign_goes_on_in_another_game()
+    {
+        var folder = System.IO.Directory.CreateTempSubdirectory();
+        var file = new CampaignFile(System.IO.Path.Combine(folder.FullName, "campaign.json"));
+        Assert.That(file.Exists, Is.False);
+        await _game.StartAsync(new(7, "G"));
+        file.Write("an older save");
+        var before = await _game.OpenAsync("deck");
+        file.Write(await _game.SaveAsync());
+
+        using var other = new OverworldGame(Generated.Bundle);
+        var map = await other.ResumeAsync(file.Read());
+        Assert.That(map.View.You, Is.EqualTo(before.You));
+        Assert.That(map.View.Window!.Cards, Is.EqualTo(before.Window!.Cards));
+        Assert.That(map.Terrain, Has.Length.EqualTo(map.Height));
+        Assert.That((await other.ChooseAsync("leave")).Window, Is.Null);
+
+        Assert.That(async () => await other.ResumeAsync("{}"), Throws.Exception);
+        file.Delete();
+        Assert.That(folder.GetFileSystemInfos(), Is.Empty);
+        folder.Delete();
+    }
+
+    [Test]
     public async Task A_card_without_fixed_strength_has_a_face()
     {
         Assert.That((await _game.FacesAsync("gaea_liege")).Single().Strength, Is.EqualTo("*/*"));

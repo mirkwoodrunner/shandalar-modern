@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,12 +18,15 @@ namespace ShandalarModern;
 /// -- --walk=check      walk to the nearest places unattended, then exit 0, or 1 if anything failed
 /// -- --seed=7          explore a particular land
 /// -- --color=G --difficulty=WIZARD   who to be there
+/// -- --save=file       save there. Without it, --walk saves nothing
+/// -- --continue        go on with the saved campaign. Goes with --walk=check too
 /// -- --shots=folder    with --walk=check, save a picture now and then
 /// </code>
 /// </summary>
 public partial class MapScene : Node3D
 {
     private const double Lag = 2; // Slices the picture is behind the journey.
+    private const double SaveEvery = 10; // Seconds of walking. Everything else is saved at once.
 
     private readonly Land _land = new();
     private readonly Scenery _scenery = new();
@@ -46,8 +50,17 @@ public partial class MapScene : Node3D
     private readonly List<Place> _places = [];
     private readonly CancellationTokenSource _closing = new();
     private Node _home = null!;
+    private double _savedAt = double.NegativeInfinity;
+    private bool _unsaved;
 
-    public required JourneySetup Setup { get; set; }
+    /// <summary>Who sets out, and where. Null to go on with the saved campaign.</summary>
+    public JourneySetup? Setup { get; set; }
+
+    /// <summary>Where the campaign is kept, if it is.</summary>
+    public CampaignFile? Store { get; set; }
+
+    /// <summary>Called when the saved campaign can't be continued.</summary>
+    public Action? Refused { get; set; }
 
     /// <summary>Called when the player leaves the map.</summary>
     public Action? Left { get; set; }
@@ -74,9 +87,24 @@ public partial class MapScene : Node3D
         try
         {
             _camera = GetNode<Camera3D>("Camera");
-            GD.Print($"Land seed {Setup.Seed}");
             _game = new(EngineFiles.Read("engine.bundle.js"));
-            _map = await _game.StartAsync(Setup);
+            if (Setup is not null)
+            {
+                GD.Print($"Land seed {Setup.Seed}");
+                _map = await _game.StartAsync(Setup);
+            }
+            else if (await Resumed() is { } saved)
+            {
+                _map = saved;
+                _savedAt = saved.View.Time;
+                GD.Print($"Continued after {saved.View.Time:0.0} seconds");
+            }
+            else
+            {
+                if (check) GetTree().Quit(1);
+                else Refused?.Invoke();
+                return;
+            }
             _land.Build(_map);
             AddChild(_land);
             _scenery.Build(_land, _map);
@@ -98,7 +126,9 @@ public partial class MapScene : Node3D
             _stopped = false;
             _hud.Hint(OS.HasFeature("steamdeck") ? "Walk with the left stick" : "Walk with WASD, the arrow keys, the left stick or a click");
             _hud.Show(_map.View);
-            if (check) GetParent().AddChild(new WalkCheck { Map = this });
+            // It may have been saved with a window open, or a duel to fight.
+            if (_map.View.Window is not null || _map.View.Duel is not null) Ask(() => Task.FromResult(_map.View));
+            if (check) _home.AddChild(new WalkCheck { Map = this });
             // So the first duel doesn't keep anybody waiting.
             Paint([.. _map.Deck]);
         }
@@ -107,6 +137,20 @@ public partial class MapScene : Node3D
             GD.PrintErr(e);
             if (check) GetTree().Quit(1);
             else _hud.Trouble(e.Message);
+        }
+    }
+
+    /// <summary>The saved campaign, or null if there is none that this version can read.</summary>
+    private async Task<Journey?> Resumed()
+    {
+        try
+        {
+            return await _game!.ResumeAsync(Store!.Read());
+        }
+        catch (Exception e) when (e is not ObjectDisposedException)
+        {
+            GD.PrintErr(e);
+            return null;
         }
     }
 
@@ -179,7 +223,7 @@ public partial class MapScene : Node3D
     /// </summary>
     private async Task Take(MapView view)
     {
-        while (true)
+        for (var first = true; ; first = false)
         {
             if (_closing.IsCancellationRequested) return;
             _views.Add(view);
@@ -194,6 +238,7 @@ public partial class MapScene : Node3D
             foreach (var news in view.News) _hud.Tell(news);
             _hud.Show(view);
             _stopped = view.Window is not null || view.Duel is not null || view.Over is not null;
+            if (!first || _stopped || view.Time - _savedAt > SaveEvery) await Save();
             if (!_stopped) return;
             _clock = view.Time;
             if (view.Duel is { } duel)
@@ -206,6 +251,34 @@ public partial class MapScene : Node3D
             _hud.Window.Show(view.Window, answer.SetResult);
             Paint([.. view.Window.Cards.Select(c => c.Card)]);
             view = await _game!.ChooseAsync(await answer.Task);
+        }
+    }
+
+    /// <summary>
+    /// Saves the campaign as it is now. Once it is won or lost there is nothing to go back to, so the
+    /// save goes. False if that failed, which the player hears about once.
+    /// </summary>
+    private async Task<bool> Save()
+    {
+        if (Store is null) return true;
+        try
+        {
+            _savedAt = View.Time;
+            if (View.Over is not null) Store.Delete();
+            else
+            {
+                var text = await _game!.SaveAsync();
+                await Task.Run(() => Store.Write(text));
+            }
+            _unsaved = false;
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            GD.PrintErr(e);
+            if (!_unsaved) _hud.Tell(new($"The campaign could not be saved. {e.Message}", "bad"));
+            _unsaved = true;
+            return false;
         }
     }
 
@@ -318,6 +391,15 @@ public partial class MapScene : Node3D
     {
         if (_stopped) return;
         _stopped = true;
-        _hud.OpenMenu(() => _stopped = false, () => Left?.Invoke());
+        _hud.OpenMenu(() => _stopped = false, Leave);
+    }
+
+    /// <summary>Saves and goes. If saving fails, only the second try leaves without it.</summary>
+    private async void Leave()
+    {
+        while (_asking) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var known = _unsaved;
+        if (await Save() || known) Left?.Invoke();
+        else _stopped = false;
     }
 }

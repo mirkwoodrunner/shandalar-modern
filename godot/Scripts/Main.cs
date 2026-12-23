@@ -12,6 +12,7 @@ namespace ShandalarModern;
 /// <code>
 /// -- --engine-check   open the engine check instead
 /// -- --walk           go straight to the map (see MapScene)
+/// -- --continue       go on with the saved campaign
 /// -- --duel           go straight to the duel. Any argument of DuelScene does the same
 /// </code>
 /// </summary>
@@ -20,6 +21,7 @@ public partial class Main : Node
     private readonly Hud _hud = new();
     private Node? _open;
     private MapScene? _map;
+    private CampaignFile? _store;
 
     /// <summary>The value of an argument, empty if it has none, or null if it was not given.</summary>
     public static string? Argument(string name)
@@ -36,7 +38,11 @@ public partial class Main : Node
             return;
         }
         AddChild(_hud);
-        if (Argument("walk") is not null) Walk(new(Seed(), Argument("color") ?? "R", Argument("difficulty") ?? "APPRENTICE"));
+        // The checks must never touch the player's own campaign.
+        var walk = Argument("walk") is not null;
+        _store = Argument("save") is { Length: > 0 } file ? new(file) : walk ? null : new(ProjectSettings.GlobalizePath("user://campaign.json"));
+        if (Argument("continue") is not null && _store is not null) Walk(null);
+        else if (walk) Walk(new(Seed(), Argument("color") ?? "R", Argument("difficulty") ?? "APPRENTICE"));
         else if (new[] { "duel", "autoplay", "you", "opponent", "from-turn" }.Any(a => Argument(a) is not null)) Duel();
         else Menu();
     }
@@ -50,12 +56,21 @@ public partial class Main : Node
         }
     }
 
-    private void Menu()
+    private void Menu() => Menu("Where to?", _store?.Exists == true);
+
+    private void Menu(string question, bool saved)
     {
         _open?.QueueFree();
         _open = null;
-        Ask("Where to?", [new("walk", "Explore the land", Color: new("3f6b2f")), new("duel", "Duel", Color: new("a4481f"))],
-            id => { if (id == "walk") NewJourney(); else Duel(); }, ("Quit", () => GetTree().Quit()));
+        Choice[] first = saved ? [new("continue", "Continue", Color: new("3f6b2f"))] : [];
+        Ask(question, [.. first, new("walk", "New campaign", Color: new("3f5a6b")), new("duel", "Duel", Color: new("a4481f"))],
+            id =>
+            {
+                if (id == "continue") Walk(null);
+                else if (id == "duel") Duel();
+                else if (_store?.Exists == true) Ask("This ends the campaign you have saved.", [new("new", "Start over", Color: new("a4481f"))], _ => NewJourney(), ("Back", Menu));
+                else NewJourney();
+            }, ("Quit", () => GetTree().Quit()));
     }
 
     private void Ask(string question, Choice[] choices, Action<string> picked, (string, Action) back)
@@ -83,10 +98,12 @@ public partial class Main : Node
         AddChild(_open = scene);
     }
 
-    private void Walk(JourneySetup setup)
+    /// <summary>Opens the map for a new campaign, or without a setup for the saved one.</summary>
+    private void Walk(JourneySetup? setup)
     {
         var map = GD.Load<PackedScene>("res://Scenes/Overworld.tscn").Instantiate<MapScene>();
-        (map.Setup, map.Left, map.Fight) = (setup, Menu, duel => Fight(map, duel));
+        (map.Setup, map.Store, map.Left, map.Fight) = (setup, _store, Menu, duel => Fight(map, duel));
+        map.Refused = () => Menu("This version can't open your saved campaign", saved: false);
         Open(_map = map);
     }
 

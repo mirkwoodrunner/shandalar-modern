@@ -121,6 +121,10 @@ not cover the overworld/campaign layer.
 **Rescopes Milestone D's "Resume Duel v2"** from mid-duel checkpointing into full campaign
 persistence: position, world state, deck, binder, quests, mana links, dungeon progress, gold.
 
+**Built for the Godot version (2026-12-23):** one save, written automatically at every window, duel and exit, and every
+10 seconds of walking. All state is plain data, so there is no bad moment to save. See `docs/SYSTEMS.md` Section 34.7.
+The web game still has no campaign save, and the points below stay open there.
+
 **Open before implementation (not decided yet):**
 - Single continuous save vs. multiple save slots
 - Continuous autosave vs. safe-point saves (autosave-on-every-change risks capturing a bad

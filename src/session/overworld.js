@@ -322,6 +322,13 @@ export function createOverworld(campaign = {}) {
       world.unseen.push(...reveal());
     },
 
+    /** Goes on with a saved journey. The player stands still, and so do the enemies for a moment. */
+    resume(saved) {
+      world = saved;
+      Object.assign(world, { goal: null, route: [], safe: SAFE_START, unseen: [...world.opened].map(t => t.y * MAP_W + t.x) });
+      world.player.moving = false;
+    },
+
     /** Everything about the land that stays the same, and where its places are. */
     map: () => ({
       width: MAP_W, height: MAP_H, slice: SLICE,

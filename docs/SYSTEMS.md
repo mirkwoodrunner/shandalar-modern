@@ -3608,4 +3608,19 @@ These points differ or were open:
 - About one land in six comes from `MapGenerator.js` with only four castles, which can never be won. The missing
   one is put on the land farthest from the others. The web game still has this fault.
 
+## 34.7 Saving
+
+- There is one saved campaign, as `docs/DECISIONS.md` (Persistence Model) asks. A new campaign replaces it, after a
+  warning. Winning or losing the campaign removes it.
+- The game saves by itself: when a window opens or is answered, when a duel starts or ends, every 10 seconds of
+  walking, and on leaving. Nobody can go back to an earlier save.
+- Any moment can be saved, open windows included. A campaign goes on exactly as it would have without saving, except
+  that the player stands still and the enemies wait 1.5 seconds.
+- A duel is not saved move by move. Quitting during one starts the same duel again, with the same cards in the same
+  order. It can't be avoided that way.
+- The land is saved whole, and cards by id. A new version of the game can read an old save as long as its cards still
+  exist and `FORMAT` in `src/session/campaignSave.js` is the same. A save it can't read is refused, not changed.
+- The campaign's state is data only. An open window is the name of a page and its arguments, and what a duel changes
+  is the name of an outcome and its arguments. Saving fails loudly if anything else gets in.
+
 # End of SYSTEMS v1.11
