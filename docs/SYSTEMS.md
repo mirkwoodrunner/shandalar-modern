@@ -1531,7 +1531,8 @@ Existing call sites that omit the `state` argument are fully backward-compatible
 
 - Suppresses landwalk advantage (cannot be blocked due to landwalk is negated).
 - Does NOT grant protection from colors, prevent targeting, or suppress other keywords.
-- Applies only when the defending player controls Holy Ground on their battlefield.
+- Applies only when the defending player controls Holy Ground on their battlefield, or in a duel with the Holy Ground
+  castle modifier. There Delenia counts as controlling it, so the player's creatures lose landwalk.
 
 ## 19.3 System File
 
@@ -3588,9 +3589,11 @@ These points differ or were open:
 
 - A place opens when the player reaches its middle. Walking through to somewhere else does not open it.
 - An attack shows its town on the map, even one nobody has seen.
-- The hosted game tells the player only about castle modifiers DuelCore acts on: Tidal Lock, Death's
-  Embrace, Inferno and Overgrowth. Holy Ground (Delenia) and Dominion (Arzakon) have no effect there yet.
-- Mage's Focus has no effect yet. The web game has none either.
+- Delenia's castle shows the rule of Section 19, that the player's creatures lose landwalk. The web game's castle
+  window still promises protection from non-white spells, which Section 19 rules out.
+- Dominion (Arzakon) has no effect, so his window doesn't mention it.
+- Mage's Focus deals the player one more card at the start of a duel, and after each mulligan. The web game
+  shows the relic but doesn't use it yet.
 - A delivery that pays a mana link (Section 26.5) gives a mage one more, which only hurts the player. No town
   offers one here until the owner decides what it should do.
 - A deck may hold 4 copies of a card other than basic lands, any number with the Tome of Enlightenment.

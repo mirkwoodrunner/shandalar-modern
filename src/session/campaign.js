@@ -180,6 +180,7 @@ export function createCampaign() {
     run.duel = {
       seed: roll(2 ** 31), opponent: foe.deck, opponentLife: life,
       playerDeck: [...run.deck], life: foe.ownLife ?? run.you.life, binderIds: [...run.binder], castleMod: foe.mod,
+      handBonus: owns('focus') ? 1 : 0,
     };
   }
 

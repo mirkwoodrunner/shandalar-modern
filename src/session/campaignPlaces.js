@@ -21,7 +21,7 @@ export const QUESTS = [
 export const RELICS = {
   boots: { name: 'Magical Boots', desc: 'You walk faster.', from: 'G' },
   amulet: { name: 'Amulet of Life', desc: '5 more life.', from: 'B' },
-  focus: { name: "Mage's Focus", desc: 'Holds no power yet.', from: 'R' },
+  focus: { name: "Mage's Focus", desc: 'You start each duel with 1 more card.', from: 'R' },
   ward: { name: "Arzakon's Ward", desc: 'A mage needs 5 towns to win, not 3.', from: 'W' },
   stone: { name: 'Scrying Stone', desc: 'One free dungeon clue each time you visit a sage.', from: 'U' },
 };
@@ -34,9 +34,10 @@ const LAIR = {
   G: 'Sylvara is ancient beyond reckoning. To fight her is to fight the land.',
 };
 
-/** The modifiers DuelCore acts on. The others are only a name there, so nobody is told about them. */
-const WORKING = new Set(['Tidal Lock', "Death's Embrace", 'Inferno', 'Overgrowth']);
-const working = mod => (WORKING.has(mod?.name) ? mod : undefined);
+/** Holy Ground is landwalk suppression (docs/SYSTEMS.md, Section 19). The map maker's text says something else. */
+const modifierOf = color => (color === 'W'
+  ? { ...CASTLE_MODIFIERS.W, desc: 'Your creatures lose landwalk.' }
+  : CASTLE_MODIFIERS[color]);
 
 /** Copies of one card a deck may hold, unless the player knows the Tome of Enlightenment. */
 export const COPIES = 4;
@@ -284,7 +285,7 @@ export function createPlaces(campaign, threats) {
   function siege(tile) {
     const { color } = tile.castleData;
     challenge(
-      { deck: MAGE_BOSS_ARCHS[color], name: MAGE_NAMES[color], flavor: MAGE_TITLES[color], color, life: campaign.bossLife(), mod: working(CASTLE_MODIFIERS[color]) },
+      { deck: MAGE_BOSS_ARCHS[color], name: MAGE_NAMES[color], flavor: MAGE_TITLES[color], color, life: campaign.bossLife(), mod: modifierOf(color) },
       won => {
         if (!won) { say(`${MAGE_NAMES[color]} drives you back.`, 'bad'); return; }
         tile.castleData.defeated = true;

@@ -261,6 +261,17 @@ describe('@engine Duel flow', () => {
     expect(() => act({ type: 'block', blocks: {} })).toThrow(/Nothing is asking/);
   });
 
+  it("deals the player one more card with Mage's Focus, also after a mulligan", () => {
+    host.end();
+    flow = createDuelFlow(host);
+    flow.begin(JSON.stringify({ ...SETUP, handBonus: 1 }));
+    untilAsked();
+    expect(host.current().p.hand).toHaveLength(8);
+    expect(host.current().o.hand).toHaveLength(7);
+    act({ type: 'mulligan' });
+    expect(host.current().p.hand).toHaveLength(8);
+  });
+
   describe('what the rules in play allow', () => {
     const inPlay = id => ({ ...CARD_DB.find(c => c.id === id), iid: id, controller: 'p', tapped: false, summoningSick: false, counters: {}, enchantments: [] });
     const options = setup => {

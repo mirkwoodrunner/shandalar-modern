@@ -52,7 +52,7 @@ export function createDuelHost() {
     /**
      * Starts a duel and returns the opening state as JSON.
      * Setup: { seed, opponent, playerDeck | playerArchetype, ruleset?, life?,
-     *          opponentLife?, castleMod?, ante?, binderIds?, aiIterations? }
+     *          opponentLife?, castleMod?, ante?, binderIds?, handBonus?, aiIterations? }
      */
     start(setupJson) {
       const setup = JSON.parse(setupJson);
@@ -68,7 +68,7 @@ export function createDuelHost() {
       setMCTSIterCap(setup.aiIterations ?? DEFAULT_AI_ITERATIONS);
       state = buildDuelState(
         deck, setup.opponent, ruleset, setup.life, setup.castleMod ?? null,
-        setup.ante === true, setup.opponentLife ?? null, setup.binderIds ?? [],
+        setup.ante === true, setup.opponentLife ?? null, setup.binderIds ?? [], setup.handBonus ?? 0,
       );
       return JSON.stringify(state);
     },

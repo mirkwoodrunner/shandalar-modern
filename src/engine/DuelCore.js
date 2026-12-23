@@ -77,6 +77,10 @@ export function hasKw(c, kw, state = null) {
            (c.eotBuffs     || []).some(b => (b.keywords || []).includes(kw)) ||
            (c.enchantments || []).some(e => (e.mod?.keywords || []).includes(kw));
   }
+  // Holy Ground as Delenia's castle modifier (docs/SYSTEMS.md S19): she is always
+  // 'o', so the player's creatures lose landwalk. The same rule for a permanent
+  // named Holy Ground lives in layers.js.
+  if (c.controller === 'p' && state.castleMod?.name === 'Holy Ground' && kw.endsWith('WALK')) return false;
   const ch = computeCharacteristics(c, state);
   return ch.keywords.includes(kw) ||
          ch.protection.some(() => kw === KEYWORDS.PROTECTION.id);
@@ -9060,10 +9064,11 @@ function queueUpkeepChoice(state, choice) {
 
 // --- DUEL STATE BUILDER -------------------------------------------------------
 
-export function buildDuelState(pDeckIds, oppArchKey, ruleset, overworldHP, castleMod, anteEnabled, oppLife, binderIds = []) {
+export function buildDuelState(pDeckIds, oppArchKey, ruleset, overworldHP, castleMod, anteEnabled, oppLife, binderIds = [], handBonus = 0) {
 const pd = shuffle(pDeckIds.map(id => makeCardInstance(id, "p")).filter(Boolean));
 const od = shuffle((ARCHETYPES[oppArchKey]?.deck || ARCHETYPES.RED_BURN.deck).map(id => makeCardInstance(id, "o")).filter(Boolean));
-const ph = pd.splice(0, ruleset.startingHandSize);
+// handBonus: Mage's Focus, extra cards in the player's opening hand and after each mulligan.
+const ph = pd.splice(0, ruleset.startingHandSize + handBonus);
 const oh = od.splice(0, ruleset.startingHandSize);
 const startLife = overworldHP ?? ruleset.startingLife;
 const anteP = anteEnabled && pd.length ? pd[0] : null;
@@ -9087,7 +9092,7 @@ peakDamage: 0,
 // the overworld binder (card IDs, crossing the World Map / Duel boundary the same
 // way pDeckIds does); the opponent's is a pseudo-binder snapshotted from its
 // archetype deck list. Read-only except for MARUF_PICK fetch-removal.
-p: { life: startLife, lib: pd, hand: ph, bf: [], gy: [], exile: [], mana: { W:0,U:0,B:0,R:0,G:0,C:0 }, extraTurns: 0, mulls: 0, lifeAnim: null, poisonCounters: 0, channelActive: false, mulliganDecided: false, emblems: [], binderIds: [...binderIds] },
+p: { life: startLife, lib: pd, hand: ph, bf: [], gy: [], exile: [], mana: { W:0,U:0,B:0,R:0,G:0,C:0 }, extraTurns: 0, mulls: 0, lifeAnim: null, poisonCounters: 0, channelActive: false, mulliganDecided: false, emblems: [], binderIds: [...binderIds], handBonus },
 o: { life: oppLife ?? ruleset.startingLife, lib: od, hand: oh, bf: [], gy: [], exile: [], mana: { W:0,U:0,B:0,R:0,G:0,C:0 }, extraTurns: 0, mulls: 0, lifeAnim: null, poisonCounters: 0, channelActive: false, mulliganDecided: false, emblems: [], binderIds: [...(ARCHETYPES[oppArchKey]?.deck || ARCHETYPES.RED_BURN.deck)] },
 stack: [],
 attackers: [],
@@ -9890,7 +9895,7 @@ case "MULLIGAN": {
   const mulls = (s[w].mulls || 0) + 1;
   const lib = shuffle([...s[w].lib, ...s[w].hand]);
   let ns = { ...s, [w]: { ...s[w], lib, hand: [], mulls, ...(w === "o" ? { mulliganDecided: true } : {}) } };
-  ns = drawD(ns, w, s.ruleset.startingHandSize);
+  ns = drawD(ns, w, s.ruleset.startingHandSize + (s[w].handBonus || 0));
   if (s.ruleset.londonMulligan) {
     for (let i = 0; i < mulls && ns[w].hand.length > 0; i++) {
       const sorted = [...ns[w].hand].sort((a, b) => b.cmc - a.cmc);

@@ -6854,6 +6854,8 @@ Godot only. Rules: `docs/SYSTEMS.md` Section 34.
 | Towns, castles, ruins, dungeons, quests, deck, World Magics | `src/session/campaignPlaces.js` | `src/session/__tests__/campaignPlaces.test.js` |
 | Food, town attacks, henchmen, losing | `src/session/campaignThreats.js` | `src/session/__tests__/campaignPlaces.test.js` |
 | Castle modifiers in the hosted duel | `src/session/duelFlow.js`, `mana.js` | `src/session/__tests__/duelFlow.test.js` |
+| Mage's Focus (`handBonus`) | `buildDuelState` and `MULLIGAN` in `src/engine/DuelCore.js` | `src/session/__tests__/duelFlow.test.js` |
+| Holy Ground as a castle modifier | `hasKw` in `src/engine/DuelCore.js` | `src/engine/__tests__/phase6.test.js` (HG-08) |
 | Upkeep choices and Aura targets in the hosted duel | `src/session/duelFlow.js`, `cardSupport.js` | `src/session/__tests__/duelFlow.test.js` |
 | Windows over the map | `godot/Scripts/Overworld/WindowPanel.cs` | `-- --walk=check` |
 | Bridge to C# | `godot/Core/Overworld/OverworldGame.cs` | `godot/Core.Tests/OverworldGameTests.cs` |

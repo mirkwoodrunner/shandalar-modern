@@ -249,6 +249,17 @@ describe('@engine @overworld Campaign places', () => {
       expect(visit(tile).window).toBeNull();
     });
 
+    it("gives Mage's Focus for Karag, which adds a card to the next duel's opening hand", () => {
+      visit(castle('R'));
+      choose('challenge');
+      expect(choose('fight').duel.handBonus).toBe(0);
+      finish(true);
+      choose('leave');
+      visit(castle('W'));
+      expect(choose('challenge').window.lines).toContain('Holy Ground. Your creatures lose landwalk.');
+      expect(choose('fight').duel).toMatchObject({ handBonus: 1, castleMod: { name: 'Holy Ground' } });
+    });
+
     it('stays when the player loses', () => {
       visit(castle('R'));
       choose('challenge');
