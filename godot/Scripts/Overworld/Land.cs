@@ -68,7 +68,7 @@ public partial class Land : Node3D
     }
 
     /// <summary>Two kinds of noise that repeat without a seam, one rich in detail and one soft.</summary>
-    private static ImageTexture Clouds()
+    public static ImageTexture Clouds()
     {
         const int Side = 512;
         var rich = new FastNoiseLite { Seed = 3, Frequency = 0.03f, FractalOctaves = 5 }.GetSeamlessImage(Side, Side);

@@ -331,8 +331,8 @@ public partial class MapScene : Node3D
         }
         var below = _cave is not null;
         (_land.Visible, _scenery.Visible, GetNode<Node3D>("Sun").Visible) = (!below, !below, !below);
-        _air.BackgroundColor = below ? new("050406") : _daylight.BackgroundColor;
-        (_air.AmbientLightColor, _air.AmbientLightEnergy) = below ? (new("7a86b8"), 0.32f) : (_daylight.AmbientLightColor, _daylight.AmbientLightEnergy);
+        _air.BackgroundColor = below ? new("030506") : _daylight.BackgroundColor;
+        (_air.AmbientLightColor, _air.AmbientLightEnergy) = below ? (new("5f8a9c"), 0.34f) : (_daylight.AmbientLightColor, _daylight.AmbientLightEnergy);
         _zoom = _zoomWanted = below ? 9 : 11;
         Draw();
         _looking = _you.Position;

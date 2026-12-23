@@ -39,6 +39,7 @@ public partial class WalkCheck : Node
                 return;
             }
             await Keys();
+            if (Map.View.Dungeon is not null) await Dungeon(); // The keys can lead into one next door.
             await Deck();
             var visited = new HashSet<string>();
             for (var i = 0; i < 4; i++)

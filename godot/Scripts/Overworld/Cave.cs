@@ -13,17 +13,20 @@ public partial class Cave : Node3D
 {
     private const float Tall = 0.5f; // Low enough to see a traveller behind it.
     private const int Kinds = 5; // Different floors, and different walls.
-    private static readonly Color Rock = new("6f6a73"), Paving = new("777479"), Iron = new("3a3a42"), Wood = new("6b4526"), Gold = new("e0b04a");
+    private static readonly Color Rock = new("5c6a70"), Paving = new("5f6d72"), Iron = new("33393e"), Wood = new("4e3a29"), Gold = new("e0b04a");
     private static readonly StandardMaterial3D Painted = new() { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.88f, MetallicSpecular = 0.3f };
+    private static ImageTexture? _clouds;
+    private static readonly ShaderMaterial Damp = new(), Vapor = new();
     private static readonly Mesh[] Floors = new Mesh[Kinds], Walls = new Mesh[Kinds];
 
     private readonly HashSet<(int X, int Y)> _built = [];
     private readonly Dictionary<int, Node3D> _lids = [];
     private readonly HashSet<int> _things = [];
     private readonly List<(OmniLight3D Light, Node3D Flame, float Phase)> _fires = [];
+    private readonly List<(MeshInstance3D Drop, MeshInstance3D Ring, float Phase, float Every)> _drips = [];
     private readonly OmniLight3D _lantern = new()
     {
-        LightColor = new("ffd9a8"), LightEnergy = 2.6f, OmniRange = 6.5f, OmniAttenuation = 1.1f,
+        LightColor = new("b4d2e6"), LightEnergy = 2.4f, OmniRange = 6.5f, OmniAttenuation = 1.1f,
         ShadowEnabled = true, OmniShadowMode = OmniLight3D.ShadowMode.DualParaboloid, ShadowBlur = 1.5f,
     };
     private float _time;
@@ -41,6 +44,13 @@ public partial class Cave : Node3D
     public override void _Ready()
     {
         AddChild(_lantern);
+        _clouds ??= Land.Clouds();
+        foreach (var (material, name) in new[] { (Damp, "damp"), (Vapor, "vapor") })
+        {
+            material.Shader ??= GD.Load<Shader>($"res://Shaders/{name}.gdshader");
+            material.SetShaderParameter("clouds", _clouds);
+        }
+        Damp.SetShaderParameter("shift", new Vector2(Id % 97, Id % 89) * 0.37f);
         for (var i = 0; i < Kinds; i++) (Floors[i], Walls[i]) = (Floors[i] ?? Floor(i), Walls[i] ?? Wall(i));
     }
 
@@ -61,7 +71,10 @@ public partial class Cave : Node3D
                 var piece = new MeshInstance3D { Mesh = kind == '.' ? Floors[i] : Walls[i], Position = Middle(x, y), Rotation = new(0, turn, 0) };
                 AddChild(piece);
                 Rise(piece, from, atOnce);
-                if (kind == '#' && y + 1 < view.Rows.Length && view.Rows[y + 1][x] == '.' && x % 2 == 0 && Chance(x, y, 2) < 0.45f) Torch(x, y, from, atOnce);
+                if (kind == '#' && y + 1 < view.Rows.Length && view.Rows[y + 1][x] == '.' && x % 2 == 0 && Chance(x, y, 2) < 0.22f) Torch(x, y, from, atOnce);
+                if (kind != '.') continue;
+                piece.AddChild(new MeshInstance3D { Mesh = Haze, MaterialOverride = Vapor, Position = new(0, 0.1f, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+                if (Chance(x, y, 4) < 0.07f) Drip(x, y, from, atOnce);
             }
         }
         foreach (var thing in view.Things)
@@ -71,7 +84,7 @@ public partial class Cave : Node3D
                 var node = new Node3D { Position = Middle(thing.X, thing.Y) };
                 AddChild(node);
                 if (thing.Kind == "CHEST") Chest(node, thing);
-                else Stairs(node, thing.Kind == "ENTRANCE" ? new("bcd8ff") : new("ffd992"));
+                else Stairs(node, thing.Kind == "ENTRANCE" ? new("bcd8ff") : new("d6e2da"));
                 Rise(node, from, atOnce);
             }
             else if (thing.Open && _lids.Remove(thing.Id, out var lid)) Open(lid);
@@ -111,7 +124,7 @@ public partial class Cave : Node3D
         if (kind % 2 == 0) { Slab(0, 0, split, 1, 2); Slab(split, 0, 1, 1 - split, 4); Slab(split, 1 - split, 1, 1, 6); }
         else { Slab(0, 0, 0.5f, split, 2); Slab(0, split, 0.5f, 1, 4); Slab(0.5f, 0, 1, 1 - split, 6); Slab(0.5f, 1 - split, 1, 1, 8); }
         if (kind == 3) s.Ball(new(0.3f, 0, 0.32f), new(0.05f, 0.035f, 0.04f), Rock, 5).Ball(new(0.2f, 0, 0.38f), new(0.03f, 0.02f, 0.03f), Rock.Darkened(0.2f), 5);
-        return s.Finish(Painted);
+        return s.Finish(Damp);
     }
 
     /// <summary>A block of three courses of bricks. Any side can face the room.</summary>
@@ -138,10 +151,15 @@ public partial class Cave : Node3D
         // The top, lit least, so the rooms stand out.
         s.At(Vector3.Zero);
         for (var i = 0; i < 4; i++) s.Box(new((i % 2 - 0.5f) * 0.49f, Tall + 0.01f, (i / 2 - 0.5f) * 0.49f), new(0.475f, 0.05f + Odd(i) * 0.03f, 0.475f), Rock.Darkened(0.35f + Odd(i + 9) * 0.15f));
-        return s.Finish(Painted);
+        return s.Finish(Damp);
     }
 
     // -- Fire, light and treasure ------------------------------------------------------------------------------
+
+    private static readonly PlaneMesh Haze = new() { Size = Vector2.One };
+    private static readonly SphereMesh Drop = new() { Radius = 0.011f, Height = 0.075f, RadialSegments = 6, Rings = 3 };
+    private static readonly TorusMesh Ring = new() { InnerRadius = 0.95f, OuterRadius = 1, Rings = 28, RingSegments = 4 };
+    private static readonly StandardMaterial3D Water = new() { AlbedoColor = new("5f8794"), EmissionEnabled = true, Emission = new("5f8794"), EmissionEnergyMultiplier = 0.12f, Transparency = BaseMaterial3D.TransparencyEnum.Alpha };
 
     private static StandardMaterial3D Glowing(Color color, float strength) => new() { AlbedoColor = color, EmissionEnabled = true, Emission = color, EmissionEnergyMultiplier = strength };
 
@@ -154,10 +172,23 @@ public partial class Cave : Node3D
         torch.AddChild(flame);
         flame.AddChild(new MeshInstance3D { Mesh = new Sculptor().Cone(0, 0.17f, 0.045f, 0, Colors.White, 6).Finish(Glowing(new("ff8a2a"), 3f)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         flame.AddChild(new MeshInstance3D { Mesh = new Sculptor().Cone(0.01f, 0.1f, 0.025f, 0, Colors.White, 6).Finish(Glowing(new("ffe08a"), 4f)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Position = new(0, 0, 0.025f) });
-        var light = new OmniLight3D { Position = new(0, 0.2f, 0.25f), LightColor = new("ff9a4a"), OmniRange = 3.4f, OmniAttenuation = 1.3f, LightEnergy = 0 };
+        var light = new OmniLight3D { Position = new(0, 0.2f, 0.25f), LightColor = new("ff9550"), OmniRange = 2.6f, OmniAttenuation = 1.5f, LightEnergy = 0 };
         torch.AddChild(light);
         _fires.Add((light, flame, Chance(x, y, 3) * 20));
         Rise(torch, from, atOnce);
+    }
+
+    /// <summary>Water that falls from the ceiling now and then, and the ring it makes.</summary>
+    private void Drip(int x, int y, Vector3 from, bool atOnce)
+    {
+        var at = new Node3D { Position = Middle(x, y) + new Vector3(Chance(x, y, 5) - 0.5f, 0, Chance(x, y, 6) - 0.5f) * 0.7f };
+        AddChild(at);
+        var drop = new MeshInstance3D { Mesh = Drop, MaterialOverride = Water, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        var ring = new MeshInstance3D { Mesh = Ring, MaterialOverride = Water, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Position = new(0, 0.012f, 0) };
+        at.AddChild(drop);
+        at.AddChild(ring);
+        _drips.Add((drop, ring, Chance(x, y, 7) * 10, 1.6f + Chance(x, y, 8) * 2.4f));
+        Rise(at, from, atOnce);
     }
 
     /// <summary>Steps up to the world above, in the light that falls through.</summary>
@@ -167,7 +198,7 @@ public partial class Cave : Node3D
         // At the back of the tile, so whoever comes or goes stands in front.
         for (var i = 0; i < 5; i++) s.Box(new(0, 0.04f + i * 0.045f, -0.07f - i * 0.09f), new(0.72f, 0.08f + i * 0.09f, 0.09f), Paving.Lightened(0.12f).Darkened(i % 2 * 0.1f));
         foreach (var side in new[] { -1, 1 }) s.Box(new(side * 0.4f, 0.23f, -0.25f), new(0.08f, 0.46f, 0.46f), Rock.Darkened(0.1f)).Box(new(side * 0.4f, 0.48f, -0.05f), new(0.12f, 0.06f, 0.12f), Rock.Lightened(0.1f));
-        at.AddChild(new MeshInstance3D { Mesh = s.Finish(Painted) });
+        at.AddChild(new MeshInstance3D { Mesh = s.Finish(Damp) });
         var shaft = new ShaderMaterial { Shader = GD.Load<Shader>("res://Shaders/shaft.gdshader") };
         shaft.SetShaderParameter("color", light);
         at.AddChild(new MeshInstance3D
@@ -175,7 +206,7 @@ public partial class Cave : Node3D
             Mesh = new CylinderMesh { TopRadius = 0.5f, BottomRadius = 0.42f, Height = 2.6f, CapTop = false, CapBottom = false, RadialSegments = 32, Rings = 6 },
             MaterialOverride = shaft, Position = new(0, 1.35f, -0.2f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         });
-        at.AddChild(new OmniLight3D { Position = new(0, 1.1f, 0.2f), LightColor = light, LightEnergy = 2.2f, OmniRange = 3f });
+        at.AddChild(new OmniLight3D { Position = new(0, 1.1f, 0.2f), LightColor = light, LightEnergy = 1.5f, OmniRange = 3f });
     }
 
     private void Chest(Node3D at, DungeonThing thing)
@@ -218,13 +249,26 @@ public partial class Cave : Node3D
     public override void _Process(double delta)
     {
         _time += (float)delta;
-        _lantern.LightEnergy = 2.6f + Mathf.Sin(_time * 7.3f) * 0.08f + Mathf.Sin(_time * 12.7f) * 0.05f;
+        _lantern.LightEnergy = 2.4f + Mathf.Sin(_time * 7.3f) * 0.08f + Mathf.Sin(_time * 12.7f) * 0.05f;
         foreach (var (light, flame, phase) in _fires)
         {
             var flicker = Mathf.Sin(_time * 9 + phase) * 0.5f + Mathf.Sin(_time * 15.7f + phase * 2.3f) * 0.3f;
-            light.LightEnergy = 1.9f + flicker * 0.35f;
+            light.LightEnergy = 1.0f + flicker * 0.4f;
             flame.Scale = new(1 - flicker * 0.08f, 1 + flicker * 0.2f, 1 - flicker * 0.08f);
             flame.Rotation = new(0, 0, Mathf.Sin(_time * 5 + phase) * 0.12f);
+        }
+        const float Fall = 0.5f, Spread = 0.8f;
+        foreach (var (drop, ring, phase, every) in _drips)
+        {
+            var now = (_time + phase) % every;
+            (drop.Visible, ring.Visible) = (now < Fall, now >= Fall && now < Fall + Spread);
+            if (drop.Visible) drop.Position = new(0, 2.4f * (1 - now * now / (Fall * Fall)), 0);
+            else if (ring.Visible)
+            {
+                var wide = (now - Fall) / Spread;
+                ring.Scale = new(0.03f + wide * 0.17f, 0.05f, 0.03f + wide * 0.17f);
+                ring.Transparency = 0.35f + wide * 0.65f;
+            }
         }
     }
 }
