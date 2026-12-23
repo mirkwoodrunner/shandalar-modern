@@ -1,0 +1,325 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+using ShandalarModern.Duel;
+
+namespace ShandalarModern;
+
+/// <summary>
+/// The player's hands. Asks what the engine wants to know and turns clicks and drags into the answer.
+/// It only offers what the engine listed as possible, and never judges a play itself.
+/// </summary>
+public partial class PlayerInput : Node
+{
+    private static readonly Color CanPlay = new("4aa8ff");
+    private static readonly Color CanTarget = new("ff5a36");
+    private static readonly Color Chosen = new("ffc24a");
+    private const float DragStarts = 14;
+
+    private readonly HashSet<string> _picked = [];
+    private TaskCompletionSource<PlayerAction>? _answer;
+    private Waiting _ask = new() { Kind = "none" };
+    private CardNode? _pressed;
+    private Vector2 _pressedAt;
+    private Vector2 _mouse;
+    private PlayOption? _aiming;
+    private CardNode? _blocker;
+    private CardNode? _hovered;
+    private float _hoveredFor;
+
+    public required Board Board { get; init; }
+    public required Hud Hud { get; init; }
+    public required TargetArrow Arrow { get; init; }
+    public required Dictionary<string, Medallion> Players { get; init; }
+
+    public Task<PlayerAction> Ask(Waiting ask)
+    {
+        _answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ask = ask;
+        _picked.Clear();
+        Refresh();
+        return _answer.Task;
+    }
+
+    private void Answer(PlayerAction action)
+    {
+        var answer = _answer;
+        _answer = null;
+        _ask = new() { Kind = "none" };
+        (_pressed, _aiming, _blocker) = (null, null, null);
+        Arrow.Visible = false;
+        Hud.Clear();
+        Glow();
+        answer?.TrySetResult(action);
+    }
+
+    // -- Prompts --------------------------------------------------------------------------------------------
+
+    private void Refresh()
+    {
+        switch (_ask.Kind)
+        {
+            case "mulligan":
+                Hud.Ask("Keep this hand?", ("Keep", () => Answer(new("keep"))), ("Mulligan", () => Answer(new("mulligan"))));
+                break;
+            case "main":
+                if (_ask.CanAttack) Hud.Ask("", ("Attack", () => Answer(new("toCombat"))), ("End turn", () => Answer(new("endTurn"))));
+                else Hud.Ask("", ("End turn", () => Answer(new("endTurn"))));
+                break;
+            case "reply":
+                Hud.Ask(Board.View?.Stack.Length > 0 ? "Reply?" : "Play something?", ("Continue", () => Answer(new("pass"))));
+                break;
+            case "attack":
+                Hud.Ask("Choose attackers",
+                    (_picked.Count == 0 ? "No attack" : $"Attack with {_picked.Count}", () => Answer(new("attack") { Iids = [.. _picked] })),
+                    _picked.Count == _ask.Attackers.Length ? null : ("Attack with all", AttackWithAll));
+                break;
+            case "block":
+                Hud.Ask(_blocker is null ? "Choose blockers" : "Block which attacker?",
+                    (Board.Blocks.Count == 0 ? "No blocks" : "Confirm blocks", () => Answer(new("block") { Blocks = new(Board.Blocks) })));
+                break;
+            case "discard":
+                Hud.Ask($"Discard {_ask.Count}, {_picked.Count} chosen", _picked.Count == _ask.Count
+                    ? ("Discard", () => Answer(new("discard") { Iids = [.. _picked] })) : null);
+                break;
+        }
+        if (_aiming is not null) Hud.Ask("Choose a target", null, ("Cancel", Cancel));
+        Glow();
+    }
+
+    private void AttackWithAll()
+    {
+        _picked.UnionWith(_ask.Attackers);
+        Board.Attacking.UnionWith(_picked);
+        Board.Layout();
+        Refresh();
+    }
+
+    private void Glow()
+    {
+        foreach (var card in Board.Cards) card.Glow(GlowOf(card));
+        foreach (var (who, player) in Players) player.Glow(_aiming?.Targets?.Contains(who) == true ? CanTarget : null);
+    }
+
+    private Color? GlowOf(CardNode card)
+    {
+        if (_aiming is { } aim) return aim.Iid == card.Iid ? Chosen : aim.Targets!.Contains(card.Iid) ? CanTarget : null;
+        return _ask.Kind switch
+        {
+            "main" or "reply" when Option(card) is not null => CanPlay,
+            "attack" when _picked.Contains(card.Iid) => CanTarget,
+            "attack" when _ask.Attackers.Contains(card.Iid) => CanPlay,
+            "block" when _blocker is not null && _ask.Blocks[_blocker.Iid].Contains(card.Iid) => CanTarget,
+            "block" when card == _blocker || Board.Blocks.ContainsKey(card.Iid) => Chosen,
+            "block" when _ask.Blocks.ContainsKey(card.Iid) => CanPlay,
+            "discard" when _picked.Contains(card.Iid) => CanTarget,
+            "discard" when card is { Zone: Zone.Hand, Who: "p" } => CanPlay,
+            _ => null,
+        };
+    }
+
+    private PlayOption? Option(CardNode card) => card.Zone == Zone.Stack ? null : _ask.Playable.FirstOrDefault(o => o.Iid == card.Iid);
+
+    // -- Pointing ---------------------------------------------------------------------------------------------
+
+    private (Vector3 From, Vector3 Along) Ray(Vector2 mouse) => (Board.Camera.ProjectRayOrigin(mouse), Board.Camera.ProjectRayNormal(mouse));
+
+    private CardNode? CardAt(Vector2 mouse)
+    {
+        var (from, along) = Ray(mouse);
+        if (Board.Raised is { Zone: Zone.Hand } raised && raised.Hit(from, along) is not null) return raised;
+        return Board.Cards
+            .Where(c => c.Zone != Zone.Hand || c.Who == "p")
+            .Select(c => (Card: c, At: c.Hit(from, along)))
+            .Where(h => h.At is not null)
+            .OrderBy(h => h.At).Select(h => h.Card).FirstOrDefault();
+    }
+
+    private string? TargetAt(Vector2 mouse)
+    {
+        var (from, along) = Ray(mouse);
+        var legal = _aiming!.Targets!;
+        return Board.Cards.Where(c => c.OnTable && legal.Contains(c.Iid) && c.Hit(from, along) is not null).Select(c => c.Iid).FirstOrDefault()
+            ?? Players.Where(p => legal.Contains(p.Key) && p.Value.Hit(from, along) is not null).Select(p => p.Key).FirstOrDefault();
+    }
+
+    private Vector3 OnTable(Vector2 mouse)
+    {
+        var (from, along) = Ray(mouse);
+        return from + along * ((0.3f - from.Y) / along.Y);
+    }
+
+    public override void _Process(double delta)
+    {
+        var mouse = _mouse;
+        var card = GetViewport().GuiGetHoveredControl() is null ? CardAt(mouse) : null;
+        _hoveredFor = card == _hovered ? _hoveredFor + (float)delta : 0;
+        _hovered = card;
+
+        var raised = _aiming is null && Board.Held is null && card is { Zone: Zone.Hand } ? card : null;
+        if (raised != Board.Raised)
+        {
+            Board.Raised = raised;
+            Board.Layout();
+        }
+        // Only while the player is deciding, so it never hides what is happening.
+        var show = _answer is not null && card is { Data: not null } && card.Zone is Zone.Battlefield or Zone.Graveyard && _hoveredFor > 0.22f && _aiming is null;
+        Hud.Preview(show ? Board.Faces[card!.Data!.Id].Full : null);
+
+        if (_pressed is { Zone: Zone.Hand } held && Option(held) is { } option && mouse.DistanceTo(_pressedAt) > DragStarts)
+        {
+            if (NeedsAim(option) && InPlay(mouse)) StartAiming(option, held);
+            else if (_aiming is null)
+            {
+                Board.Held = held;
+                var (from, along) = Ray(mouse);
+                held.Home = new(Board.Facing(Vector3.Zero, 0, 1.12f).Basis, from + along * 6.2f);
+                Board.Layout();
+            }
+        }
+        if (_aiming is not null && Board.Find(_aiming.Iid) is { } source && !Hud.PickingX)
+        {
+            var target = TargetAt(mouse);
+            Arrow.Point(source.Centre, target is null ? OnTable(mouse) : target is "p" or "o" ? Players[target].GlobalPosition + Vector3.Up * 0.3f : Board.Find(target)!.Centre,
+                target is null ? new("b06a4a") : CanTarget);
+        }
+        else if (_blocker is not null) Arrow.Point(_blocker.Centre, OnTable(mouse), CanPlay);
+    }
+
+    private bool InPlay(Vector2 mouse) => mouse.Y < GetViewport().GetVisibleRect().Size.Y * 0.74f;
+    private static bool NeedsAim(PlayOption option) => option.Targets is { Length: > 1 };
+
+    // -- Clicks and keys ----------------------------------------------------------------------------------------
+
+    public override void _Input(InputEvent @event)
+    {
+        if (@event is InputEventMouse moved) _mouse = moved.Position;
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (_answer is null) return;
+        switch (@event)
+        {
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left } click when !Hud.PickingX:
+                if (click.Pressed) Press(click.Position);
+                else Release(click.Position);
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }: Cancel(); break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp, Pressed: true } when Hud.PickingX: Hud.StepX(1); break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.WheelDown, Pressed: true } when Hud.PickingX: Hud.StepX(-1); break;
+            case InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }: Cancel(); break;
+            case InputEventKey { Pressed: true, Echo: false, Keycode: Key.Space or Key.Enter }:
+                if (Hud.PickingX) Hud.ConfirmX();
+                else if (_aiming is null) Hud.PressMain();
+                break;
+        }
+    }
+
+    private void Press(Vector2 at)
+    {
+        if (_aiming is not null)
+        {
+            if (TargetAt(at) is { } target) Commit(_aiming, target);
+            return;
+        }
+        (_pressed, _pressedAt) = (CardAt(at), at);
+        if (_ask.Kind == "block" && _pressed is not null && _blocker is null && _ask.Blocks.ContainsKey(_pressed.Iid))
+        {
+            // Picking up a creature that already blocks frees it.
+            Board.Blocks.Remove(_pressed.Iid);
+            Board.Layout();
+            _blocker = _pressed;
+            Refresh();
+        }
+    }
+
+    private void Release(Vector2 at)
+    {
+        var (pressed, clicked) = (_pressed, at.DistanceTo(_pressedAt) <= DragStarts);
+        _pressed = null;
+        if (_aiming is not null)
+        {
+            // Let go over a target to cast. Let go anywhere else and keep aiming.
+            if (!clicked && TargetAt(at) is { } target) Commit(_aiming, target);
+            return;
+        }
+        switch (_ask.Kind)
+        {
+            case "main" or "reply" when pressed is not null && Option(pressed) is { } option:
+                if (clicked || (pressed.Zone == Zone.Hand && InPlay(at))) Play(option, pressed);
+                else PutBack();
+                break;
+            case "attack" when clicked && pressed is not null && _ask.Attackers.Contains(pressed.Iid):
+                Toggle(pressed.Iid);
+                if (!Board.Attacking.Remove(pressed.Iid)) Board.Attacking.Add(pressed.Iid);
+                Board.Layout();
+                Refresh();
+                break;
+            case "block" when _blocker is not null && CardAt(at) is { } attacker && attacker != _blocker:
+                if (_ask.Blocks[_blocker.Iid].Contains(attacker.Iid)) Board.Blocks[_blocker.Iid] = attacker.Iid;
+                StopBlocking();
+                break;
+            case "block" when _blocker is not null && !clicked: StopBlocking(); break;
+            case "discard" when clicked && pressed is { Zone: Zone.Hand } && (_picked.Contains(pressed.Iid) || _picked.Count < _ask.Count):
+                Toggle(pressed.Iid);
+                Refresh();
+                break;
+        }
+    }
+
+    private void Toggle(string iid) { if (!_picked.Remove(iid)) _picked.Add(iid); }
+
+    private void StopBlocking()
+    {
+        _blocker = null;
+        Arrow.Visible = false;
+        Board.Layout();
+        Refresh();
+    }
+
+    private void Play(PlayOption option, CardNode card)
+    {
+        if (NeedsAim(option)) StartAiming(option, card);
+        else Commit(option, option.Targets?[0]);
+    }
+
+    private void StartAiming(PlayOption option, CardNode card)
+    {
+        if (_aiming == option) return;
+        _aiming = option;
+        Board.Held = card;
+        card.Home = Board.Facing(new(-2.35f, -1.02f, -6.1f), 4, 1.12f);
+        Board.Layout();
+        Refresh();
+    }
+
+    private void Commit(PlayOption option, string? target)
+    {
+        if (option.MaxX is { } most)
+        {
+            Hud.PickX(most, x => Answer(new("play") { Iid = option.Iid, Target = target, X = x }));
+            return;
+        }
+        Answer(new("play") { Iid = option.Iid, Target = target });
+    }
+
+    private void Cancel()
+    {
+        Hud.CancelX();
+        _aiming = null;
+        _pressed = null;
+        if (_blocker is not null) StopBlocking();
+        Arrow.Visible = false;
+        PutBack();
+        if (_answer is not null) Refresh();
+    }
+
+    private void PutBack()
+    {
+        Board.Held = null;
+        Board.Layout();
+    }
+}

@@ -1,0 +1,40 @@
+# godot/
+
+The Godot 4.7.2 (C#, .NET 10) version of the game, for Windows and Steam Deck. The root `CLAUDE.md` still
+applies. The plan, milestones and decisions are in `docs/GODOT_CONVERSION_PLAN.md`.
+
+## Boundaries
+
+| Part | Rule |
+|---|---|
+| `src/engine/`, `src/data/` | The only rules. Never re-implement or correct a rule in C#. Protected files stay protected. |
+| `src/session/` | JavaScript with no React and no browser APIs. Holds the duel, dispatches actions. Resolves no rules. |
+| `godot/Core/` | C# with **no Godot reference**. Runs the engine and prepares its results. Tested with `dotnet test`. |
+| `godot/Scripts/`, `godot/Scenes/` | Nodes only. Draw what Core says and send input back as DuelCore actions. |
+
+- All script calls go through `ScriptHost`, which runs V8 on its own thread. Never block on its tasks from a node
+  (`.Result`, `.Wait()`). Await them, because an AI turn can take half a second.
+- A duel is repeatable from its seed. The host swaps `Math.random` for a seeded version. In C#, never use
+  `Random` for anything that affects play.
+- One duel is a loop: `DuelGame` returns a `DuelStep` (what happened, the new view, and what it is waiting
+  for). `Director` animates what happened, then `Board.Sync` makes the table match the view exactly.
+  `PlayerInput` offers only what `Waiting` lists. Effects and motion never feed back into the duel.
+- Cards use the old border look. `CardFaces` paints them once, before the duel.
+- `generated/` is built from `src/` and git-ignored. Don't edit it.
+
+## Commands
+
+Run from the repo root after `npm install`. `GODOT` is the path to the Godot 4.7.2 **mono** binary.
+
+```sh
+npm run godot:test                          # C# tests, including the 15 parity games
+npm run godot:bundle                        # rebuild generated/ by hand (the C# build does it when src/ changes)
+npm run godot:export -- windows             # or deck, into godot/build/<target>/
+"$GODOT" --headless --path godot -- --engine-check    # full check inside Godot, exits 0 or 1
+"$GODOT" --headless --path godot --fixed-fps 30 -- --autoplay=mouse --seed=2   # a whole duel by mouse, exits 0 or 1
+npx vitest run --tags-filter engine         # covers src/session/ too
+```
+
+`Scripts/Duel/DuelScene.cs` lists the other arguments, such as `--from-turn=15` to start at a late moment.
+
+A parity failure means this host ran the engine differently from Node. Fix the host, never `parity.json`.

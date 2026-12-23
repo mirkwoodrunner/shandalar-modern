@@ -1,0 +1,13 @@
+<Project Sdk="Godot.NET.Sdk/4.7.2">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <RootNamespace>ShandalarModern</RootNamespace>
+    <Nullable>enable</Nullable>
+    <!-- Core and its tests are separate projects in subfolders. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Core/**;Core.Tests/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="Core/ShandalarModern.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,370 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+using ShandalarModern.Duel;
+
+namespace ShandalarModern;
+
+/// <summary>
+/// Turns what the engine says happened into what the player sees, one event after another. Timings
+/// follow docs/GODOT_CONVERSION_PLAN.md section 5a: say what happened, then get out of the way.
+/// </summary>
+public partial class Director : Node
+{
+    private static readonly Color Fire = new("ff6a24");
+    private static readonly Color Holy = new("ffeab0");
+
+    private readonly List<string> _paying = [];
+
+    public required Board Board { get; init; }
+    public required Effects Effects { get; init; }
+    public required Hud Hud { get; init; }
+    public required TargetArrow Arrow { get; init; }
+    public required Dictionary<string, Medallion> Players { get; init; }
+
+    private Task Pause(float seconds) => Effects.Pause(seconds);
+    private static Color LightOf(CardView card) => card.Color switch { "R" => Fire, "W" => Holy, _ => CardFaces.Tint(card.Color) };
+    private Vector3 Spot(string? target) => target is "p" or "o" ? Players[target].GlobalPosition + Vector3.Up * 0.3f
+        : Board.Find(target)?.Centre ?? Vector3.Zero;
+
+    public async Task Play(DuelStep step)
+    {
+        var events = step.Events;
+        for (var i = 0; i < events.Length; i++)
+        {
+            var e = events[i];
+            switch (e.Type)
+            {
+                case "turn":
+                    Hud.Banner(e.Who == "p" ? "Your Turn" : "Opponent's Turn", e.Who == "p" ? new("ffb36b") : new("cfd8ee"));
+                    Hud.ShowPhase(e.Who!, "UNTAP");
+                    await Pause(0.45f);
+                    break;
+                case "phase": Phase(e); break;
+                case "tap": Tap(e.Iids, true); break;
+                case "untap": Tap(e.Iids, false); await Pause(0.18f); break;
+                case "draw": await Draw(e, i + 1 < events.Length && events[i + 1].Type == "draw"); break;
+                case "land": await Land(e); break;
+                case "enter": await Enter(e); break;
+                case "cast": await Cast(e.Item!); break;
+                case "resolve": await Resolve(e); break;
+                case "attack":
+                    Board.Attacking.UnionWith(e.Iids);
+                    foreach (var iid in e.Iids) Board.Find(iid)?.Pop();
+                    Board.Layout();
+                    await Pause(0.34f);
+                    break;
+                case "block":
+                    foreach (var (blocker, attacker) in e.Blocks) Board.Blocks[blocker] = attacker;
+                    Board.Layout();
+                    await Pause(0.4f);
+                    break;
+                case "hit":
+                    var hits = events.Skip(i).TakeWhile(x => x.Type == "hit").ToList();
+                    i += hits.Count - 1;
+                    await Hits(hits);
+                    break;
+                case "life": Life(e); break;
+                case "leave": await Leave(e.Left); break;
+                case "discard": await Discard(e); break;
+                case "stats": await Stats(e); break;
+                case "over": await Pause(0.7f); break;
+            }
+        }
+        Board.Sync(step.View);
+        if (step.View.Stack.Length == 0) Arrow.Visible = false;
+        foreach (var (who, life) in new[] { ("p", step.View.You.Life), ("o", step.View.Opponent.Life) }) Players[who].SetLife(life);
+        Hud.ShowPhase(step.View.Active, step.View.Phase);
+    }
+
+    private void Phase(DuelEvent e)
+    {
+        Hud.ShowPhase(e.Who!, e.Phase!);
+        if (e.Phase is not ("COMBAT_END" or "MAIN_2")) return;
+        Board.Attacking.Clear();
+        Board.Blocks.Clear();
+        Board.Layout();
+    }
+
+    private void Tap(string[] iids, bool tapped)
+    {
+        foreach (var iid in iids)
+        {
+            if (Board.Find(iid) is not { Data: { } data } card) continue;
+            card.SetFace(Board.Faces, data with { Tapped = tapped });
+            if (tapped && data.Land) _paying.Add(iid);
+        }
+        Board.Layout();
+    }
+
+    private async Task Draw(DuelEvent e, bool another)
+    {
+        var card = Board.Find(e.Iid) ?? Board.Add(e.Iid!, e.Who!, Zone.Hand, e.Card);
+        Board.Put(card, Zone.Hand, e.Who);
+        if (e.From is "lib" or null) card.Place(Board.LibraryTop(e.Who!));
+        Board.Layout();
+        card.Fly(0.5f, 0.5f);
+        await Pause(another ? 0.09f : 0.3f);
+    }
+
+    private async Task Land(DuelEvent e)
+    {
+        var card = Board.Find(e.Card!.Iid) ?? Board.Add(e.Card.Iid, e.Who!, Zone.Hand, e.Card);
+        card.SetFace(Board.Faces, e.Card);
+        Board.Put(card, Zone.Battlefield, e.Who);
+        Board.Layout();
+        card.Fly(0.38f, 1.1f, landed: () => Effects.Slam(card.Home.Origin, 0.5f, LandLight(e.Card)));
+        await Pause(0.42f);
+    }
+
+    private async Task Enter(DuelEvent e)
+    {
+        var card = Board.Find(e.Card!.Iid) ?? Board.Add(e.Card.Iid, e.Who!, Zone.Battlefield, e.Card);
+        card.SetFace(Board.Faces, e.Card);
+        Board.Put(card, Zone.Battlefield, e.Who);
+        Board.Layout();
+        card.Fly(0.4f);
+        await Pause(0.4f);
+    }
+
+    private static Color LandLight(CardView land) =>
+        land.Subtype.Contains("Mountain") ? Fire : land.Subtype.Contains("Plains") ? Holy : CardFaces.Tint(land.Color);
+
+    // -- Spells -------------------------------------------------------------------------------------------
+
+    private static string NodeId(StackItem item) => item.Ability ? item.Id : item.Card.Iid;
+
+    private async Task Cast(StackItem item)
+    {
+        var card = Board.Find(NodeId(item));
+        if (card is null)
+        {
+            var source = Board.Find(item.Card.Iid);
+            card = Board.Add(NodeId(item), item.Who, Zone.Stack, item.Card);
+            card.Place(source?.GlobalTransform ?? Board.LibraryTop(item.Who));
+            source?.Pop();
+        }
+        card.SetFace(Board.Faces, item.Card);
+        Board.Held = null;
+        Board.Put(card, Zone.Stack, item.Who);
+        Board.Layout();
+        card.Fly(item.Ability ? 0.2f : 0.34f, 0.25f);
+
+        var delay = 0f;
+        foreach (var iid in _paying)
+        {
+            if (Board.Find(iid) is not { Data: { } land } source) continue;
+            Effects.Mana(source.Centre, () => IsInstanceValid(card) ? card.Centre : source.Centre, LandLight(land), delay);
+            delay += 0.035f;
+        }
+        _paying.Clear();
+
+        if (item.Ability) { await Pause(0.24f); return; }
+        Hud.Say(item.Who == "o" ? $"Opponent casts {item.Card.Name}{(item.X is { } x ? $" for {x}" : "")}" : "");
+        await Pause(0.36f);
+        if (item.Targets.Length > 0) Arrow.Point(card.Centre, Spot(item.Targets[0]), LightOf(item.Card));
+        // The opponent's card needs reading time. The player knows their own.
+        await Pause(item.Who == "o" ? 0.75f : 0.16f);
+    }
+
+    private async Task Resolve(DuelEvent e)
+    {
+        var item = e.Item!;
+        Arrow.Visible = false;
+        Hud.Say("");
+        if (Board.Find(NodeId(item)) is not { } card) return;
+        if (item.Ability)
+        {
+            Board.Remove(card);
+            return;
+        }
+        if (e.To == "bf")
+        {
+            var data = item.Card;
+            // The biggest creatures get an entrance. Everyone else just lands hard.
+            var grand = data is { Creature: true, BasePower: >= 4 };
+            if (grand)
+            {
+                Effects.Flash(card.Centre, LightOf(data), 3.4f, 0.5f);
+                Effects.Burst(card.Centre, LightOf(data), 40, 4, 0.13f, 0.7f, 0);
+                await Pause(0.28f);
+            }
+            Board.Put(card, Zone.Battlefield, item.Who);
+            Board.Layout();
+            card.Fly(grand ? 0.46f : 0.38f, grand ? 2.4f : 1.2f, landed: () =>
+            {
+                Effects.Slam(card.Home.Origin, data.Creature ? data.BasePower : 1, LightOf(data));
+                if (!grand) return;
+                Effects.Flash(card.Home.Origin + Vector3.Up * 0.5f, LightOf(data), 4.2f, 0.6f);
+                Effects.Burst(card.Home.Origin, LightOf(data), 60, 5, 0.16f, 0.9f, -2);
+                if (data.Color == "R") Effects.Heat(1.2f);
+            });
+            await Pause(grand ? 0.85f : 0.46f);
+            return;
+        }
+
+        var from = card.Centre;
+        Vanish(card, item.Who, e.To, LightOf(item.Card));
+        var target = item.Targets.Length > 0 ? Spot(item.Targets[0]) : Spot(item.Who == "p" ? "o" : "p");
+        switch (item.Card.Id)
+        {
+            case "lightning_bolt" or "chain_lightning": await Effects.Bolt(from, target, new("ff8a4a")); break;
+            case "disintegrate": await Effects.Bolt(from, target, new("ff4a7a")); break;
+            case "fireball" or "lava_axe": await Effects.Fireball(from, target, item.X ?? 5); break;
+            case "earthquake": await Effects.Quake(item.X ?? 1); break;
+            case "wrath_of_god": await Effects.Wrath(); break;
+            case "balance": await Effects.Beam(new(0, 0.2f, -0.2f), Holy); break;
+            default:
+                if (item.Targets.Length > 0) await Effects.Beam(target, LightOf(item.Card));
+                break;
+        }
+    }
+
+    /// <summary>A spent spell burns up where it hangs, then turns up on its owner's graveyard.</summary>
+    private void Vanish(CardNode card, string who, string? to, Color color)
+    {
+        Effects.Burst(card.Centre, color, 26, 2, 0.1f, 0.5f, 1.5f);
+        var tween = card.CreateTween();
+        tween.TweenProperty(card, "Burn", 1f, 0.32);
+        tween.TweenCallback(Callable.From(() =>
+        {
+            if (to == "gy") ToGraveyard(card, who);
+            else Board.Remove(card);
+        }));
+    }
+
+    private void ToGraveyard(CardNode card, string who)
+    {
+        Board.Put(card, Zone.Graveyard, who);
+        Board.Layout();
+        card.Place(card.Home);
+        card.Burn = 0;
+        card.Nudge = Vector3.Zero;
+    }
+
+    // -- Combat and damage ----------------------------------------------------------------------------------
+
+    private async Task Hits(List<DuelEvent> hits)
+    {
+        if (!hits[0].Combat)
+        {
+            foreach (var hit in hits) Strike(hit);
+            await Pause(0.22f);
+            return;
+        }
+        // Creatures with first strike go first. Then one clash for each attacker.
+        foreach (var clash in hits.GroupBy(h => (h.First, Attacker: Board.Attacking.Contains(h.Source!) ? h.Source! : h.Target!)))
+        {
+            if (Board.Find(clash.Key.Attacker) is not { } attacker) { foreach (var hit in clash) Strike(hit); continue; }
+            var others = clash.Select(h => h.Source == attacker.Iid ? h.Target : h.Source).Distinct().Select(Spot).ToList();
+            var aim = others.Aggregate(Vector3.Zero, (a, b) => a + b) / others.Count;
+            var away = aim - attacker.Centre;
+            var weight = Mathf.Min(1, (attacker.Data?.Power ?? 1) / 6f);
+
+            var tween = attacker.CreateTween();
+            tween.TweenProperty(attacker, "Nudge", -away.Normalized() * 0.28f + Vector3.Up * 0.3f, 0.10 + weight * 0.05).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Quad);
+            tween.TweenProperty(attacker, "Nudge", away * Mathf.Max(0.35f, 1 - 0.75f / Mathf.Max(0.1f, away.Length())), 0.10).SetEase(Tween.EaseType.In).SetTrans(Tween.TransitionType.Cubic);
+            await ToSignal(tween, Tween.SignalName.Finished);
+            foreach (var hit in clash) Strike(hit);
+            var back = attacker.CreateTween();
+            back.TweenInterval(0.05);
+            back.TweenProperty(attacker, "Nudge", Vector3.Zero, 0.26).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Cubic);
+            await Pause(0.24f);
+        }
+        await Pause(0.14f);
+    }
+
+    /// <summary>The moment something is hit: light, a number, and the loss itself.</summary>
+    private void Strike(DuelEvent hit)
+    {
+        var at = Spot(hit.Target);
+        var source = Board.Find(hit.Source)?.Data;
+        Effects.Impact(at, hit.Amount, source is { Color: "W" } ? Holy : Fire);
+        Effects.Number(at, $"-{hit.Amount}", new("ff5b3e"), 0.85f + Mathf.Min(hit.Amount, 10) * 0.05f);
+        if (hit.Target is "p" or "o")
+        {
+            Players[hit.Target].SetLife(Players[hit.Target].Life - hit.Amount);
+            if (hit.Target == "p") Hud.Hurt(hit.Amount);
+            return;
+        }
+        if (Board.Find(hit.Target) is not { Data: { } data } card) return;
+        card.ShowStrength(data.Power, data.Toughness, data.Damage + hit.Amount);
+        card.Pop();
+        card.Flash = new(1, 0.55f, 0.35f, 0.9f);
+        card.CreateTween().TweenProperty(card, "Flash", new Color(1, 0.4f, 0.2f, 0), 0.3);
+        if (Board.Attacking.Contains(card.Iid)) return;
+        var jolt = card.CreateTween();
+        jolt.TweenProperty(card, "Nudge", new Vector3(0, 0, card.Who == "p" ? 0.3f : -0.3f), 0.05);
+        jolt.TweenProperty(card, "Nudge", Vector3.Zero, 0.25).SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
+    }
+
+    private void Life(DuelEvent e)
+    {
+        var player = Players[e.Who!];
+        if (e.Now > player.Life)
+        {
+            Effects.Flash(player.GlobalPosition, new("8dff8a"), 2.2f, 0.5f);
+            Effects.Number(Spot(e.Who), $"+{e.Now - player.Life}", new("8dff8a"));
+        }
+        player.SetLife(e.Now);
+    }
+
+    private async Task Leave(LeftCard[] left)
+    {
+        var dying = false;
+        foreach (var gone in left)
+        {
+            if (Board.Find(gone.Iid) is not { } card) continue;
+            if (gone.To is "hand" or "lib")
+            {
+                Board.Put(card, Zone.Hand, gone.Who);
+                card.Fly(0.5f, 1.4f);
+                continue;
+            }
+            dying = true;
+            var died = gone.To == "gy";
+            Effects.Burst(card.Centre, died ? Fire : Holy, 26, 1.4f, 0.09f, 0.8f, 1.8f, 0, new(0.5f, 0.05f, 0.4f));
+            card.SetBurnColor(died ? new(1, 0.42f, 0.1f) : new(1, 0.95f, 0.75f));
+            var tween = card.CreateTween();
+            tween.TweenProperty(card, "Burn", 1f, 0.46);
+            tween.TweenCallback(Callable.From(() =>
+            {
+                if (died) ToGraveyard(card, gone.Who);
+                else Board.Remove(card);
+            }));
+        }
+        if (dying) await Pause(0.52f);
+        Board.Layout();
+        await Pause(0.12f);
+    }
+
+    private async Task Discard(DuelEvent e)
+    {
+        foreach (var data in e.Cards)
+        {
+            if (Board.Find(data.Iid) is not { } card) continue;
+            card.SetFace(Board.Faces, data);
+            Board.Put(card, Zone.Graveyard, e.Who);
+            Board.Layout();
+            card.Fly(0.45f, 1);
+            await Pause(0.14f);
+        }
+        await Pause(0.25f);
+    }
+
+    private async Task Stats(DuelEvent e)
+    {
+        if (Board.Find(e.Iid) is not { Data: { } data } card) return;
+        var keywords = data.Keywords.Where(k => k != "FLYING");
+        if (e.Flying) keywords = keywords.Append("FLYING");
+        card.SetFace(Board.Faces, data with { Power = e.Power, Toughness = e.Toughness, Keywords = [.. keywords] });
+        card.Pop();
+        // Wearing off at end of turn is not worth stopping for.
+        if (!e.Up) return;
+        Effects.Flash(card.Centre, LightOf(data), 1.7f, 0.35f);
+        Effects.Burst(card.Centre, LightOf(data), 18, 2.2f, 0.1f, 0.6f, 2.5f);
+        await Pause(0.1f);
+    }
+}

@@ -1,0 +1,217 @@
+# Godot Conversion Plan
+
+**Status:** approved 2026-12-22. G1 and G2 are built. G2 is waiting for the owner to play it and decide go or no-go.
+**Date:** 2026-12-22. **Base:** `main` at `ad15e37`.
+**Targets:** Windows and Steam Deck.
+**Goal:** much better duel animation and feel than the web build can give.
+
+## 1. Recommendation
+
+Keep the JavaScript rules engine and run it inside Godot. Rebuild only what the player sees.
+Use Godot 4.7.2 with C#, the same setup as Golem Factory.
+
+Build one animated duel first (G2). Play it. Then decide whether to convert the rest.
+
+## 2. What was tested
+
+A throwaway spike bundled the real `DuelCore.js`, `AI.js` and `cards.js` into one 800 KB file and
+ran it from C#. No engine file was changed.
+
+| Question | Result |
+|---|---|
+| Does it play the same? | Yes. 15 seeded games, covering all 15 AI decks, ended in the same full game state (matching checksums) in Node, V8 and Jint. 13 finished. 2 hit the 400-step cap and still matched. |
+| Does it work inside Godot? | Yes, in the headless editor build and in an exported Linux build. One game was checked there and it matched. |
+| Is it fast enough? | With V8, yes. A 297-step game took about 0.1 s in Godot. |
+| How big is a build? | About 230 MB before any new art. V8 is about 70 MB of the Linux build. |
+
+There are two ways to host JavaScript in C#.
+
+| | V8 (ClearScript 7.5.1.1) | Jint 4.18.2 |
+|---|---|---|
+| Normal move, average | about 0.1 ms | about 0.3 ms |
+| Longest AI think, fixed search size | 0.4 s | 6.9 s |
+| Needs a native library per platform | Yes | No |
+
+**Use V8.** Jint is the fallback for a platform V8 can't run on.
+
+**Not tested in the spike:** the Windows build (it exports, but was not run), a Steam Deck, real
+rendering, and the overworld code.
+
+## 3. Risks and unknowns
+
+1. **The browser version can't come along.** Godot 4 can't export C# projects to the web.
+2. **iPhone is a poor fit.** Export needs a Mac with Xcode and Godot labels C# on iOS experimental.
+   V8 also depends on a technique iOS blocks, so the AI would have to use slow Jint.
+3. **The engine doesn't announce what happened.** It returns a new game state, not a list of
+   events. Animation needs events such as "this creature hit that one for 3". Most can be worked
+   out by comparing states, because cards keep the same `iid` across zones. Some can't, such as
+   who dealt damage inside one combined step. Those may need a small `DuelCore.js` addition, which
+   needs `ENGINE FILE EDIT APPROVED`.
+4. **Real game logic lives in React hooks.** `useDuelController.ts` (1,807 lines) and
+   `useOverworldController.js` (1,784 lines) hold AI timing, priority, casting steps, quests, shops
+   and rewards. This has to be pulled out, and it is where new bugs are most likely.
+5. **Browser tests don't carry over.** The Vitest suite keeps protecting the rules. The Playwright
+   specs need Godot replacements.
+6. **AI thinking can freeze the picture.** It can take close to a second, so it must run on a
+   background thread.
+7. **Two versions for a while.** Card and rules work reaches both builds through the shared engine.
+   UI work does not. Freeze web UI work except for bugs.
+8. **It can't be sold.** Card names and art belong to Wizards of the Coast. Plan on a free fan
+   release. The GPL also means shipping the source, and V8 and ClearScript need their own license
+   notices in the download. Get real legal advice before any store release.
+
+Godot also won't make the animation good by itself. That comes from design and tuning, which is why
+G2 is a gate.
+
+## 4. Design
+
+```
+src/engine, src/data      unchanged rules, AI and cards (JavaScript)
+src/session/   (new)      duel and overworld flow, no React, tested with Vitest
+        |  esbuild makes one bundle
+godot/Core/    (new)      C#, no Godot types: V8 host, state diff, animation queue
+godot/Scripts/ (new)      Godot nodes: board, cards, map, menus
+```
+
+- **Same repo, in a `godot/` folder.** Both builds then share one engine and one set of card data.
+- **`DuelCore.js` stays the only thing that changes game state.** Godot sends the same actions the
+  web UI sends today. The boundary in `ENGINE_CONTRACT_SPEC.md` holds.
+- **AI moves go in one at a time.** The web build applies them as one batch. `AI_ACTS` is already
+  just a loop, so the results are the same and each move gets its own animation.
+- **Animations queue up.** The rules finish at once and the picture catches up. The player can
+  speed up or skip.
+- **Randomness is seeded at the host.** The spike replaced `Math.random` with a seeded version from
+  outside. That makes Godot games repeatable without editing protected files.
+- **The web hooks stay as they are.** The new session code is written beside them, so the live web
+  game isn't put at risk.
+
+### What carries over
+
+| Area | Lines | Plan |
+|---|---|---|
+| Rules, AI, map generation (`src/engine`) | 15,300 | Reuse as is |
+| Card and deck data (`src/data`) | 7,200 | Reuse as is |
+| Game flow (`src/hooks`) | 4,000 | Extract to `src/session/`, still JavaScript |
+| Screens (`src/ui`) | 16,500 | Rebuild in Godot |
+| Learn Mode (`src/learn`) | 3,800 | Leave on the web |
+| Sprites and tiles | under 1 MB | Reuse, check `CREDITS.md` |
+
+## 5. Milestones
+
+Each one is its own branch and PR.
+
+### G1. Foundation
+- `godot/` project, bundle script, V8 host, seeded randomness, background AI thread.
+- Exported Windows and Steam Deck builds.
+
+**Done when** all 15 test games match Node in `dotnet test`, and both exported builds pass the
+engine check on real hardware.
+
+**As built (2026-12-22):**
+- 15 of 15 games match in `dotnet test`, in Godot, and in the exported Linux build.
+- While the AI thinks, no frame out of about 1,500 was slow, apart from one of about 0.1 s at startup.
+  That was measured headless, so real graphics hardware still has to confirm it.
+- The AI's search is a fixed count, not a time limit, so a seeded duel is the same on every machine.
+- **Open:** run the exported builds on a Windows PC and on the Steam Deck.
+
+### G2. One great duel (go or no-go)
+- One matchup, playable start to finish, with mouse.
+- Animations for draw, play land, tap, cast, resolve, target, attack, block, damage, death and life
+  change.
+- Real card art. Only the prompts this matchup needs.
+- Judged against Magic Arena, using the targets in section 5a.
+
+**Done when** you have played it and said yes or no. If the feel isn't clearly better than PixiJS,
+stop here. The web game is untouched.
+
+**As built (2026-12-22):**
+- You play Red Burn against White Weenie on a 3D table. Every moment in section 5a is animated.
+- `src/session/duelFlow.js` runs the turn and stops when the player has something to decide.
+  `duelView.js` works out what happened by comparing the state before and after each engine action.
+  DuelCore needed no change, so G3's engine event addition may not be needed either.
+- Cards use the old border look (owner, 2026-12-22), painted by `CardFaces.cs` and
+  `old_frame.gdshader`. No scan is used, and each
+  card names its artist. Art comes from Scryfall on first run and stays on the
+  player's computer. Without a connection, cards show a plain painted picture.
+- There is no sound yet.
+- **Fireball can only be aimed at the opponent.** The current rules code sends its damage there
+  whatever the target, so the duel offers nothing else. Fixing it means editing DuelCore.
+- **The opponent blocks here and never does in the web game.** `AI.js` can plan blocks, but
+  `useDuelController.ts` never asks it to. The Godot duel does ask, so it is harder. The web game is
+  unchanged until the owner decides.
+
+### 5a. Animation targets (Magic Arena)
+
+Arena's principal designer said the hard part was speed. Effects should tell the player what happened,
+then get out of the way, and he pointed to effects that finish in about 300 ms
+([PCGamesN](https://www.pcgamesn.com/magic-the-gathering-arena/mtg-arena-snappiness-flow)). The times
+below are starting points to tune by playing, not measurements of Arena.
+
+| Moment | What it should look like | Start at |
+|---|---|---|
+| Hand | Cards fan out. The one under the pointer rises and grows. Drag to play. | instant |
+| Play a card | It flies to the table, tilts as it moves, and lands with weight and dust | 350 ms |
+| Cast | It hangs large at the side while it waits to resolve | 250 ms in |
+| Target | A glowing curved arrow that stays until the spell resolves | while choosing |
+| Attack and block | Attackers step forward. Blockers slide in to face them. | 200 ms |
+| Damage | A lunge, a hit flash, a number, and a small shake for big hits | 300 ms |
+| Death | The card burns away to the graveyard | 400 ms |
+| Big moments | A few chosen cards get a longer entrance | up to 1.5 s |
+
+The style is the target. No Arena art, sound or effects get copied.
+
+### G3. Full duel
+- Every casting step and all the special-case prompts (about 20 today).
+- Every AI deck. Ante, mulligan, game over. Gamepad if Steam Deck is a target.
+- Decide on the engine event addition, using the gaps G2 found.
+
+**Done when** every card that works on the web can be played, and a headless run finishes a game
+with each AI deck.
+
+### G4. Overworld
+- Pull map, quest, shop, encounter and reward logic into `src/session/`.
+- World map, movement, towns, castles, encounters.
+- Reference is the 1997 MicroProse overworld with modern graphics. A large map you roam freely, with
+  enemies moving on it, and towns, castles and dungeons to find.
+- **This is a rules change, not just new art.** Travel in the original
+  [ran in real time](https://en.wikipedia.org/wiki/Magic:_The_Gathering_(1997_video_game)). Today's
+  game moves one tile at a time, and enemies, events and food all count those steps. See decision 4.
+
+**Done when** you can walk the map, enter a duel, and return with the right result.
+
+### G5. Everything else
+- Dungeons, deck and binder screens, title, difficulty, settings.
+
+**Done when** a full campaign can be won in one sitting.
+
+### G6. Campaign save
+- The web game never had this. Closing the tab loses the run.
+- Needs the slot and autosave choices left open in `docs/DECISIONS.md`.
+
+**Done when** quitting and reopening continues the same campaign.
+
+### G7. Cutover
+- Parity playtest, then decide what happens to the web game.
+- Update `CLAUDE.md`, `SYSTEMS.md`, `ENGINE_CONTRACT_SPEC.md` and `gdd.md`.
+
+## 6. Out of scope
+
+- Rewriting the rules in C#. It can happen later, piece by piece, if there is ever a reason.
+- Missing cards, AI upgrades and Learn Mode. All can continue in the shared JavaScript.
+
+## 7. Decisions
+
+| # | Decision | Answer |
+|---|---|---|
+| 1 | Which platforms? | **Windows and Steam Deck** (owner, 2026-12-22). No browser or phone version. |
+| 2 | What should duels feel like? | **Magic Arena** (owner, 2026-12-22). See section 5a. |
+| 3 | What should the overworld be like? | **The original Shandalar with updated graphics** (owner, 2026-12-22). |
+| 4 | Real-time travel, or today's steps with smooth movement? | **Open, blocks G4.** Real time is closer to the original. Steps are cheaper and keep the current balance. |
+| 5 | What happens to the web game? | **Assumed, not confirmed.** It stays live with bug fixes only until G7. |
+| 6 | Which card frame? | **The old border, as used from 1993 to 2003** (owner, 2026-12-22). |
+
+## Sources
+
+- [Godot docs, exporting for the web](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_web.html)
+- [Godot docs, exporting for iOS](https://docs.godotengine.org/en/4.7/tutorials/export/exporting_for_ios.html)
+- [Golem Factory port notes](https://github.com/mirkwoodrunner/golem-factory/blob/main/docs/godot-spike.md)

@@ -15,7 +15,10 @@
     "oracle:apply": "node scryfall/apply-oracle-patch.js",
     "test:targeted": "node scripts/run-targeted.js",
     "test:audit": "node scripts/run-audit.js",
-    "learn:check": "node scripts/learn-check.js"
+    "learn:check": "node scripts/learn-check.js",
+    "godot:bundle": "node scripts/godot-bundle.mjs",
+    "godot:test": "dotnet test godot/ShandalarModern.sln",
+    "godot:export": "node scripts/godot-export.mjs"
   },
   "dependencies": {
     "phaser": "^4.2.1",
@@ -29,6 +32,7 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^4.3.1",
+    "esbuild": "^0.21.5",
     "typescript": "^6.0.3",
     "vite": "^5.4.2",
     "vitest": "^4.1.5"

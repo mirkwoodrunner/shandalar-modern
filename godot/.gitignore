@@ -1,0 +1,11 @@
+# Godot and .NET output
+.godot/
+bin/
+obj/
+*.translation
+
+# Built from src/ by scripts/godot-bundle.mjs
+generated/
+
+# Exported builds (npm run godot:export)
+build/
