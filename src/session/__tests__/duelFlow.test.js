@@ -6,9 +6,10 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { makeCreature, makeLand, makeSpell } from '../../engine/__tests__/_factory.js';
-import { ARCHETYPES } from '../../data/cards.js';
+import { ARCHETYPES, CARD_DB } from '../../data/cards.js';
 import { createDuelHost } from '../duelHost.js';
 import { createDuelFlow } from '../duelFlow.js';
+import { planPayment } from '../mana.js';
 
 let host;
 let flow;
@@ -59,7 +60,7 @@ describe('@engine Duel flow', () => {
   });
 
   it('refuses a deck with cards it cannot offer', () => {
-    expect(() => flow.begin(JSON.stringify({ ...SETUP, playerDeck: ARCHETYPES.BLUE_CONTROL.deck })))
+    expect(() => flow.begin(JSON.stringify({ ...SETUP, playerDeck: [...ARCHETYPES.RED_BURN.deck, 'mishrass_factory'] })))
       .toThrow(/aren't supported yet/);
   });
 
@@ -127,7 +128,7 @@ describe('@engine Duel flow', () => {
     act({ type: 'toCombat' });
     untilAsked();
     act({ type: 'attack', iids: ['dragon'] });
-    expect(untilAsked().waiting).toEqual({ kind: 'reply', playable: [{ iid: 'dragon', kind: 'ability' }] });
+    expect(untilAsked().waiting).toEqual({ kind: 'reply', playable: [{ iid: 'dragon', kind: 'ability', targets: null }] });
     act({ type: 'play', iid: 'dragon' });
     const pumped = untilAsked();
     expect(pumped.events).toContainEqual(expect.objectContaining({ type: 'stats', iid: 'dragon', power: 6, up: true }));
@@ -138,5 +139,148 @@ describe('@engine Duel flow', () => {
   it('refuses an action nothing asked for', () => {
     untilAsked();
     expect(() => act({ type: 'block', blocks: {} })).toThrow(/Nothing is asking/);
+  });
+
+  describe('with every deck', () => {
+    const card = (id, over = {}) => ({ ...CARD_DB.find(c => c.id === id), iid: id, ...over });
+    const bf = (id, over = {}) => card(id, {
+      controller: 'p', tapped: false, summoningSick: false, damage: 0, counters: {}, enchantments: [], eotBuffs: [], ...over,
+    });
+    const lands = (type, color, n) => Array.from({ length: n }, (_, i) =>
+      makeLand(`${color}${i}`, { controller: 'p', name: type, subtype: `Basic ${type}`, produces: [color], tapped: false }));
+    const offered = (waiting, iid) => waiting.playable.find(o => o.iid === iid);
+
+    it.each(Object.keys(ARCHETYPES))('%s can be played', key => {
+      expect(() => flow.begin(JSON.stringify({ ...SETUP, playerArchetype: key }))).not.toThrow();
+    });
+
+    it('gives each colored symbol its own land, even when the first pick would be wrong', () => {
+      const dual = makeLand('dual', { controller: 'p', name: 'Dual', produces: ['W', 'U'], tapped: false });
+      const other = makeLand('other', { controller: 'p', name: 'Dual', produces: ['W', 'B'], tapped: false });
+      const state = { p: { bf: [other, dual], mana: {} } };
+      expect(planPayment(state, 'WU')).toHaveLength(2);
+      expect(planPayment(state, 'WB')).toHaveLength(2);
+      expect(planPayment(state, 'UB')).toHaveLength(2);
+      expect(planPayment(state, 'UU')).toBeNull();
+    });
+
+    it('never taps Sol Ring for one mana while a land will do, because the rest would burn', () => {
+      const state = { p: { bf: [bf('sol_ring'), ...lands('Island', 'U', 3)], mana: {} } };
+      expect(planPayment(state, '1').map(t => t.iid)).toEqual(['U0']);
+      expect(planPayment(state, '2').map(t => t.iid)).toEqual(['sol_ring']);
+      expect(planPayment(state, '3').map(t => t.iid)).toEqual(['sol_ring', 'U0']);
+    });
+
+    it('leaves Black Lotus alone until the player asks, then asks for a color', () => {
+      position({ p: { hand: [card('white_knight')], bf: [bf('black_lotus')] }, o: { hand: [], bf: [] } });
+      const { waiting } = untilAsked();
+      expect(offered(waiting, 'white_knight')).toBeUndefined();
+      expect(offered(waiting, 'black_lotus').kind).toBe('mana');
+      act({ type: 'play', iid: 'black_lotus' });
+      const ask = untilAsked().waiting;
+      expect(ask).toMatchObject({ kind: 'choice', options: [{ id: 'W' }, { id: 'U' }, { id: 'B' }, { id: 'R' }, { id: 'G' }] });
+      act({ type: 'choose', id: 'W' });
+      const after = untilAsked();
+      expect(after.view.you.mana).toBe('WWW');
+      expect(offered(after.waiting, 'white_knight')).toBeDefined();
+    });
+
+    it('offers a counterspell only while there is a spell to counter, and it works', () => {
+      const bear = card('grizzly_bears', { controller: 'o' });
+      position({
+        active: 'o', phase: 'MAIN_1', stack: [{ id: 'item', card: bear, caster: 'o', targets: [], xVal: 1 }],
+        p: { hand: [card('counterspell')], bf: lands('Island', 'U', 2) }, o: { hand: [], bf: [], gy: [] },
+      });
+      const { waiting } = untilAsked();
+      expect(waiting).toMatchObject({ kind: 'reply', playable: [{ iid: 'counterspell', targets: ['grizzly_bears'] }] });
+      expect(act({ type: 'play', iid: 'counterspell', target: 'grizzly_bears' }).events.find(e => e.type === 'cast').item.targets)
+        .toEqual(['grizzly_bears']);
+      const { view, events } = untilAsked();
+      expect(events.filter(e => e.type === 'countered').map(e => e.item.card.id)).toEqual(['grizzly_bears']);
+      expect(events.filter(e => e.type === 'resolve').map(e => e.item.card.id)).toEqual(['counterspell']);
+      expect(view.opponent.graveyard.map(c => c.id)).toEqual(['grizzly_bears']);
+      expect(view.battlefield.some(c => c.id === 'grizzly_bears')).toBe(false);
+    });
+
+    it("lets the player see their library and take a card with Demonic Tutor", () => {
+      position({ p: { hand: [card('demonic_tutor')], bf: lands('Swamp', 'B', 2) }, o: { hand: [] } });
+      untilAsked();
+      act({ type: 'play', iid: 'demonic_tutor' });
+      const { waiting } = untilAsked();
+      expect(waiting.kind).toBe('choice');
+      expect(waiting.options).toHaveLength(host.current().p.lib.length);
+      const wanted = waiting.options[0];
+      expect(wanted.card.name).toBe(wanted.label);
+      act({ type: 'choose', id: wanted.id });
+      expect(untilAsked().view.you.hand.map(c => c.iid)).toContain(wanted.id);
+    });
+
+    it('asks whether to pay for Force Spike only when the player can', () => {
+      const spike = { id: 'spike', card: card('force_spike', { controller: 'o' }), caster: 'o', targets: ['mine'], xVal: 1 };
+      const knight = { id: 'mine', card: card('white_knight'), caster: 'p', targets: [], xVal: 1 };
+      const setUp = n => position({
+        active: 'p', phase: 'MAIN_1', stack: [knight, spike], p: { hand: [], bf: lands('Plains', 'W', n) }, o: { hand: [], bf: [] },
+      });
+      setUp(1);
+      expect(untilAsked().waiting).toMatchObject({ kind: 'choice', options: [{ id: 'pay' }, { id: 'no' }] });
+      act({ type: 'choose', id: 'pay' });
+      expect(untilAsked().view.battlefield.some(c => c.id === 'white_knight')).toBe(true);
+      setUp(0);
+      const { waiting, view, events } = untilAsked();
+      expect(waiting.kind).toBe('main');
+      expect(events.filter(e => e.type === 'countered').map(e => e.item.card.id)).toEqual(['white_knight']);
+      expect(view.battlefield.some(c => c.id === 'white_knight')).toBe(false);
+    });
+
+    it('aims each spell only where its text allows', () => {
+      position({
+        p: {
+          hand: ['terror', 'disenchant', 'unsummon', 'boomerang', 'sinkhole', 'regrowth', 'berserk'].map(id => card(id)),
+          bf: [...lands('Swamp', 'B', 2), ...lands('Island', 'U', 2), ...lands('Plains', 'W', 1), ...lands('Forest', 'G', 1)], gy: [bolt],
+        },
+        o: { hand: [], bf: [bf('juggernaut', { controller: 'o' }), bf('black_knight', { controller: 'o' }), bf('grizzly_bears', { controller: 'o' }), bf('crusade', { controller: 'o' })] },
+      });
+      const { waiting } = untilAsked();
+      const targets = iid => offered(waiting, iid).targets;
+      expect(targets('terror')).toEqual(['grizzly_bears']);
+      expect(targets('disenchant')).toEqual(['juggernaut', 'crusade']);
+      expect(targets('unsummon')).toEqual(['juggernaut', 'black_knight', 'grizzly_bears']);
+      expect(targets('boomerang')).toEqual(expect.arrayContaining(['crusade', 'B0']));
+      expect(targets('sinkhole')).toEqual(['B0', 'B1', 'U0', 'U1', 'W0', 'G0']);
+      expect(targets('regrowth')).toEqual(['bolt']);
+    });
+
+    it('will not let a creature that just arrived use a tap ability', () => {
+      position({ p: { hand: [], bf: [bf('prodigal_sorcerer', { summoningSick: true })] }, o: { hand: [], bf: [] } });
+      expect(untilAsked().waiting.playable).toEqual([]);
+      position({ p: { hand: [], bf: [bf('prodigal_sorcerer')] }, o: { hand: [], bf: [] } });
+      expect(offered(untilAsked().waiting, 'prodigal_sorcerer').targets).toEqual(['o', 'p', 'prodigal_sorcerer']);
+    });
+
+    it('stops when unspent mana burns the player out on the way to combat', () => {
+      position({
+        p: { life: 1, hand: [], bf: [mine('bear')], mana: { W: 0, U: 0, B: 3, R: 0, G: 0, C: 0 } }, o: { hand: [], bf: [] },
+      });
+      expect(untilAsked().waiting.canAttack).toBe(true);
+      act({ type: 'toCombat' });
+      const { waiting, view } = untilAsked();
+      expect(waiting.kind).toBe('over');
+      expect(view.winner).toBe('o');
+    });
+
+    it('does not let the opponent answer its own ability with the same ability', () => {
+      const victim = mine('elf', { power: 1, toughness: 1 });
+      position({
+        active: 'o', phase: 'MAIN_1', p: { hand: [], bf: [victim] },
+        o: { hand: [], bf: [bf('triskelion', { controller: 'o', counters: { P1P1: 3 } })] },
+      });
+      let activations = 0;
+      for (let i = 0; i < 40 && host.current().turn === 1 && host.current().active === 'o'; i++) {
+        const { events, waiting } = parse(flow.next());
+        activations += events.filter(e => e.type === 'cast' && e.item.ability).length;
+        if (waiting) break;
+      }
+      expect(activations).toBe(1);
+    });
   });
 });

@@ -9,7 +9,7 @@ using ShandalarModern.Duel;
 namespace ShandalarModern;
 
 /// <summary>
-/// The playable duel: Red Burn against White Weenie.
+/// The playable duel, with any deck against any other.
 /// <code>
 /// -- --engine-check   open the engine check instead
 /// -- --autoplay       play one duel unattended, then exit 0, or 1 if anything failed
@@ -17,12 +17,11 @@ namespace ShandalarModern;
 /// -- --seed=7         play a particular duel
 /// -- --speed=4        run faster
 /// -- --from-turn=9    start at a later turn
+/// -- --you=RED_BURN --opponent=BOSS_BLUE   skip the deck screen
 /// </code>
 /// </summary>
 public partial class DuelScene : Node3D
 {
-    private const string You = "RED_BURN";
-    private const string Opponent = "WHITE_WEENIE";
 
     private readonly CancellationTokenSource _closing = new();
     private readonly Hud _hud = new();
@@ -32,6 +31,7 @@ public partial class DuelScene : Node3D
     private Effects _effects = null!;
     private TargetArrow _arrow = null!;
     private DuelGame? _game;
+    private MouseCheck? _mouse;
     private bool _autoplay;
 
     private static string? Argument(string name) => OS.GetCmdlineUserArgs()
@@ -49,13 +49,19 @@ public partial class DuelScene : Node3D
         try
         {
             await Prepare();
+            if (Argument("autoplay") == "mouse") AddChild(_mouse = new() { Hud = _hud, Players = _players });
             var seed = Argument("seed") is { } wanted ? wanted.ToInt() : (int)(GD.Randi() % 1_000_000) + 1;
+            var decks = await _game!.DecksAsync();
+            var (you, opponent) = (Argument("you"), Argument("opponent"));
             while (true)
             {
-                GD.Print($"Duel seed {seed}");
-                await PlayDuel(seed);
+                you ??= await PickDeck("Choose your deck", decks, "RED_BURN");
+                opponent ??= await PickDeck("Choose your opponent", decks, "WHITE_WEENIE");
+                await PrepareCards(you, opponent);
+                GD.Print($"Duel seed {seed}, {you} against {opponent}");
+                var again = await PlayDuel(seed++, you, opponent);
                 if (_autoplay) { GetTree().Quit(0); return; }
-                seed++;
+                if (!again) (you, opponent) = (null, null);
             }
         }
         catch (OperationCanceledException) { }
@@ -101,15 +107,31 @@ public partial class DuelScene : Node3D
         }
 
         _game = new(EngineFiles.Read("engine.bundle.js"));
-        var cards = await _game.DeckFacesAsync(You, Opponent);
+        await _effects.Prewarm();
+    }
+
+    private async Task<string> PickDeck(string question, DeckInfo[] decks, string unattended)
+    {
+        if (_autoplay && _mouse is null) return unattended;
+        _hud.Loading("");
+        var picked = new TaskCompletionSource<string>();
+        var choices = decks.Select(d => new Choice(d.Id, d.Name, Color: d.Color.Length > 1 ? new("7d6426") : CardFaces.Tint(d.Color).Darkened(0.35f)));
+        _hud.Choose(question, [.. choices], id => picked.TrySetResult(id), ("Quit", () => GetTree().Quit()));
+        if (_mouse is not null) await _mouse.Pick(unattended);
+        return await picked.Task;
+    }
+
+    private async Task PrepareCards(params string[] decks)
+    {
+        var cards = await _game!.DeckFacesAsync(decks);
         var names = cards.Select(c => (c.Id, c.Name)).ToList();
         var art = await CardArt.LoadAsync(names, done => _hud.Loading($"Loading card art, {done} of {names.Count}"), _closing.Token);
         _hud.Loading("Painting cards");
         await _faces.PaintAsync(this, cards, art);
-        await _effects.Prewarm();
     }
 
-    private async Task PlayDuel(int seed)
+    /// <summary>Returns true to play the same decks again.</summary>
+    private async Task<bool> PlayDuel(int seed, string you, string opponent)
     {
         var board = new Board { Faces = _faces, Camera = _camera };
         AddChild(board);
@@ -117,10 +139,9 @@ public partial class DuelScene : Node3D
         var input = new PlayerInput { Board = board, Hud = _hud, Arrow = _arrow, Players = _players };
         AddChild(director);
         AddChild(input);
-        var mouse = Argument("autoplay") == "mouse" ? new MouseCheck { Board = board, Hud = _hud, Players = _players } : null;
-        if (mouse is not null) AddChild(mouse);
+        if (_mouse is not null) _mouse.Board = board;
 
-        var step = await _game!.BeginAsync(new() { Seed = seed, PlayerArchetype = You, Opponent = Opponent });
+        var step = await _game!.BeginAsync(new() { Seed = seed, PlayerArchetype = you, Opponent = opponent });
         foreach (var player in _players.Values) player.SetLife(20, true);
         _hud.Reveal();
         if (Argument("from-turn") is { } turn)
@@ -135,7 +156,7 @@ public partial class DuelScene : Node3D
             if (step.Waiting is null) step = await _game.NextAsync();
             else
             {
-                var answer = mouse is not null ? await mouse.Give(Autoplayer.Choose(step), step.Waiting, input.Ask(step.Waiting))
+                var answer = _mouse is not null ? await _mouse.Give(Autoplayer.Choose(step), step.Waiting, input.Ask(step.Waiting))
                     : _autoplay ? Autoplayer.Choose(step) : await input.Ask(step.Waiting);
                 step = await _game.ActAsync(answer);
             }
@@ -147,15 +168,15 @@ public partial class DuelScene : Node3D
         _hud.Banner(won ? "Victory" : "Defeat", won ? new("ffce6b") : new("c9cede"), stay: true);
         GD.Print($"{(won ? "Won" : "Lost")} on turn {step.View.Turn}");
         await _effects.Pause(1);
-        if (!_autoplay)
-        {
-            var again = new TaskCompletionSource();
-            _hud.Ask("", ("Play again", () => again.TrySetResult()), ("Quit", () => GetTree().Quit()));
-            await again.Task;
-        }
+        var again = new TaskCompletionSource<bool>();
+        _hud.Ask("", ("Play again", () => again.TrySetResult(true)), ("Change decks", () => again.TrySetResult(false)));
+        if (_autoplay) again.SetResult(false);
+        await again.Task;
         _hud.Clear();
+        _hud.ShowMana("");
         _hud.HideBanner();
-        foreach (var node in new Node?[] { mouse, input, director, board }) node?.QueueFree();
+        foreach (var node in new Node[] { input, director, board }) node.QueueFree();
+        return await again.Task;
     }
 
     /// <summary>Plays unattended and unseen up to a turn, so a late moment can be looked at quickly.</summary>

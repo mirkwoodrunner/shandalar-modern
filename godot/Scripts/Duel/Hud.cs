@@ -1,8 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
 namespace ShandalarModern;
+
+/// <summary>One thing in a list to pick from. With a face it is shown as that card.</summary>
+public sealed record Choice(string Id, string Label, Texture2D? Face = null, int Copies = 1, Color? Color = null);
 
 /// <summary>Everything flat on the screen: buttons, prompts, the turn banner and the card preview.</summary>
 public partial class Hud : CanvasLayer
@@ -23,12 +27,24 @@ public partial class Hud : CanvasLayer
     private ShaderMaterial _vignette = null!;
     private Action? _onMain;
     private Action? _onSecond;
+    private readonly PanelContainer _choices = new() { Visible = false };
+    private readonly Label _question = Text(30, HorizontalAlignment.Center);
+    private readonly ScrollContainer _scroll = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+    private readonly HFlowContainer _options = new() { Alignment = FlowContainer.AlignmentMode.Center, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+    private readonly Button _never = Action(19, new("3a3440"));
+    private Action? _onNever;
+    private Tween? _reveal;
+    private Control _mana = null!;
+    private string _pool = "";
     private Action<int>? _onX;
     private int _value;
     private int _most;
 
     public bool PickingX => _picker.Visible;
     public int X => _value;
+    public bool Choosing => _choices.Visible;
+    /// <summary>The card under the mouse in a list of cards.</summary>
+    public Texture2D? Pointed { get; private set; }
     /// <summary>The visible button with this text, or none.</summary>
     public Button? Find(string text) => FindChildren("*", nameof(Button), true, false).Cast<Button>().FirstOrDefault(b => b.IsVisibleInTree() && b.Text.StartsWith(text));
 
@@ -59,9 +75,12 @@ public partial class Hud : CanvasLayer
         _main.Pressed += () => _onMain?.Invoke();
         _second.Pressed += () => _onSecond?.Invoke();
         BuildPicker(root);
+        _mana = CardFaces.ManaRow(() => _pool, 15);
+        Pin(root, _mana, 0, 1, 0, 1, 28, -64, 420, -20);
         Pin(root, _curtain, 0, 0, 1, 1, 0, 0, 0, 0);
         Pin(_curtain, _status, 0, 0.5f, 1, 0.5f, 0, -30, 0, 30);
         Pin(_curtain, Titled("Shandalar"), 0, 0.5f, 1, 0.5f, 0, -170, 0, -60);
+        BuildChoices(root);
         Clear();
     }
 
@@ -89,6 +108,21 @@ public partial class Hud : CanvasLayer
         _picker.Hide();
     }
 
+    private void BuildChoices(Control root)
+    {
+        _choices.AddThemeStyleboxOverride("panel", Box(new("17121a"), new("c39447"), 14, 22));
+        var column = new VBoxContainer();
+        column.AddThemeConstantOverride("separation", 16);
+        foreach (var gap in new[] { "h_separation", "v_separation" }) _options.AddThemeConstantOverride(gap, 14);
+        _scroll.AddChild(_options);
+        _never.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
+        _never.CustomMinimumSize = new(200, 46);
+        _never.Pressed += () => { var no = _onNever; EndChoice(); no?.Invoke(); };
+        foreach (var c in new Control[] { _question, _scroll, _never }) column.AddChild(c);
+        _choices.AddChild(column);
+        Pin(root, _choices, 0.5f, 0.5f, 0.5f, 0.5f, 0, 0, 0, 0);
+    }
+
     // -- What the duel asks for ------------------------------------------------------------------------------
 
     public void Ask(string prompt, (string Text, Action Do)? main, (string Text, Action Do)? second = null)
@@ -114,6 +148,66 @@ public partial class Hud : CanvasLayer
         _value = Mathf.Clamp(_value + by, 1, _most);
         _x.Text = _value.ToString();
         _castX.Text = $"Cast for {_value}";
+    }
+
+    /// <summary>Asks the player to pick one thing from a list of cards or plain buttons.</summary>
+    /// <param name="cancel">A way out, or null if they have to choose.</param>
+    public void Choose(string question, IReadOnlyList<Choice> choices, Action<string> picked, (string Text, Action Do)? cancel = null)
+    {
+        EndChoice();
+        _question.Text = question;
+        var cards = choices.Any(c => c.Face is not null);
+        foreach (var choice in choices)
+        {
+            var button = Action(cards ? 19 : 21, choice.Color ?? new("3a3440"));
+            button.Text = choice.Label;
+            button.SetMeta("id", choice.Id);
+            button.CustomMinimumSize = cards ? new(168, 252) : new(300, 58);
+            button.MouseFilter = Control.MouseFilterEnum.Pass; // So the wheel still scrolls the list.
+            if (choice.Face is { } face)
+            {
+                (button.Icon, button.ExpandIcon, button.Text) = (face, true, choice.Copies > 1 ? $"x{choice.Copies}" : "");
+                (button.IconAlignment, button.VerticalIconAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Top);
+                button.MouseEntered += () => Pointed = face;
+                button.MouseExited += () => Pointed = Pointed == face ? null : Pointed;
+            }
+            button.Pressed += () => { EndChoice(); picked(choice.Id); };
+            _options.AddChild(button);
+        }
+        (_never.Visible, _never.Text, _onNever) = (cancel is not null, cancel?.Text ?? "", cancel?.Do);
+
+        // Wide enough for four cards or three buttons, and clear of the big preview on the left.
+        var (columns, wide, tall) = cards ? (4, 182, 266) : (Math.Clamp(choices.Count, 1, 3), 314, 72);
+        var rows = Math.Min((choices.Count + columns - 1) / columns, cards ? 2 : 6);
+        var size = new Vector2(Math.Max(560, Math.Min(choices.Count, columns) * wide + 80), rows * tall + (cancel is null ? 130 : 200));
+        (_choices.OffsetLeft, _choices.OffsetRight, _choices.OffsetTop, _choices.OffsetBottom) =
+            (-size.X / 2 + (cards ? 130 : 0), size.X / 2 + (cards ? 130 : 0), -size.Y / 2, size.Y / 2);
+        _scroll.ScrollVertical = 0;
+        _choices.Show();
+    }
+
+    private void EndChoice()
+    {
+        _choices.Hide();
+        Pointed = null;
+        foreach (var old in _options.GetChildren()) { _options.RemoveChild(old); old.QueueFree(); }
+    }
+
+    public void CancelChoice() { if (Choosing && _never.Visible) _never.EmitSignal(BaseButton.SignalName.Pressed); }
+
+    /// <summary>The button for one choice, scrolled into view.</summary>
+    public Button? FindChoice(string id)
+    {
+        var button = _options.GetChildren().Cast<Button>().FirstOrDefault(b => b.GetMeta("id").AsString() == id);
+        if (button is not null) _scroll.EnsureControlVisible(button);
+        return button;
+    }
+
+    public void ShowMana(string pool)
+    {
+        if (pool == _pool) return;
+        _pool = pool;
+        _mana.QueueRedraw();
     }
 
     public void ConfirmX() { _picker.Hide(); _onX?.Invoke(_value); }
@@ -161,13 +255,19 @@ public partial class Hud : CanvasLayer
         tween.TweenProperty(_vignette, "shader_parameter/amount", 0f, 0.55);
     }
 
-    public void Loading(string text) { _curtain.Modulate = Colors.White; _curtain.Show(); _status.Text = text; }
+    public void Loading(string text)
+    {
+        _reveal?.Kill();
+        _curtain.Modulate = Colors.White;
+        _curtain.Show();
+        _status.Text = text;
+    }
 
     public void Reveal()
     {
-        var tween = CreateTween();
-        tween.TweenProperty(_curtain, "modulate", Colors.Transparent, 0.6);
-        tween.TweenCallback(Callable.From(_curtain.Hide));
+        _reveal = CreateTween();
+        _reveal.TweenProperty(_curtain, "modulate", Colors.Transparent, 0.6);
+        _reveal.TweenCallback(Callable.From(_curtain.Hide));
     }
 
     // -- Look --------------------------------------------------------------------------------------------------

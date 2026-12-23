@@ -42,6 +42,7 @@ function cardView(card, state, onBattlefield = false) {
     tapped: Boolean(card.tapped),
     sick: creature && Boolean(card.summoningSick) && !hasKw(card, KEYWORDS.HASTE.id, state),
     damage: card.damage ?? 0,
+    regenerating: Boolean(card.regenerating),
     attacking: fighting && state.attackers.includes(card.iid),
     blocking: fighting ? (state.blockers[card.iid] ?? null) : null,
     keywords: creature ? KEYWORD_IDS.filter(id => hasKw(card, id, state)) : [],
@@ -49,11 +50,15 @@ function cardView(card, state, onBattlefield = false) {
   };
 }
 
+/** A card as the host draws it, wherever it is. */
+export const faceOf = (card, state) => cardView(card, state);
+
 const stackView = (item, state) => ({
   id: item.id,
   card: cardView(item.card, state),
   who: item.caster,
-  targets: item.targets ?? [],
+  // A counterspell aims at a stack item. Hosts know spells by their card.
+  targets: (item.targets ?? []).map(id => state.stack.find(i => i.id === id)?.card.iid ?? id),
   x: /X/.test(item.card.cost ?? '') && !item.isAbility ? item.xVal : null,
   ability: Boolean(item.isAbility),
 });
@@ -62,6 +67,11 @@ const stackView = (item, state) => ({
 export function deckFaces(archetypeKeys) {
   const ids = new Set(archetypeKeys.flatMap(key => ARCHETYPES[key].deck));
   return CARD_DB.filter(c => ids.has(c.id)).map(c => cardView({ ...c, iid: c.id }, null));
+}
+
+/** Every deck the host can offer, for a player to pick from. */
+export function deckList() {
+  return Object.entries(ARCHETYPES).map(([id, a]) => ({ id, name: a.name, color: a.color }));
 }
 
 /** Everything the player may see. The opponent's hand is card backs only. */
@@ -74,6 +84,7 @@ export function duelView(state) {
     you: {
       life: state.p.life,
       library: state.p.lib.length,
+      mana: Object.entries(state.p.mana).map(([color, n]) => color.repeat(n)).join(''),
       hand: state.p.hand.map(c => cardView(c, state)),
       graveyard: state.p.gy.map(c => cardView(c, state)),
     },
@@ -111,8 +122,15 @@ function newLog(prev, next) {
 /** Damage a spell deals to each creature it hits. Display only: a creature that died keeps no record of it. */
 const SPELL_DAMAGE = {
   damage3: () => 3,
+  psionicBlast: () => 4,
   disintegrate: item => item.xVal,
+  drainLife: item => item.xVal,
   earthquake: item => item.xVal,
+  hurricane: item => item.xVal,
+  ping: () => 1,
+  damage1: () => 1,
+  triskelionPing: () => 1,
+  pestilence: () => 1,
 };
 
 /**
@@ -133,7 +151,9 @@ function hitEvents(prev, next, resolving) {
     const hit = /^([po]) takes (\d+) damage(?: from (.+))?\.$/.exec(text);
     if (!hit) continue;
     const from = unclaimed.findIndex(iid => prev[prev.active].bf.find(c => c.iid === iid)?.name === hit[3]);
-    const source = from >= 0 ? unclaimed.splice(from, 1)[0] : (resolving?.card.iid ?? null);
+    // Upkeep damage names the permanent that dealt it. Mana burn has no card at all.
+    const permanent = () => SIDES.flatMap(w => prev[w].bf).find(c => c.name === hit[3])?.iid ?? null;
+    const source = from >= 0 ? unclaimed.splice(from, 1)[0] : (resolving?.card.iid ?? permanent());
     hits.push({ source, target: hit[1], amount: Number(hit[2]) });
   }
   if (!combat && resolving) {
@@ -182,15 +202,27 @@ export function duelEvents(prev, next) {
     events.push({ type: 'cast', item: stackView(item, next) });
   }
 
-  const resolving = prev.stack.find(i => !next.stack.some(n => n.id === i.id)) ?? null;
+  // Only the top of the stack resolves. Anything else that left was countered,
+  // as was the spell a player was just asked to pay for.
+  const top = prev.stack[prev.stack.length - 1];
+  const gone = prev.stack.filter(i => !next.stack.some(n => n.id === i.id));
+  const resolving = prev.pendingConditionalCounter ? null : (gone.find(i => i === top) ?? null);
+  const countered = gone.filter(i => i !== resolving);
   if (resolving) {
     const at = after.get(resolving.card.iid)?.zone;
     events.push({ type: 'resolve', item: stackView(resolving, prev), to: resolving.isAbility ? null : (at ?? 'gone') });
   }
+  for (const item of countered) events.push({ type: 'countered', item: stackView(item, prev) });
 
   if (newAttackers.length) events.push({ type: 'attack', iids: newAttackers });
   const newBlocks = Object.entries(next.blockers).filter(([bl, at]) => prev.blockers[bl] !== at);
   if (newBlocks.length) events.push({ type: 'block', blocks: Object.fromEntries(newBlocks) });
+
+  // A stolen permanent stays in play but changes sides.
+  for (const [iid, at] of after) {
+    const was = before.get(iid);
+    if (at.zone === 'bf' && was?.zone === 'bf' && was.who !== at.who) events.push({ type: 'control', who: at.who, iid });
+  }
 
   events.push(...hitEvents(prev, next, resolving));
 

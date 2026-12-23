@@ -49,7 +49,7 @@ public sealed partial class CardFaces
             jobs.Add((view, done));
         }
 
-        foreach (var card in cards.DistinctBy(c => c.Id))
+        foreach (var card in cards.DistinctBy(c => c.Id).Where(c => !_faces.ContainsKey(c.Id)))
         {
             var found = art.GetValueOrDefault(card.Id);
             var picture = found is null ? null : ImageTexture.CreateFromImage(found.Image);
@@ -57,7 +57,8 @@ public sealed partial class CardFaces
             Paint(FullSize, p => PaintFull(p, card, picture, found?.Artist), t => full = t);
             Paint(TileSize, p => PaintTile(p, card, picture), t => _faces[card.Id] = new(full!, t));
         }
-        Paint(FullSize, PaintBack, t => Back = t);
+        if (Back is PlaceholderTexture2D) Paint(FullSize, PaintBack, t => Back = t);
+        if (jobs.Count == 0) return;
 
         if (DisplayServer.GetName() != "headless")
         {
@@ -133,10 +134,10 @@ public sealed partial class CardFaces
         for (var i = 0; i < pips.Count; i++) p.Pip(new(459 - (pips.Count - 1 - i) * 31, 50), 14, pips[i]);
 
         var dash = card.Subtype.Length > 0 ? " - " : "";
-        p.Raised(Body, card.Land ? $"Basic Land{dash}{card.Subtype.Replace("Basic ", "")}" : $"{card.Type}{dash}{card.Subtype}", new(54, 419), 400, 27);
+        p.Raised(Body, card.Land ? $"{(card.Subtype.StartsWith("Basic") ? "Basic Land" : "Land")}{dash}{card.Subtype.Replace("Basic ", "")}" : $"{card.Type}{dash}{card.Subtype}", new(54, 419), 400, 27);
 
         // Basic lands read "T: Add R." in the card data. The old cards spelled it out.
-        var text = card.Land ? $"Tap to add {{{card.Text.TrimEnd('.')[^1..]}}} to your mana pool." : card.Text;
+        var text = card.Land && !card.Text.Contains('{') ? $"Tap to add {{{card.Text.TrimEnd('.')[^1..]}}} to your mana pool." : card.Text;
         p.Paragraph(Body, text, box.Grow(-15), Ink);
         if (artist is not null) p.Raised(Body, $"Illus. {artist}", new(54, 666), 290, 24);
         if (card.Creature) p.Raised(BodyBold, $"{card.BasePower}/{card.BaseToughness}", new(350, 672), 118, 40, HorizontalAlignment.Right);
@@ -169,6 +170,13 @@ public sealed partial class CardFaces
         p.DrawCircle(centre, 44, new("b98a3c"), true, -1, true);
         p.DrawCircle(centre, 38, new("3a2a45"), true, -1, true);
     }
+
+    /// <summary>A row of mana symbols, for the screen rather than a card.</summary>
+    public static Control ManaRow(Func<string> mana, float radius) => new Painter
+    {
+        Paint = p => { for (var i = 0; i < mana().Length; i++) p.Pip(new(radius * (1.2f + i * 2.3f), radius * 1.2f), radius, mana()[i].ToString()); },
+        MouseFilter = Control.MouseFilterEnum.Ignore,
+    };
 
     private static List<string> Pips(string cost)
     {

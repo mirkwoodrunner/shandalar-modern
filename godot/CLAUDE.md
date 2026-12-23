@@ -19,7 +19,9 @@ applies. The plan, milestones and decisions are in `docs/GODOT_CONVERSION_PLAN.m
 - One duel is a loop: `DuelGame` returns a `DuelStep` (what happened, the new view, and what it is waiting
   for). `Director` animates what happened, then `Board.Sync` makes the table match the view exactly.
   `PlayerInput` offers only what `Waiting` lists. Effects and motion never feed back into the duel.
-- Cards use the old border look. `CardFaces` paints them once, before the duel.
+- Cards use the old border look. `CardFaces` paints each one once, before the first duel that needs it.
+- A card that needs a target or has an ability must be listed in `src/session/cardSupport.js`. A deck with a card
+  the duel can't handle is refused up front, never half-played.
 - `generated/` is built from `src/` and git-ignored. Don't edit it.
 
 ## Commands

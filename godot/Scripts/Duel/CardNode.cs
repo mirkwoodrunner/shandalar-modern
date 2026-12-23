@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Godot;
 using ShandalarModern.Duel;
 
@@ -111,7 +112,7 @@ public partial class CardNode : Node3D
         }
         Data = data;
         ShowStrength(data.Power, data.Toughness, data.Damage);
-        _note.Text = string.Join(", ", data.Auras);
+        _note.Text = string.Join(", ", data.Regenerating ? data.Auras.Append("Regenerating") : data.Auras);
     }
 
     /// <summary>Power and what is left of toughness: green when raised, red when hurt.</summary>
@@ -223,14 +224,17 @@ public partial class CardNode : Node3D
     }
 
     /// <summary>Distance along the ray to this card, or null if the ray misses it.</summary>
-    public float? Hit(Vector3 origin, Vector3 direction)
+    public float? Hit(Vector3 origin, Vector3 direction) => Hit(GlobalTransform, CardSize, origin, direction);
+
+    /// <summary>The same for a card lying anywhere.</summary>
+    public static float? Hit(Transform3D place, Vector2 size, Vector3 origin, Vector3 direction)
     {
-        var space = GlobalTransform.AffineInverse();
+        var space = place.AffineInverse();
         var o = space * origin;
         var d = space.Basis * direction;
         if (Mathf.Abs(d.Z) < 1e-5f) return null;
         var t = -o.Z / d.Z;
         var at = o + d * t;
-        return t > 0 && Mathf.Abs(at.X) <= CardSize.X / 2 && Mathf.Abs(at.Y) <= CardSize.Y / 2 ? t : null;
+        return t > 0 && Mathf.Abs(at.X) <= size.X / 2 && Mathf.Abs(at.Y) <= size.Y / 2 ? t : null;
     }
 }

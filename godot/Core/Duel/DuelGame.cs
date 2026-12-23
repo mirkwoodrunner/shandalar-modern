@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using ShandalarModern.Scripting;
 
@@ -17,6 +18,9 @@ public sealed class DuelGame(string bundle, Action<string, string>? log = null) 
     public Task<DuelStep> NextAsync() => Call("next");
     public Task<DuelStep> ActAsync(PlayerAction action) => Call("act", DuelJson.Write(action));
 
+    /// <summary>Every deck there is, to play as or against.</summary>
+    public async Task<DeckInfo[]> DecksAsync() => DuelJson.Read<DeckInfo[]>(await _script.CallAsync<string>("deckList"));
+
     /// <summary>One entry for each different card in these decks.</summary>
     public async Task<CardView[]> DeckFacesAsync(params string[] archetypes) =>
         DuelJson.Read<CardView[]>(await _script.CallAsync<string>("deckFaces", DuelJson.Write(archetypes)));
@@ -27,12 +31,15 @@ public sealed class DuelGame(string bundle, Action<string, string>? log = null) 
         DuelJson.Read<DuelStep>(await _script.CallAsync<string>(function, args));
 }
 
+/// <param name="Color">The deck's colors as letters from WUBRG. Empty for artifacts.</param>
+public sealed record DeckInfo(string Id, string Name, string Color);
+
 public sealed record DuelStep(DuelEvent[] Events, DuelView View, Waiting? Waiting);
 
 /// <summary>What the player is being asked. Which lists are set depends on <see cref="Kind"/>.</summary>
 public sealed record Waiting
 {
-    /// <summary>mulligan, main, attack, block, reply, discard or over.</summary>
+    /// <summary>mulligan, main, attack, block, reply, discard, choice or over.</summary>
     public required string Kind { get; init; }
     public PlayOption[] Playable { get; init; } = [];
     public bool CanAttack { get; init; }
@@ -40,16 +47,34 @@ public sealed record Waiting
     /// <summary>Each creature that can block, with the attackers it can block.</summary>
     public Dictionary<string, string[]> Blocks { get; init; } = [];
     public int Count { get; init; }
+    /// <summary>For a choice: the question and what can be picked.</summary>
+    public string Title { get; init; } = "";
+    public ChoiceOption[] Options { get; init; } = [];
 }
 
-/// <param name="Kind">land, spell or ability.</param>
+/// <param name="Card">Set when the option is a card, such as one found in a library.</param>
+public sealed record ChoiceOption(string Id, string Label, CardView? Card);
+
+/// <param name="Kind">land, spell, ability or mana.</param>
 /// <param name="Targets">Legal targets: card iids, or p and o for the players. Null if it needs none.</param>
 /// <param name="MaxX">The largest X the player can pay for, or null if the card has no X.</param>
-public sealed record PlayOption(string Iid, string Kind, string[]? Targets, int? MaxX);
+public sealed record PlayOption(string Iid, string Kind, string[]? Targets, int? MaxX)
+{
+    /// <summary>The targets lie in the player's graveyard, a pile nobody could aim into.</summary>
+    public bool TargetsGraveyard(DuelView view) => Targets is { Length: > 0 } && Targets.All(t => view.You.Graveyard.Any(c => c.Iid == t));
+
+    /// <summary>
+    /// Must the player point at something? Not if the only target is the opponent or their spell. A lone
+    /// creature still has to be pointed at, because it may well be the player's own.
+    /// </summary>
+    public bool NeedsAim(DuelView view) => Targets is { Length: > 0 } && !TargetsGraveyard(view)
+        && !(Targets.Length == 1 && (Targets[0] == "o" || view.Stack.Any(i => i.Card.Iid == Targets[0])));
+}
 
 public sealed record PlayerAction(string Type)
 {
     public string? Iid { get; init; }
+    public string? Id { get; init; }
     public string? Target { get; init; }
     public int? X { get; init; }
     public string[]? Iids { get; init; }
@@ -60,7 +85,8 @@ public sealed record DuelView(
     int Turn, string Active, string Phase, string? Winner,
     PlayerView You, OpponentView Opponent, CardView[] Battlefield, StackItem[] Stack);
 
-public sealed record PlayerView(int Life, int Library, CardView[] Hand, CardView[] Graveyard);
+/// <param name="Mana">Unspent mana, one letter each.</param>
+public sealed record PlayerView(int Life, int Library, string Mana, CardView[] Hand, CardView[] Graveyard);
 
 /// <param name="Hand">Iids only. The opponent's cards are never revealed to the host.</param>
 public sealed record OpponentView(string Name, int Life, int Library, string[] Hand, CardView[] Graveyard);
@@ -88,6 +114,7 @@ public sealed record CardView
     public bool Tapped { get; init; }
     public bool Sick { get; init; }
     public int Damage { get; init; }
+    public bool Regenerating { get; init; }
     public bool Attacking { get; init; }
     public string? Blocking { get; init; }
     public string[] Keywords { get; init; } = [];

@@ -2,8 +2,20 @@
 
 ## Focus (priority order)
 
+## Completed (2026-12-23)
+- **Godot conversion G3, first part: every AI deck** -- all 15 decks playable on both sides, with a deck
+  screen, card and button choices, counterspells, automatic payment and a mana display. What is left is in
+  `docs/GODOT_CONVERSION_PLAN.md` (G3).
+  - New: `src/session/{mana,cardSupport}.js`.
+  - Fixed on the way: a raised hand card blocked clicks on creatures behind it, and a spell dragged straight
+    onto your own life total did nothing.
+  - Checks: all 225 deck pairings finish with random play. C# tests 46 passed. `@engine` Vitest 1430
+    passed. Each deck played whole by simulated mouse. Nothing the web game imports changed, so
+    Playwright and `test:audit` were not run.
+  - No protected file touched.
+
 ## Completed (2026-12-22)
-- **Godot conversion G2, one animated duel** -- built, waiting for the owner's go or no-go. Red Burn
+- **Godot conversion G2, one animated duel** -- built, and the owner said go (2026-12-23). Red Burn
   against White Weenie, played with the mouse. See `docs/GODOT_CONVERSION_PLAN.md` (G2, as built).
   - New: `src/session/{duelFlow,duelView}.js`, `godot/Core/Duel/{DuelGame,Autoplayer}.cs`,
     `godot/Scenes/Duel.tscn`, `godot/Scripts/Duel/`, `godot/Shaders/`, `godot/Fonts/` (all OFL).

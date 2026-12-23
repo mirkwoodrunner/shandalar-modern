@@ -85,9 +85,15 @@ public partial class PlayerInput : Node
                     ? ("Discard", () => Answer(new("discard") { Iids = [.. _picked] })) : null);
                 break;
         }
+        if (_ask.Kind == "choice") Pick(_ask.Title, _ask.Options, id => Answer(new("choose") { Id = id }));
         if (_aiming is not null) Hud.Ask("Choose a target", null, ("Cancel", Cancel));
         Glow();
     }
+
+    /// <summary>Offers a list. Copies of the same card are shown once, with a count.</summary>
+    private void Pick(string question, IEnumerable<ChoiceOption> options, Action<string> picked, (string, Action)? cancel = null) =>
+        Hud.Choose(question, options.GroupBy(o => o.Card?.Id ?? o.Id)
+            .Select(g => new Choice(g.First().Id, g.First().Label, g.First().Card is { } card ? Board.Faces[card.Id].Full : null, g.Count())).ToList(), picked, cancel);
 
     private void AttackWithAll()
     {
@@ -105,7 +111,7 @@ public partial class PlayerInput : Node
 
     private Color? GlowOf(CardNode card)
     {
-        if (_aiming is { } aim) return aim.Iid == card.Iid ? Chosen : aim.Targets!.Contains(card.Iid) ? CanTarget : null;
+        if (_aiming is { } aim) return aim.Targets!.Contains(card.Iid) ? CanTarget : aim.Iid == card.Iid ? Chosen : null;
         return _ask.Kind switch
         {
             "main" or "reply" when Option(card) is not null => CanPlay,
@@ -129,9 +135,11 @@ public partial class PlayerInput : Node
     private CardNode? CardAt(Vector2 mouse)
     {
         var (from, along) = Ray(mouse);
-        if (Board.Raised is { Zone: Zone.Hand } raised && raised.Hit(from, along) is not null) return raised;
+        // A raised card keeps the mouse, except over something in play that it only covers because it is raised.
+        var raised = Board.Raised is { Zone: Zone.Hand } r && r.Hit(from, along) is not null ? r : null;
+        if (raised is not null && (CardNode.Hit(Board.RaisedFrom, raised.CardSize, from, along) is not null || !Board.Cards.Any(c => c.OnTable && c.Hit(from, along) is not null))) return raised;
         return Board.Cards
-            .Where(c => c.Zone != Zone.Hand || c.Who == "p")
+            .Where(c => c != raised && (c.Zone != Zone.Hand || c.Who == "p"))
             .Select(c => (Card: c, At: c.Hit(from, along)))
             .Where(h => h.At is not null)
             .OrderBy(h => h.At).Select(h => h.Card).FirstOrDefault();
@@ -141,7 +149,8 @@ public partial class PlayerInput : Node
     {
         var (from, along) = Ray(mouse);
         var legal = _aiming!.Targets!;
-        return Board.Cards.Where(c => c.OnTable && legal.Contains(c.Iid) && c.Hit(from, along) is not null).Select(c => c.Iid).FirstOrDefault()
+        return Board.Cards.Where(c => c.Zone is Zone.Battlefield or Zone.Stack && legal.Contains(c.Iid) && c.Hit(from, along) is not null)
+                .OrderBy(c => c.Hit(from, along)).Select(c => c.Iid).FirstOrDefault()
             ?? Players.Where(p => legal.Contains(p.Key) && p.Value.Hit(from, along) is not null).Select(p => p.Key).FirstOrDefault();
     }
 
@@ -166,11 +175,11 @@ public partial class PlayerInput : Node
         }
         // Only while the player is deciding, so it never hides what is happening.
         var show = _answer is not null && card is { Data: not null } && card.Zone is Zone.Battlefield or Zone.Graveyard && _hoveredFor > 0.22f && _aiming is null;
-        Hud.Preview(show ? Board.Faces[card!.Data!.Id].Full : null);
+        Hud.Preview(Hud.Pointed ?? (show ? Board.Faces[card!.Data!.Id].Full : null));
 
         if (_pressed is { Zone: Zone.Hand } held && Option(held) is { } option && mouse.DistanceTo(_pressedAt) > DragStarts)
         {
-            if (NeedsAim(option) && InPlay(mouse)) StartAiming(option, held);
+            if (NeedsAim(option) && (InPlay(mouse) || DraggedOntoSelf(option, mouse))) StartAiming(option, held);
             else if (_aiming is null)
             {
                 Board.Held = held;
@@ -189,7 +198,17 @@ public partial class PlayerInput : Node
     }
 
     private bool InPlay(Vector2 mouse) => mouse.Y < GetViewport().GetVisibleRect().Size.Y * 0.74f;
-    private static bool NeedsAim(PlayOption option) => option.Targets is { Length: > 1 };
+    /// <summary>
+    /// The player's own medallion sits below the line of play. A press that began on top of it doesn't count,
+    /// or a slip of the hand would aim a spell at its own caster.
+    /// </summary>
+    private bool DraggedOntoSelf(PlayOption option, Vector2 mouse) => option.Targets!.Contains("p") && OverSelf(mouse) && !OverSelf(_pressedAt);
+    private bool OverSelf(Vector2 mouse)
+    {
+        var (from, along) = Ray(mouse);
+        return Players["p"].Hit(from, along) is not null;
+    }
+    private bool NeedsAim(PlayOption option) => option.NeedsAim(Board.View!);
 
     // -- Clicks and keys ----------------------------------------------------------------------------------------
 
@@ -201,6 +220,11 @@ public partial class PlayerInput : Node
     public override void _UnhandledInput(InputEvent @event)
     {
         if (_answer is null) return;
+        if (Hud.Choosing)
+        {
+            if (@event is InputEventKey { Pressed: true, Keycode: Key.Escape } or InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }) Hud.CancelChoice();
+            return;
+        }
         switch (@event)
         {
             case InputEventMouseButton { ButtonIndex: MouseButton.Left } click when !Hud.PickingX:
@@ -282,7 +306,12 @@ public partial class PlayerInput : Node
 
     private void Play(PlayOption option, CardNode card)
     {
-        if (NeedsAim(option)) StartAiming(option, card);
+        if (option.TargetsGraveyard(Board.View!))
+        {
+            var cards = Board.View!.You.Graveyard.Where(c => option.Targets!.Contains(c.Iid)).Select(c => new ChoiceOption(c.Iid, c.Name, c));
+            Pick("Choose a card from your graveyard", cards, target => Commit(option, target), ("Cancel", Cancel));
+        }
+        else if (NeedsAim(option)) StartAiming(option, card);
         else Commit(option, option.Targets?[0]);
     }
 

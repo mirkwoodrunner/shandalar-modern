@@ -15,9 +15,17 @@ public partial class MouseCheck : Node
 {
     private int _plays;
 
-    public required Board Board { get; init; }
+    /// <summary>The duel being played. None yet while decks are being chosen.</summary>
+    public Board Board { get; set; } = null!;
     public required Hud Hud { get; init; }
     public required Dictionary<string, Medallion> Players { get; init; }
+
+    /// <summary>Picks from a list that is already on screen.</summary>
+    public async Task Pick(string id)
+    {
+        await Frames(3);
+        await Click(OnChoice(id));
+    }
 
     public async Task<PlayerAction> Give(PlayerAction wanted, Waiting ask, Task<PlayerAction> answer)
     {
@@ -38,6 +46,7 @@ public partial class MouseCheck : Node
                 }
                 await Click(On(wanted.Blocks.Count == 0 ? "No blocks" : "Confirm blocks"));
                 break;
+            case "choose": await Click(OnChoice(wanted.Id!)); break;
             case "discard":
                 foreach (var iid in wanted.Iids!) await Click(On(Card(iid)));
                 await Click(On("Discard"));
@@ -47,7 +56,7 @@ public partial class MouseCheck : Node
                 break;
         }
         await Frames(2);
-        if (!answer.IsCompleted) throw new InvalidOperationException($"The mouse could not give this answer: {Describe(wanted)}");
+        if (!answer.IsCompleted) throw new InvalidOperationException($"The mouse could not give this answer: {Describe(wanted)} ({Where(wanted.Iid)} on {Where(wanted.Target)})");
         var given = await answer;
         if (Describe(given) != Describe(wanted)) throw new InvalidOperationException($"Wanted {Describe(wanted)} but the duel understood {Describe(given)}");
         return given;
@@ -57,7 +66,7 @@ public partial class MouseCheck : Node
     {
         var card = Card(wanted.Iid!);
         var drag = card.Zone == Zone.Hand && _plays++ % 2 == 0;
-        var aims = option.Targets is { Length: > 1 };
+        var aims = option.NeedsAim(Board.View!);
         if (drag && aims) await Drag(On(card), On(wanted.Target!, true));
         else if (drag) await Drag(On(card), GetViewport().GetVisibleRect().Size * new Vector2(0.45f, 0.45f));
         else
@@ -65,13 +74,21 @@ public partial class MouseCheck : Node
             await Click(On(card));
             if (aims) await Click(On(wanted.Target!, true));
         }
+        if (option.TargetsGraveyard(Board.View!)) await Click(OnChoice(wanted.Target!));
         if (option.MaxX is null) return;
         while (Hud.X > wanted.X) await Click(On("-"));
         await Click(On("Cast for"));
     }
 
+    private string Where(string? iid) => Board.Find(iid) is { } card ? $"{card.Data?.Name} in {card.Zone} at {On(card)}, topmost there: {Topmost(On(card))}" : iid ?? "nothing";
+    private string Topmost(Vector2 at)
+    {
+        var (from, along) = (Board.Camera.ProjectRayOrigin(at), Board.Camera.ProjectRayNormal(at));
+        return Board.Cards.Where(c => c.Hit(from, along) is not null).MinBy(c => c.Hit(from, along)) is { } top ? $"{top.Data?.Name} in {top.Zone}" : "nothing";
+    }
+
     private static string Describe(PlayerAction a) =>
-        $"{a.Type} {a.Iid} {a.Target} {a.X} [{string.Join(",", (a.Iids ?? []).Order())}] [{string.Join(",", (a.Blocks ?? []).OrderBy(b => b.Key).Select(b => $"{b.Key}>{b.Value}"))}]";
+        $"{a.Type} {a.Iid} {a.Id} {a.Target} {a.X} [{string.Join(",", (a.Iids ?? []).Order())}] [{string.Join(",", (a.Blocks ?? []).OrderBy(b => b.Key).Select(b => $"{b.Key}>{b.Value}"))}]";
 
     // -- Where things are ---------------------------------------------------------------------------------------
 
@@ -79,6 +96,8 @@ public partial class MouseCheck : Node
     private Vector2 On(CardNode card) => Board.Camera.UnprojectPosition(card.Centre);
     private Vector2 On(string target, bool _) => target is "p" or "o" ? Board.Camera.UnprojectPosition(Players[target].GlobalPosition) : On(Card(target));
     private Vector2 On(string button) => (Hud.Find(button) ?? throw new InvalidOperationException($"There is no \"{button}\" button")).GetGlobalRect().GetCenter();
+
+    private Vector2 OnChoice(string id) => (Hud.FindChoice(id) ?? throw new InvalidOperationException($"{id} is not among the choices")).GetGlobalRect().GetCenter();
 
     // -- The mouse ----------------------------------------------------------------------------------------------
 

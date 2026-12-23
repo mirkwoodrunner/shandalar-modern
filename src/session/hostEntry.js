@@ -4,7 +4,7 @@
 
 import { createDuelHost } from './duelHost.js';
 import { createDuelFlow } from './duelFlow.js';
-import { deckFaces } from './duelView.js';
+import { deckFaces, deckList } from './duelView.js';
 import { PARITY_GAMES, PARITY_MAX_STEPS, parityStep, playParityGame } from './parityGames.js';
 
 const duel = createDuelHost();
@@ -19,6 +19,7 @@ globalThis.Shandalar = {
   isOver: () => duel.isOver(),
   end: () => duel.end(),
   deckFaces: json => JSON.stringify(deckFaces(JSON.parse(json))),
+  deckList: () => JSON.stringify(deckList()),
   // A played duel: begin, then next until it waits, then act.
   begin: json => flow.begin(json),
   next: () => flow.next(),

@@ -1,6 +1,6 @@
 # Godot Conversion Plan
 
-**Status:** approved 2026-12-22. G1 and G2 are built. G2 is waiting for the owner to play it and decide go or no-go.
+**Status:** approved 2026-12-22. G1 and G2 are built. The owner played G2 and said go (2026-12-23). G3 is in progress.
 **Date:** 2026-12-22. **Base:** `main` at `ad15e37`.
 **Targets:** Windows and Steam Deck.
 **Goal:** much better duel animation and feel than the web build can give.
@@ -124,6 +124,9 @@ engine check on real hardware.
 **Done when** you have played it and said yes or no. If the feel isn't clearly better than PixiJS,
 stop here. The web game is untouched.
 
+**Decision (owner, 2026-12-23): go.** It is close enough to convert the rest. The owner still wants some
+adjustments to the duel, not yet listed.
+
 **As built (2026-12-22):**
 - You play Red Burn against White Weenie on a 3D table. Every moment in section 5a is animated.
 - `src/session/duelFlow.js` runs the turn and stops when the player has something to decide.
@@ -137,8 +140,8 @@ stop here. The web game is untouched.
 - **Fireball can only be aimed at the opponent.** The current rules code sends its damage there
   whatever the target, so the duel offers nothing else. Fixing it means editing DuelCore.
 - **The opponent blocks here and never does in the web game.** `AI.js` can plan blocks, but
-  `useDuelController.ts` never asks it to. The Godot duel does ask, so it is harder. The web game is
-  unchanged until the owner decides.
+  `useDuelController.ts` never asks it to. The Godot duel does ask, so it is harder. The web game stays
+  as it is (decision 5).
 
 ### 5a. Animation targets (Magic Arena)
 
@@ -167,6 +170,26 @@ The style is the target. No Arena art, sound or effects get copied.
 
 **Done when** every card that works on the web can be played, and a headless run finishes a game
 with each AI deck.
+
+**Built so far (2026-12-23):**
+- All 15 AI decks can be played by either side, picked on a deck screen. That covers the 117 cards in
+  those decks. `src/session/cardSupport.js` lists which cards need a target and which abilities work.
+- The questions those decks ask: pay for a conditional counterspell, pick a card from the library, pick a
+  color, damage order, and upkeep costs. The view reports them all as one `choice`, shown as a list of
+  cards or buttons.
+- Lands are tapped automatically (`mana.js`). Mana sources with a price, such as Black Lotus, are tapped by
+  the player. Unspent mana is shown, because it burns.
+- No engine event addition was needed. `duelView.js` also finds countered spells and stolen permanents.
+
+**Still to do:** the rest of the 744-card pool and its prompts, banding, ante, gamepad.
+
+**Gaps in the rules code** (protected files, waiting for the owner):
+- Fireball only hits the opponent, and Orcish Artillery can't hit creatures.
+- Animate Dead picks its own creature.
+- Mana Vault gives two mana. Its own text says three.
+- Power Sink almost never counters, because its X comes from the target's leftover mana.
+- `AI.js` counts Birds of Paradise as a mana source but the engine gives it none, so the AI sometimes taps
+  lands for a spell it can't pay for.
 
 ### G4. Overworld
 - Pull map, quest, shop, encounter and reward logic into `src/session/`.
@@ -207,7 +230,7 @@ with each AI deck.
 | 2 | What should duels feel like? | **Magic Arena** (owner, 2026-12-22). See section 5a. |
 | 3 | What should the overworld be like? | **The original Shandalar with updated graphics** (owner, 2026-12-22). |
 | 4 | Real-time travel, or today's steps with smooth movement? | **Open, blocks G4.** Real time is closer to the original. Steps are cheaper and keep the current balance. |
-| 5 | What happens to the web game? | **Assumed, not confirmed.** It stays live with bug fixes only until G7. |
+| 5 | What happens to the web game? | **Godot is the focus** (owner, 2026-12-23). The web game stays up as it is. Issues that only affect it are left alone. |
 | 6 | Which card frame? | **The old border, as used from 1993 to 2003** (owner, 2026-12-22). |
 
 ## Sources
