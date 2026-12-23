@@ -201,9 +201,40 @@ help pay {9} for Colossus of Sardia.
 - World map, movement, towns, castles, encounters.
 - Reference is the 1997 MicroProse overworld with modern graphics. A large map you roam freely, with
   enemies moving on it, and towns, castles and dungeons to find.
-- **This is a rules change, not just new art.** Travel in the original
-  [ran in real time](https://en.wikipedia.org/wiki/Magic:_The_Gathering_(1997_video_game)). Today's
-  game moves one tile at a time, and enemies, events and food all count those steps. See decision 4.
+- **Travel runs in real time** (decision 4), as
+  [in the original](https://en.wikipedia.org/wiki/Magic:_The_Gathering_(1997_video_game)). You move freely
+  instead of tile by tile. This is a rules change, not just new art.
+
+**How the step rules turn into time.** One of today's steps becomes half a second. The clock also runs while you
+stand still. It stops in towns, windows, dungeons and duels. The numbers are first values, to be tuned by playing.
+
+| Rule | Web game today | Real time |
+|---|---|---|
+| Walking | One tile per key press, as fast as the key repeats | 0.25 seconds per plains tile |
+| Terrain | Shows a cost of 1 to 3 but never charges it | Forest, mountain and island take twice as long as plains, swamp three times |
+| Boots, Dwarven Pick, Amulet of Swampwalk | Only change the cost shown | Make you faster, as their text says |
+| Enemies | Already on a clock, one tile per 0.6 seconds | The same speed, moving smoothly |
+| Safe start after a duel | Enemies wait for 3 steps | Enemies wait 1.5 seconds |
+| Food | 8 gold every 15 steps | 8 gold every 7.5 seconds |
+| A mage attacks a town | Rolls every 6 to 12 steps, 10 steps to respond | Rolls every 3 to 6 seconds, 5 seconds to respond |
+| Nomad's Map | Every 20 steps | Every 10 seconds |
+| Finding a World Magic | 3% per step | 3% on entering a new tile, so waiting around finds nothing |
+| Henchmen | After 80 steps, 4% per step | After 40 seconds, 4% every half second |
+
+**Most likely to need tuning:** food and town attacks. A straight conversion charges for standing still, and five
+seconds only reaches a town about ten tiles away.
+
+**How it is built**
+- New rules in `src/session/`, advanced in small fixed time slices with the seeded random numbers. The same seed
+  and input always give the same result. Godot draws smoothly between slices.
+- The web game keeps its steps. `useOverworldController.js` is not touched.
+- `docs/SYSTEMS.md` needs a section with these rules first, because it only allows what it defines. Needs the
+  owner's approval.
+
+**Order**
+1. **Walk the map.** Free movement, terrain speed, fog, roaming enemies. Check here that travel feels right.
+2. Meeting an enemy, the duel, and coming back with the right result.
+3. Towns, shops, quests, food, town attacks, World Magics, castles.
 
 **Done when** you can walk the map, enter a duel, and return with the right result.
 
@@ -234,7 +265,7 @@ help pay {9} for Colossus of Sardia.
 | 1 | Which platforms? | **Windows and Steam Deck** (owner, 2026-12-22). No browser or phone version. |
 | 2 | What should duels feel like? | **Magic Arena** (owner, 2026-12-22). See section 5a. |
 | 3 | What should the overworld be like? | **The original Shandalar with updated graphics** (owner, 2026-12-22). |
-| 4 | Real-time travel, or today's steps with smooth movement? | **Open, blocks G4.** Real time is closer to the original. Steps are cheaper and keep the current balance. |
+| 4 | Real-time travel, or today's steps with smooth movement? | **Real time** (owner, 2026-12-23). See G4. |
 | 5 | What happens to the web game? | **Godot is the focus** (owner, 2026-12-23). The web game stays up as it is. Issues that only affect it are left alone. |
 | 6 | Which card frame? | **The old border, as used from 1993 to 2003** (owner, 2026-12-22). |
 
