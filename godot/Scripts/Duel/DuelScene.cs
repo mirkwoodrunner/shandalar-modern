@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Godot;
 using ShandalarModern.Duel;
+using ShandalarModern.Overworld;
 
 namespace ShandalarModern;
 
@@ -23,7 +24,6 @@ public partial class DuelScene : Node3D
 {
     private readonly CancellationTokenSource _closing = new();
     private readonly Hud _hud = new();
-    private readonly CardFaces _faces = new();
     private readonly Dictionary<string, Medallion> _players = [];
     private Camera3D _camera = null!;
     private Effects _effects = null!;
@@ -35,16 +35,29 @@ public partial class DuelScene : Node3D
     /// <summary>Called when the player is done with duels.</summary>
     public Action? Left { get; set; }
 
+    /// <summary>One given duel instead of a choice of decks. <see cref="Finished"/> gets how it ended.</summary>
+    public DuelSetup? Setup { get; set; }
+    public Action<DuelResult>? Finished { get; set; }
+
+    /// <summary>Plays itself, for checks.</summary>
+    public bool Unattended { get => _autoplay; set => _autoplay = value; }
+
     private static string? Argument(string name) => Main.Argument(name);
 
     public override async void _Ready()
     {
-        _autoplay = Argument("autoplay") is not null;
+        _autoplay |= Argument("autoplay") is not null;
         if (Argument("speed") is { } speed) Engine.TimeScale = speed.ToFloat();
         try
         {
             await Prepare();
             if (Argument("autoplay") == "mouse") AddChild(_mouse = new() { Hud = _hud, Players = _players });
+            if (Setup is not null)
+            {
+                await PrepareCards([.. Setup.PlayerDeck!, Setup.Opponent]);
+                await PlayDuel(Setup);
+                return;
+            }
             var seed = Argument("seed") is { } wanted ? wanted.ToInt() : (int)(GD.Randi() % 1_000_000) + 1;
             var decks = await _game!.DecksAsync();
             var (you, opponent) = (Argument("you"), Argument("opponent"));
@@ -54,7 +67,7 @@ public partial class DuelScene : Node3D
                 opponent ??= await PickDeck("Choose your opponent", decks, "WHITE_WEENIE");
                 await PrepareCards(you, opponent);
                 GD.Print($"Duel seed {seed}, {you} against {opponent}");
-                var again = await PlayDuel(seed++, you, opponent);
+                var again = await PlayDuel(new() { Seed = seed++, PlayerArchetype = you, Opponent = opponent });
                 if (_autoplay) { GetTree().Quit(0); return; }
                 if (!again) (you, opponent) = (null, null);
             }
@@ -65,6 +78,9 @@ public partial class DuelScene : Node3D
             GD.PrintErr(e);
             if (_autoplay) { GetTree().Quit(1); return; }
             _hud.Loading($"Something went wrong and the duel has to stop.\n{e.Message}");
+            if (Finished is null) return;
+            await ToSignal(GetTree().CreateTimer(4), SceneTreeTimer.SignalName.Timeout);
+            Finished(new(null, null));
         }
     }
 
@@ -109,17 +125,14 @@ public partial class DuelScene : Node3D
 
     private async Task PrepareCards(params string[] decks)
     {
-        var cards = await _game!.DeckFacesAsync(decks);
-        var names = cards.Select(c => (c.Id, c.Name)).ToList();
-        var art = await CardArt.LoadAsync(names, done => _hud.Loading($"Loading card art, {done} of {names.Count}"), _closing.Token);
-        _hud.Loading("Painting cards");
-        await _faces.PaintAsync(this, cards, art);
+        await CardFaces.Shared.PrepareAsync(GetParent(), await _game!.DeckFacesAsync(decks), _closing.Token,
+            (done, all) => _hud.Loading($"Loading card art, {done} of {all}"));
     }
 
     /// <summary>Returns true to play the same decks again.</summary>
-    private async Task<bool> PlayDuel(int seed, string you, string opponent)
+    private async Task<bool> PlayDuel(DuelSetup setup)
     {
-        var board = new Board { Faces = _faces, Camera = _camera };
+        var board = new Board { Faces = CardFaces.Shared, Camera = _camera };
         AddChild(board);
         var director = new Director { Board = board, Effects = _effects, Hud = _hud, Arrow = _arrow, Players = _players };
         var input = new PlayerInput { Board = board, Hud = _hud, Arrow = _arrow, Players = _players };
@@ -127,14 +140,19 @@ public partial class DuelScene : Node3D
         AddChild(input);
         if (_mouse is not null) _mouse.Board = board;
 
-        var step = await _game!.BeginAsync(new() { Seed = seed, PlayerArchetype = you, Opponent = opponent });
-        foreach (var player in _players.Values) player.SetLife(20, true);
+        var step = await _game!.BeginAsync(setup);
+        void ShowLife()
+        {
+            _players["p"].SetLife(step.View.You.Life, true);
+            _players["o"].SetLife(step.View.Opponent.Life, true);
+        }
+        ShowLife();
         _hud.Reveal();
         if (Argument("from-turn") is { } turn)
         {
             step = await Task.Run(() => SkipTo(turn.ToInt(), step));
             board.Sync(step.View);
-            foreach (var (who, life) in new[] { ("p", step.View.You.Life), ("o", step.View.Opponent.Life) }) _players[who].SetLife(life, true);
+            ShowLife();
         }
         else await Deal(director, step);
         while (step.Waiting?.Kind != "over")
@@ -154,6 +172,13 @@ public partial class DuelScene : Node3D
         _hud.Banner(won ? "Victory" : "Defeat", won ? new("ffce6b") : new("c9cede"), stay: true);
         GD.Print($"{(won ? "Won" : "Lost")} on turn {step.View.Turn}");
         await _effects.Pause(1);
+        if (Finished is not null)
+        {
+            var result = new DuelResult(won, step.View.You.Life);
+            _hud.Ask("", ("Carry on", () => { _hud.Clear(); Finished(result); }));
+            if (Unattended) _hud.PressMain();
+            return false;
+        }
         var again = new TaskCompletionSource<bool>();
         _hud.Ask("", ("Play again", () => again.TrySetResult(true)), ("Change decks", () => again.TrySetResult(false)));
         if (_autoplay) again.SetResult(false);

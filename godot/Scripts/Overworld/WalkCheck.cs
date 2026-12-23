@@ -3,17 +3,20 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Godot;
+using ShandalarModern.Overworld;
 
 namespace ShandalarModern;
 
 /// <summary>
 /// Checks the map by using it: steers with the keys, then clicks its way to the nearest places, and
-/// fails if the figure does not get there.
+/// fails if the figure does not get there. It fights the first two enemies it meets, with the duel
+/// playing itself, and gets out of the way of the others if it can.
 /// </summary>
 public partial class WalkCheck : Node
 {
     public required MapScene Map { get; init; }
     private int _picture;
+    private int _fights;
 
     public override async void _Ready()
     {
@@ -46,7 +49,32 @@ public partial class WalkCheck : Node
     /// <summary>Waits for time to pass on the map, since frames can come much faster than that.</summary>
     private async Task Seconds(double wait)
     {
-        for (var until = Map.View.Time + wait; Map.View.Time < until;) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        for (var until = Map.View.Time + wait; Map.View.Time < until;)
+        {
+            if (Map.IsInsideTree() && Map.Window.Open is { } window) await Answer(window);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+    }
+
+    /// <summary>Clicks one of the buttons of a window.</summary>
+    private async Task Answer(MapWindow window)
+    {
+        // Two frames, because the buttons have no place on the screen before they are laid out.
+        for (var i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await Picture();
+        var open = window.Choices.Where(c => !c.Off).Select(c => c.Id).ToList();
+        var pick = window.Kind == "encounter" && open.Contains("withdraw") && _fights >= 2 ? "withdraw" : open[0];
+        if (pick == "fight") _fights++;
+        GD.Print($"{window.Title}, {pick}. {string.Join(" ", window.Lines)}");
+        Click(Map.Window.Find(pick)!.GetGlobalRect().GetCenter());
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (Map.Window.Open == window) throw new InvalidOperationException($"Clicking {pick} did nothing");
+    }
+
+    private void Click(Vector2 at)
+    {
+        at = GetViewport().GetFinalTransform() * at;
+        foreach (var down in new[] { true, false }) GetViewport().PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = down, Position = at, GlobalPosition = at });
     }
 
     /// <summary>Each direction for a moment. At least one of them has to be open land.</summary>
@@ -78,9 +106,7 @@ public partial class WalkCheck : Node
             if (far < 0.1) return;
             // The detour around a lake can need a few clicks, so aim straight at the goal once it is on screen.
             var part = Math.Min(1, 3.2 / far);
-            var at = Map.OnScreen(player.X + dx * part, player.Y + dy * part);
-            at = GetViewport().GetFinalTransform() * at;
-            foreach (var down in new[] { true, false }) GetViewport().PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = down, Position = at, GlobalPosition = at });
+            Click(Map.OnScreen(player.X + dx * part, player.Y + dy * part));
             await Seconds(0.7);
             if (tries % 8 == 2) await Picture();
         }

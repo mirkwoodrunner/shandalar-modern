@@ -228,11 +228,11 @@ seconds only reaches a town about ten tiles away.
 - New rules in `src/session/`, advanced in small fixed time slices with the seeded random numbers. The same seed
   and input always give the same result. Godot draws smoothly between slices.
 - The web game keeps its steps. `useOverworldController.js` is not touched.
-- The rules are in `docs/SYSTEMS.md`, Section 31 (owner approved, 2026-12-23).
+- The rules are in `docs/SYSTEMS.md`, Section 34 (owner approved, 2026-12-23).
 
 **Order**
 1. **Walk the map.** Built 2026-12-23. Free movement, terrain speed, fog, roaming enemies. Check here that travel feels right.
-2. Meeting an enemy, the duel, and coming back with the right result.
+2. **Meeting an enemy, the duel, and coming back with the right result.** Built 2026-12-23.
 3. Towns, shops, quests, food, town attacks, World Magics, castles.
 
 **Done when** you can walk the map, enter a duel, and return with the right result.

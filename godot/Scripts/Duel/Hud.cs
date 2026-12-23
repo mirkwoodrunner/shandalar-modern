@@ -307,6 +307,11 @@ public partial class Hud : CanvasLayer
         button.AddThemeStyleboxOverride("normal", Box(color, new("c39447"), 12, 10));
         button.AddThemeStyleboxOverride("hover", Box(color.Lightened(0.18f), new("ffd98a"), 12, 10));
         button.AddThemeStyleboxOverride("pressed", Box(color.Darkened(0.2f), new("ffd98a"), 12, 10));
+        button.AddThemeStyleboxOverride("disabled", Box(color.Darkened(0.45f), new("5d4a2c"), 12, 10));
+        var focus = Box(Colors.Transparent, new("fff0c0"), 12, 10);
+        (focus.DrawCenter, focus.ShadowSize) = (false, 0);
+        button.AddThemeStyleboxOverride("focus", focus);
+        button.AddThemeColorOverride("font_disabled_color", new("9a8c74"));
         return button;
     }
 

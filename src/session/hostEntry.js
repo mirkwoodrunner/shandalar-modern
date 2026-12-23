@@ -5,12 +5,12 @@
 import { createDuelHost } from './duelHost.js';
 import { createDuelFlow } from './duelFlow.js';
 import { deckFaces, deckList } from './duelView.js';
-import { createOverworld } from './overworld.js';
+import { createCampaign } from './campaign.js';
 import { PARITY_GAMES, PARITY_MAX_STEPS, parityStep, playParityGame } from './parityGames.js';
 
 const duel = createDuelHost();
 const flow = createDuelFlow(duel);
-const world = createOverworld();
+const campaign = createCampaign();
 
 globalThis.Shandalar = {
   start: json => duel.start(json),
@@ -26,9 +26,11 @@ globalThis.Shandalar = {
   begin: json => flow.begin(json),
   next: () => flow.next(),
   act: json => flow.act(json),
-  // A journey: start it, then let time pass.
-  startJourney: json => world.start(json),
-  passTime: (slices, json) => world.pass(slices, json),
+  // A journey: start it, let time pass, answer its windows, and bring back duel results.
+  startJourney: json => campaign.start(json),
+  passTime: (slices, json) => campaign.pass(slices, json),
+  choose: id => campaign.choose(id),
+  finishDuel: json => campaign.finishDuel(json),
   parityStep: () => parityStep(duel),
   // Used by the bundle script, in Node, to record the expected results.
   recordParity: () => JSON.stringify({

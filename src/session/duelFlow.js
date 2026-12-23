@@ -36,6 +36,56 @@ const hasX = card => /X/.test(card.cost ?? '');
 
 const COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
 
+/**
+ * What the engine asks during the player's upkeep, by its handlerKey: the choices as
+ * [id, label, card]. With a cost, the first choice is paying it. Without one, `only` says
+ * which choices are open. A lone way out is taken without asking.
+ */
+const UPKEEP = {
+  forceOfNatureUpkeep: () => ({
+    title: 'Force of Nature wants its due', cost: 'GGGG', options: [['PAY_GGGG'], ['TAKE_DAMAGE', 'Take 8 damage']],
+  }),
+  payToUntapSelf: ({ cardName, untapCost }) => ({
+    title: `Untap ${cardName}?`, cost: untapCost, options: [['PAY'], ['DECLINE', 'Leave it tapped']],
+  }),
+  primordialOozeUpkeep: ({ payCost }) => ({
+    title: 'Primordial Ooze grows', cost: payCost, options: [['PAY'], ['DECLINE', `Tap it and take ${payCost} damage`]],
+  }),
+  rohgahhUpkeep: () => ({
+    title: 'Rohgahh wants his due', cost: 'RRR', options: [['PAY'], ['DECLINE', 'Lose him and his kobolds']],
+  }),
+  elderSpawnUpkeep: (_, { bf }) => ({
+    title: 'Elder Spawn wants an Island',
+    options: [['SACRIFICE_ISLAND', 'Sacrifice an Island'], ['DECLINE', 'Sacrifice it and take 6 damage']],
+    only: id => id === 'DECLINE' || bf.some(c => isLand(c) && c.subtype?.includes('Island')),
+  }),
+  serendibDjinnUpkeep: (_, { bf }) => ({
+    title: 'Sacrifice a land. An Island costs you 3 life.', options: bf.filter(isLand).map(c => [c.iid, c.name, c]),
+  }),
+  erosionUpkeep: ({ iid }, { bf }) => ({
+    title: `Erosion eats at ${bf.find(c => c.iid === iid)?.name ?? 'your land'}`, cost: '1',
+    options: [['PAY_1'], ['PAY_1_LIFE', 'Pay 1 life'], ['DECLINE', 'Lose the land']],
+  }),
+  curseArtifactUpkeep: ({ iid }, { bf }) => ({
+    title: `${bf.find(c => c.iid === iid)?.name ?? 'Your artifact'} is cursed`,
+    options: [['SACRIFICE', 'Sacrifice it'], ['DECLINE', 'Take 2 damage']],
+  }),
+  powerLeakPrompt: () => ({ title: 'Power Leak drains you', cost: '2', options: [['PAY'], ['DECLINE', 'Take 2 damage']] }),
+  wormsOfTheEarthUpkeep: (_, { bf }) => ({
+    title: 'Be rid of Worms of the Earth?',
+    options: [['SAC_LANDS', 'Sacrifice two lands'], ['TAKE_DAMAGE', 'Take 5 damage'], ['DECLINE', 'Leave it']],
+    only: id => id !== 'SAC_LANDS' || bf.filter(isLand).length >= 2,
+  }),
+  gabrielAngelfireUpkeep: () => ({
+    title: 'Gabriel Angelfire gains',
+    options: [['flying', 'Flying'], ['first_strike', 'First strike'], ['trample', 'Trample'], ['rampage_3', 'Rampage 3']],
+  }),
+  seasonOfTheWitchUpkeep: (_, { life }) => ({
+    title: 'Keep Season of the Witch?', options: [['PAY_LIFE', 'Pay 2 life'], ['DECLINE', 'Sacrifice it']],
+    only: id => id === 'DECLINE' || life > 2,
+  }),
+};
+
 export function createDuelFlow(host) {
   let events = [];
   let endingTurn = false;
@@ -83,13 +133,19 @@ export function createDuelFlow(host) {
       }
       if (!sorcerySpeed && !isInst(card)) continue;
       const cost = applyCostTax(card.cost, card, s);
-      const targets = spellTargets(card, s);
+      let targets = spellTargets(card, s);
       if (targets?.length === 0 || !affords(cost)) continue;
       let maxX = null;
       if (hasX(card)) {
         maxX = 0;
         while (affords(cost, maxX + 1)) maxX++;
         if (maxX < 1) continue;
+      }
+      if (card.id === 'spell_blast') {
+        // X is the target's mana value, so nothing is left to choose.
+        targets = targets.filter(iid => s.stack.some(i => i.card.iid === iid && i.card.cmc >= 1 && i.card.cmc <= maxX));
+        if (!targets.length) continue;
+        maxX = null;
       }
       options.push({ iid: card.iid, kind: 'spell', targets, maxX });
     }
@@ -216,6 +272,7 @@ export function createDuelFlow(host) {
     }
     if (s.pendingChoice?.controller === 'p') {
       const { kind, options } = s.pendingChoice;
+      if (options.length === 1) return { answer: () => apply({ type: 'RESOLVE_CHOICE', optionId: options[0].id }) };
       const cards = new Map([...s.p.bf, ...s.p.gy].map(c => [c.iid, c]));
       const names = iids => iids.map(iid => getBF(s, iid)?.name ?? '?').join(', then ');
       return {
@@ -224,26 +281,22 @@ export function createDuelFlow(host) {
         answer: optionId => apply({ type: 'RESOLVE_CHOICE', optionId }),
       };
     }
-    if (s.pendingUpkeepChoice?.handlerKey === 'forceOfNatureUpkeep') {
-      const settle = choice => apply({ type: 'UPKEEP_CHOICE_RESOLVE', choice });
-      if (!affords('GGGG')) return { answer: () => settle('TAKE_DAMAGE') };
-      return {
-        title: 'Force of Nature wants its due',
-        options: [option('PAY_GGGG', 'Pay GGGG'), option('TAKE_DAMAGE', 'Take 8 damage')],
-        answer(id) { if (id === 'PAY_GGGG') pay('GGGG'); settle(id); },
-      };
-    }
-    if (s.pendingUpkeepChoice?.handlerKey === 'payToUntapSelf') {
-      const { cardName, untapCost } = s.pendingUpkeepChoice;
-      const settle = choice => apply({ type: 'UPKEEP_CHOICE_RESOLVE', choice });
-      if (!affords(untapCost)) return { answer: () => settle('DECLINE') };
-      return {
-        title: `Untap ${cardName}?`,
-        options: [option('PAY', `Pay ${untapCost}`), option('DECLINE', 'Leave it tapped')],
-        answer(id) { if (id === 'PAY') pay(untapCost); settle(id); },
-      };
-    }
+    if (s.pendingUpkeepChoice?.handlerKey in UPKEEP) return upkeepChoice(s.pendingUpkeepChoice, option);
     return null;
+  }
+
+  function upkeepChoice(choice, option) {
+    const settle = id => apply({ type: 'UPKEEP_CHOICE_RESOLVE', choice: id });
+    const { title, cost, options, only = () => true } = UPKEEP[choice.handlerKey](choice, state().p);
+    const price = cost && affords(cost) ? [[options[0][0], `Pay ${cost}`]] : [];
+    const open = cost ? [...price, ...options.slice(1)] : options.filter(([id]) => only(id));
+    if (!open.length) return { answer: () => settle(null) };
+    if (open.length === 1 && options.length > 1) return { answer: () => settle(open[0][0]) };
+    return {
+      title,
+      options: open.map(([id, label, card]) => option(id, label, card)),
+      answer(id) { if (cost && id === options[0][0]) pay(cost); settle(id); },
+    };
   }
 
   // -- Stepping ------------------------------------------------------------------
@@ -334,15 +387,18 @@ export function createDuelFlow(host) {
         const used = option.kind === 'mana' && card.activated.effect === 'addMana'
           ? apply({ type: 'TAP_ART_MANA', who: 'p', iid })
           : apply({ type: 'ACTIVATE_ABILITY', who: 'p', iid, tgt: self ? iid : target, ...(abilityId && { abilityId }) });
-        if (!used) throw new Error(`The rules engine refused ${card.name}.`);
+        if (!used && !state().over) throw new Error(`The rules engine refused ${card.name}.`);
         return used;
       }
       if (option.maxX != null && !(x >= 1 && x <= option.maxX)) throw new Error(`X must be from 1 to ${option.maxX}.`);
       const card = state().p.hand.find(c => c.iid === iid);
-      const aimed = state().stack.find(i => i.card.iid === target)?.id ?? target;
+      const spell = state().stack.find(i => i.card.iid === target);
+      const aimed = spell?.id ?? target;
+      if (card.id === 'spell_blast') x = spell.card.cmc;
       pay(applyCostTax(card.cost, card, state()), x);
-      const cast = apply({ type: 'CAST_SPELL', who: 'p', iid, tgt: aimed, ...(option.maxX != null && { xVal: x }) });
-      if (!state().stack.some(i => i.card.iid === iid)) throw new Error(`The rules engine refused ${card.name}.`);
+      const cast = apply({ type: 'CAST_SPELL', who: 'p', iid, tgt: aimed, ...(hasX(card) && { xVal: x }) });
+      // Paying can kill, with Manabarbs in play.
+      if (!state().stack.some(i => i.card.iid === iid) && !state().over) throw new Error(`The rules engine refused ${card.name}.`);
       return cast;
     },
     choose({ id }) {

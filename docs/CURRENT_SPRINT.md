@@ -3,8 +3,13 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-23)
+- **Godot G4 step 2, fights on the road** -- An enemy that catches you opens a window (fight, pay, withdraw). The
+  duel starts at your life, your life carries back, and a win pays gold and a card or a dungeon clue. Color and
+  difficulty are chosen at the start. Rules in `src/session/campaign.js`.
+  - The hosted duel now also handles seven more upkeep choices, Auras on lands, artifacts and enchantments, Spell
+    Blast's X, and once a turn abilities. About 900 duels with random decks from every playable card finished.
 - **Godot G4 step 1, walk the map in real time** -- Free movement by keys, stick or click, terrain speed, fog and
-  roaming enemies on a modelled 3D land. Rules in `docs/SYSTEMS.md` Section 31 (owner approved), code in
+  roaming enemies on a modelled 3D land. Rules in `docs/SYSTEMS.md` Section 34 (owner approved), code in
   `src/session/overworld.js`. A start screen now leads to the map or a duel. The web game is unchanged.
   - Checks: `@engine` Vitest 1515 passed. `@learn`, `@premodern` and `@overworld` Vitest 288 passed. C# tests 49
     passed. `--walk=check` reaches four places on each of seven lands. `test:audit` was not run.

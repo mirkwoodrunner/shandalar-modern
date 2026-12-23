@@ -1,5 +1,5 @@
 // src/session/overworld.js
-// The overworld in real time: docs/SYSTEMS.md, Section 31. The web game walks
+// The overworld in real time: docs/SYSTEMS.md, Section 34. The web game walks
 // tile by tile instead and never imports this.
 //
 // Positions are in tiles, so the middle of tile (3, 5) is (3.5, 5.5). Time moves
@@ -18,6 +18,8 @@ export const ENEMY_PACE = 0.6;
 export const SAFE_START = 1.5;
 export const SIGHT = 2;
 export const REACH = 0.6;
+/** How near the middle of a place you have to come to arrive there. */
+export const ARRIVE = 0.45;
 /** Half a traveller's width. Water stops you at this distance. */
 export const BODY = 0.3;
 
@@ -27,7 +29,20 @@ const SIDES = [[0, -1], [0, 1], [-1, 0], [1, 0]];
 const CORNERS = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
 const DATA = { TOWN: 'townData', DUNGEON: 'dungeonData', CASTLE: 'castleData', RUIN: 'ruinData' };
 
-export function createOverworld() {
+/**
+ * What the campaign adds to walking. Each of the last three may return true to stop
+ * the clock, because something needs the player.
+ */
+const PLAIN = {
+  shopPool: [],
+  cost: tile => tile.terrain.moveC,
+  tick: () => false,
+  entered: () => false,
+  arrived: () => false,
+};
+
+export function createOverworld(campaign = {}) {
+  const rules = { ...PLAIN, ...campaign };
   let world = null;
 
   const current = () => {
@@ -37,7 +52,7 @@ export function createOverworld() {
   const tileAt = (x, y) => world.tiles[Math.floor(y)]?.[Math.floor(x)];
   const isWater = tile => !tile || tile.terrain === TERRAIN.WATER;
   const enemyMayStand = tile => !isWater(tile) && !tile.structure;
-  const costOf = tile => tile.terrain.moveC;
+  const costOf = tile => rules.cost(tile);
 
   const fits = (x, y, open) => [[-BODY, -BODY], [BODY, -BODY], [-BODY, BODY], [BODY, BODY]]
     .every(([dx, dy]) => open(tileAt(x + dx, y + dy)));
@@ -59,14 +74,17 @@ export function createOverworld() {
     if (!tile?.structure) return null;
     const data = tile[DATA[tile.structure]];
     if (tile.structure === 'DUNGEON' && !data.clued) return null;
-    return { x: tile.x, y: tile.y, kind: tile.structure, name: data.name ?? `${data.mage}'s castle`, color: data.color };
+    return {
+      x: tile.x, y: tile.y, kind: tile.structure, name: data.name ?? `${data.mage}'s castle`, color: data.color,
+      held: tile.manaLink ?? undefined, done: Boolean(data.defeated || data.looted) || undefined,
+    };
   }
 
-  function reveal() {
+  function reveal(far = SIGHT) {
     const { x, y } = tileAt(world.player.x, world.player.y);
     const opened = [];
-    for (let ty = y - SIGHT; ty <= y + SIGHT; ty++) {
-      for (let tx = x - SIGHT; tx <= x + SIGHT; tx++) {
+    for (let ty = y - far; ty <= y + far; ty++) {
+      for (let tx = x - far; tx <= x + far; tx++) {
         const tile = world.tiles[ty]?.[tx];
         if (!tile || (tile.revealed && world.opened.has(tile))) continue;
         tile.revealed = true;
@@ -84,13 +102,16 @@ export function createOverworld() {
       const j = Math.floor(random() * (i + 1));
       [free[i], free[j]] = [free[j], free[i]];
     }
-    return free.slice(0, Math.min(40, Math.floor(free.length * 0.06))).map((tile, id) => {
+    for (const tile of free.slice(0, Math.min(40, Math.floor(free.length * 0.06)))) {
       const far = Math.abs(tile.x - MAP_W / 2) + Math.abs(tile.y - MAP_H / 2);
       const tier = far < 10 ? 1 : far < 20 ? (random() > 0.5 ? 2 : 1) : (random() > 0.7 ? 3 : 2);
-      const { name, archKey } = pickMonster(tier, random);
-      return { id, x: tile.x + 0.5, y: tile.y + 0.5, dir: [0, 1], moving: false, goal: null, wait: random() * ENEMY_PACE,
-        tier, name, archKey, color: ARCHETYPES[archKey].color[0] };
-    });
+      addEnemy(tile, { tier, ...pickMonster(tier, random) });
+    }
+  }
+
+  function addEnemy(tile, { tier, name, archKey, henchman = false }) {
+    world.enemies.push({ id: world.nextId++, x: tile.x + 0.5, y: tile.y + 0.5, dir: [0, 1], moving: false, goal: null,
+      wait: world.random() * ENEMY_PACE, tier, name, archKey, henchman, color: ARCHETYPES[archKey].color[0] });
   }
 
   // -- Walking -------------------------------------------------------------------
@@ -205,10 +226,23 @@ export function createOverworld() {
     return enemies.find(e => (e.x - player.x) ** 2 + (e.y - player.y) ** 2 <= REACH * REACH) ?? null;
   }
 
+  /** The place the player has just reached. It counts again only after leaving its tile. */
+  function arriving() {
+    const { player } = world;
+    const tile = tileAt(player.x, player.y);
+    if (world.visited && world.visited !== tile) world.visited = null;
+    if (world.visited || !placeOn(tile)) return null;
+    if ((tile.x + 0.5 - player.x) ** 2 + (tile.y + 0.5 - player.y) ** 2 > ARRIVE * ARRIVE) return null;
+    world.visited = tile;
+    return tile;
+  }
+
   // -- What the host draws -------------------------------------------------------
 
-  function view(opened, met = null) {
+  function view(met = null) {
     const { player, enemies, time, goal } = world;
+    const opened = world.unseen;
+    world.unseen = [];
     const tile = tileAt(player.x, player.y);
     // Without the tier, which only the Orb of Knowing tells.
     const shown = ({ id, x, y, dir, moving, name, color }) => ({ id, x, y, dx: dir[0], dy: dir[1], moving, name, color });
@@ -221,45 +255,77 @@ export function createOverworld() {
   }
 
   return {
-    /** The live world, for other src/session code only. Read it, never change it. */
+    /** The live world, for other src/session code only. */
     current,
+    placeOn,
+    addEnemy,
+    enemyMayStand,
+    view,
 
-    /** Starts a journey: { seed }. Returns the whole map and the first view. */
-    start(setupJson) {
-      const { seed } = JSON.parse(setupJson);
-      if (!Number.isInteger(seed)) throw new Error('A journey needs an integer seed.');
-      const { tiles, startX, startY } = generateMap(seed);
-      world = {
-        tiles, random: createSeededRandom(seed ^ 0x5bd1e995), time: 0, safe: SAFE_START, opened: new Set(),
-        player: { x: startX + 0.5, y: startY + 0.5, dir: [0, 1], moving: false }, enemies: [], goal: null, route: [],
-      };
-      world.enemies = spawnEnemies().filter(e => Math.abs(e.x - world.player.x) + Math.abs(e.y - world.player.y) > SIGHT);
-      return JSON.stringify({
-        width: MAP_W, height: MAP_H, slice: SLICE,
-        terrain: tiles.map(row => row.map(t => t.terrain.id)),
-        places: tiles.flat().map(placeOn).filter(Boolean),
-        view: view(reveal()),
-      });
+    /** Clears the fog further out than walking does. */
+    lookAround(far) { world.unseen.push(...reveal(far)); },
+
+    /** Marks a tile as seen from afar. */
+    chart(tile) {
+      tile.revealed = true;
+      world.opened.add(tile);
+      world.unseen.push(tile.y * MAP_W + tile.x);
     },
+
+    /** Puts the player in the middle of a tile. */
+    jump(tile) {
+      Object.assign(world.player, { x: tile.x + 0.5, y: tile.y + 0.5, moving: false });
+      Object.assign(world, { goal: null, route: [], visited: tile });
+      world.unseen.push(...reveal());
+    },
+
+    /** Enemies stand still again for a moment. */
+    rest() { world.safe = SAFE_START; },
+
+    /** Starts a journey in the land grown from this seed. */
+    start(seed) {
+      if (!Number.isInteger(seed)) throw new Error('A journey needs an integer seed.');
+      const { tiles, startX, startY } = generateMap(seed, rules.shopPool);
+      world = {
+        tiles, random: createSeededRandom(seed ^ 0x5bd1e995), time: 0, safe: SAFE_START, opened: new Set(), unseen: [],
+        player: { x: startX + 0.5, y: startY + 0.5, dir: [0, 1], moving: false }, enemies: [], nextId: 0,
+        goal: null, route: [], visited: null,
+      };
+      spawnEnemies();
+      world.enemies = world.enemies.filter(e => Math.abs(e.x - world.player.x) + Math.abs(e.y - world.player.y) > SIGHT);
+      world.unseen.push(...reveal());
+    },
+
+    /** Everything about the land that stays the same, and where its places are. */
+    map: () => ({
+      width: MAP_W, height: MAP_H, slice: SLICE,
+      terrain: world.tiles.map(row => row.map(t => t.terrain.id)),
+      places: world.tiles.flat().map(placeOn).filter(Boolean),
+    }),
 
     /**
      * Lets time pass, a whole number of slices. Input: { dx, dy } to steer, with a length of
-     * up to 1, or { x, y } to walk somewhere. Neither means carry on. Stops early at a meeting.
+     * up to 1, or { x, y } to walk somewhere. Neither means carry on. Returns the enemy met, if
+     * any. Stops early for that, and when the campaign needs the player.
      */
-    pass(slices, inputJson) {
+    pass(slices, input) {
       current();
-      const input = JSON.parse(inputJson);
-      const opened = [];
       if (input.x != null && input.y != null) {
         world.goal = { x: Math.min(Math.max(input.x, 0), MAP_W - 0.01), y: Math.min(Math.max(input.y, 0), MAP_H - 0.01) };
         planWalk();
       }
       for (let i = 0; i < slices; i++) {
         world.time += SLICE;
+        const before = tileAt(world.player.x, world.player.y);
         movePlayer(input);
+        const tile = tileAt(world.player.x, world.player.y);
         const seen = reveal();
-        opened.push(...seen);
+        world.unseen.push(...seen);
         if (seen.length && world.goal) planWalk();
+        if (tile !== before && rules.entered(tile, seen.length)) return null;
+        const place = arriving();
+        if (place && rules.arrived(place)) return null;
+        if (rules.tick(SLICE)) return null;
         if (world.safe > 0) { world.safe -= SLICE; continue; }
         world.enemies.forEach(moveEnemy);
         const met = caughtBy();
@@ -267,10 +333,10 @@ export function createOverworld() {
           world.enemies = world.enemies.filter(e => e !== met);
           Object.assign(world, { goal: null, route: [], safe: SAFE_START });
           world.player.moving = false;
-          return JSON.stringify(view(opened, met));
+          return met;
         }
       }
-      return JSON.stringify(view(opened));
+      return null;
     },
   };
 }

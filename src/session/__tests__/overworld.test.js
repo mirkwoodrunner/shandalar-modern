@@ -2,17 +2,19 @@
  * @module-tag engine
  * @module-tag overworld
  */
-// The real-time overworld against docs/SYSTEMS.md, Section 31.
+// The real-time overworld against docs/SYSTEMS.md, Section 34.
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { TERRAIN } from '../../engine/MapGenerator.js';
 import { createOverworld, BODY, ENEMY_PACE, PACE, SAFE_START, SLICE } from '../overworld.js';
 
-const parse = JSON.parse;
 let world;
 let now;
-const start = seed => parse(world.start(JSON.stringify({ seed })));
-const pass = (seconds, input = {}) => parse(world.pass(Math.round(seconds / SLICE), JSON.stringify(input)));
+const start = seed => { world.start(seed); return { ...world.map(), view: world.view() }; };
+const pass = (seconds, input = {}) => {
+  const met = world.pass(Math.round(seconds / SLICE), input);
+  return world.view(met);
+};
 /** An empty map of one terrain, with water around it, known everywhere. */
 function plain(terrain = TERRAIN.PLAINS) {
   now.tiles.flat().forEach(t => {
@@ -51,7 +53,7 @@ describe('@engine @overworld Real-time overworld', () => {
       // A meeting ends a pass early, so count the slices that really went by.
       for (let done = 0; done < 600; done = Math.round(world.current().time / SLICE)) {
         const [until, input] = done < 300 ? [300, { dx: 0.6, dy: -0.8 }] : [600, { dx: -1, dy: 0 }];
-        world.pass(Math.min(slices, until - done), JSON.stringify(input));
+        world.pass(Math.min(slices, until - done), input);
       }
       const { player, enemies, time } = world.current();
       return JSON.stringify([player, enemies, time]);

@@ -23,6 +23,13 @@ const TARGETS = {
   any: (s, card) => ['o', 'p', ...creatures(s, card)],
   player: () => ['o', 'p'],
   creature: (s, card) => creatures(s, card),
+  // An Aura says what it goes on: a creature, or a Wall, a land, an artifact, an enchantment.
+  enchantable: (s, card) => {
+    const kind = card.text.match(/^Enchant (.+)/)?.[1] ?? 'creature';
+    const fits = { Wall: c => isCre(c) && c.subtype?.includes('Wall'), land: isLand, artifact: isArt, enchantment: isEnch,
+      'creature you control': c => isCre(c) && c.controller === 'p' }[kind] ?? isCre;
+    return permanents(s, card, fits);
+  },
   tappedCreature: (s, card) => creatures(s, card, c => c.tapped),
   // Terror and Dark Banishing name what they can't touch.
   killable: (s, card) => creatures(s, card, c => c.color !== 'B' && !(card.restriction === 'nonArtifactNonBlack' && isArt(c))),
@@ -50,7 +57,7 @@ const SPELL_TARGETS = {
   manaShort: 'player',
   damageX: 'any',
   exileCreature: 'creature',
-  enchantCreature: 'creature',
+  enchantCreature: 'enchantable',
   stealCreature: 'creature',
   pumpCreature: 'creature',
   berserk: 'creature',
@@ -124,8 +131,12 @@ export function abilityOf(card, state, sorcerySpeed) {
   const mana = act.effect.startsWith('addMana');
   if (mana && !isCostlyMana(card)) return null;
   if (act.cost.split(',').includes('T') && !canTap(card, state)) return null;
+  if (act.cost.includes('payLife2') && state.p.life <= 2) return null;
+  if (act.cost.includes('discardLastDrawn') && !state.p.hand.length) return null;
+  if (act.onceEachTurn && state.turnState.activatedOnceIids?.includes(card.iid)) return null;
   if (act.cost === 'counter' && !(card.counters?.P1P1 > 0)) return null;
-  if (act.effect === 'regenerate' && card.regenerating) return null;
+  // DuelCore counts the creature itself as the target, so a ward against its own kind stops it.
+  if (act.effect === 'regenerate' && (card.regenerating || isProtectedFromSource(card, card, state))) return null;
   if (act.effect === 'gainFlying' && hasKw(card, KEYWORDS.FLYING.id, state)) return null;
   if (/only during your turn/i.test(card.text ?? '') && state.active !== 'p') return null;
   const targets = TARGETS[ABILITY_TARGETS[act.effect]](state, card);

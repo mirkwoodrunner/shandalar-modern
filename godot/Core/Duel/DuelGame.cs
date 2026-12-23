@@ -21,9 +21,9 @@ public sealed class DuelGame(string bundle, Action<string, string>? log = null) 
     /// <summary>Every deck there is, to play as or against.</summary>
     public async Task<DeckInfo[]> DecksAsync() => DuelJson.Read<DeckInfo[]>(await _script.CallAsync<string>("deckList"));
 
-    /// <summary>One entry for each different card in these decks.</summary>
-    public async Task<CardView[]> DeckFacesAsync(params string[] archetypes) =>
-        DuelJson.Read<CardView[]>(await _script.CallAsync<string>("deckFaces", DuelJson.Write(archetypes)));
+    /// <summary>One entry for each different card in these decks. A deck is its name, or its cards one by one.</summary>
+    public async Task<CardView[]> DeckFacesAsync(params string[] decks) =>
+        DuelJson.Read<CardView[]>(await _script.CallAsync<string>("deckFaces", DuelJson.Write(decks)));
 
     public void Dispose() => _script.Dispose();
 

@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Godot;
+using ShandalarModern.Duel;
 using ShandalarModern.Overworld;
 
 namespace ShandalarModern;
@@ -14,6 +16,7 @@ namespace ShandalarModern;
 /// -- --walk            open the map straight away
 /// -- --walk=check      walk to the nearest places unattended, then exit 0, or 1 if anything failed
 /// -- --seed=7          explore a particular land
+/// -- --color=G --difficulty=WIZARD   who to be there
 /// -- --shots=folder    with --walk=check, save a picture now and then
 /// </code>
 /// </summary>
@@ -38,9 +41,22 @@ public partial class MapScene : Node3D
     private float _zoomWanted = 11;
     private Vector3 _looking;
     private Spot? _click;
+    private readonly List<Place> _places = [];
+    private readonly CancellationTokenSource _closing = new();
+    private Node _home = null!;
+
+    public required JourneySetup Setup { get; set; }
 
     /// <summary>Called when the player leaves the map.</summary>
     public Action? Left { get; set; }
+
+    /// <summary>Plays a duel somewhere else. The map can be out of the tree while it runs.</summary>
+    public Func<DuelSetup, Task<DuelResult>>? Fight { get; set; }
+
+    /// <summary>Set while the map is only out of the tree, not gone.</summary>
+    public bool Away { get; set; }
+
+    public WindowPanel Window => _hud.Window;
 
     /// <summary>The newest moment of the journey.</summary>
     public MapView View => _views[^1];
@@ -54,10 +70,9 @@ public partial class MapScene : Node3D
         try
         {
             _camera = GetNode<Camera3D>("Camera");
-            var seed = Main.Argument("seed") is { } wanted ? wanted.ToInt() : (int)(GD.Randi() % 1_000_000) + 1;
-            GD.Print($"Land seed {seed}");
+            GD.Print($"Land seed {Setup.Seed}");
             _game = new(EngineFiles.Read("engine.bundle.js"));
-            _map = await _game.StartAsync(seed);
+            _map = await _game.StartAsync(Setup);
             _land.Build(_map);
             AddChild(_land);
             _scenery.Build(_land, _map);
@@ -67,6 +82,8 @@ public partial class MapScene : Node3D
             _marker.Mesh = new TorusMesh { InnerRadius = 0.13f, OuterRadius = 0.17f, Material = new StandardMaterial3D { AlbedoColor = new("ffe3a0"), EmissionEnabled = true, Emission = new("ffcf6a"), EmissionEnergyMultiplier = 1.2f } };
             AddChild(_marker);
 
+            _places.AddRange(_map.Places);
+            _home = GetParent();
             _views.Add(_map.View);
             _clock = _map.View.Time;
             _land.Reveal(_map.View.Opened, atOnce: true);
@@ -76,7 +93,10 @@ public partial class MapScene : Node3D
             PlaceCamera();
             _stopped = false;
             _hud.Hint(OS.HasFeature("steamdeck") ? "Walk with the left stick" : "Walk with WASD, the arrow keys, the left stick or a click");
-            if (check) AddChild(new WalkCheck { Map = this });
+            _hud.Show(_map.View.You);
+            if (check) GetParent().AddChild(new WalkCheck { Map = this });
+            // So the first duel doesn't keep anybody waiting.
+            Paint([.. _map.Deck]);
         }
         catch (Exception e)
         {
@@ -86,7 +106,14 @@ public partial class MapScene : Node3D
         }
     }
 
-    public override void _ExitTree() => _game?.Dispose();
+    public override void _ExitTree() { if (!Away) End(); }
+
+    /// <summary>Ends the journey for good.</summary>
+    public void End()
+    {
+        _closing.Cancel();
+        _game?.Dispose();
+    }
 
     // -- Time --------------------------------------------------------------------------------------------------
 
@@ -111,13 +138,7 @@ public partial class MapScene : Node3D
         _asking = true;
         try
         {
-            var input = Steering();
-            var view = await _game!.PassAsync(slices, input);
-            if (!IsInsideTree()) return;
-            _views.Add(view);
-            _land.Reveal(view.Opened);
-            ShowPlaces(view.Opened);
-            if (view.Met is { } met) await Meet(met);
+            await Take(await _game!.PassAsync(slices, Steering()));
         }
         catch (ObjectDisposedException) { }
         catch (Exception e)
@@ -143,13 +164,49 @@ public partial class MapScene : Node3D
         return way == Vector2.Zero ? new() : new() { Dx = way.X, Dy = way.Y };
     }
 
-    private async Task Meet(Enemy met)
+    /// <summary>
+    /// Takes in what the journey says next, and stays with it until time may go on: every window
+    /// is answered and every duel is fought.
+    /// </summary>
+    private async Task Take(MapView view)
     {
-        _stopped = true;
-        _clock = View.Time;
-        GD.Print($"Met {met.Name}");
-        await _hud.Banner(met.Name, "caught up with you. Duels on the road come next, so this one lets you go.");
-        _stopped = false;
+        while (true)
+        {
+            if (_closing.IsCancellationRequested) return;
+            _views.Add(view);
+            _land.Reveal(view.Opened);
+            _places.AddRange(view.Found);
+            ShowPlaces(view.Opened);
+            foreach (var place in view.Found) _scenery.Show(place);
+            foreach (var news in view.News) _hud.Tell(news);
+            _hud.Show(view.You);
+            _stopped = view.Window is not null || view.Duel is not null;
+            if (!_stopped) return;
+            _clock = view.Time;
+            if (view.Duel is { } duel)
+            {
+                view = await _game!.FinishDuelAsync(await Fight!(duel));
+                continue;
+            }
+            var answer = new TaskCompletionSource<string>();
+            _hud.Window.Show(view.Window!, answer.SetResult);
+            Paint([.. view.Window!.Cards.Select(c => c.Card)]);
+            view = await _game!.ChooseAsync(await answer.Task);
+        }
+    }
+
+    /// <summary>Paints cards one by one in the background. The open window shows each as it comes.</summary>
+    private async void Paint(string[] cards)
+    {
+        try
+        {
+            foreach (var card in await _game!.FacesAsync(cards))
+            {
+                await CardFaces.Shared.PrepareAsync(_home, [card], _closing.Token);
+                _hud.Window.Painted(card.Id);
+            }
+        }
+        catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { }
     }
 
     // -- Picture -----------------------------------------------------------------------------------------------
@@ -189,7 +246,7 @@ public partial class MapScene : Node3D
 
     private void ShowPlaces(int[] opened)
     {
-        foreach (var place in _map!.Places.Where(p => opened.Contains(p.Y * _map.Width + p.X))) _scenery.Show(place);
+        foreach (var place in _places.Where(p => opened.Contains(p.Y * _map!.Width + p.X))) _scenery.Show(place);
     }
 
     private void PlaceCamera()

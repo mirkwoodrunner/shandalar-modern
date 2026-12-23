@@ -1,5 +1,9 @@
+using System;
 using System.Linq;
+using System.Threading.Tasks;
 using Godot;
+using ShandalarModern.Duel;
+using ShandalarModern.Overworld;
 
 namespace ShandalarModern;
 
@@ -15,6 +19,7 @@ public partial class Main : Node
 {
     private readonly Hud _hud = new();
     private Node? _open;
+    private MapScene? _map;
 
     /// <summary>The value of an argument, empty if it has none, or null if it was not given.</summary>
     public static string? Argument(string name)
@@ -31,7 +36,7 @@ public partial class Main : Node
             return;
         }
         AddChild(_hud);
-        if (Argument("walk") is not null) Walk();
+        if (Argument("walk") is not null) Walk(new(Seed(), Argument("color") ?? "R", Argument("difficulty") ?? "APPRENTICE"));
         else if (new[] { "duel", "autoplay", "you", "opponent", "from-turn" }.Any(a => Argument(a) is not null)) Duel();
         else Menu();
     }
@@ -49,10 +54,27 @@ public partial class Main : Node
     {
         _open?.QueueFree();
         _open = null;
+        Ask("Where to?", [new("walk", "Explore the land", Color: new("3f6b2f")), new("duel", "Duel", Color: new("a4481f"))],
+            id => { if (id == "walk") NewJourney(); else Duel(); }, ("Quit", () => GetTree().Quit()));
+    }
+
+    private void Ask(string question, Choice[] choices, Action<string> picked, (string, Action) back)
+    {
         _hud.Show();
         _hud.Loading("");
-        _hud.Choose("Where to?", [new("walk", "Explore the land", Color: new("3f6b2f")), new("duel", "Duel", Color: new("a4481f"))],
-            id => { if (id == "walk") Walk(); else Duel(); }, ("Quit", () => GetTree().Quit()));
+        _hud.Choose(question, choices, picked, back);
+    }
+
+    private static int Seed() => Argument("seed") is { } wanted ? wanted.ToInt() : (int)(GD.Randi() % 1_000_000) + 1;
+
+    private void NewJourney()
+    {
+        Choice Magic(string color, string name) => new(color, name, Color: CardFaces.Tint(color).Darkened(0.35f));
+        Ask("Choose your magic", [Magic("W", "White"), Magic("U", "Blue"), Magic("B", "Black"), Magic("R", "Red"), Magic("G", "Green")],
+            color => Ask("How hard should it be?",
+                [new("APPRENTICE", "Apprentice"), new("MAGICIAN", "Magician"), new("SORCERER", "Sorcerer"), new("WIZARD", "Wizard")],
+                difficulty => Walk(new(Seed(), color, difficulty)), ("Back", NewJourney)),
+            ("Back", Menu));
     }
 
     private void Open(Node scene)
@@ -61,11 +83,38 @@ public partial class Main : Node
         AddChild(_open = scene);
     }
 
-    private void Walk()
+    private void Walk(JourneySetup setup)
     {
         var map = GD.Load<PackedScene>("res://Scenes/Overworld.tscn").Instantiate<MapScene>();
-        map.Left = Menu;
-        Open(map);
+        (map.Setup, map.Left, map.Fight) = (setup, Menu, duel => Fight(map, duel));
+        Open(_map = map);
+    }
+
+    /// <summary>
+    /// The way from the map into a duel and back. The map leaves the tree but lives on, and all that
+    /// passes between the two is the setup and the result.
+    /// </summary>
+    private async Task<DuelResult> Fight(MapScene map, DuelSetup setup)
+    {
+        var result = new TaskCompletionSource<DuelResult>();
+        var duel = GD.Load<PackedScene>("res://Scenes/Duel.tscn").Instantiate<DuelScene>();
+        (duel.Setup, duel.Finished, duel.Unattended) = (setup, result.SetResult, Argument("walk") is { Length: > 0 });
+        map.Away = true;
+        RemoveChild(map);
+        AddChild(_open = duel);
+        var ended = await result.Task;
+        duel.QueueFree();
+        CardFaces.Shared.Keep([.. setup.PlayerDeck!, .. setup.BinderIds!]);
+        AddChild(_open = map);
+        map.Away = false;
+        return ended;
+    }
+
+    public override void _ExitTree()
+    {
+        if (!IsInstanceValid(_map) || _map!.IsInsideTree()) return;
+        _map.End();
+        _map.Free();
     }
 
     private void Duel()

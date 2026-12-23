@@ -34,9 +34,45 @@ public sealed record MapView
     public string Ground { get; init; } = "";
     public Place? Place { get; init; }
     public Spot? Goal { get; init; }
-    /// <summary>The enemy that just caught the player. Time stops until the host lets it go on.</summary>
+    /// <summary>The enemy that just caught the player.</summary>
     public Enemy? Met { get; init; }
+    public required You You { get; init; }
+    /// <summary>What happened since the last view, to tell the player.</summary>
+    public News[] News { get; init; } = [];
+    /// <summary>Places that just turned up on the map, or changed.</summary>
+    public Place[] Found { get; init; } = [];
+    /// <summary>A question for the player. Time stands still until it is answered.</summary>
+    public MapWindow? Window { get; init; }
+    /// <summary>A duel to be played now. Time stands still until its result is in.</summary>
+    public DuelSetup? Duel { get; init; }
 }
+
+/// <param name="Deck">How many cards are in the deck, and Binder in the collection beside it.</param>
+public sealed record You(string Color, int Life, int MaxLife, int Gold, int Gems, int RedAmulets, int Deck, int Binder);
+
+/// <param name="Tone">info, good or bad.</param>
+public sealed record News(string Text, string Tone);
+
+/// <summary>A window over the map. The answer is the Id of a choice or a card.</summary>
+public sealed record MapWindow
+{
+    public required string Kind { get; init; }
+    public required string Title { get; init; }
+    public string? Color { get; init; }
+    public string[] Lines { get; init; } = [];
+    public WindowCard[] Cards { get; init; } = [];
+    public WindowChoice[] Choices { get; init; } = [];
+}
+
+/// <param name="Card">The card's id in the card database.</param>
+/// <param name="Off">Shown, but not to be had right now.</param>
+public sealed record WindowCard(string Id, string Card, string? Label = null, bool Off = false);
+
+/// <param name="Tone">fight, leave, or null.</param>
+public sealed record WindowChoice(string Id, string Label, bool Off = false, string? Tone = null);
+
+/// <param name="Won">Null if the duel broke down, which then counts for nothing.</param>
+public sealed record DuelResult(bool? Won, int? Life);
 
 public sealed record Journey
 {
@@ -46,6 +82,8 @@ public sealed record Journey
     public double Slice { get; init; }
     public string[][] Terrain { get; init; } = [];
     public Place[] Places { get; init; } = [];
+    /// <summary>The cards in the player's first deck.</summary>
+    public string[] Deck { get; init; } = [];
     public required MapView View { get; init; }
 }
 
@@ -58,16 +96,28 @@ public sealed record WalkInput
     public double? Y { get; init; }
 }
 
-/// <summary>One journey, run by <c>src/session/overworld.js</c>.</summary>
+/// <param name="Color">The player's magic: W, U, B, R or G.</param>
+/// <param name="Difficulty">APPRENTICE, MAGICIAN, SORCERER or WIZARD.</param>
+public sealed record JourneySetup(int Seed, string Color = "R", string Difficulty = "APPRENTICE");
+
+/// <summary>One journey, run by <c>src/session/campaign.js</c>.</summary>
 public sealed class OverworldGame(string bundle, Action<string, string>? log = null) : IDisposable
 {
     private readonly ScriptHost _script = new(bundle, log);
 
-    public async Task<Journey> StartAsync(int seed) =>
-        DuelJson.Read<Journey>(await _script.CallAsync<string>("startJourney", DuelJson.Write(new { seed })));
+    public async Task<Journey> StartAsync(JourneySetup setup) =>
+        DuelJson.Read<Journey>(await _script.CallAsync<string>("startJourney", DuelJson.Write(setup)));
 
-    public async Task<MapView> PassAsync(int slices, WalkInput input) =>
-        DuelJson.Read<MapView>(await _script.CallAsync<string>("passTime", slices, DuelJson.Write(input)));
+    public Task<MapView> PassAsync(int slices, WalkInput input) => Call("passTime", slices, DuelJson.Write(input));
+    public Task<MapView> ChooseAsync(string id) => Call("choose", id);
+    public Task<MapView> FinishDuelAsync(DuelResult result) => Call("finishDuel", DuelJson.Write(result));
+
+    /// <summary>One entry for each different card among these ids.</summary>
+    public async Task<CardView[]> FacesAsync(params string[] cards) =>
+        DuelJson.Read<CardView[]>(await _script.CallAsync<string>("deckFaces", DuelJson.Write(cards)));
+
+    private async Task<MapView> Call(string function, params object[] args) =>
+        DuelJson.Read<MapView>(await _script.CallAsync<string>(function, args));
 
     public void Dispose() => _script.Dispose();
 }

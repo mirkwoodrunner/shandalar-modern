@@ -6845,10 +6845,13 @@ could also pay at any time. The AI never untapped its Monolith.
 
 ## Real-Time Overworld -- 2026-12-23
 
-Godot only. Rules: `docs/SYSTEMS.md` Section 31.
+Godot only. Rules: `docs/SYSTEMS.md` Section 34.
 
 | Mechanic | Code | Tests |
 |---|---|---|
 | Time slices, walking, fog, enemies | `src/session/overworld.js` | `src/session/__tests__/overworld.test.js` |
+| Player, starting deck, meetings, duel results, rewards | `src/session/campaign.js` | `src/session/__tests__/campaign.test.js` |
+| Upkeep choices and Aura targets in the hosted duel | `src/session/duelFlow.js`, `cardSupport.js` | `src/session/__tests__/duelFlow.test.js` |
+| Windows over the map | `godot/Scripts/Overworld/WindowPanel.cs` | `-- --walk=check` |
 | Bridge to C# | `godot/Core/Overworld/OverworldGame.cs` | `godot/Core.Tests/OverworldGameTests.cs` |
 | Map on screen, controls | `godot/Scripts/Overworld/` | `-- --walk=check` |

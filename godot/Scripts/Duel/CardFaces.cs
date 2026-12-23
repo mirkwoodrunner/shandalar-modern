@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using Godot;
 using ShandalarModern.Duel;
@@ -28,12 +29,37 @@ public sealed partial class CardFaces
     private readonly Dictionary<string, Face> _faces = [];
     public Texture2D Back { get; private set; } = new PlaceholderTexture2D();
 
+    /// <summary>Painted cards outlive the duel or the map that needed them first.</summary>
+    public static readonly CardFaces Shared = new();
+    private readonly SemaphoreSlim _busy = new(1);
+
+    public bool Has(string cardId) => _faces.ContainsKey(cardId);
+
+    /// <summary>Fetches the art and paints every card that has no face yet. One caller at a time.</summary>
+    public async Task PrepareAsync(Node host, IEnumerable<CardView> cards, CancellationToken stop, Action<int, int>? progress = null)
+    {
+        await _busy.WaitAsync(stop);
+        try
+        {
+            var missing = cards.DistinctBy(c => c.Id).Where(c => !Has(c.Id)).ToList();
+            var art = await CardArt.LoadAsync([.. missing.Select(c => (c.Id, c.Name))], done => progress?.Invoke(done, missing.Count), stop);
+            await PaintAsync(host, missing, art);
+        }
+        finally { _busy.Release(); }
+    }
+
+    /// <summary>Lets go of every face but these. Each one takes a few megabytes.</summary>
+    public void Keep(IEnumerable<string> cardIds)
+    {
+        foreach (var id in _faces.Keys.Except(cardIds).ToList()) _faces.Remove(id);
+    }
+
     public Face this[string cardId] => _faces.TryGetValue(cardId, out var face)
         ? face
         : throw new KeyNotFoundException($"No face was painted for {cardId}.");
 
     /// <summary>Paints every face. Needs a few frames, so call it behind a loading screen.</summary>
-    public async Task PaintAsync(Node host, IEnumerable<CardView> cards, Dictionary<string, CardArt.Picture> art)
+    private async Task PaintAsync(Node host, IEnumerable<CardView> cards, Dictionary<string, CardArt.Picture> art)
     {
         var jobs = new List<(SubViewport View, Action<Texture2D> Done)>();
         void Paint(Vector2I size, Action<Painter> draw, Action<Texture2D> done)

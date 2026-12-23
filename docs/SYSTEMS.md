@@ -3522,12 +3522,12 @@ No new component. `ChoiceModal.tsx` (Section 27.1) already renders any
 `{id,label}[]` options array generically; `legendRuleChoice` needed zero UI
 changes.
 
-# Section 31 -- Real-Time Overworld (Godot)
+# Section 34 -- Real-Time Overworld (Godot)
 
 Approved by the owner on 2026-12-23. Applies to the Godot version only. The web game keeps the
 step rules in Sections 7, 23 and 27. Lives in `src/session/overworld.js`.
 
-## 31.1 Time
+## 34.1 Time
 
 - Time passes in fixed slices of 1/30 second. One of the web game's steps equals 0.5 seconds.
 - The clock runs while the player stands still. It stops in towns, castles, ruins, dungeons, duels
@@ -3535,7 +3535,7 @@ step rules in Sections 7, 23 and 27. Lives in `src/session/overworld.js`.
 - All chance comes from one seeded stream. The same seed and input give the same journey.
 - The numbers below are first values, to be tuned by playing.
 
-## 31.2 Walking
+## 34.2 Walking
 
 - The player moves freely in any direction. Water blocks, and the player slides along it.
 - A tile takes 0.25 seconds times its terrain cost (`moveC`): plains 1, forest, mountain and island
@@ -3546,7 +3546,7 @@ step rules in Sections 7, 23 and 27. Lives in `src/session/overworld.js`.
   count as land of cost 2, and the way is planned again whenever new tiles come into view.
 - Fog clears in a 5x5 box around the player's tile, as on the web.
 
-## 31.3 Enemies
+## 34.3 Enemies
 
 - Placed as on the web: at most 40, tier by distance from the middle of the map.
 - They move one tile per 0.6 seconds on any terrain, never onto water or a structure.
@@ -3555,7 +3555,7 @@ step rules in Sections 7, 23 and 27. Lives in `src/session/overworld.js`.
 - They stand still for 1.5 seconds when a journey starts, and after each meeting.
 - An enemy meets the player at 0.6 tiles. It then leaves the map. A player on a structure can't be met.
 
-## 31.4 Timed events
+## 34.4 Timed events
 
 | Rule | Value |
 |---|---|
@@ -3565,4 +3565,14 @@ step rules in Sections 7, 23 and 27. Lives in `src/session/overworld.js`.
 | Finding a World Magic | 3% on entering a new tile, never for waiting |
 | Henchmen | After 40 seconds, 4% every 0.5 seconds |
 
-# End of SYSTEMS v1.10
+## 34.5 The campaign around it
+
+- Lives in `src/session/campaign.js`. Sections 9, 22 to 27 and 33 apply unless this section says otherwise.
+- The world and the duel run apart. A duel starts from a setup the campaign writes, and only who won
+  and the player's remaining life come back. A duel that breaks down counts for nothing.
+- The hosted duel can't play every card yet (`src/session/cardSupport.js`). Those cards never appear in
+  this campaign. In a starting deck, each is replaced by a random card of the same color, picked with
+  the same rarity weights.
+- A red amulet drops from an enemy playing a red deck, as on the web.
+
+# End of SYSTEMS v1.11

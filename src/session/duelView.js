@@ -64,8 +64,8 @@ const stackView = (item, state) => ({
 });
 
 /** One face for each different card in these decks, so a host can prepare them before the duel. */
-export function deckFaces(archetypeKeys) {
-  const ids = new Set(archetypeKeys.flatMap(key => ARCHETYPES[key].deck));
+export function deckFaces(keys) {
+  const ids = new Set(keys.flatMap(key => ARCHETYPES[key]?.deck ?? key));
   return CARD_DB.filter(c => ids.has(c.id)).map(c => cardView({ ...c, iid: c.id }, null));
 }
 
