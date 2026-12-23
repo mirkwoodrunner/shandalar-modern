@@ -2,6 +2,7 @@
 
 The Godot 4.7.2 (C#, .NET 10) version of the game, for Windows and Steam Deck. The root `CLAUDE.md` still
 applies. The plan, milestones and decisions are in `docs/GODOT_CONVERSION_PLAN.md`.
+Setup on Windows and the next steps are in `docs/LOCAL_SETUP.md`.
 
 ## Boundaries
 
