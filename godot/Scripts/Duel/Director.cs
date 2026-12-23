@@ -32,6 +32,7 @@ public partial class Director : Node
     public async Task Play(DuelStep step)
     {
         var events = step.Events;
+        _paying.Clear();
         for (var i = 0; i < events.Length; i++)
         {
             var e = events[i];
@@ -50,6 +51,8 @@ public partial class Director : Node
                 case "enter": await Enter(e); break;
                 case "cast": await Cast(e.Item!); break;
                 case "resolve": await Resolve(e); break;
+                case "countered": await Countered(e.Item!); break;
+                case "control": await ChangeSides(e); break;
                 case "attack":
                     Board.Attacking.UnionWith(e.Iids);
                     foreach (var iid in e.Iids) Board.Find(iid)?.Pop();
@@ -77,6 +80,7 @@ public partial class Director : Node
         if (step.View.Stack.Length == 0) Arrow.Visible = false;
         foreach (var (who, life) in new[] { ("p", step.View.You.Life), ("o", step.View.Opponent.Life) }) Players[who].SetLife(life);
         Hud.ShowPhase(step.View.Active, step.View.Phase);
+        Hud.ShowMana(step.View.You.Mana);
     }
 
     private void Phase(DuelEvent e)
@@ -94,7 +98,7 @@ public partial class Director : Node
         {
             if (Board.Find(iid) is not { Data: { } data } card) continue;
             card.SetFace(Board.Faces, data with { Tapped = tapped });
-            if (tapped && data.Land) _paying.Add(iid);
+            if (tapped) _paying.Add(iid);
         }
         Board.Layout();
     }
@@ -155,7 +159,8 @@ public partial class Director : Node
         var delay = 0f;
         foreach (var iid in _paying)
         {
-            if (Board.Find(iid) is not { Data: { } land } source) continue;
+            // Whatever taps for its own ability isn't paying for it.
+            if (iid == item.Card.Iid || Board.Find(iid) is not { Data: { } land } source) continue;
             Effects.Mana(source.Centre, () => IsInstanceValid(card) ? card.Centre : source.Centre, LandLight(land), delay);
             delay += 0.035f;
         }
@@ -177,7 +182,9 @@ public partial class Director : Node
         if (Board.Find(NodeId(item)) is not { } card) return;
         if (item.Ability)
         {
+            var user = Board.Find(item.Card.Iid)?.Centre ?? card.Centre;
             Board.Remove(card);
+            await Used(item, user);
             return;
         }
         if (e.To == "bf")
@@ -211,6 +218,15 @@ public partial class Director : Node
         switch (item.Card.Id)
         {
             case "lightning_bolt" or "chain_lightning": await Effects.Bolt(from, target, new("ff8a4a")); break;
+            case "psionic_blast": await Effects.Bolt(from, target, new("5aa8ff")); break;
+            case "drain_life": await Effects.Bolt(from, target, new("9a5ac8")); break;
+            case "counterspell" or "force_spike" or "remove_soul" or "power_sink": await Effects.Bolt(from, target, new("7fd0ff")); break;
+            case "sinkhole": await Effects.Quake(2); break;
+            case "armageddon": await Effects.Quake(7); break;
+            case "hurricane" or "tranquility" or "time_walk":
+                Effects.Ring(new(0, 0.3f, -0.3f), LightOf(item.Card), 9, 0.7f);
+                await Pause(0.4f);
+                break;
             case "disintegrate": await Effects.Bolt(from, target, new("ff4a7a")); break;
             case "fireball" or "lava_axe": await Effects.Fireball(from, target, item.X ?? 5); break;
             case "earthquake": await Effects.Quake(item.X ?? 1); break;
@@ -220,6 +236,45 @@ public partial class Director : Node
                 if (item.Targets.Length > 0) await Effects.Beam(target, LightOf(item.Card));
                 break;
         }
+    }
+
+    /// <summary>An ability takes effect, from the permanent it belongs to.</summary>
+    private async Task Used(StackItem item, Vector3 from)
+    {
+        switch (item.Card.Id)
+        {
+            case "nevinyrral_disk": await Effects.Wrath(); break;
+            case "pestilence": await Effects.Quake(1); break;
+            case "prodigal_sorcerer" or "rod_of_ruin" or "triskelion" or "orcish_artillery":
+                await Effects.Bolt(from, Spot(item.Targets.FirstOrDefault() ?? (item.Who == "p" ? "o" : "p")), LightOf(item.Card));
+                break;
+            // One that only changes the permanent itself shows on the permanent.
+            case var _ when item.Targets.Length > 0 && item.Targets[0] != item.Card.Iid: await Effects.Beam(Spot(item.Targets[0]), LightOf(item.Card)); break;
+        }
+    }
+
+    private async Task Countered(StackItem item)
+    {
+        if (Board.Find(NodeId(item)) is not { } card) return;
+        var blue = new Color("7fd0ff");
+        Hud.Say("");
+        Arrow.Visible = false;
+        Effects.Flash(card.Centre, blue, 2.6f, 0.4f);
+        Effects.Number(card.Centre, "Countered", blue, 0.24f);
+        card.SetBurnColor(blue);
+        if (item.Ability) Board.Remove(card);
+        else Vanish(card, item.Who, "gy", blue);
+        await Pause(0.55f);
+    }
+
+    /// <summary>A permanent is stolen: it is pulled across the table.</summary>
+    private async Task ChangeSides(DuelEvent e)
+    {
+        if (Board.Find(e.Iid) is not { } card) return;
+        Board.Put(card, Zone.Battlefield, e.Who);
+        Board.Layout();
+        card.Fly(0.75f, 1.8f, landed: () => Effects.Slam(card.Home.Origin, card.Data?.BasePower ?? 1, new("5aa8ff")));
+        await Pause(0.85f);
     }
 
     /// <summary>A spent spell burns up where it hangs, then turns up on its owner's graveyard.</summary>

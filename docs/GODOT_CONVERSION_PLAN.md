@@ -1,6 +1,6 @@
 # Godot Conversion Plan
 
-**Status:** approved 2026-12-22. G1 and G2 are built. G2 is waiting for the owner to play it and decide go or no-go.
+**Status:** approved 2026-12-22. G1 and G2 are built. The owner played G2 and said go (2026-12-23). G3 is in progress. G4 is built.
 **Date:** 2026-12-22. **Base:** `main` at `ad15e37`.
 **Targets:** Windows and Steam Deck.
 **Goal:** much better duel animation and feel than the web build can give.
@@ -124,6 +124,9 @@ engine check on real hardware.
 **Done when** you have played it and said yes or no. If the feel isn't clearly better than PixiJS,
 stop here. The web game is untouched.
 
+**Decision (owner, 2026-12-23): go.** It is close enough to convert the rest. The owner still wants some
+adjustments to the duel, not yet listed.
+
 **As built (2026-12-22):**
 - You play Red Burn against White Weenie on a 3D table. Every moment in section 5a is animated.
 - `src/session/duelFlow.js` runs the turn and stops when the player has something to decide.
@@ -134,11 +137,9 @@ stop here. The web game is untouched.
   card names its artist. Art comes from Scryfall on first run and stays on the
   player's computer. Without a connection, cards show a plain painted picture.
 - There is no sound yet.
-- **Fireball can only be aimed at the opponent.** The current rules code sends its damage there
-  whatever the target, so the duel offers nothing else. Fixing it means editing DuelCore.
 - **The opponent blocks here and never does in the web game.** `AI.js` can plan blocks, but
-  `useDuelController.ts` never asks it to. The Godot duel does ask, so it is harder. The web game is
-  unchanged until the owner decides.
+  `useDuelController.ts` never asks it to. The Godot duel does ask, so it is harder. The web game stays
+  as it is (decision 5).
 
 ### 5a. Animation targets (Magic Arena)
 
@@ -168,19 +169,77 @@ The style is the target. No Arena art, sound or effects get copied.
 **Done when** every card that works on the web can be played, and a headless run finishes a game
 with each AI deck.
 
+**Built so far (2026-12-23):**
+- All 15 AI decks can be played by either side, picked on a deck screen. That covers the 117 cards in
+  those decks. `src/session/cardSupport.js` lists which cards need a target and which abilities work.
+- The questions those decks ask: pay for a conditional counterspell, pick a card from the library, pick a
+  color, damage order, and upkeep costs. The view reports them all as one `choice`, shown as a list of
+  cards or buttons.
+- Lands are tapped automatically (`mana.js`). Mana sources with a price, such as Black Lotus, are tapped by
+  the player. Unspent mana is shown, because it burns.
+- No engine event addition was needed. `duelView.js` also finds countered spells and stolen permanents.
+
+**Still to do:** the rest of the 744-card pool and its prompts, banding, ante, gamepad.
+
+**Rules code fixed (owner approved, 2026-12-23):** Fireball, Orcish Artillery, Animate Dead, Power Sink,
+Mana Vault, and the AI's Birds of Paradise. See `docs/MECHANICS_INDEX.md`, "Rules Fixes for Six Cards".
+
+Black Lotus and Fellwar Stone now give the AI real mana too, once they are in play. See "AI Mana from Black
+Lotus and Fellwar Stone" in the same file.
+
+The AI also casts artifacts and enchantments now, and uses the ones with abilities. See "AI Casts Artifacts
+and Enchantments" in the same file.
+
+**Gaps in the card data** (protected file, waiting for the owner):
+- None known.
+
+**Gap in the duel flow:** the player can't tap Mana Vault or Basalt Monolith during their upkeep, so those can't
+help pay {9} for Colossus of Sardia.
+
 ### G4. Overworld
 - Pull map, quest, shop, encounter and reward logic into `src/session/`.
 - World map, movement, towns, castles, encounters.
 - Reference is the 1997 MicroProse overworld with modern graphics. A large map you roam freely, with
   enemies moving on it, and towns, castles and dungeons to find.
-- **This is a rules change, not just new art.** Travel in the original
-  [ran in real time](https://en.wikipedia.org/wiki/Magic:_The_Gathering_(1997_video_game)). Today's
-  game moves one tile at a time, and enemies, events and food all count those steps. See decision 4.
+- **Travel runs in real time** (decision 4), as
+  [in the original](https://en.wikipedia.org/wiki/Magic:_The_Gathering_(1997_video_game)). You move freely
+  instead of tile by tile. This is a rules change, not just new art.
+
+**How the step rules turn into time.** One of today's steps becomes half a second. The clock also runs while you
+stand still. It stops in towns, windows, dungeons and duels. The numbers are first values, to be tuned by playing.
+
+| Rule | Web game today | Real time |
+|---|---|---|
+| Walking | One tile per key press, as fast as the key repeats | 0.25 seconds per plains tile |
+| Terrain | Shows a cost of 1 to 3 but never charges it | Forest, mountain and island take twice as long as plains, swamp three times |
+| Boots, Dwarven Pick, Amulet of Swampwalk | Only change the cost shown | Make you faster, as their text says |
+| Enemies | Already on a clock, one tile per 0.6 seconds | The same speed, moving smoothly |
+| Safe start after a duel | Enemies wait for 3 steps | Enemies wait 1.5 seconds |
+| Food | 8 gold every 15 steps | 8 gold every 7.5 seconds |
+| A mage attacks a town | Rolls every 6 to 12 steps, 10 steps to respond | Rolls every 45 to 90 seconds, 15 seconds to respond |
+| Nomad's Map | Every 20 steps | Every 10 seconds |
+| Finding a World Magic | 3% per step | 3% on entering a new tile, so waiting around finds nothing |
+| Henchmen | After 80 steps, 4% per step | After 40 seconds, 4% every half second |
+
+**Changed while building step 3:** food is only charged while walking. Attacks at the converted pace (every 3 to 6
+seconds) lost the campaign in 22 seconds, so they come far less often. Both still need tuning by playing.
+
+**How it is built**
+- New rules in `src/session/`, advanced in small fixed time slices with the seeded random numbers. The same seed
+  and input always give the same result. Godot draws smoothly between slices.
+- The web game keeps its steps. `useOverworldController.js` is not touched.
+- The rules are in `docs/SYSTEMS.md`, Section 34 (owner approved, 2026-12-23).
+
+**Order**
+1. **Walk the map.** Built 2026-12-23. Free movement, terrain speed, fog, roaming enemies. Check here that travel feels right.
+2. **Meeting an enemy, the duel, and coming back with the right result.** Built 2026-12-23.
+3. **Towns, shops, quests, food, town attacks, World Magics, castles.** Built 2026-12-23. Also deck editing, ruins,
+   Arzakon, and winning or losing. Dungeons are a row of duels until G5.
 
 **Done when** you can walk the map, enter a duel, and return with the right result.
 
 ### G5. Everything else
-- Dungeons, deck and binder screens, title, difficulty, settings.
+- Walkable dungeons, title, settings. Deck editing and difficulty came with G4.
 
 **Done when** a full campaign can be won in one sitting.
 
@@ -206,8 +265,8 @@ with each AI deck.
 | 1 | Which platforms? | **Windows and Steam Deck** (owner, 2026-12-22). No browser or phone version. |
 | 2 | What should duels feel like? | **Magic Arena** (owner, 2026-12-22). See section 5a. |
 | 3 | What should the overworld be like? | **The original Shandalar with updated graphics** (owner, 2026-12-22). |
-| 4 | Real-time travel, or today's steps with smooth movement? | **Open, blocks G4.** Real time is closer to the original. Steps are cheaper and keep the current balance. |
-| 5 | What happens to the web game? | **Assumed, not confirmed.** It stays live with bug fixes only until G7. |
+| 4 | Real-time travel, or today's steps with smooth movement? | **Real time** (owner, 2026-12-23). See G4. |
+| 5 | What happens to the web game? | **Godot is the focus** (owner, 2026-12-23). The web game stays up as it is. Issues that only affect it are left alone. |
 | 6 | Which card frame? | **The old border, as used from 1993 to 2003** (owner, 2026-12-22). |
 
 ## Sources

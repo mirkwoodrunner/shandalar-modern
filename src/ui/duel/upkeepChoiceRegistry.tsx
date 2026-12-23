@@ -15,7 +15,8 @@ import { WormsOfTheEarthUpkeepModal } from './WormsOfTheEarthUpkeepModal';
 import { SeasonOfTheWitchUpkeepModal } from './SeasonOfTheWitchUpkeepModal';
 import { PsychicAllergyUpkeepModal } from './PsychicAllergyUpkeepModal';
 import { GabrielAngelfireUpkeepModal } from './GabrielAngelfireUpkeepModal';
-import { isLand } from '../../engine/DuelCore.js';
+import { PayToUntapPrompt } from './PayToUntapPrompt';
+import { isLand, canPay } from '../../engine/DuelCore.js';
 
 export const UPKEEP_CHOICE_MODALS: Record<string, {
   component: (props: any) => JSX.Element;
@@ -32,6 +33,15 @@ export const UPKEEP_CHOICE_MODALS: Record<string, {
     component: OptionalUntapModal,
     getProps: (_s, choice, resolveUpkeepChoice) => ({
       cardName: choice.cardName,
+      onResolve: resolveUpkeepChoice,
+    }),
+  },
+  payToUntapSelf: {
+    component: PayToUntapPrompt,
+    getProps: (s, choice, resolveUpkeepChoice) => ({
+      cardName: choice.cardName,
+      cost: choice.untapCost,
+      canPay: canPay(s.p.mana, choice.untapCost),
       onResolve: resolveUpkeepChoice,
     }),
   },

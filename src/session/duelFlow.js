@@ -14,46 +14,77 @@
 //   reply when the player can make one.
 // - The AI is asked to declare blocks on the player's turn.
 
-import { aiDecide, chooseBandingDamageOrder, chooseLegendRuleKeep } from '../engine/AI.js';
 import {
-  applyCostTax, canBlockDuel, canPay, getBF, hasKw, isCre, isInst, isLand, parseMana,
+  aiDecide, buildTapActions, chooseBandingDamageOrder, chooseGYCardReturn, chooseLegendRuleKeep,
+} from '../engine/AI.js';
+import {
+  applyCostTax, canBlockDuel, canPay, getBF, hasKw, isCre, isInst, isLand,
 } from '../engine/DuelCore.js';
 import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { KEYWORDS } from '../data/keywords.js';
-import { duelEvents, duelView } from './duelView.js';
-
-/**
- * What the player picks for each effect this flow can offer. Only the effects
- * in the first playable deck are here. A deck with anything else is refused at
- * the start instead of getting stuck halfway through a duel.
- *
- * damageX is the opponent only because that is all DuelCore's Fireball supports.
- */
-const SPELL_TARGETS = {
-  damage3: 'any',
-  disintegrate: 'any',
-  damage5: 'player',
-  damageX: 'opponent',
-  earthquake: 'none',
-};
-const PERMANENT_EFFECTS = new Set([undefined, 'lordEffect']);
-const ABILITY_EFFECTS = new Set(['pumpPower', 'gainFlying']);
+import { abilityOf, spellTargets, unsupportedCards, usefulAtEnd } from './cardSupport.js';
+import { duelEvents, duelView, faceOf } from './duelView.js';
+import { planPayment, tapActions } from './mana.js';
 
 // Phases with a stop for replies when nothing is on the stack.
-const REPLY_PHASES = new Set([PHASE.COMBAT_AFTER_ATTACKERS, PHASE.COMBAT_AFTER_BLOCKERS, PHASE.END]);
+// Tapping something down in the opponent's upkeep is what Icy Manipulator is for.
+const REPLY_PHASES = new Set([PHASE.UPKEEP, PHASE.COMBAT_AFTER_ATTACKERS, PHASE.COMBAT_AFTER_BLOCKERS, PHASE.END]);
 const DECLARE_PHASES = new Set([PHASE.COMBAT_ATTACKERS, PHASE.COMBAT_BLOCKERS, PHASE.COMBAT_DAMAGE]);
 const MAX_STEPS = 200;
 
 const hasX = card => /X/.test(card.cost ?? '');
 
-export function unsupportedCards(cards) {
-  return [...new Set(cards.filter(card => {
-    if (isLand(card)) return false;
-    if (card.activated && !ABILITY_EFFECTS.has(card.activated.effect)) return true;
-    if (card.activatedAbilities || card.additionalCost) return true;
-    return isCre(card) ? !PERMANENT_EFFECTS.has(card.effect) : !(card.effect in SPELL_TARGETS);
-  }).map(card => card.name))];
-}
+const COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
+
+/**
+ * What the engine asks during the player's upkeep, by its handlerKey: the choices as
+ * [id, label, card]. With a cost, the first choice is paying it. Without one, `only` says
+ * which choices are open. A lone way out is taken without asking.
+ */
+const UPKEEP = {
+  forceOfNatureUpkeep: () => ({
+    title: 'Force of Nature wants its due', cost: 'GGGG', options: [['PAY_GGGG'], ['TAKE_DAMAGE', 'Take 8 damage']],
+  }),
+  payToUntapSelf: ({ cardName, untapCost }) => ({
+    title: `Untap ${cardName}?`, cost: untapCost, options: [['PAY'], ['DECLINE', 'Leave it tapped']],
+  }),
+  primordialOozeUpkeep: ({ payCost }) => ({
+    title: 'Primordial Ooze grows', cost: payCost, options: [['PAY'], ['DECLINE', `Tap it and take ${payCost} damage`]],
+  }),
+  rohgahhUpkeep: () => ({
+    title: 'Rohgahh wants his due', cost: 'RRR', options: [['PAY'], ['DECLINE', 'Lose him and his kobolds']],
+  }),
+  elderSpawnUpkeep: (_, { bf }) => ({
+    title: 'Elder Spawn wants an Island',
+    options: [['SACRIFICE_ISLAND', 'Sacrifice an Island'], ['DECLINE', 'Sacrifice it and take 6 damage']],
+    only: id => id === 'DECLINE' || bf.some(c => isLand(c) && c.subtype?.includes('Island')),
+  }),
+  serendibDjinnUpkeep: (_, { bf }) => ({
+    title: 'Sacrifice a land. An Island costs you 3 life.', options: bf.filter(isLand).map(c => [c.iid, c.name, c]),
+  }),
+  erosionUpkeep: ({ iid }, { bf }) => ({
+    title: `Erosion eats at ${bf.find(c => c.iid === iid)?.name ?? 'your land'}`, cost: '1',
+    options: [['PAY_1'], ['PAY_1_LIFE', 'Pay 1 life'], ['DECLINE', 'Lose the land']],
+  }),
+  curseArtifactUpkeep: ({ iid }, { bf }) => ({
+    title: `${bf.find(c => c.iid === iid)?.name ?? 'Your artifact'} is cursed`,
+    options: [['SACRIFICE', 'Sacrifice it'], ['DECLINE', 'Take 2 damage']],
+  }),
+  powerLeakPrompt: () => ({ title: 'Power Leak drains you', cost: '2', options: [['PAY'], ['DECLINE', 'Take 2 damage']] }),
+  wormsOfTheEarthUpkeep: (_, { bf }) => ({
+    title: 'Be rid of Worms of the Earth?',
+    options: [['SAC_LANDS', 'Sacrifice two lands'], ['TAKE_DAMAGE', 'Take 5 damage'], ['DECLINE', 'Leave it']],
+    only: id => id !== 'SAC_LANDS' || bf.filter(isLand).length >= 2,
+  }),
+  gabrielAngelfireUpkeep: () => ({
+    title: 'Gabriel Angelfire gains',
+    options: [['flying', 'Flying'], ['first_strike', 'First strike'], ['trample', 'Trample'], ['rampage_3', 'Rampage 3']],
+  }),
+  seasonOfTheWitchUpkeep: (_, { life }) => ({
+    title: 'Keep Season of the Witch?', options: [['PAY_LIFE', 'Pay 2 life'], ['DECLINE', 'Sacrifice it']],
+    only: id => id === 'DECLINE' || life > 2,
+  }),
+};
 
 export function createDuelFlow(host) {
   let events = [];
@@ -65,8 +96,10 @@ export function createDuelFlow(host) {
   function apply(action) {
     const before = state();
     const after = host.apply(action);
-    if (after !== before) events.push(...duelEvents(before, after));
-    return after !== before;
+    // A refused action still writes to the log. That is not the duel moving on.
+    const moved = Object.keys(after).some(key => key !== 'log' && after[key] !== before[key]);
+    if (moved) events.push(...duelEvents(before, after));
+    return moved;
   }
 
   function result(waiting) {
@@ -77,77 +110,53 @@ export function createDuelFlow(host) {
 
   // -- Paying ------------------------------------------------------------------
 
-  const untappedLands = () => state().p.bf.filter(c => isLand(c) && !c.tapped);
-  const colorsOf = land => land.produces ?? ['C'];
+  const affords = (cost, xVal = 0, exceptIid = null) => planPayment(state(), cost, xVal, exceptIid) !== null;
 
-  /** Untapped lands that pay this cost on top of the mana already in the pool, or null. */
-  function landsFor(cost, xVal = 0) {
-    const need = parseMana(cost);
-    const pool = { ...state().p.mana };
-    // Spend the least flexible lands first.
-    const free = untappedLands().sort((a, b) => colorsOf(a).length - colorsOf(b).length);
-    const chosen = [];
-    const take = (index, color) => chosen.push({ iid: free.splice(index, 1)[0].iid, mana: color });
-    for (const color of ['W', 'U', 'B', 'R', 'G', 'C']) {
-      for (let i = 0; i < need[color]; i++) {
-        if (pool[color] > 0) { pool[color]--; continue; }
-        const index = free.findIndex(land => colorsOf(land).includes(color));
-        if (index < 0) return null;
-        take(index, color);
-      }
-    }
-    const floating = Object.values(pool).reduce((a, b) => a + b, 0);
-    for (let i = need.generic + xVal - floating; i > 0; i--) {
-      if (!free.length) return null;
-      take(0, colorsOf(free[0])[0]);
-    }
-    return chosen;
-  }
-
-  function pay(cost, xVal = 0) {
-    const lands = landsFor(cost, xVal);
-    if (!lands) throw new Error('Not enough mana.');
-    for (const { iid, mana } of lands) apply({ type: 'TAP_LAND', who: 'p', iid, mana });
+  function pay(cost, xVal = 0, exceptIid = null) {
+    const sources = planPayment(state(), cost, xVal, exceptIid);
+    if (!sources) throw new Error('Not enough mana.');
+    for (const action of sources.flatMap(tapActions)) apply(action);
     if (!canPay(state().p.mana, cost, xVal)) throw new Error('Not enough mana.');
   }
 
   // -- What the player can do ----------------------------------------------------
 
-  function targetsFor(card) {
-    const kind = SPELL_TARGETS[card.effect];
-    if (kind === 'player') return ['o', 'p'];
-    if (kind === 'opponent') return ['o'];
-    if (kind !== 'any') return null;
-    const s = state();
-    const colors = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
-    const isProtected = c => [c.protection ?? []].flat().includes(colors[card.color]);
-    return ['o', 'p', ...[...s.o.bf, ...s.p.bf].filter(c => isCre(c) && !isProtected(c)).map(c => c.iid)];
-  }
-
   function playable() {
     const s = state();
     if (s.over || DECLARE_PHASES.has(s.phase)) return [];
     const sorcerySpeed = s.active === 'p' && SORCERY_SPEED_PHASES.includes(s.phase) && !s.stack.length;
+    const landsAllowed = (s.landsPlayed < 1 || s.p.bf.some(c => c.id === 'fastbond'))
+      && ![...s.p.bf, ...s.o.bf].some(c => c.id === 'worms_of_the_earth');
+    // Xylos allows the player one spell each turn.
+    const locked = s.castleMod?.name === 'Tidal Lock' && s.spellsThisTurn >= 1;
     const options = [];
     for (const card of s.p.hand) {
       if (isLand(card)) {
-        if (sorcerySpeed && s.landsPlayed < 1) options.push({ iid: card.iid, kind: 'land' });
+        if (sorcerySpeed && landsAllowed) options.push({ iid: card.iid, kind: 'land' });
         continue;
       }
-      if (!sorcerySpeed && !isInst(card)) continue;
+      if (locked || (!sorcerySpeed && !isInst(card))) continue;
       const cost = applyCostTax(card.cost, card, s);
-      if (!landsFor(cost)) continue;
+      let targets = spellTargets(card, s);
+      if (targets?.length === 0 || !affords(cost)) continue;
       let maxX = null;
       if (hasX(card)) {
         maxX = 0;
-        while (landsFor(cost, maxX + 1)) maxX++;
+        while (affords(cost, maxX + 1)) maxX++;
         if (maxX < 1) continue;
       }
-      options.push({ iid: card.iid, kind: 'spell', targets: targetsFor(card), maxX });
+      if (card.id === 'spell_blast') {
+        // X is the target's mana value, so nothing is left to choose.
+        targets = targets.filter(iid => s.stack.some(i => i.card.iid === iid && i.card.cmc >= 1 && i.card.cmc <= maxX));
+        if (!targets.length) continue;
+        maxX = null;
+      }
+      options.push({ iid: card.iid, kind: 'spell', targets, maxX });
     }
     for (const card of s.p.bf) {
-      if (card.activated && landsFor(applyCostTax(card.activated.cost, card, s, true))) {
-        options.push({ iid: card.iid, kind: 'ability' });
+      const ability = abilityOf(card, s, sorcerySpeed);
+      if (ability && affords(applyCostTax(ability.cost, card, s, true), 0, card.iid)) {
+        options.push({ iid: card.iid, kind: ability.mana ? 'mana' : 'ability', targets: ability.targets });
       }
     }
     return options;
@@ -166,44 +175,132 @@ export function createDuelFlow(host) {
       .filter(([, can]) => can.length));
   }
 
-  /** Is anything on top of the stack worth stopping the player for? */
+  /** Is there anything here worth stopping the player for? */
   function worthReply() {
     const s = state();
     const top = s.stack[s.stack.length - 1];
-    if (top) {
-      // The player's own spells just resolve. No card in this deck does more in
-      // reply to a creature spell than it does once the creature has landed.
-      if (top.caster === 'p' || (isCre(top.card) && !top.isAbility)) return false;
-    } else if (s.active === 'p' && s.phase !== PHASE.COMBAT_AFTER_BLOCKERS) {
-      return false;
-    } else if (s.phase === PHASE.END && !s.p.hand.some(isInst)) {
-      return false;
-    }
-    return playable().length > 0;
+    // The player's own spells just resolve.
+    if (top?.caster === 'p') return false;
+    if (!top && s.active === 'p' && s.phase !== PHASE.COMBAT_AFTER_BLOCKERS) return false;
+    const options = playable().filter(o => o.kind !== 'mana');
+    // Most answers do no more to a creature spell than they do once it has landed. Counterspells do.
+    if (top && isCre(top.card) && !top.isAbility) return options.some(o => o.targets?.includes(top.card.iid));
+    if (!top && s.phase === PHASE.UPKEEP) return options.some(o => getBF(s, o.iid)?.activated?.effect === 'tapTarget');
+    if (!top && s.phase === PHASE.END) return options.some(o => o.kind === 'spell' || usefulAtEnd(getBF(s, o.iid)));
+    return options.length > 0;
   }
 
   // -- The AI --------------------------------------------------------------------
 
-  /** Plays the AI's plan up to its first spell. Returns false if it had nothing to do. */
+  /** Plays the AI's plan up to its first spell or ability. Returns false if it had nothing to do. */
   function aiActs() {
     let acted = false;
+    const pending = state().stack.length;
     for (const act of aiDecide(state())) {
-      if (act.type === 'MULLIGAN' || act.type === 'PASS_PRIORITY' || act.type === 'RESOLVE_STACK') continue;
+      if (['MULLIGAN', 'PASS_PRIORITY', 'RESOLVE_STACK'].includes(act.type)) continue;
       acted = apply(act) || acted;
-      // The rest of the plan assumed the spell resolved. Plan again once it has.
-      if (state().stack.length) break;
+      // The rest of the plan assumed this resolved. Plan again once it has.
+      if (state().stack.length > pending) break;
     }
-    return acted;
+    return acted && (state().stack.length > pending || !pending);
   }
 
+  /** The same scale the web duel uses to pick what the AI searches for. */
+  function searchValue(card) {
+    if (isCre(card)) return ((card.power || 0) + (card.toughness || 0)) * 0.15 + (card.cmc ? 0.1 / card.cmc : 0);
+    return { counter: 0.85, destroy: 0.8, tutor: 0.75, damage5: 0.7, draw3: 0.65, damage3: 0.55 }[card.effect]
+      ?? (card.type.includes('Artifact') ? Math.min(1, (card.cmc ?? 0) * 0.12) : 0.4);
+  }
+
+  /** Answers whatever the engine is asking the AI. Returns false if it is asking nothing. */
   function aiChoice() {
-    const choice = state().pendingChoice;
+    const s = state();
+    if (s.pendingConditionalCounter?.targetCaster === 'o') {
+      const { cost, costColor, canPay: paid } = s.pendingConditionalCounter;
+      const { tapActions: taps, affordable } = buildTapActions(s, costColor ?? String(cost));
+      if (!paid && affordable) taps.forEach(apply);
+      return apply({ type: 'CONDITIONAL_COUNTER_CHOICE', paid: paid || affordable });
+    }
+    if (s.pendingTutor?.caster === 'o') {
+      const found = searchable(s.pendingTutor);
+      if (!found.length) return apply({ type: 'DECLINE_TUTOR' });
+      const best = found.reduce((a, b) => (searchValue(b) > searchValue(a) ? b : a));
+      return apply({ type: 'CHOOSE_TUTOR', iid: best.iid });
+    }
+    const choice = s.pendingChoice;
     if (choice?.controller !== 'o') return false;
-    const optionId = choice.kind === 'legendRuleChoice'
-      ? chooseLegendRuleKeep(choice, state())
-      : /DamageOrder$/.test(choice.kind ?? '') ? chooseBandingDamageOrder(choice, state()) : choice.options[0].id;
-    apply({ type: 'RESOLVE_CHOICE', optionId });
-    return true;
+    const pick = choice.kind === 'legendRuleChoice' ? chooseLegendRuleKeep
+      : choice.kind === 'gyCardChoice' ? chooseGYCardReturn
+        : /DamageOrder$/.test(choice.kind) ? chooseBandingDamageOrder : () => choice.options[0].id;
+    return apply({ type: 'RESOLVE_CHOICE', optionId: pick(choice, s) });
+  }
+
+  // -- Choices the engine asks the player for -----------------------------------------
+
+  const searchable = ({ filter, shuffledLib }) => shuffledLib.filter(c => filter === 'any'
+    || c.type.toLowerCase().includes(filter));
+
+  /**
+   * What the engine is asking the player, as { title, options, answer }, or null.
+   * An option with a card is shown as that card.
+   */
+  function playerChoice() {
+    const s = state();
+    const option = (id, label, card) => ({ id, label, ...(card && { card: faceOf(card, s) }) });
+    const colors = Object.entries(COLOR_NAMES).map(([id, label]) => option(id, label));
+
+    if (s.pendingLotus) {
+      return { title: 'Three mana of which color?', options: colors, answer: color => apply({ type: 'CHOOSE_LOTUS_COLOR', color }) };
+    }
+    if (s.pendingConditionalCounter?.targetCaster === 'p') {
+      const { cardName, cost, costColor } = s.pendingConditionalCounter;
+      const price = costColor ?? String(cost);
+      const settle = paid => apply({ type: 'CONDITIONAL_COUNTER_CHOICE', paid });
+      if (cost === 0) return { answer: () => settle(true) };
+      if (!affords(price)) return { answer: () => settle(false) };
+      return {
+        title: `${cardName} will counter your spell`,
+        options: [option('pay', `Pay ${price}`), option('no', "Don't pay")],
+        answer(id) { if (id === 'pay') pay(price); settle(id === 'pay'); },
+      };
+    }
+    if (s.pendingTutor?.caster === 'p' && !s.pendingTutor._transmuteMode) {
+      const found = searchable(s.pendingTutor);
+      if (!found.length) return { answer: () => apply({ type: 'DECLINE_TUTOR' }) };
+      const order = c => `${isLand(c) ? 1 : 0}${c.name}`;
+      return {
+        title: 'Choose a card from your library',
+        options: [...found].sort((a, b) => order(a).localeCompare(order(b))).map(c => option(c.iid, c.name, c)),
+        answer: iid => apply({ type: 'CHOOSE_TUTOR', iid }),
+      };
+    }
+    if (s.pendingChoice?.controller === 'p') {
+      const { kind, options } = s.pendingChoice;
+      if (options.length === 1) return { answer: () => apply({ type: 'RESOLVE_CHOICE', optionId: options[0].id }) };
+      const cards = new Map([...s.p.bf, ...s.p.gy].map(c => [c.iid, c]));
+      const names = iids => iids.map(iid => getBF(s, iid)?.name ?? '?').join(', then ');
+      return {
+        title: kind === 'legendRuleChoice' ? 'Keep which one?' : /DamageOrder$/.test(kind) ? 'Deal damage in which order?' : 'Choose one',
+        options: options.map(o => option(o.id, o.label ?? names(o.order ?? []), cards.get(o.id))),
+        answer: optionId => apply({ type: 'RESOLVE_CHOICE', optionId }),
+      };
+    }
+    if (s.pendingUpkeepChoice?.handlerKey in UPKEEP) return upkeepChoice(s.pendingUpkeepChoice, option);
+    return null;
+  }
+
+  function upkeepChoice(choice, option) {
+    const settle = id => apply({ type: 'UPKEEP_CHOICE_RESOLVE', choice: id });
+    const { title, cost, options, only = () => true } = UPKEEP[choice.handlerKey](choice, state().p);
+    const price = cost && affords(cost) ? [[options[0][0], `Pay ${cost}`]] : [];
+    const open = cost ? [...price, ...options.slice(1)] : options.filter(([id]) => only(id));
+    if (!open.length) return { answer: () => settle(null) };
+    if (open.length === 1 && options.length > 1) return { answer: () => settle(open[0][0]) };
+    return {
+      title,
+      options: open.map(([id, label, card]) => option(id, label, card)),
+      answer(id) { if (cost && id === options[0][0]) pay(cost); settle(id); },
+    };
   }
 
   // -- Stepping ------------------------------------------------------------------
@@ -231,14 +328,20 @@ export function createDuelFlow(host) {
     if (mulliganOpen) return { kind: 'mulligan' };
     if (s.pendingCleanupDiscard?.controller === 'p') return { kind: 'discard', count: s.pendingCleanupDiscard.count };
     if (aiChoice()) return null;
+    const choice = playerChoice();
+    if (choice?.options) return { kind: 'choice', title: choice.title, options: choice.options };
+    if (choice) { choice.answer(); return null; }
     const blocked = Object.keys(s).find(key => key.startsWith('pending') && !Array.isArray(s[key]) && s[key]);
     if (blocked) throw new Error(`This duel needs a choice that isn't supported yet: ${blocked}.`);
 
     if (s.priorityWindow) {
-      // The AI always speaks first. Anything it does reopens the window.
+      // The AI always speaks first. Anything it does reopens the window. It
+      // answers the player, never itself, or it would repeat an ability forever.
       if (s.priorityPasser !== 'o') {
-        if (s.active === 'p' || s.stack.length) {
-          if (aiActs()) { if (!state().priorityWindow) openWindow(); return null; }
+        const top = s.stack[s.stack.length - 1];
+        if ((top ? top.caster : s.active) === 'p' && aiActs()) {
+          if (!state().priorityWindow) openWindow();
+          return null;
         }
         apply({ type: 'PASS_PRIORITY', who: 'o' });
         return null;
@@ -279,22 +382,40 @@ export function createDuelFlow(host) {
     play({ iid, target = null, x = 0 }) {
       const option = playable().find(o => o.iid === iid);
       if (!option) throw new Error("That can't be played now.");
-      if (option.kind === 'land') return apply({ type: 'PLAY_LAND', who: 'p', iid });
-      if (option.kind === 'ability') {
-        const card = getBF(state(), iid);
-        pay(applyCostTax(card.activated.cost, card, state(), true));
-        return apply({ type: 'ACTIVATE_ABILITY', who: 'p', iid, tgt: null });
+      if (option.kind === 'land') {
+        if (!apply({ type: 'PLAY_LAND', who: 'p', iid })) throw new Error('The rules engine refused the land.');
+        return true;
       }
       if (option.targets && !option.targets.includes(target)) throw new Error('That target is not legal.');
-      if (option.maxX !== null && !(x >= 1 && x <= option.maxX)) throw new Error(`X must be from 1 to ${option.maxX}.`);
+      if (option.kind !== 'spell') {
+        const card = getBF(state(), iid);
+        const { cost, self, abilityId } = abilityOf(card, state(), true);
+        pay(applyCostTax(cost, card, state(), true), 0, iid);
+        const used = option.kind === 'mana' && card.activated.effect === 'addMana'
+          ? apply({ type: 'TAP_ART_MANA', who: 'p', iid })
+          : apply({ type: 'ACTIVATE_ABILITY', who: 'p', iid, tgt: self ? iid : target, ...(abilityId && { abilityId }) });
+        if (!used && !state().over) throw new Error(`The rules engine refused ${card.name}.`);
+        return used;
+      }
+      if (option.maxX != null && !(x >= 1 && x <= option.maxX)) throw new Error(`X must be from 1 to ${option.maxX}.`);
       const card = state().p.hand.find(c => c.iid === iid);
+      const spell = state().stack.find(i => i.card.iid === target);
+      const aimed = spell?.id ?? target;
+      if (card.id === 'spell_blast') x = spell.card.cmc;
       pay(applyCostTax(card.cost, card, state()), x);
-      const cast = apply({ type: 'CAST_SPELL', who: 'p', iid, tgt: target, ...(option.maxX !== null && { xVal: x }) });
-      if (!state().stack.some(i => i.card.iid === iid)) throw new Error(`The rules engine refused ${card.name}.`);
+      const cast = apply({ type: 'CAST_SPELL', who: 'p', iid, tgt: aimed, ...(hasX(card) && { xVal: x }) });
+      // Paying can kill, with Manabarbs in play.
+      if (!state().stack.some(i => i.card.iid === iid) && !state().over) throw new Error(`The rules engine refused ${card.name}.`);
       return cast;
     },
+    choose({ id }) {
+      const { options, answer } = playerChoice();
+      if (!options.some(o => o.id === id)) throw new Error("That isn't one of the choices.");
+      answer(id);
+    },
     toCombat() {
-      while (state().phase !== PHASE.COMBAT_ATTACKERS) apply({ type: 'ADVANCE_PHASE' });
+      // Stops early if unspent mana burns the player out on the way.
+      while (state().phase !== PHASE.COMBAT_ATTACKERS && apply({ type: 'ADVANCE_PHASE' }));
     },
     attack({ iids }) {
       const able = attackers();
@@ -323,6 +444,7 @@ export function createDuelFlow(host) {
     block: ['block'],
     reply: ['play', 'pass'],
     discard: ['discard'],
+    choice: ['choose'],
     over: [],
   };
 

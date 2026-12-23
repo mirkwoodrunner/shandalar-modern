@@ -15,10 +15,25 @@ public class DuelGameTests
 
     private static DuelSetup Setup(int seed) => new() { Seed = seed, PlayerArchetype = "RED_BURN", Opponent = "WHITE_WEENIE" };
 
+    /// <summary>Each deck once in the player's hands and once in the opponent's.</summary>
+    [Test]
+    public async Task A_whole_duel_plays_through_with_every_deck([Range(0, 14)] int index)
+    {
+        var decks = await _game.DecksAsync();
+        Assert.That(decks, Has.Length.EqualTo(15), "Widen the range above to cover every deck.");
+        var step = await _game.BeginAsync(new() { Seed = index + 1, PlayerArchetype = decks[index].Id, Opponent = decks[(index + 4) % 15].Id });
+        await PlayOut(step);
+    }
+
     [Test]
     public async Task A_whole_duel_plays_through_and_every_event_is_readable([Range(1, 8)] int seed)
     {
-        var step = await _game.BeginAsync(Setup(seed));
+        var seen = await PlayOut(await _game.BeginAsync(Setup(seed)));
+        Assert.That(seen, Is.SupersetOf(new[] { "turn", "draw", "land", "tap", "untap", "cast", "resolve", "hit", "life", "over" }));
+    }
+
+    private async Task<HashSet<string>> PlayOut(DuelStep step)
+    {
         var seen = new HashSet<string>();
         for (var i = 0; i < 4000 && step.Waiting?.Kind != "over"; i++)
         {
@@ -31,20 +46,21 @@ public class DuelGameTests
         }
         Assert.That(step.Waiting?.Kind, Is.EqualTo("over"));
         Assert.That(step.View.Winner, Is.EqualTo("p").Or.EqualTo("o"));
-        Assert.That(seen, Is.SupersetOf(new[] { "turn", "draw", "land", "tap", "untap", "cast", "resolve", "hit", "life", "over" }));
+        return seen;
     }
 
     private static void AssertComplete(DuelEvent e)
     {
         switch (e.Type)
         {
-            case "cast" or "resolve": Assert.That(e.Item?.Card.Name, Is.Not.Empty); break;
+            case "cast" or "resolve" or "countered": Assert.That(e.Item?.Card.Name, Is.Not.Empty); break;
             case "land" or "enter": Assert.That(e.Card?.Controller, Is.EqualTo(e.Who)); break;
             case "draw":
                 Assert.That(e.Iid, Is.Not.Null);
                 Assert.That(e.Card is null, Is.EqualTo(e.Who == "o"), "Only the player's own draws are shown.");
                 break;
-            case "hit": Assert.That(e.Amount, Is.Positive); Assert.That(e.Source, Is.Not.Null); break;
+            case "hit": Assert.That(e.Amount, Is.Positive); Assert.That(e.Target, Is.Not.Null); break;
+            case "control": Assert.That(e.Iid, Is.Not.Null); break;
             case "life": Assert.That(e.Now, Is.Not.EqualTo(e.Was)); break;
             case "attack" or "tap" or "untap": Assert.That(e.Iids, Is.Not.Empty); break;
             case "leave": Assert.That(e.Left, Is.Not.Empty); break;

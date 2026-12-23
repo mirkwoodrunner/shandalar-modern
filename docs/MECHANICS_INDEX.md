@@ -2188,6 +2188,10 @@ ACTIVE
 
 ### Power Sink cost correction
 
+**Superseded 2026-12-23** by "Rules Fixes for Six Cards" below. The caster now pays for X. The web UI
+still skips the X step for this card, so there X is whatever that UI sends, capped by the mana left in
+the pool.
+
 Power Sink (`power_sink`) costs `{U}` to cast. Its `{X}` is not a caster-side
 mana selection -- it is the *target spell controller's total available mana* at
 resolution time (the worst-case-for-defender model of "pay any amount you choose").
@@ -6733,6 +6737,127 @@ blockers). `s.priorityPasser` was added to the effect's dependencies so the
 timer resets when the AI passes. Pending choices owned by the player during
 the opponent's turn are not exempted (not reproduced, left as-is).
 
+## Rules Fixes for Six Cards -- 2026-12-23
+
+Owner approved edits to `DuelCore.js`, `cards.js` and `AI.js`. Each card now follows its printed text,
+apart from the simplifications listed.
+
+| Card | Was | Now |
+|---|---|---|
+| Fireball (`damageX`, shared with Pyrotechnics) | Always hit a player | Hits the creature it is aimed at. SIMPLIFICATION: one target, damage is not divided |
+| Orcish Artillery (`orcishArtillery`) | Always hit a player | Hits any target. Still deals 3 to its controller |
+| Animate Dead (`reanimate`) | Took the opponent's latest creature | Takes the chosen creature card from either graveyard. With no choice made (the AI, and the web UI unless a graveyard card is picked) it still takes the opponent's latest |
+| Power Sink (`powerSink`) | X was the target's own floating mana, so it could always be paid | The caster pays X, capped by the mana left in the pool, and the target's controller must pay the same. The AI puts all its mana into X |
+| Mana Vault | `mana:"CC"` | `mana:"CCC"` |
+| Birds of Paradise, AI only | `TAP_ART_MANA` tapped it for nothing | `TAP_ART_MANA` takes an optional `mana` color for `addManaAny`, and `buildTapActions` asks for the missing color the fewest other sources can make |
+
+A chosen target that is gone when the first three resolve makes the spell or ability do nothing.
+
+**Web game:** the X step still skips Power Sink, because that lives in `useDuelController.ts`. It sends the
+last X used, 1 by default, and DuelCore caps it by the mana left. Tapping only {U} still works and asks for 0.
+
+**Tests:** `tests/scenarios/card-rules-fixes.test.js` (17 cases, 12 fail without the fixes) and two cases in
+`src/session/__tests__/duelFlow.test.js`.
+
+## AI Mana from Black Lotus and Fellwar Stone -- 2026-12-23
+
+Owner approved edits to `DuelCore.js` and `AI.js`. `TAP_ART_MANA` tapped both cards for nothing, while
+`buildTapActions` counted them as paying.
+
+- **`TAP_ART_MANA`:** `addMana3Any` with a `mana` color sacrifices the card for three of it. `addManaReflected`
+  gives the color picked by the new `reflectedColor(s, who)`, which the ability's own resolution now shares.
+  The player's Lotus still uses `ACTIVATE_ABILITY` and its color picker.
+- **`AI.js`:** `manaFrom` is the one place that says what a source gives. The AI sacrifices a Lotus only when
+  nothing else can pay, in the color that leaves the most other sources untapped, and never for a spell it
+  still can't afford.
+- **Side effect:** `isManaSource` lists the four abilities `TAP_ART_MANA` can pay out, so the AI no longer taps
+  Coal Golem, whose mana costs {3} and a sacrifice.
+
+**Tests:** `tests/scenarios/card-rules-fixes.test.js` (7 more cases, all fail without the fix).
+
+## AI Casts Artifacts and Enchantments -- 2026-12-23
+
+Owner approved the edit to `AI.js`. `selectPlayableCards` only considered creatures, sorceries and instants, so
+every other card stayed in the AI's hand for the whole duel.
+
+The AI casts a noncreature artifact or enchantment only when `permanentTargets` has a rule that wants it now.
+**A card without a rule stays in hand**, so a new card in an AI deck needs one here.
+
+| Cards | The AI casts it when | And uses it |
+|---|---|---|
+| Moxes, Sol Ring, Mana Vault, Black Lotus | Always, before anything else in the turn | To pay for spells. Black Lotus only for a cost of three or more |
+| Basalt Monolith, Fellwar Stone | Always | To pay for spells |
+| Crusade and other `globalPump` cards | It helps the AI's board more than the player's | |
+| Auras that only add power or toughness | The AI has a creature. The best one gets it | |
+| Control Magic | The player has a creature worth taking | |
+| Animate Dead | Any graveyard has a creature. It takes the best one | |
+| Icy Manipulator | Always | Taps the best blocker before attacking |
+| Jayemdae Tome, Disrupting Scepter, Rod of Ruin | Always | With mana that spells left over, never mana a counterspell in hand needs |
+| Nevinyrral's Disk | The player's creatures outweigh the AI's board | From the next turn, once the player loses clearly more |
+| Pestilence | The player has creatures, and the AI is ahead on life or behind on creatures | To win, or to kill more than it costs. Otherwise never below 5 life |
+
+- **`planSweep`** runs before spells, so the AI doesn't cast creatures into its own Disk.
+- **`buildTapActions`** leaves out artifacts and creatures whose mana would only burn.
+- **`isManaSource`** no longer applies summoning sickness to noncreature artifacts.
+
+**Tests:** `tests/scenarios/ai-artifacts-enchantments.test.js` (18 cases).
+
+## Mana Vault, Basalt Monolith and Nevinyrral's Disk -- 2026-12-23
+
+Owner approved edits to `cards.js` and `DuelCore.js`. The first two untapped for free every turn, and the Disk
+entered untapped, all against their own text.
+
+| Card | Card data | Rule |
+|---|---|---|
+| Mana Vault | `doesNotUntapNormally`, `upkeep:"payToUntapSelf"`, `untapCost:"4"` | Upkeep choice to pay {4}. 1 damage at its controller's draw step while tapped |
+| Basalt Monolith | `doesNotUntapNormally`, `activatedAbilities:[basalt_untap]` | `{3}: Untap`, resolved at once in `ACTIVATE_ABILITY` |
+| Nevinyrral's Disk | `entersTapped` | Can't be used the turn it is cast |
+
+- **AI:** in its upkeep it pays for Mana Vault when two lands stay untapped afterwards (`payToUntapSelf` in
+  `DuelCore.js`). Before this it could only pay from floating mana, which it never has there.
+- **Copies:** `applyPermanentCopy` now carries the three untap fields, so a Copy Artifact of either card stays tapped too.
+- **Choice window:** `payToUntapSelf` had none, so the web duel stopped for good on Island Fish Jasconius.
+  `PayToUntapPrompt` covers it. The Godot duel asks only when the player can pay.
+
+**Tests:** `tests/scenarios/untap-rules-fixes.test.js` (11 cases, 6 fail without the fix) and three in
+`src/session/__tests__/duelFlow.test.js`.
+
+## Brass Man, Colossus of Sardia and the AI's Basalt Monolith -- 2026-12-23
+
+Owner approved edits to `cards.js`, `DuelCore.js` and `AI.js`. Both creatures untapped for free every turn, and
+could also pay at any time. The AI never untapped its Monolith.
+
+- **Creatures:** both use `payToUntapSelf` like Mana Vault, for {1} and {9}. The old `untapSelf` ability had no
+  other user and is gone. SIMPLIFICATION: the Colossus is asked about once, at the start of the upkeep, instead
+  of having an ability for the whole upkeep.
+- **AI upkeep:** Brass Man follows the Mana Vault rule, two lands must stay untapped. For an attacker with five or
+  more power it uses everything, mana artifacts included, picking sources that leave nothing to burn.
+- **AI and Basalt Monolith:** `planPaidAbility` untaps it last, with mana nothing else used. Never with Black Lotus
+  or a card that stays tapped itself, and never with mana a counterspell in hand needs.
+- **Known gap:** in the Godot duel the player can't tap Mana Vault or Basalt Monolith during the upkeep, so they
+  can't help pay for the Colossus.
+
+**Tests:** `tests/scenarios/untap-rules-fixes.test.js` (9 more cases, 8 fail without the fix).
+
 ---
 
 # End of MECHANICS INDEX v1.50
+
+## Real-Time Overworld -- 2026-12-23
+
+Godot only. Rules: `docs/SYSTEMS.md` Section 34.
+
+| Mechanic | Code | Tests |
+|---|---|---|
+| Time slices, walking, fog, enemies | `src/session/overworld.js` | `src/session/__tests__/overworld.test.js` |
+| Player, starting deck, meetings, duel results, rewards | `src/session/campaign.js` | `src/session/__tests__/campaign.test.js` |
+| Towns, castles, ruins, dungeons, quests, deck, World Magics | `src/session/campaignPlaces.js` | `src/session/__tests__/campaignPlaces.test.js` |
+| Delivery favors (life, freed town, truce) | `src/session/campaignPlaces.js`, `campaignThreats.js` | `src/session/__tests__/campaignPlaces.test.js` |
+| Food, town attacks, henchmen, losing | `src/session/campaignThreats.js` | `src/session/__tests__/campaignPlaces.test.js` |
+| Castle modifiers in the hosted duel | `src/session/duelFlow.js`, `mana.js` | `src/session/__tests__/duelFlow.test.js` |
+| Mage's Focus (`handBonus`) | `buildDuelState` and `MULLIGAN` in `src/engine/DuelCore.js` | `src/session/__tests__/duelFlow.test.js` |
+| Holy Ground as a castle modifier | `hasKw` in `src/engine/DuelCore.js` | `src/engine/__tests__/phase6.test.js` (HG-08) |
+| Upkeep choices and Aura targets in the hosted duel | `src/session/duelFlow.js`, `cardSupport.js` | `src/session/__tests__/duelFlow.test.js` |
+| Windows over the map | `godot/Scripts/Overworld/WindowPanel.cs` | `-- --walk=check` |
+| Bridge to C# | `godot/Core/Overworld/OverworldGame.cs` | `godot/Core.Tests/OverworldGameTests.cs` |
+| Map on screen, controls | `godot/Scripts/Overworld/` | `-- --walk=check` |

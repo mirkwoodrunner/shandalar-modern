@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json;
 using System.Threading.Tasks;
 using ShandalarModern.Scripting;
 
@@ -15,6 +16,10 @@ public sealed record DuelSetup
     public int? Life { get; init; }
     public int? OpponentLife { get; init; }
     public string[]? BinderIds { get; init; }
+    /// <summary>Extra cards in the player's opening hand.</summary>
+    public int HandBonus { get; init; }
+    /// <summary>The rule a castle adds, handed through from the campaign.</summary>
+    public JsonElement? CastleMod { get; init; }
     public bool Ante { get; init; }
     public int? AiIterations { get; init; }
 }

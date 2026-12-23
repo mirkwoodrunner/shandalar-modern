@@ -1531,7 +1531,8 @@ Existing call sites that omit the `state` argument are fully backward-compatible
 
 - Suppresses landwalk advantage (cannot be blocked due to landwalk is negated).
 - Does NOT grant protection from colors, prevent targeting, or suppress other keywords.
-- Applies only when the defending player controls Holy Ground on their battlefield.
+- Applies only when the defending player controls Holy Ground on their battlefield, or in a duel with the Holy Ground
+  castle modifier. There Delenia counts as controlling it, so the player's creatures lose landwalk.
 
 ## 19.3 System File
 
@@ -3522,4 +3523,89 @@ No new component. `ChoiceModal.tsx` (Section 27.1) already renders any
 `{id,label}[]` options array generically; `legendRuleChoice` needed zero UI
 changes.
 
-# End of SYSTEMS v1.9
+# Section 34 -- Real-Time Overworld (Godot)
+
+Approved by the owner on 2026-12-23. Applies to the Godot version only. The web game keeps the
+step rules in Sections 7, 23 and 27. Lives in `src/session/overworld.js`.
+
+## 34.1 Time
+
+- Time passes in fixed slices of 1/30 second. One of the web game's steps equals 0.5 seconds.
+- The clock runs while the player stands still. It stops in towns, castles, ruins, dungeons, duels
+  and every open window.
+- All chance comes from one seeded stream. The same seed and input give the same journey.
+- The numbers below are first values, to be tuned by playing.
+
+## 34.2 Walking
+
+- The player moves freely in any direction. Water blocks, and the player slides along it.
+- A tile takes 0.25 seconds times its terrain cost (`moveC`): plains 1, forest, mountain and island
+  2, swamp 3. The web game shows these costs but never charges them.
+- Magical Boots lower the cost by 1, to no less than 1. Dwarven Pick makes mountains cost 1, and
+  Amulet of Swampwalk makes swamps cost 1.
+- Steering by key or stick, or walking to a chosen spot by the quickest known way. Unknown tiles
+  count as land of cost 2, and the way is planned again whenever new tiles come into view.
+- Fog clears in a 5x5 box around the player's tile, as on the web.
+
+## 34.3 Enemies
+
+- Placed as on the web: at most 40, tier by distance from the middle of the map.
+- They move one tile per 0.6 seconds on any terrain, never onto water or a structure.
+- Within two tiles, counted across and down, they walk straight at the player. Otherwise they
+  wander tile by tile, with a 30% chance to wait 0.6 seconds instead.
+- They stand still for 1.5 seconds when a journey starts, and after each meeting.
+- An enemy meets the player at 0.6 tiles. It then leaves the map. A player on a structure can't be met.
+
+## 34.4 Timed events
+
+| Rule | Value |
+|---|---|
+| Food | 8 gold every 7.5 seconds of walking. Standing still is free. Without gold nothing else happens |
+| A mage's attack on a town | Each living mage rolls every 90 seconds, 15 sooner for each town they hold, at least 45. 55% chance. 15 seconds to respond |
+| Nomad's Map | Every 10 seconds |
+| Finding a World Magic | 3% on entering a new tile, never for waiting |
+| Henchmen | After 40 seconds, 4% every 0.5 seconds, one at a time |
+
+A straight conversion of the web game's attack rule (a roll every 3 to 6 seconds, 5 seconds to respond) lost
+the campaign after 22 seconds of walking (median of 20 lands). With the numbers above it takes about 4.5
+minutes if the player never defends a town. If they win every defense they can reach in time, most campaigns go
+on past 20 minutes (12 lands).
+
+## 34.5 The campaign around it
+
+- Lives in `src/session/campaign.js`. Sections 9, 22 to 27 and 33 apply unless this section says otherwise.
+- The world and the duel run apart. A duel starts from a setup the campaign writes, and only who won
+  and the player's remaining life come back. A duel that breaks down counts for nothing.
+- The hosted duel can't play every card yet (`src/session/cardSupport.js`). Those cards never appear in
+  this campaign. In a starting deck, each is replaced by a random card of the same color, picked with
+  the same rarity weights.
+- A red amulet drops from an enemy playing a red deck, as on the web.
+- Life above the maximum, gained in a duel, is kept. A lost duel leaves 1 life.
+
+## 34.6 Towns, castles and other places
+
+Lives in `src/session/campaignPlaces.js` and `campaignThreats.js`. Prices, rewards and enemies are the web game's.
+These points differ or were open:
+
+- A place opens when the player reaches its middle. Walking through to somewhere else does not open it.
+- An attack shows its town on the map, even one nobody has seen.
+- Delenia's castle shows the rule of Section 19, that the player's creatures lose landwalk. The web game's castle
+  window still promises protection from non-white spells, which Section 19 rules out.
+- Dominion (Arzakon) has no effect, so his window doesn't mention it.
+- Mage's Focus deals the player one more card at the start of a duel, and after each mulligan. The web game
+  shows the relic but doesn't use it yet.
+- A delivery that pays a card pays the one the guild hall names before the player accepts. It is drawn when the land
+  is made.
+- A delivery that pays a mana link in the web game (Section 26.5) pays a favor here, because the link would only help a
+  mage. Which of the three is drawn when the land is made, and the guild hall names it before the player accepts:
+  - 1 permanent life.
+  - The mage with the most towns loses one of them, living mages first. If no mage holds a town, it pays 1 permanent
+    life instead.
+  - No mage starts a new attack on a town for 120 seconds. Attacks under way go on, and a second truce adds its time.
+- A deck may hold 4 copies of a card other than basic lands, any number with the Tome of Enlightenment.
+- A dungeon is a row of duels, room after room, as in the web game's older dungeon flow. Life carries over
+  between rooms. The dungeon map of Section 9 comes with plan step G5.
+- About one land in six comes from `MapGenerator.js` with only four castles, which can never be won. The missing
+  one is put on the land farthest from the others. The web game still has this fault.
+
+# End of SYSTEMS v1.11

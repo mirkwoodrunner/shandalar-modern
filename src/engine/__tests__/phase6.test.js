@@ -470,6 +470,19 @@ describe('@engine-phases-priority-1 Holy Ground', () => {
     expect(hasKw(attacker, 'FLYING', state)).toBe(true);
   });
 
+  it("HG-08: Delenia's castle takes landwalk from the player's creatures only", () => {
+    const mine = makeCreatureCard('att-8', { controller: 'p', keywords: ['PLAINSWALK', 'FLYING'] });
+    const hers = makeCreatureCard('att-9', { controller: 'o', keywords: ['PLAINSWALK'] });
+    const wall = makeCreatureCard('blk-8', { controller: 'o', keywords: ['FLYING'] });
+    const open = buildTestState({ pBf: [mine], oBf: [hers, wall, makeLandCard('plains-1', 'Plains', 'o')] });
+    const castle = { ...open, castleMod: { name: 'Holy Ground' } };
+
+    expect(canBlockDuel(wall, mine, open.o.bf, open)).toBe(false);
+    expect(canBlockDuel(wall, mine, castle.o.bf, castle)).toBe(true);
+    expect(hasKw(mine, 'FLYING', castle)).toBe(true);
+    expect(hasKw(hers, 'PLAINSWALK', castle)).toBe(true);
+  });
+
   it('HG-06: canBlockDuel threads state correctly — LANDWALK suppressed by Holy Ground', () => {
     // The engine's canBlockDuel uses hasKw(attacker, "LANDWALK", state) +
     // attacker.landwalkType to represent SWAMPWALK.

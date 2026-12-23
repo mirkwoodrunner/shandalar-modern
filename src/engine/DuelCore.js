@@ -77,6 +77,10 @@ export function hasKw(c, kw, state = null) {
            (c.eotBuffs     || []).some(b => (b.keywords || []).includes(kw)) ||
            (c.enchantments || []).some(e => (e.mod?.keywords || []).includes(kw));
   }
+  // Holy Ground as Delenia's castle modifier (docs/SYSTEMS.md S19): she is always
+  // 'o', so the player's creatures lose landwalk. The same rule for a permanent
+  // named Holy Ground lives in layers.js.
+  if (c.controller === 'p' && state.castleMod?.name === 'Holy Ground' && kw.endsWith('WALK')) return false;
   const ch = computeCharacteristics(c, state);
   return ch.keywords.includes(kw) ||
          ch.protection.some(() => kw === KEYWORDS.PROTECTION.id);
@@ -173,6 +177,16 @@ p.generic += parseInt(n);
 } else i++;
 }
 return p;
+}
+
+/**
+ * The color Fellwar Stone makes for this player.
+ * SIMPLIFICATION: no color-choice UI wired for reflected mana; deterministic
+ * first color in WUBRG order rather than a player-facing picker.
+ */
+export function reflectedColor(s, who) {
+const made = s[who === "p" ? "o" : "p"].bf.filter(isLand).flatMap(l => l.produces || []);
+return ["W", "U", "B", "R", "G"].find(cl => made.includes(cl)) || "C";
 }
 
 export function canPay(pool, cost, xVal = 0) {
@@ -1551,6 +1565,8 @@ function applyPermanentCopy(state, sourceCardIid, targetCard, opts = {}) {
     text: staticDef.text, keywords: [...(staticDef.keywords ?? [])], effect: staticDef.effect,
     rarity: staticDef.rarity, id: staticDef.id, layerDef: staticDef.layerDef,
     activated: staticDef.activated, upkeep: staticDef.upkeep, mod: staticDef.mod,
+    doesNotUntapNormally: staticDef.doesNotUntapNormally, untapCost: staticDef.untapCost,
+    activatedAbilities: staticDef.activatedAbilities,
   };
   for (const who of ['p', 'o']) {
     if (state[who].bf.some(c => c.iid === sourceCardIid)) {
@@ -1672,7 +1688,14 @@ else if (tgtC) ns = hurtCreature(ns, tgtC.iid, 3, card.name, { sourceIid: card.i
 break;
 }
 case "damage5":    { const t5 = tgt === "p" || tgt === "o" ? tgt : opp; ns = hurt(ns, t5, 5, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) }); break; }
-case "damageX":    { const t2 = tgt === "p" || tgt === "o" ? tgt : opp; ns = hurt(ns, t2, xVal, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) }); break; }
+// Fireball / Pyrotechnics. SIMPLIFICATION: one target, not divided among several.
+case "damageX": {
+const metaX = { sourceIid: card.iid, sourceType: inferSourceType(card) };
+if (tgtC) ns = hurtCreature(ns, tgtC.iid, xVal, card.name, metaX);
+else if (!tgt || tgt === "p" || tgt === "o") ns = hurt(ns, tgt || opp, xVal, card.name, metaX);
+else ns = dlog(ns, `${card.name} fizzles -- its target is gone.`, "effect");
+break;
+}
 case "psionicBlast": {
 if (tgt === "p" || tgt === "o") {
   ns = hurt(ns, tgt, 4, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
@@ -1726,7 +1749,7 @@ case "powerSink": {
 const top = findStackTarget(ns.stack, tgt, item.id);
 if (!top) { ns = dlog(ns, `${card.name} fizzles -- no target on stack.`, "effect"); break; }
 const totalMana = Object.values(ns[top.caster].mana).reduce((acc, v) => acc + v, 0);
-const psX = totalMana;
+const psX = xVal; // What the caster paid for X. See CAST_SPELL.
 ns = dlog(ns, `Power Sink targets ${top.card?.name}. ${top.caster} may pay {${psX}}.`, "effect");
 return { ...ns, pendingConditionalCounter: {
   cardId: 'power_sink',
@@ -2105,9 +2128,17 @@ break;
 }
 case "reanimate": {
 const allGY = [...ns[opp].gy, ...ns[caster].gy].filter(isCre);
+const chosen = allGY.find(c => c.iid === tgt);
+// No target at all, or one that isn't a graveyard card, means the caster was
+// never asked (the AI, and the web UI's battlefield targeting). Those still get
+// the automatic pick below. A chosen card that has since left its graveyard doesn't.
+if (tgt && !chosen && !tgtC && tgt !== "p" && tgt !== "o") {
+ns = dlog(ns, `${card.name} fizzles -- its target is gone.`, "effect");
+break;
+}
 if (allGY.length) {
 const oppCres = ns[opp].gy.filter(isCre);
-const target = oppCres.length ? oppCres[oppCres.length - 1] : allGY[allGY.length - 1];
+const target = chosen ?? (oppCres.length ? oppCres[oppCres.length - 1] : allGY[allGY.length - 1]);
 const fromWho = ns[opp].gy.find(c => c.iid === target.iid) ? opp : caster;
 ns = zMove(ns, target.iid, fromWho, caster, "bf");
 ns = dlog(ns, `${card.name} returns ${target.name} under ${caster}'s control.`, "effect");
@@ -2555,8 +2586,12 @@ ns = checkDeath(ns);
 break;
 }
 case "orcishArtillery": {
-ns = hurt(ns, tgt === "o" || tgt === "p" ? tgt : opp, 2, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
-ns = hurt(ns, caster, 3, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
+const metaOA = { sourceIid: card.iid, sourceType: inferSourceType(card) };
+if (tgtC) ns = hurtCreature(ns, tgtC.iid, 2, card.name, metaOA);
+else if (!tgt || tgt === "p" || tgt === "o") ns = hurt(ns, tgt || opp, 2, card.name, metaOA);
+// With its only target gone the whole ability does nothing, so no 3 damage either.
+else { ns = dlog(ns, `${card.name} fizzles -- its target is gone.`, "effect"); break; }
+ns = hurt(ns, caster, 3, card.name, metaOA);
 break;
 }
 case "fog": {
@@ -3110,11 +3145,6 @@ break;
 case "untapLand": {
 const tland = tgtC || ns[caster].bf.filter(isLand)[0];
 if (tland) ns = { ...ns, [tland.controller]: { ...ns[tland.controller], bf: ns[tland.controller].bf.map(c => c.iid === tland.iid ? { ...c, tapped: false } : c) } };
-break;
-}
-case "untapSelf": {
-const self = tgtC || ns[caster].bf.find(c => c.id === card.id);
-if (self) ns = { ...ns, [self.controller]: { ...ns[self.controller], bf: ns[self.controller].bf.map(c => c.iid === self.iid ? { ...c, tapped: false } : c) } };
 break;
 }
 case "berserk": {
@@ -3876,11 +3906,7 @@ case "shuffleGYIntoLibrary": {
 }
 case "addManaReflected": {
   // Adapted from Card-Forge/forge (f/fellwar_stone.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
-  // SIMPLIFICATION: no color-choice UI wired for reflected mana; deterministic
-  // first color in WUBRG order rather than a player-facing picker.
-  const reflectColors = new Set();
-  for (const l of ns[opp].bf.filter(isLand)) for (const p of (l.produces || [])) if ("WUBRG".includes(p)) reflectColors.add(p);
-  const reflectPick = ["W", "U", "B", "R", "G"].find(cl => reflectColors.has(cl)) || "C";
+  const reflectPick = reflectedColor(ns, caster);
   const fwMp = { ...ns[caster].mana }; fwMp[reflectPick] = (fwMp[reflectPick] || 0) + 1;
   ns = { ...ns, [caster]: { ...ns[caster], mana: fwMp } };
   ns = dlog(ns, `${card.name} adds 1${reflectPick} (reflected).`, "mana");
@@ -6031,7 +6057,7 @@ const optionalUntapTargets = ns[ns.active].bf.filter(c => c.optionalUntap && c.t
 const preUntapCoffins = ns[ns.active].bf.filter(c => c.id === 'tawnos_coffin' && c.tapped && c.exiledCreatureIid);
 ns = { ...ns, [ns.active]: { ...ns[ns.active], bf: ns[ns.active].bf.map(c => {
 const base = { ...c, summoningSick:false, damage:0 };
-// Island Fish Jasconius / Leviathan / Time Vault: "doesn't untap during your
+// Island Fish Jasconius / Leviathan / Time Vault / Mana Vault / Basalt Monolith: "doesn't untap during your
 // untap step" -- only untaps via an explicit pay-cost action (payToUntapSelf
 // upkeep case, or Time Vault's extra-turn ability), never automatically here.
 // Adapted from Card-Forge/forge (i/island_fish_jasconius.txt, l/leviathan.txt,
@@ -6897,6 +6923,28 @@ case "dropOfHoneyUpkeep": {
 case "payToUntapSelf": {
   if (w !== ns.active || !c.tapped) break;
   if (w === "o") {
+    // SIMPLIFICATION: the AI pays a generic cost (Mana Vault, Brass Man) whenever
+    // two lands stay untapped, using the color it has most of. A big attacker
+    // (Colossus of Sardia) is worth all its mana, artifacts included.
+    // It has no floating mana yet.
+    const big = isCre(c) && c.power >= 5;
+    const makes = x => x.tapped ? 0 : isLand(x) ? 1
+      : big && isArt(x) && !isCre(x) && x.activated?.effect === "addMana" ? x.activated.mana.length : 0;
+    const total = ns.o.bf.reduce((n, x) => n + makes(x), 0);
+    if (/^\d+$/.test(c.untapCost) && total >= Number(c.untapCost) + (big ? 0 : 2)) {
+      while (!canPay(ns.o.mana, c.untapCost)) {
+        const free = ns.o.bf.filter(x => makes(x));
+        const owed = Number(c.untapCost) - Object.values(ns.o.mana).reduce((a, b) => a + b, 0);
+        // The most mana that doesn't leave any over to burn.
+        const fits = free.filter(x => makes(x) <= owed);
+        const same = x => free.filter(y => isLand(y) && y.produces?.[0] === x.produces?.[0]).length;
+        const pick = fits.length
+          ? fits.reduce((a, b) => ((makes(b) - makes(a) || same(b) - same(a)) > 0 ? b : a))
+          : free.reduce((a, b) => (makes(b) < makes(a) ? b : a));
+        ns = isLand(pick) ? applyOvergrowthTap(ns, "o", pick.iid, pick.produces?.[0])
+          : duelReducer(ns, { type: "TAP_ART_MANA", who: "o", iid: pick.iid });
+      }
+    }
     if (canPay(ns.o.mana, c.untapCost)) {
       ns = { ...ns, o: { ...ns.o, mana: payMana(ns.o.mana, c.untapCost) } };
       ns = { ...ns, o: { ...ns.o, bf: ns.o.bf.map(x => x.iid === c.iid ? { ...x, tapped: false } : x) } };
@@ -7117,6 +7165,11 @@ if (ns.fogActive) ns = { ...ns, fogActive: false };
 }
 
 if (next === PHASE.DRAW) {
+// Mana Vault: "At the beginning of your draw step, if this artifact is tapped,
+// it deals 1 damage to you."
+for (const vault of ns[ns.active].bf.filter(c => c.id === "mana_vault" && c.tapped)) {
+  ns = hurt(ns, ns.active, 1, vault.name, { sourceIid: vault.iid, sourceType: inferSourceType(vault) });
+}
 // Nafs Asp: "...that player loses 1 life at the beginning of their next draw
 // step unless they pay {1} before that draw step." SIMPLIFICATION: auto-pays
 // when affordable (same convention as other such "unless you pay" effects).
@@ -9011,10 +9064,11 @@ function queueUpkeepChoice(state, choice) {
 
 // --- DUEL STATE BUILDER -------------------------------------------------------
 
-export function buildDuelState(pDeckIds, oppArchKey, ruleset, overworldHP, castleMod, anteEnabled, oppLife, binderIds = []) {
+export function buildDuelState(pDeckIds, oppArchKey, ruleset, overworldHP, castleMod, anteEnabled, oppLife, binderIds = [], handBonus = 0) {
 const pd = shuffle(pDeckIds.map(id => makeCardInstance(id, "p")).filter(Boolean));
 const od = shuffle((ARCHETYPES[oppArchKey]?.deck || ARCHETYPES.RED_BURN.deck).map(id => makeCardInstance(id, "o")).filter(Boolean));
-const ph = pd.splice(0, ruleset.startingHandSize);
+// handBonus: Mage's Focus, extra cards in the player's opening hand and after each mulligan.
+const ph = pd.splice(0, ruleset.startingHandSize + handBonus);
 const oh = od.splice(0, ruleset.startingHandSize);
 const startLife = overworldHP ?? ruleset.startingLife;
 const anteP = anteEnabled && pd.length ? pd[0] : null;
@@ -9038,7 +9092,7 @@ peakDamage: 0,
 // the overworld binder (card IDs, crossing the World Map / Duel boundary the same
 // way pDeckIds does); the opponent's is a pseudo-binder snapshotted from its
 // archetype deck list. Read-only except for MARUF_PICK fetch-removal.
-p: { life: startLife, lib: pd, hand: ph, bf: [], gy: [], exile: [], mana: { W:0,U:0,B:0,R:0,G:0,C:0 }, extraTurns: 0, mulls: 0, lifeAnim: null, poisonCounters: 0, channelActive: false, mulliganDecided: false, emblems: [], binderIds: [...binderIds] },
+p: { life: startLife, lib: pd, hand: ph, bf: [], gy: [], exile: [], mana: { W:0,U:0,B:0,R:0,G:0,C:0 }, extraTurns: 0, mulls: 0, lifeAnim: null, poisonCounters: 0, channelActive: false, mulliganDecided: false, emblems: [], binderIds: [...binderIds], handBonus },
 o: { life: oppLife ?? ruleset.startingLife, lib: od, hand: oh, bf: [], gy: [], exile: [], mana: { W:0,U:0,B:0,R:0,G:0,C:0 }, extraTurns: 0, mulls: 0, lifeAnim: null, poisonCounters: 0, channelActive: false, mulliganDecided: false, emblems: [], binderIds: [...(ARCHETYPES[oppArchKey]?.deck || ARCHETYPES.RED_BURN.deck)] },
 stack: [],
 attackers: [],
@@ -9178,8 +9232,16 @@ case "TAP_ART_MANA": {
       },
     };
   }
-  const ms = c.activated.mana || "";
+  // Birds of Paradise and Black Lotus make whichever color the action asks for, as
+  // TAP_LAND does. The player's Lotus goes through ACTIVATE_ABILITY and its picker.
+  const asked = "WUBRG".includes(action.mana) ? action.mana : "";
+  const ms = { addManaAny: asked, addMana3Any: asked.repeat(3), addManaReflected: reflectedColor(s, w) }[c.activated.effect]
+    ?? (c.activated.mana || "");
   ns = tapPermanent(ns, w, action.iid);
+  if (c.activated.effect === "addMana3Any" && asked) {
+    ns = zMove(ns, c.iid, w, w, "gy");
+    if (w === 'p') ns = { ...ns, manaTapSnapshot: null }; // A sacrifice can't be undone.
+  }
   const mp = { ...ns[w].mana };
   for (const ch of ms) if ("WUBRGC".includes(ch)) mp[ch] = (mp[ch] || 0) + 1;
   return dlog({ ...ns, [w]: { ...ns[w], mana: mp } }, `${w} taps ${c.name} for mana.`, "mana");
@@ -9375,10 +9437,15 @@ case "CAST_SPELL": {
       return dlog(s, `${c.name} can't target ${tgtPerm.name} (protection from ${quality}).`, 'rule');
     }
   }
-  const xSpend = (c.cost?.toUpperCase().includes('X') && c.id !== 'power_sink')
-    ? (action.xVal || s.xVal || 1)
-    : 0;
   const taxedCastCost = applyCostTax(c.cost, c, s);
+  let xSpend = c.cost?.toUpperCase().includes('X') ? (action.xVal || s.xVal || 1) : 0;
+  if (c.id === 'power_sink') {
+    // The caster pays for X like any other X spell, but never more than is left in
+    // the pool. The web UI has no X step for this card and may have tapped only {U}.
+    const pool = Object.values(s[w].mana).reduce((a, v) => a + v, 0);
+    const fixed = Object.values(parseMana(taxedCastCost)).reduce((a, v) => a + v, 0);
+    xSpend = Math.max(0, Math.min(action.xVal ?? pool, pool - fixed));
+  }
   if (!canPay(s[w].mana, taxedCastCost, xSpend)) return s;
   if (w === "p" && s.castleMod?.name === "Tidal Lock" && (s.spellsThisTurn || 0) >= 1) return dlog(s, "Tidal Lock: only one spell per turn.", "effect");
   // Additional cost to cast (Sacrifice): paid atomically as part of this same
@@ -9430,7 +9497,7 @@ case "CAST_SPELL": {
     manaAfterPay = xmp;
   }
   s = { ...s, [w]: { ...s[w], mana: manaAfterPay, hand: s[w].hand.filter(x => x.iid !== action.iid) } };
-  const item = { id: makeId(), card: c, caster: w, targets: action.tgt ? [action.tgt] : [], xVal: action.xVal || s.xVal || 1,
+  const item = { id: makeId(), card: c, caster: w, targets: action.tgt ? [action.tgt] : [], xVal: c.id === 'power_sink' ? xSpend : (action.xVal || s.xVal || 1),
     fromColor: action.fromColor, toColor: action.toColor, fromKw: action.fromKw, toKw: action.toKw, additionalCostPaid };
   if (w === "p") s = { ...s, spellsThisTurn: (s.spellsThisTurn || 0) + 1 };
   if (w === "p") s = { ...s, totalCardsCast: (s.totalCardsCast || 0) + 1 };
@@ -9828,7 +9895,7 @@ case "MULLIGAN": {
   const mulls = (s[w].mulls || 0) + 1;
   const lib = shuffle([...s[w].lib, ...s[w].hand]);
   let ns = { ...s, [w]: { ...s[w], lib, hand: [], mulls, ...(w === "o" ? { mulliganDecided: true } : {}) } };
-  ns = drawD(ns, w, s.ruleset.startingHandSize);
+  ns = drawD(ns, w, s.ruleset.startingHandSize + (s[w].handBonus || 0));
   if (s.ruleset.londonMulligan) {
     for (let i = 0; i < mulls && ns[w].hand.length > 0; i++) {
       const sorted = [...ns[w].hand].sort((a, b) => b.cmc - a.cmc);
@@ -9961,6 +10028,19 @@ case "ACTIVATE_ABILITY": {
       let ns = { ...s, [w]: { ...s[w], mana: payMana(s[w].mana, ab.mana) } };
       ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => c.iid === iid ? { ...c, eotBuffs: [...(c.eotBuffs || []), { power: 1 }] } : c) } };
       return dlog(ns, `${card.name} gets +1/+0 until end of turn.`, "effect");
+    }
+
+    // Basalt Monolith: "{3}: Untap this artifact."
+    if (ab.effect === "payToUntapSelf") {
+      const cost = String(ab.cost?.generic ?? 0);
+      if (!card.tapped) return dlog(s, `${card.name} is already untapped.`, "info");
+      if (!canPay(s[w].mana, cost)) return dlog(s, `Not enough mana to untap ${card.name}.`, "info");
+      let ns = { ...s, [w]: { ...s[w], mana: payMana(s[w].mana, cost) } };
+      // Haunting Wind and Powerleech watch for an artifact's ability without {T}.
+      ns = emitEvent(ns, { type: 'ON_ABILITY_ACTIVATED_NO_TAP', payload: { cardId: iid, controller: w } });
+      ns = processTriggerQueue(ns);
+      ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => c.iid === iid ? { ...c, tapped: false } : c) } };
+      return dlog(ns, `${w} pays {${cost}} to untap ${card.name}.`, "mana");
     }
 
     // Safe Haven: "{2}, {T}: Exile target creature you control." Tracks the

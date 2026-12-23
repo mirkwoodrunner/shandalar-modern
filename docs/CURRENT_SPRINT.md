@@ -2,8 +2,81 @@
 
 ## Focus (priority order)
 
+## Completed (2026-12-23)
+- **Deliveries pay favors** -- In the Godot version, a delivery that would have given a mage a mana link now pays the
+  player 1 permanent life, a town freed from a mage, or 120 seconds without new attacks. A
+  delivery that pays a card names it first. Rules in `docs/SYSTEMS.md` Section 34.6.
+- **Mage's Focus and Holy Ground take effect** -- Owner approved the edits to `DuelCore.js`. Delenia's castle now takes
+  landwalk from the player's creatures (`docs/SYSTEMS.md` Section 19), in the web game too. Mage's Focus deals one more
+  card, in the Godot version only.
+- **Godot G4 step 3, the campaign on the map** -- Towns (card shop, trades, selling, rest, sage, black market, gems,
+  guild quests, deliveries), deck editing, food, the mages' attacks, henchmen, World Magics, relics, ruins, dungeons
+  as a row of duels, castles, Arzakon, winning and losing. Rules in `docs/SYSTEMS.md` Section 34.6, code in
+  `src/session/campaignPlaces.js` and `campaignThreats.js`. The web game is unchanged.
+  - Attacks at the web game's pace lost the campaign in 22 seconds, so they come less often. See Section 34.4.
+  - Fixed in the Godot version: lands with only four castles, Gaea's Liege breaking the card faces, extra lands with
+    Fastbond, lands offered under Worms of the Earth, and double mana under Overgrowth.
+  - Checks: `@engine` Vitest 1560 passed. `@learn`, `@premodern` and `@overworld` Vitest 324 passed. C# tests 52
+    passed. `--walk=check` passes on nine lands. 140 random journeys through every window with made-up duel results, 1100 played-out castle duels and 288 duels with
+    random decks finished. `test:audit` was not run.
+- **Godot G4 step 2, fights on the road** -- An enemy that catches you opens a window (fight, pay, withdraw). The
+  duel starts at your life, your life carries back, and a win pays gold and a card or a dungeon clue. Color and
+  difficulty are chosen at the start. Rules in `src/session/campaign.js`.
+  - The hosted duel now also handles seven more upkeep choices, Auras on lands, artifacts and enchantments, Spell
+    Blast's X, and once a turn abilities. About 900 duels with random decks from every playable card finished.
+- **Godot G4 step 1, walk the map in real time** -- Free movement by keys, stick or click, terrain speed, fog and
+  roaming enemies on a modelled 3D land. Rules in `docs/SYSTEMS.md` Section 34 (owner approved), code in
+  `src/session/overworld.js`. A start screen now leads to the map or a duel. The web game is unchanged.
+  - Checks: `@engine` Vitest 1515 passed. `@learn`, `@premodern` and `@overworld` Vitest 288 passed. C# tests 49
+    passed. `--walk=check` reaches four places on each of seven lands. `test:audit` was not run.
+- **Brass Man and Colossus of Sardia stay tapped until paid for, and the AI untaps Basalt Monolith** -- Owner
+  approved the edits to `cards.js`, `DuelCore.js` and `AI.js`. The web game changes too. See `docs/MECHANICS_INDEX.md`.
+  - Difficulty: Artifact Control against a scripted player went from 746 of 870 wins to 698 of 839 (86% to 83%).
+  - Checks: `@engine` Vitest 1497 passed. `@learn`, `@premodern` and `@overworld` Vitest 270 passed. All 225 deck
+    pairings finish. Four related Playwright specs give the same 17 passes and 6 failures with and without the
+    change, all 6 in `ability-stack-bugs`. `test:audit` was not run.
+- **Mana Vault, Basalt Monolith and Nevinyrral's Disk follow their text** -- The first two stay tapped until paid
+  for, a tapped Vault deals 1 damage each draw step, and the Disk enters tapped. Owner approved the edits to
+  `cards.js` and `DuelCore.js`. The web game changes too. See `docs/MECHANICS_INDEX.md`.
+  - Difficulty: Artifact Control against a scripted player went from 592 of 670 wins to 558 of 654 (88% to 85%).
+  - Checks: `@engine` Vitest 1487 passed, 1 failed (`AI.sim` determinism, a known random failure, 3 of 3 on
+    re-run). `@learn`, `@premodern` and `@overworld` Vitest 270 passed. All 225 deck pairings finish. Four related
+    Playwright specs pass, 20 of 20. `test:audit` was not run.
+- **AI casts artifacts and enchantments** -- All 16 noncreature ones in the AI decks, including the abilities of
+  Icy Manipulator, Jayemdae Tome, Disrupting Scepter, Rod of Ruin, Nevinyrral's Disk and Pestilence. Owner
+  approved the edit to `AI.js`. The web game changes too. See `docs/MECHANICS_INDEX.md`.
+  - Difficulty: against a scripted player the ten affected decks went from 342 of 664 wins to 442 of 682.
+    Artifact Control moved most, 27 of 67 to 62 of 69.
+  - Checks: `@engine` Vitest 1474 passed. `@learn`, `@premodern` and `@overworld` Vitest 270 passed. All 225 deck
+    pairings finish. Three live web duels ran without a stall. `test:audit` was not run.
+    The `end-turn-*` and `ai-mana-tracking` Playwright specs pass. DEADLOCK-04 failed 2 of 13 runs, from a race in the
+    test that the old code has too: the AI can cast its Counterspell before the test does. The two AI smoke
+    specs fail on a 404 with and without the change.
+- **AI mana from Black Lotus and Fellwar Stone** -- Both give the AI real mana when tapped. Owner approved
+  edits to `DuelCore.js` and `AI.js`.
+  - Checks: `@engine` Vitest 1456 passed. `@learn`, `@premodern` and `@overworld` Vitest 270 passed. All 225 deck
+    pairings finish. `lotus-cancel-undo` and `batch-simple-tier-forge-1` pass in Playwright (chromium, 16 cases).
+    `test:audit` was not run.
+- **Rules fixes for six cards** -- Fireball, Orcish Artillery, Animate Dead, Power Sink, Mana Vault, and the
+  AI's Birds of Paradise. Owner approved edits to the protected `DuelCore.js`, `cards.js` and `AI.js`.
+  The web game shares these files, so it changes too. See `docs/MECHANICS_INDEX.md`.
+  - Checks: `@engine` Vitest 1448 passed, with only the known `AI.sim.test.js` flake failing (2 of 12 runs, 3 of
+    12 without the change). All 225 deck pairings finish. The four Playwright specs that use these cards
+    give the same 98 results as before the change, 61 of them failures that were already there. `test:audit`
+    was not run. The `@overworld`, `@premodern` and `@learn` Vitest halves pass.
+- **Godot conversion G3, first part: every AI deck** -- all 15 decks playable on both sides, with a deck
+  screen, card and button choices, counterspells, automatic payment and a mana display. What is left is in
+  `docs/GODOT_CONVERSION_PLAN.md` (G3).
+  - New: `src/session/{mana,cardSupport}.js`.
+  - Fixed on the way: a raised hand card blocked clicks on creatures behind it, and a spell dragged straight
+    onto your own life total did nothing.
+  - Checks: all 225 deck pairings finish with random play. C# tests 46 passed. `@engine` Vitest 1430
+    passed. Each deck played whole by simulated mouse. Nothing the web game imports changed, so
+    Playwright and `test:audit` were not run.
+  - No protected file touched.
+
 ## Completed (2026-12-22)
-- **Godot conversion G2, one animated duel** -- built, waiting for the owner's go or no-go. Red Burn
+- **Godot conversion G2, one animated duel** -- built, and the owner said go (2026-12-23). Red Burn
   against White Weenie, played with the mouse. See `docs/GODOT_CONVERSION_PLAN.md` (G2, as built).
   - New: `src/session/{duelFlow,duelView}.js`, `godot/Core/Duel/{DuelGame,Autoplayer}.cs`,
     `godot/Scenes/Duel.tscn`, `godot/Scripts/Duel/`, `godot/Shaders/`, `godot/Fonts/` (all OFL).

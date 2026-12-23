@@ -11,8 +11,8 @@ config_version=5
 [application]
 
 config/name="Shandalar Modern"
-config/version="0.2.0"
-run/main_scene="res://Scenes/Duel.tscn"
+config/version="0.3.0"
+run/main_scene="res://Scenes/Main.tscn"
 config/features=PackedStringArray("4.7", "C#", "Forward Plus")
 
 [display]

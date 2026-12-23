@@ -10,6 +10,12 @@ namespace ShandalarModern.Duel;
 /// </summary>
 public static class Autoplayer
 {
+    /// <summary>Cards to use on the player's own side. Everything else is aimed at the opponent.</summary>
+    private static readonly HashSet<string> Helpful = ["holy_strength", "holy_armor", "giant_growth", "berserk", "ancestral_recall"];
+    /// <summary>Abilities worth using on sight. Each taps its card, so none can go on forever.</summary>
+    private static readonly HashSet<string> UseOnSight =
+        ["prodigal_sorcerer", "rod_of_ruin", "royal_assassin", "icy_manipulator", "jayemdae_tome", "disrupting_scepter"];
+
     public static PlayerAction Choose(DuelStep step)
     {
         var ask = step.Waiting ?? throw new InvalidOperationException("The duel isn't waiting for anything.");
@@ -19,39 +25,80 @@ public static class Autoplayer
             case "mulligan": return new("keep");
             case "discard": return new("discard") { Iids = view.You.Hand.TakeLast(ask.Count).Select(c => c.Iid).ToArray() };
             case "block": return new("block") { Blocks = Blocks(ask, view) };
+            case "choice": return new("choose") { Id = Pick(ask, view) };
             case "attack":
                 var biggestBlocker = view.Battlefield.Where(c => c.Controller == "o" && c.Creature && !c.Tapped)
                     .Select(c => c.Power).DefaultIfEmpty(0).Max();
                 return new("attack")
                 {
-                    Iids = ask.Attackers.Where(iid => Find(view, iid) is { } c && (c.Flying || c.Toughness > biggestBlocker || c.Power >= 3)).ToArray(),
+                    Iids = ask.Attackers.Where(iid => Find(view, iid) is { } c && c.Power > 0 && (c.Flying || c.Toughness > biggestBlocker || c.Power >= 3)).ToArray(),
                 };
         }
 
         var play = ask.Playable.FirstOrDefault(o => o.Kind == "land")
-            ?? ask.Playable.Where(o => o.Kind == "spell" && Worthwhile(o, view)).MaxBy(o => view.You.Hand.First(c => c.Iid == o.Iid).Cost.Length)
-            // Pump a dragon that is getting through.
-            ?? ask.Playable.FirstOrDefault(o => o.Kind == "ability" && view.Phase == "COMBAT_AFTER_BLOCKERS"
-                && Find(view, o.Iid) is { Attacking: true, Flying: true });
+            ?? ask.Playable.Where(o => o.Kind == "spell" && Worthwhile(o, view)).MaxBy(o => InHand(o, view).Cost.Length)
+            ?? ask.Playable.FirstOrDefault(o => o.Kind == "ability" && WorthUsing(o, view))
+            // Only for something it can then cast, or the rest would burn.
+            ?? ask.Playable.FirstOrDefault(o => o.Kind == "mana" && ask.Kind == "main" && view.You.Mana.Length == 0
+                && view.You.Hand.Any(c => !c.Land && c.Cost.Length >= 3));
         if (play is not null)
         {
-            return new("play")
-            {
-                Iid = play.Iid,
-                Target = play.Targets is null ? null : BestTarget(play, view),
-                X = play.MaxX,
-            };
+            return new("play") { Iid = play.Iid, Target = play.Targets is null ? null : BestTarget(play, view), X = play.MaxX };
         }
         return new(ask.Kind == "reply" ? "pass" : ask.CanAttack ? "toCombat" : "endTurn");
     }
 
-    private static bool Worthwhile(PlayOption option, DuelView view) =>
-        view.You.Hand.First(c => c.Iid == option.Iid).Id != "earthquake" || view.You.Life > view.Opponent.Life;
+    private static CardView InHand(PlayOption option, DuelView view) => view.You.Hand.First(c => c.Iid == option.Iid);
+    private static string IdOf(PlayOption option, DuelView view) => view.You.Hand.Concat(view.Battlefield).First(c => c.Iid == option.Iid).Id;
 
-    private static string BestTarget(PlayOption option, DuelView view) =>
-        view.Battlefield
-            .Where(c => c.Controller == "o" && option.Targets!.Contains(c.Iid) && c.Toughness - c.Damage <= 3 && c.Power >= 2)
-            .OrderByDescending(c => c.Power).FirstOrDefault()?.Iid ?? "o";
+    private static bool Worthwhile(PlayOption option, DuelView view)
+    {
+        if (option.Targets is not null && BestTarget(option, view) is null) return false;
+        int Creatures(string who) => view.Battlefield.Count(c => c.Controller == who && c.Creature);
+        return IdOf(option, view) switch
+        {
+            "earthquake" or "hurricane" => view.You.Life > view.Opponent.Life,
+            "wrath_of_god" or "balance" => Creatures("o") > Creatures("p"),
+            "armageddon" => Creatures("p") > Creatures("o"),
+            "berserk" or "giant_growth" => view.Phase == "COMBAT_AFTER_BLOCKERS",
+            // Three mana with nothing to spend it on would burn.
+            "dark_ritual" => view.You.Hand.Any(c => c.Cost is "3BB" or "2BB" or "1BB"),
+            _ => true,
+        };
+    }
+
+    private static bool WorthUsing(PlayOption option, DuelView view)
+    {
+        var card = Find(view, option.Iid)!;
+        if (option.Targets is not null && BestTarget(option, view) is null) return false;
+        if (UseOnSight.Contains(card.Id)) return true;
+        if (card.Id == "nevinyrral_disk") return view.Battlefield.Count(c => c.Controller == "o" && c.Creature) >= 3;
+        // Grow or shield a creature that is fighting.
+        return option.Targets is null && view.Phase == "COMBAT_AFTER_BLOCKERS" && card.Creature && !card.Regenerating
+            && (card is { Attacking: true, Flying: true } || card.Blocking is not null);
+    }
+
+    /// <summary>The target to use this on, or null if none is worth it.</summary>
+    private static string? BestTarget(PlayOption option, DuelView view)
+    {
+        var targets = option.Targets!;
+        var helpful = Helpful.Contains(IdOf(option, view));
+        var side = helpful ? "p" : "o";
+        var cards = view.Battlefield.Where(c => c.Controller == side && targets.Contains(c.Iid)).ToList();
+        if (helpful) return cards.OrderByDescending(c => c.Attacking).ThenByDescending(c => c.Power).FirstOrDefault()?.Iid ?? targets.FirstOrDefault(t => t == "p");
+        // Damage goes to a creature it can kill, or else to the player.
+        if (targets.Contains("o")) return cards.Where(c => c.Toughness - c.Damage <= 3 && c.Power >= 2).MaxBy(c => c.Power)?.Iid ?? "o";
+        return cards.OrderByDescending(c => c.Creature).ThenByDescending(c => c.Power).FirstOrDefault()?.Iid
+            // A spell on the stack, or a card in a graveyard.
+            ?? targets.FirstOrDefault(t => Find(view, t) is null && t != "p");
+    }
+
+    private static string Pick(Waiting ask, DuelView view)
+    {
+        // Black Lotus: whichever color the hand asks for most.
+        if (ask.Options.All(o => o.Id.Length == 1)) return ask.Options.MaxBy(o => view.You.Hand.Sum(c => c.Cost.Count(p => p == o.Id[0])))!.Id;
+        return (ask.Options.Where(o => o.Card is { Land: false }).MaxBy(o => o.Card!.Cost.Length) ?? ask.Options[0]).Id;
+    }
 
     private static Dictionary<string, string> Blocks(Waiting ask, DuelView view)
     {

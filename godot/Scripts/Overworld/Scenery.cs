@@ -1,0 +1,205 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using ShandalarModern.Overworld;
+
+namespace ShandalarModern;
+
+/// <summary>What stands on the land: trees, rocks and reeds, and the places once they are known.</summary>
+public partial class Scenery : Node3D
+{
+    private const int Block = 6; // Tiles along one side.
+    private static readonly Color Bark = new("4a3322"), Stone = new("8d8577"), Slate = new("4c4a55");
+    private static readonly StandardMaterial3D Painted = new() { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.9f, MetallicSpecular = 0.25f };
+    private static readonly ShaderMaterial Leafy = new() { Shader = GD.Load<Shader>("res://Shaders/leaves.gdshader") };
+
+    private readonly Dictionary<int, (Place Place, Node3D Node)> _places = [];
+    private Land _land = null!;
+
+    /// <summary>A number from 0 to 1 that is always the same for the same spot. For looks only.</summary>
+    private static float Chance(int x, int y, int i)
+    {
+        var h = unchecked((uint)(x * 374761393 + y * 668265263 + i * 1274126177));
+        h = unchecked((h ^ (h >> 13)) * 1274126177u);
+        return ((h ^ (h >> 16)) & 0xffffff) / (float)0x1000000;
+    }
+
+    public void Build(Land land, Journey map)
+    {
+        _land = land;
+        var taken = map.Places.Select(p => (p.X, p.Y)).ToHashSet();
+        var spots = new Dictionary<(string Kind, int, int), List<(Transform3D At, Color Tone)>>(); // In blocks, so only those in view are drawn.
+        for (var y = 0; y < map.Height; y++)
+        {
+            for (var x = 0; x < map.Width; x++)
+            {
+                if (!taken.Contains((x, y))) Plant(spots, map.Terrain[y][x], x, y);
+            }
+        }
+        var models = spots.Keys.Select(s => s.Kind).Distinct().ToDictionary(kind => kind, Model);
+        foreach (var ((kind, _, _), list) in spots)
+        {
+            var many = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = models[kind], InstanceCount = list.Count };
+            for (var i = 0; i < list.Count; i++)
+            {
+                many.SetInstanceTransform(i, list[i].At);
+                many.SetInstanceColor(i, list[i].Tone);
+            }
+            AddChild(new MultiMeshInstance3D
+            {
+                Multimesh = many,
+                CastShadow = kind is "grass" or "reed" ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On,
+            });
+        }
+    }
+
+    private void Plant(Dictionary<(string, int, int), List<(Transform3D, Color)>> spots, string terrain, int x, int y)
+    {
+        (string Kind, int Count, float Size)[] plan = terrain switch
+        {
+            "FOREST" => [("fir", 5, 0.95f), ("oak", 3, 0.85f), ("bush", 2, 1)],
+            "PLAINS" => [("oak", Chance(x, y, 90) < 0.16f ? 1 : 0, 0.8f), ("bush", Chance(x, y, 91) < 0.4f ? 1 : 0, 0.9f), ("grass", 7, 1)],
+            "SWAMP" => [("dead", Chance(x, y, 92) < 0.6f ? 2 : 1, 1), ("reed", 6, 1), ("bush", Chance(x, y, 93) < 0.3f ? 1 : 0, 0.8f)],
+            "MOUNTAIN" => [("rock", 3, 1), ("fir", Chance(x, y, 94) < 0.4f ? 2 : 0, 0.7f)],
+            "ISLAND" => [("palm", Chance(x, y, 95) < 0.7f ? 2 : 1, 1), ("bush", 1, 1), ("grass", 3, 1)],
+            _ => [],
+        };
+        var i = 0;
+        foreach (var (kind, count, size) in plan)
+        {
+            for (var n = 0; n < count; n++, i += 5)
+            {
+                var (px, py) = (x + 0.04f + Chance(x, y, i) * 0.92f, y + 0.04f + Chance(x, y, i + 1) * 0.92f);
+                var height = _land.At(px, py);
+                if (height < 0.03f) continue; // No trees in the sea.
+                var scale = size * (0.7f + Chance(x, y, i + 2) * 0.55f);
+                var basis = Basis.FromEuler(new(0, Chance(x, y, i + 3) * Mathf.Tau, 0)).Scaled(new(scale, scale * (0.9f + Chance(x, y, i + 4) * 0.25f), scale));
+                var tone = Colors.White.Lerp(kind == "rock" ? Colors.LightGray : new(1.25f, 1.05f, 0.7f), Chance(x, y, i + 2)) * (0.8f + Chance(x, y, i + 3) * 0.4f);
+                var block = (kind, x / Block, y / Block);
+                if (!spots.TryGetValue(block, out var list)) spots[block] = list = [];
+                list.Add((new(basis, new(px, height - 0.015f, py)), tone));
+            }
+        }
+    }
+
+    private static Mesh Model(string kind)
+    {
+        var s = new Sculptor();
+        switch (kind)
+        {
+            case "fir":
+                s.Cone(0, 0.16f, 0.03f, 0.025f, Bark, 5);
+                s.Cone(0.10f, 0.24f, 0.17f, 0.04f, new("25432a"), 7).Cone(0.24f, 0.22f, 0.135f, 0.03f, new("2c4f2f"), 7).Cone(0.38f, 0.22f, 0.095f, 0, new("36603a"), 7);
+                break;
+            case "oak":
+                s.Cone(0, 0.22f, 0.032f, 0.022f, Bark, 5);
+                s.Ball(new(0, 0.31f, 0), new(0.16f, 0.13f, 0.16f), new("4b6a2a")).Ball(new(0.09f, 0.27f, 0.05f), new(0.11f, 0.09f, 0.11f), new("3f5c25")).Ball(new(-0.08f, 0.28f, -0.04f), new(0.11f, 0.1f, 0.12f), new("587a33"));
+                break;
+            case "palm":
+                for (var i = 0; i < 4; i++) s.At(new(i * i * 0.012f, i * 0.1f, 0)).Cone(0, 0.115f, 0.026f, 0.02f, new("7b5d3a"), 5);
+                for (var i = 0; i < 7; i++)
+                {
+                    s.At(new(0.12f, 0.41f, 0), Mathf.Tau * i / 7, 1.75f + i % 2 * 0.25f).Cone(0, 0.24f, 0.035f, 0, new("4f8a3c"), 3);
+                }
+                break;
+            case "dead":
+                s.Cone(0, 0.34f, 0.035f, 0.008f, new("4b4036"), 5);
+                s.At(new(0, 0.17f, 0), 0.4f, 0.9f).Cone(0, 0.18f, 0.014f, 0.003f, new("4b4036"), 4);
+                s.At(new(0, 0.22f, 0), 2.6f, 0.8f).Cone(0, 0.15f, 0.012f, 0.003f, new("4b4036"), 4);
+                s.At(new(0, 0.12f, 0), 4.4f, 1.0f).Cone(0, 0.13f, 0.012f, 0.003f, new("4b4036"), 4);
+                break;
+            case "rock":
+                s.Ball(new(0, 0.03f, 0), new(0.11f, 0.09f, 0.09f), new("7a6f64"), 5).Ball(new(0.09f, 0.01f, 0.06f), new(0.06f, 0.05f, 0.06f), new("6c625a"), 5);
+                break;
+            case "bush":
+                s.Ball(new(0, 0.035f, 0), new(0.075f, 0.06f, 0.075f), new("4a662c"), 6).Ball(new(0.06f, 0.025f, 0.02f), new(0.05f, 0.045f, 0.05f), new("59753a"), 6);
+                break;
+            case "reed":
+                for (var i = 0; i < 5; i++) s.At(new(Mathf.Sin(i * 2.4f) * 0.04f, 0, Mathf.Cos(i * 2.4f) * 0.04f), i * 2.4f, 0.12f).Cone(0, 0.15f + i * 0.012f, 0.007f, 0.002f, new("6d7038"), 3);
+                break;
+            default:
+                for (var i = 0; i < 5; i++) s.At(new(Mathf.Sin(i * 2.4f) * 0.03f, 0, Mathf.Cos(i * 2.4f) * 0.03f), i * 2.4f, 0.35f).Cone(0, 0.065f, 0.008f, 0, new("8d8a3c"), 3);
+                break;
+        }
+        return s.Finish(kind is "rock" or "dead" ? Painted : Leafy);
+    }
+
+    // -- Places ------------------------------------------------------------------------------------------------
+
+    /// <summary>Shows a place the first time it is seen, and again when it has changed.</summary>
+    public void Show(Place place)
+    {
+        var key = place.Y * _land.Width + place.X;
+        if (_places.TryGetValue(key, out var old))
+        {
+            if (old.Place == place) return;
+            old.Node.QueueFree();
+        }
+        var node = new Node3D { Position = _land.On(place.X + 0.5, place.Y + 0.5) };
+        node.AddChild(new MeshInstance3D { Mesh = PlaceModel(place) });
+        if (place is { Kind: "CASTLE", Done: false }) node.AddChild(new OmniLight3D { Position = new(0, 0.5f, 0.35f), LightColor = CardFaces.Tint(place.Color ?? "").Lightened(0.3f), LightEnergy = 0.7f, OmniRange = 1.4f });
+        if (place.Kind == "TOWN") node.AddChild(new OmniLight3D { Position = new(0, 0.35f, 0.1f), LightColor = place.Held is { } mage ? CardFaces.Tint(mage).Lightened(0.2f) : new("ffb765"), LightEnergy = place.Held is null ? 0.5f : 1.1f, OmniRange = 1.0f });
+        AddChild(node);
+        _places[key] = (place, node);
+        node.Scale = Vector3.One * 0.01f;
+        CreateTween().TweenProperty(node, "scale", Vector3.One, 0.5).SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
+    }
+
+    /// <summary>Each leaves the middle and the front of its tile open, where a visitor stands.</summary>
+    private static ArrayMesh PlaceModel(Place place)
+    {
+        var s = new Sculptor();
+        switch (place.Kind)
+        {
+            case "TOWN":
+                Color[] roofs = [new("9c4a2f"), new("7d3b2c"), new("5b6b7c"), new("a8623a")];
+                Color wall = new("d9c8a3");
+                // Under a mage the town goes dark, and only their banners have color.
+                if (place.Held is not null) (roofs, wall) = ([new("38323a"), new("2f2b33"), new("453c40"), new("332f3a")], new("8d8272"));
+                (float X, float Z, float Turn, float W, float H, float D)[] houses =
+                [
+                    (-0.33f, -0.28f, 0.5f, 0.21f, 0.17f, 0.24f), (0.32f, -0.3f, -0.5f, 0.21f, 0.16f, 0.26f), (-0.37f, 0.08f, 1.4f, 0.18f, 0.14f, 0.2f),
+                    (0.38f, 0.05f, -1.4f, 0.18f, 0.14f, 0.22f), (0.09f, -0.4f, 0.05f, 0.17f, 0.2f, 0.17f),
+                ];
+                var turn = Mathf.PosMod(place.X * 7 + place.Y * 3, 4);
+                for (var i = 0; i < houses.Length; i++)
+                {
+                    var h = houses[i];
+                    s.At(new(h.X, 0, h.Z), h.Turn).House(new(h.W, h.H, h.D), wall.Lerp(new("b9a27c"), i % 3 * 0.3f), roofs[(i + turn) % 4]);
+                }
+                s.At(new(-0.1f, 0, -0.42f)).Box(new(0, 0.18f, 0), new(0.12f, 0.36f, 0.12f), Stone.Lightened(0.15f)).Cone(0.36f, 0.24f, 0.105f, 0, new("4f5d72"), 4);
+                s.At(new(0, 0, -0.12f)).Cone(0, 0.045f, 0.06f, 0.06f, Stone, 8, new("3b6d86"));
+                // The mage's banners stand over a town they hold.
+                if (place.Held is { } mage)
+                    foreach (var x in new[] { -0.2f, 0.2f })
+                        s.At(new(x, 0, 0.1f)).Box(new(0, 0.38f, 0), new(0.02f, 0.76f, 0.02f), Bark).Box(new(0.1f, 0.6f, 0), new(0.18f, 0.28f, 0.012f), CardFaces.Tint(mage).Lightened(0.15f));
+                break;
+            case "CASTLE":
+                var flag = place.Done ? new("4b4744") : place.Color == "W" ? new("d3a63f") : CardFaces.Tint(place.Color ?? "").Lightened(0.1f);
+                var stone = place.Color == "B" ? new("5c5763") : place.Color == "R" ? new("8a6a58") : place.Color == "W" ? new("aba391") : Stone;
+                foreach (var (x, z) in new[] { (-0.4f, -0.42f), (0.4f, -0.42f), (-0.4f, -0.06f), (0.4f, -0.06f) }) s.At(new(x, 0, z)).Tower(0.5f, 0.085f, stone, flag);
+                s.At(Vector3.Zero).Box(new(0, 0.17f, -0.42f), new(0.8f, 0.34f, 0.07f), stone).Box(new(-0.4f, 0.17f, -0.24f), new(0.07f, 0.34f, 0.36f), stone).Box(new(0.4f, 0.17f, -0.24f), new(0.07f, 0.34f, 0.36f), stone);
+                s.Box(new(-0.25f, 0.17f, -0.06f), new(0.3f, 0.34f, 0.07f), stone).Box(new(0.25f, 0.17f, -0.06f), new(0.3f, 0.34f, 0.07f), stone);
+                s.Box(new(0, 0.2f, -0.05f), new(0.24f, 0.44f, 0.11f), stone.Lightened(0.06f)).Box(new(0, 0.1f, 0.008f), new(0.12f, 0.2f, 0.01f), new("1c1412"));
+                // Nobody has lived here since the mage fell, so the keep has lost its top.
+                if (place.Done) { s.At(new(0, 0, -0.26f)).Tower(0.5f, 0.15f, stone.Darkened(0.25f)); break; }
+                s.At(new(0, 0, -0.26f)).Tower(0.86f, 0.15f, stone.Lightened(0.05f), flag);
+                s.Box(new(0, 1.55f, 0), new(0.012f, 0.3f, 0.012f), Bark).Box(new(0.09f, 1.64f, 0), new(0.17f, 0.1f, 0.01f), flag.Lightened(0.2f));
+                break;
+            case "RUIN":
+                var old = new Color("8f8a74");
+                (float X, float Z, float H)[] columns = [(-0.32f, -0.3f, 0.42f), (-0.11f, -0.36f, 0.5f), (0.12f, -0.36f, 0.2f), (0.33f, -0.3f, 0.46f), (-0.4f, -0.05f, 0.14f), (0.4f, -0.02f, 0.3f)];
+                foreach (var c in columns) s.At(new(c.X, 0, c.Z)).Box(new(0, 0.02f, 0), new(0.13f, 0.04f, 0.13f), old.Darkened(0.15f)).Cone(0.03f, c.H, 0.045f, 0.038f, old, 8);
+                s.At(new(-0.215f, 0.55f, -0.33f), 0.28f, 0).Box(Vector3.Zero, new(0.34f, 0.055f, 0.1f), old.Lightened(0.05f));
+                s.At(new(0.2f, 0.04f, 0.02f), 0.9f, 1.57f).Cone(-0.15f, 0.3f, 0.042f, 0.038f, old.Darkened(0.08f), 8);
+                s.At(new(0, 0.01f, -0.2f)).Box(Vector3.Zero, new(0.6f, 0.03f, 0.36f), old.Darkened(0.2f)).Ball(new(0.3f, 0.02f, 0.3f), new(0.05f, 0.04f, 0.05f), old, 5);
+                break;
+            default:
+                s.Ball(new(0, 0.05f, -0.26f), new(0.38f, 0.34f, 0.24f), new("5f574e"), 7).Ball(new(-0.25f, 0.02f, -0.15f), new(0.16f, 0.18f, 0.16f), new("6b6157"), 6);
+                s.Box(new(0, 0.12f, -0.05f), new(0.26f, 0.28f, 0.06f), Slate).Box(new(0, 0.1f, -0.015f), new(0.16f, 0.2f, 0.01f), new("060407"));
+                break;
+        }
+        return s.Finish(Painted);
+    }
+}

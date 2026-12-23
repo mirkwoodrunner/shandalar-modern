@@ -45,6 +45,8 @@ npm run dev
 
 Requires Node 18+. Open `http://localhost:5173` in a browser.
 
+For the Godot version, see [`docs/LOCAL_SETUP.md`](docs/LOCAL_SETUP.md).
+
 ## Documentation
 
 |Document                                                    |Purpose                                          |

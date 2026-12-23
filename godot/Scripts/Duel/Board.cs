@@ -27,6 +27,8 @@ public partial class Board : Node3D
     public Dictionary<string, string> Blocks { get; } = [];
     public HashSet<string> Attacking { get; } = [];
     public CardNode? Raised { get; set; }
+    /// <summary>Where the raised card belongs in the hand.</summary>
+    public Transform3D RaisedFrom { get; private set; }
     /// <summary>A hand card the player is dragging or aiming, which has left the fan.</summary>
     public CardNode? Held { get; set; }
 
@@ -209,9 +211,9 @@ public partial class Board : Node3D
             var x = off * spacing;
             // Neighbours make room for the raised card.
             if (raised >= 0 && i != raised) x += Math.Sign(i - raised) * 0.34f / Math.Abs(i - raised);
-            mine[i].Home = i == raised
-                ? Facing(new(x, -1.19f, -5.9f), 0, 1.36f)
-                : Facing(new(x, -2.08f - off * off * 0.022f, -6.5f + i * 0.012f), -off * 2.6f, 1.02f);
+            var rest = Facing(new(x, -2.08f - off * off * 0.022f, -6.5f + i * 0.012f), -off * 2.6f, 1.02f);
+            if (i == raised) RaisedFrom = rest;
+            mine[i].Home = i == raised ? Facing(new(x, -1.19f, -5.9f), 0, 1.36f) : rest;
         }
         var theirs = In(Zone.Hand, "o");
         for (var i = 0; i < theirs.Count; i++)

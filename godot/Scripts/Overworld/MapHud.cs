@@ -1,0 +1,196 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using ShandalarModern.Overworld;
+
+namespace ShandalarModern;
+
+/// <summary>Everything flat on the screen while on the map.</summary>
+public partial class MapHud : CanvasLayer
+{
+    private readonly Label _place = Hud.Text(30, HorizontalAlignment.Left);
+    private readonly Label _ground = Hud.Text(18, HorizontalAlignment.Left);
+    private readonly Label _hint = Hud.Text(18, HorizontalAlignment.Center);
+    private readonly Label _you = Hud.Text(20, HorizontalAlignment.Right);
+    private readonly VBoxContainer _news = new() { Alignment = BoxContainer.AlignmentMode.End, MouseFilter = Control.MouseFilterEnum.Ignore };
+    private readonly Button _menu = Hud.Action(18, new("3a3440"));
+    private readonly PanelContainer _box = new() { Visible = false };
+    private readonly VBoxContainer _buttons = new();
+    private readonly Label _task = Hud.Text(18, HorizontalAlignment.Left);
+    private readonly HBoxContainer _mages = new() { Alignment = BoxContainer.AlignmentMode.End, MouseFilter = Control.MouseFilterEnum.Ignore };
+    private readonly HBoxContainer _pages = new() { Alignment = BoxContainer.AlignmentMode.End, MouseFilter = Control.MouseFilterEnum.Ignore };
+    private readonly VBoxContainer _alerts = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
+    private readonly Dictionary<int, (Label Text, PanelContainer Box)> _attacks = [];
+    private MenuEntry[] _entries = [];
+    private Mage[] _shownMages = [];
+
+    public event Action? Menu;
+    /// <summary>The player wants to open one of the windows in the menu.</summary>
+    public event Action<string>? Page;
+    /// <summary>The player wants to walk to this attack.</summary>
+    public event Action<Attack>? Defend;
+    public WindowPanel Window { get; } = new();
+
+    public override void _Ready()
+    {
+        var root = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
+        root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        AddChild(root);
+        Hud.Pin(root, _place, 0, 0, 0, 0, 28, 18, 640, 56);
+        Hud.Pin(root, _ground, 0, 0, 0, 0, 28, 56, 640, 82);
+        Hud.Pin(root, _hint, 0, 1, 1, 1, 0, -54, 0, -22);
+        Hud.Pin(root, _you, 1, 0, 1, 0, -800, 24, -150, 62);
+        Hud.Pin(root, _task, 0, 0, 0, 0, 28, 84, 640, 112);
+        Hud.Pin(root, _mages, 1, 0, 1, 0, -640, 76, -28, 106);
+        Hud.Pin(root, _pages, 1, 1, 1, 1, -800, -76, -28, -28);
+        Hud.Pin(root, _alerts, 0.5f, 0, 0.5f, 0, -260, 118, 260, 400);
+        _mages.AddThemeConstantOverride("separation", 8);
+        _pages.AddThemeConstantOverride("separation", 10);
+        _alerts.AddThemeConstantOverride("separation", 8);
+        Hud.Pin(root, _menu, 1, 0, 1, 0, -128, 22, -28, 64);
+        _menu.Text = "Menu";
+        _menu.Pressed += () => Menu?.Invoke();
+        _box.AddThemeStyleboxOverride("panel", Hud.Box(new("17121a"), new("c39447"), 14, 26));
+        _buttons.AddThemeConstantOverride("separation", 14);
+        _box.AddChild(_buttons);
+        root.AddChild(Window);
+        // Over the windows, narrow enough to fit beside them.
+        Hud.Pin(root, _news, 0, 1, 0, 1, 28, -400, 330, -40);
+        Hud.Pin(root, _box, 0.5f, 0.5f, 0.5f, 0.5f, -170, -100, 170, 100);
+    }
+
+    public void Where(Place? place, string ground)
+    {
+        _place.Text = place?.Name ?? ground;
+        _ground.Text = place is null ? "" : place.Kind[0] + place.Kind[1..].ToLowerInvariant();
+    }
+
+    public void Hint(string text)
+    {
+        _hint.Text = text;
+        CreateTween().TweenProperty(_hint, "modulate:a", 0f, 1.5).SetDelay(7);
+    }
+
+    public void Show(MapView view)
+    {
+        var you = view.You;
+        _you.Text = string.Join("     ", new[]
+        {
+            $"Life {you.Life} of {you.MaxLife}", $"Gold {you.Gold}",
+            you.Gems > 0 ? $"Gems {you.Gems}" : "", you.RedAmulets > 0 ? $"Red amulets {you.RedAmulets}" : "",
+        }.Where(part => part.Length > 0));
+        _task.Text = view.Task ?? "";
+        if (!view.Mages.SequenceEqual(_shownMages)) ShowMages(view);
+        if (!view.Menu.SequenceEqual(_entries)) ShowPages(view.Menu);
+        ShowAttacks(view.Attacks);
+    }
+
+    /// <summary>How many towns each mage holds. A beaten one is crossed out.</summary>
+    private void ShowMages(MapView view)
+    {
+        _shownMages = view.Mages;
+        foreach (var old in _mages.GetChildren()) old.QueueFree();
+        foreach (var mage in view.Mages)
+        {
+            var tint = CardFaces.Tint(mage.Color);
+            var box = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            box.AddThemeStyleboxOverride("panel", Hud.Box(new("17121ad0"), mage.Defeated ? new("4a4450") : tint.Lightened(0.1f), 8, 7));
+            var text = Hud.Text(15, HorizontalAlignment.Center);
+            text.Text = mage.Defeated ? $"{mage.Name} fell" : $"{mage.Name} {mage.Links} of {view.Threshold}";
+            text.Modulate = mage.Defeated ? new(1, 1, 1, 0.45f) : mage.Links >= view.Threshold - 1 ? new("ff9a80") : Colors.White;
+            box.AddChild(text);
+            _mages.AddChild(box);
+        }
+    }
+
+    private void ShowPages(MenuEntry[] entries)
+    {
+        _entries = entries;
+        foreach (var old in _pages.GetChildren()) old.QueueFree();
+        foreach (var entry in entries)
+        {
+            // Without focus, or the arrow keys would move between buttons and not the player.
+            var button = Hud.Action(18, new("3f5a6b"));
+            (button.Text, button.FocusMode, button.CustomMinimumSize) = (entry.Label, Control.FocusModeEnum.None, new(110, 46));
+            button.Pressed += () => Page?.Invoke(entry.Id);
+            _pages.AddChild(button);
+        }
+    }
+
+    private void ShowAttacks(Attack[] attacks)
+    {
+        foreach (var id in _attacks.Keys.Where(id => attacks.All(a => a.Id != id)).ToList())
+        {
+            _attacks[id].Box.QueueFree();
+            _attacks.Remove(id);
+        }
+        foreach (var attack in attacks)
+        {
+            if (!_attacks.TryGetValue(attack.Id, out var alert)) _attacks[attack.Id] = alert = Alert(attack);
+            alert.Text.Text = $"{attack.Minion} marches on {attack.Town}. {Math.Ceiling(attack.Left)} seconds.";
+        }
+    }
+
+    private (Label, PanelContainer) Alert(Attack attack)
+    {
+        var box = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        box.AddThemeStyleboxOverride("panel", Hud.Box(new("2a1216e8"), CardFaces.Tint(attack.Color).Lightened(0.1f), 10, 12));
+        var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        var text = Hud.Text(18, HorizontalAlignment.Left);
+        (text.SizeFlagsHorizontal, text.AutowrapMode) = (Control.SizeFlags.ExpandFill, TextServer.AutowrapMode.WordSmart);
+        var go = Hud.Action(18, new("a4481f"));
+        (go.Text, go.FocusMode, go.CustomMinimumSize) = ("Go there", Control.FocusModeEnum.None, new(120, 44));
+        go.Pressed += () => Defend?.Invoke(attack);
+        row.AddChild(text);
+        row.AddChild(go);
+        box.AddChild(row);
+        _alerts.AddChild(box);
+        return (text, box);
+    }
+
+    /// <summary>A button in the row of windows, or the first alert's with "Go there".</summary>
+    public Button? Find(string text) => FindChildren("*", nameof(Button), true, false).Cast<Button>().FirstOrDefault(b => b.IsVisibleInTree() && b.Text == text);
+
+    /// <summary>A line at the lower left that fades after a while.</summary>
+    public void Tell(News news)
+    {
+        var line = Hud.Text(20, HorizontalAlignment.Left);
+        line.Text = news.Text;
+        line.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        line.AddThemeFontOverride("font", CardFaces.BodyBold);
+        line.Modulate = news.Tone switch { "good" => new("ffd98a"), "bad" => new("ff9a80"), _ => Colors.White };
+        _news.AddChild(line);
+        if (_news.GetChildCount() > 5) _news.GetChild(0).Free();
+        var tween = line.CreateTween();
+        tween.TweenProperty(line, "modulate:a", 0f, 1.2).SetDelay(7);
+        tween.TweenCallback(Callable.From(line.QueueFree));
+    }
+
+    public void OpenMenu(Action carryOn, Action leave)
+    {
+        foreach (var old in _buttons.GetChildren()) { _buttons.RemoveChild(old); old.QueueFree(); }
+        var pages = _entries.Select(e => (e.Label, new Color("3f5a6b"), (Action)(() => { carryOn(); Page?.Invoke(e.Id); })));
+        (string, Color, Action)[] all = [("Carry on", new("3f6b2f"), carryOn), .. pages, ("Leave Shandalar", new("a4481f"), leave)];
+        foreach (var (text, color, act) in all)
+        {
+            var button = Hud.Action(24, color);
+            button.Text = text;
+            button.FocusMode = Control.FocusModeEnum.All;
+            button.CustomMinimumSize = new(280, 60);
+            button.Pressed += () => { _box.Hide(); act(); };
+            _buttons.AddChild(button);
+        }
+        // Centered, whatever it holds.
+        var tall = 40 + _buttons.GetChildCount() * 74;
+        (_box.OffsetTop, _box.OffsetBottom) = (-tall / 2f, tall / 2f);
+        _box.Show();
+        _buttons.GetChild<Button>(0).GrabFocus();
+    }
+
+    public void Trouble(string message)
+    {
+        _hint.Modulate = Colors.White;
+        _hint.Text = $"Something went wrong and the journey has to stop. {message}";
+    }
+}

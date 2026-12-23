@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using Godot;
 using ShandalarModern.Duel;
@@ -28,12 +29,38 @@ public sealed partial class CardFaces
     private readonly Dictionary<string, Face> _faces = [];
     public Texture2D Back { get; private set; } = new PlaceholderTexture2D();
 
+    /// <summary>Painted cards outlive the duel or the map that needed them first.</summary>
+    public static readonly CardFaces Shared = new();
+    private readonly SemaphoreSlim _busy = new(1);
+
+    public int Count => _faces.Count;
+    public bool Has(string cardId) => _faces.ContainsKey(cardId);
+
+    /// <summary>Fetches the art and paints every card that has no face yet. One caller at a time.</summary>
+    public async Task PrepareAsync(Node host, IEnumerable<CardView> cards, CancellationToken stop, Action<int, int>? progress = null)
+    {
+        await _busy.WaitAsync(stop);
+        try
+        {
+            var missing = cards.DistinctBy(c => c.Id).Where(c => !Has(c.Id)).ToList();
+            var art = await CardArt.LoadAsync([.. missing.Select(c => (c.Id, c.Name))], done => progress?.Invoke(done, missing.Count), stop);
+            await PaintAsync(host, missing, art);
+        }
+        finally { _busy.Release(); }
+    }
+
+    /// <summary>Lets go of every face but these. Each one takes a few megabytes.</summary>
+    public void Keep(IEnumerable<string> cardIds)
+    {
+        foreach (var id in _faces.Keys.Except(cardIds).ToList()) _faces.Remove(id);
+    }
+
     public Face this[string cardId] => _faces.TryGetValue(cardId, out var face)
         ? face
         : throw new KeyNotFoundException($"No face was painted for {cardId}.");
 
     /// <summary>Paints every face. Needs a few frames, so call it behind a loading screen.</summary>
-    public async Task PaintAsync(Node host, IEnumerable<CardView> cards, Dictionary<string, CardArt.Picture> art)
+    private async Task PaintAsync(Node host, IEnumerable<CardView> cards, Dictionary<string, CardArt.Picture> art)
     {
         var jobs = new List<(SubViewport View, Action<Texture2D> Done)>();
         void Paint(Vector2I size, Action<Painter> draw, Action<Texture2D> done)
@@ -49,7 +76,7 @@ public sealed partial class CardFaces
             jobs.Add((view, done));
         }
 
-        foreach (var card in cards.DistinctBy(c => c.Id))
+        foreach (var card in cards.DistinctBy(c => c.Id).Where(c => !_faces.ContainsKey(c.Id)))
         {
             var found = art.GetValueOrDefault(card.Id);
             var picture = found is null ? null : ImageTexture.CreateFromImage(found.Image);
@@ -57,7 +84,8 @@ public sealed partial class CardFaces
             Paint(FullSize, p => PaintFull(p, card, picture, found?.Artist), t => full = t);
             Paint(TileSize, p => PaintTile(p, card, picture), t => _faces[card.Id] = new(full!, t));
         }
-        Paint(FullSize, PaintBack, t => Back = t);
+        if (Back is PlaceholderTexture2D) Paint(FullSize, PaintBack, t => Back = t);
+        if (jobs.Count == 0) return;
 
         if (DisplayServer.GetName() != "headless")
         {
@@ -133,13 +161,13 @@ public sealed partial class CardFaces
         for (var i = 0; i < pips.Count; i++) p.Pip(new(459 - (pips.Count - 1 - i) * 31, 50), 14, pips[i]);
 
         var dash = card.Subtype.Length > 0 ? " - " : "";
-        p.Raised(Body, card.Land ? $"Basic Land{dash}{card.Subtype.Replace("Basic ", "")}" : $"{card.Type}{dash}{card.Subtype}", new(54, 419), 400, 27);
+        p.Raised(Body, card.Land ? $"{(card.Subtype.StartsWith("Basic") ? "Basic Land" : "Land")}{dash}{card.Subtype.Replace("Basic ", "")}" : $"{card.Type}{dash}{card.Subtype}", new(54, 419), 400, 27);
 
         // Basic lands read "T: Add R." in the card data. The old cards spelled it out.
-        var text = card.Land ? $"Tap to add {{{card.Text.TrimEnd('.')[^1..]}}} to your mana pool." : card.Text;
+        var text = card.Land && !card.Text.Contains('{') ? $"Tap to add {{{card.Text.TrimEnd('.')[^1..]}}} to your mana pool." : card.Text;
         p.Paragraph(Body, text, box.Grow(-15), Ink);
         if (artist is not null) p.Raised(Body, $"Illus. {artist}", new(54, 666), 290, 24);
-        if (card.Creature) p.Raised(BodyBold, $"{card.BasePower}/{card.BaseToughness}", new(350, 672), 118, 40, HorizontalAlignment.Right);
+        if (card.Creature) p.Raised(BodyBold, card.Strength, new(350, 672), 118, 40, HorizontalAlignment.Right);
     }
 
     private static void PaintTile(Painter p, CardView card, Texture2D? art)
@@ -169,6 +197,13 @@ public sealed partial class CardFaces
         p.DrawCircle(centre, 44, new("b98a3c"), true, -1, true);
         p.DrawCircle(centre, 38, new("3a2a45"), true, -1, true);
     }
+
+    /// <summary>A row of mana symbols, for the screen rather than a card.</summary>
+    public static Control ManaRow(Func<string> mana, float radius) => new Painter
+    {
+        Paint = p => { for (var i = 0; i < mana().Length; i++) p.Pip(new(radius * (1.2f + i * 2.3f), radius * 1.2f), radius, mana()[i].ToString()); },
+        MouseFilter = Control.MouseFilterEnum.Ignore,
+    };
 
     private static List<string> Pips(string cost)
     {

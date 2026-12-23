@@ -156,6 +156,11 @@ Shared library-search modal used by Demonic Tutor and the search step of Transmu
 Key props: `library` (shuffledLib array), `filter`, `onChoose(iid)`, `onDecline()`, `titleOverride?`.
 data-testid: `tutor-modal` (root), `tutor-card-<id>` (valid card rows), `tutor-decline` (decline button).
 
+## PayToUntapPrompt (`src/ui/duel/PayToUntapPrompt.tsx`)
+Upkeep choice for "you may pay [cost]. If you do, untap this" (Mana Vault, Island Fish Jasconius). Rendered through
+`upkeepChoiceRegistry.tsx` on both duel screens. A strip, not a full overlay, so lands stay clickable for the payment.
+Test ids: `pay-to-untap-prompt`, `pay-to-untap-pay`, `pay-to-untap-decline`.
+
 ## CleanupDiscardModal (`src/ui/duel/CleanupDiscardModal.tsx`)
 
 Shared cleanup-step hand-limit discard modal. Renders when `s.pendingCleanupDiscard.controller === 'p'`. Multi-select: clicking a hand card toggles it into a local selection capped at `pendingCleanupDiscard.count`; the confirm button stays disabled until exactly `count` cards are selected. No decline button -- the discard is mandatory (CR 514.1). Used by both DuelScreen.tsx and DuelScreenMobile.tsx.
