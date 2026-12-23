@@ -12,7 +12,7 @@ export function ChoiceModal({ pendingChoice, allBf, onResolve }: {
   return (
     <div className="popover-overlay" data-testid="choice-modal">
       <div className="popover-content" onClick={e => e.stopPropagation()}>
-        <h3>{sourceCard ? sourceCard.name : 'Triggered Ability'}</h3>
+        <h3>{pendingChoice.prompt ?? (sourceCard ? sourceCard.name : 'Triggered Ability')}</h3>
         <p>Choose:</p>
         {(pendingChoice.options ?? []).map((opt: any) => (
           <button

@@ -1237,6 +1237,7 @@ export default function DuelScreen({ config, onDuelEnd, scenarioPanel }: DuelScr
         <CleanupDiscardModal
           hand={s.p.hand}
           count={s.pendingCleanupDiscard.count}
+          sourceName={s.pendingCleanupDiscard.sourceName}
           onConfirm={(iids: string[]) => resolveCleanupDiscard(iids)}
         />
       )}

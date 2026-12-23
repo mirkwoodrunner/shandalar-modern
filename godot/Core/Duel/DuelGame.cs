@@ -39,17 +39,25 @@ public sealed record DuelStep(DuelEvent[] Events, DuelView View, Waiting? Waitin
 /// <summary>What the player is being asked. Which lists are set depends on <see cref="Kind"/>.</summary>
 public sealed record Waiting
 {
-    /// <summary>mulligan, main, attack, block, reply, discard, choice or over.</summary>
+    /// <summary>mulligan, main, attack, band, block, reply, discard, choice or over.</summary>
     public required string Kind { get; init; }
     public PlayOption[] Playable { get; init; } = [];
     public bool CanAttack { get; init; }
+    /// <summary>What can attack, or for a band: the declared attackers that are in none yet.</summary>
     public string[] Attackers { get; init; } = [];
+    /// <summary>For a band: which of the attackers have banding.</summary>
+    public string[] Banding { get; init; } = [];
     /// <summary>Each creature that can block, with the attackers it can block.</summary>
     public Dictionary<string, string[]> Blocks { get; init; } = [];
     public int Count { get; init; }
-    /// <summary>For a choice: the question and what can be picked.</summary>
+    /// <summary>For a choice: the question and what can be picked. For a discard: the card that causes it, if one does.</summary>
     public string Title { get; init; } = "";
     public ChoiceOption[] Options { get; init; } = [];
+
+    /// <summary>May this creature join these in a band? Only one member may lack banding.</summary>
+    public bool CanJoin(IReadOnlyCollection<string> band, string iid) =>
+        Attackers.Contains(iid) && (Banding.Contains(iid) || band.All(b => Banding.Contains(b)));
+    public bool IsBand(IReadOnlyCollection<string> band) => band.Count > 1 && band.Count(b => !Banding.Contains(b)) <= 1;
 }
 
 /// <param name="Card">Set when the option is a card, such as one found in a library.</param>
@@ -120,6 +128,10 @@ public sealed record CardView
     public bool Regenerating { get; init; }
     public bool Attacking { get; init; }
     public string? Blocking { get; init; }
+    /// <summary>Shared by the attackers of one band.</summary>
+    public string? Band { get; init; }
+    /// <summary>What this Aura enchants.</summary>
+    public string? AttachedTo { get; init; }
     public string[] Keywords { get; init; } = [];
     public string[] Auras { get; init; } = [];
 

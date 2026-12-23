@@ -90,6 +90,8 @@ export function createDuelFlow(host) {
   let events = [];
   let endingTurn = false;
   let mulliganOpen = false;
+  // The player's attackers are declared, and some could still band together.
+  let banding = false;
 
   const state = () => host.current();
 
@@ -155,8 +157,16 @@ export function createDuelFlow(host) {
     }
     for (const card of s.p.bf) {
       const ability = abilityOf(card, s, sorcerySpeed);
-      if (ability && affords(applyCostTax(ability.cost, card, s, true), 0, card.iid)) {
-        options.push({ iid: card.iid, kind: ability.mana ? 'mana' : 'ability', targets: ability.targets });
+      if (!ability) continue;
+      const cost = applyCostTax(ability.cost, card, s, true);
+      let maxX = null;
+      if (ability.mostX != null) {
+        maxX = 0;
+        while (maxX < ability.mostX && affords(cost, maxX + 1, card.iid)) maxX++;
+        if (maxX < 1) continue;
+      }
+      if (affords(cost, 0, card.iid)) {
+        options.push({ iid: card.iid, kind: ability.mana ? 'mana' : 'ability', targets: ability.targets, ...(maxX && { maxX }) });
       }
     }
     return options;
@@ -166,6 +176,14 @@ export function createDuelFlow(host) {
     .filter(c => isCre(c) && !c.tapped && !hasKw(c, KEYWORDS.DEFENDER.id, state())
       && (!c.summoningSick || hasKw(c, KEYWORDS.HASTE.id, state())))
     .map(c => c.iid);
+
+  /** Attackers that could still form a band, as { attackers, banding }, or null if none can. */
+  function bandable() {
+    const s = state();
+    const free = s.attackers.map(iid => getBF(s, iid)).filter(c => c && !c.bandId);
+    const able = free.filter(c => hasKw(c, KEYWORDS.BANDING.id, s));
+    return able.length && free.length > 1 ? { attackers: free.map(c => c.iid), banding: able.map(c => c.iid) } : null;
+  }
 
   function blocks() {
     const s = state();
@@ -181,6 +199,8 @@ export function createDuelFlow(host) {
     const top = s.stack[s.stack.length - 1];
     // The player's own spells just resolve.
     if (top?.caster === 'p') return false;
+    // Clockwork Beast can only be wound up in its controller's upkeep.
+    if (!top && s.active === 'p' && s.phase === PHASE.UPKEEP) return playable().some(o => getBF(s, o.iid)?.activated?.effect === 'rewindSelf');
     if (!top && s.active === 'p' && s.phase !== PHASE.COMBAT_AFTER_BLOCKERS) return false;
     const options = playable().filter(o => o.kind !== 'mana');
     // Most answers do no more to a creature spell than they do once it has landed. Counterspells do.
@@ -275,12 +295,12 @@ export function createDuelFlow(host) {
       };
     }
     if (s.pendingChoice?.controller === 'p') {
-      const { kind, options } = s.pendingChoice;
+      const { kind, options, prompt } = s.pendingChoice;
       if (options.length === 1) return { answer: () => apply({ type: 'RESOLVE_CHOICE', optionId: options[0].id }) };
       const cards = new Map([...s.p.bf, ...s.p.gy].map(c => [c.iid, c]));
       const names = iids => iids.map(iid => getBF(s, iid)?.name ?? '?').join(', then ');
       return {
-        title: kind === 'legendRuleChoice' ? 'Keep which one?' : /DamageOrder$/.test(kind) ? 'Deal damage in which order?' : 'Choose one',
+        title: prompt ? prompt : kind === 'legendRuleChoice' ? 'Keep which one?' : /DamageOrder$/.test(kind) ? 'Deal damage in which order?' : 'Choose one',
         options: options.map(o => option(o.id, o.label ?? names(o.order ?? []), cards.get(o.id))),
         answer: optionId => apply({ type: 'RESOLVE_CHOICE', optionId }),
       };
@@ -326,7 +346,9 @@ export function createDuelFlow(host) {
     const s = state();
     if (s.over) return { kind: 'over' };
     if (mulliganOpen) return { kind: 'mulligan' };
-    if (s.pendingCleanupDiscard?.controller === 'p') return { kind: 'discard', count: s.pendingCleanupDiscard.count };
+    if (s.pendingCleanupDiscard?.controller === 'p') {
+      return { kind: 'discard', count: s.pendingCleanupDiscard.count, title: s.pendingCleanupDiscard.sourceName ?? '' };
+    }
     if (aiChoice()) return null;
     const choice = playerChoice();
     if (choice?.options) return { kind: 'choice', title: choice.title, options: choice.options };
@@ -352,6 +374,7 @@ export function createDuelFlow(host) {
     }
     if (s.stack.length) { openWindow(); return null; }
 
+    if (banding) return { kind: 'band', ...bandable() };
     if (s.active === 'p') {
       if (SORCERY_SPEED_PHASES.includes(s.phase) && !endingTurn) {
         return { kind: 'main', playable: playable(), canAttack: s.phase === PHASE.MAIN_1 && attackers().length > 0 };
@@ -390,10 +413,12 @@ export function createDuelFlow(host) {
       if (option.kind !== 'spell') {
         const card = getBF(state(), iid);
         const { cost, self, abilityId } = abilityOf(card, state(), true);
-        pay(applyCostTax(cost, card, state(), true), 0, iid);
+        const xVal = option.maxX == null ? 0 : x;
+        if (option.maxX != null && !(x >= 1 && x <= option.maxX)) throw new Error(`X must be from 1 to ${option.maxX}.`);
+        pay(applyCostTax(cost, card, state(), true), xVal, iid);
         const used = option.kind === 'mana' && card.activated.effect === 'addMana'
           ? apply({ type: 'TAP_ART_MANA', who: 'p', iid })
-          : apply({ type: 'ACTIVATE_ABILITY', who: 'p', iid, tgt: self ? iid : target, ...(abilityId && { abilityId }) });
+          : apply({ type: 'ACTIVATE_ABILITY', who: 'p', iid, tgt: self ? iid : target, ...(abilityId && { abilityId }), ...(xVal && { xVal }) });
         if (!used && !state().over) throw new Error(`The rules engine refused ${card.name}.`);
         return used;
       }
@@ -421,7 +446,20 @@ export function createDuelFlow(host) {
       const able = attackers();
       if (iids.some(iid => !able.includes(iid))) throw new Error("That creature can't attack.");
       for (const iid of iids) apply({ type: 'DECLARE_ATTACKER', iid });
-      apply({ type: 'ADVANCE_PHASE' });
+      banding = bandable() !== null;
+      if (!banding) apply({ type: 'ADVANCE_PHASE' });
+    },
+    /** One band at a time. An empty list means the player wants no more of them. */
+    band({ iids }) {
+      if (iids.length) {
+        const { attackers: free, banding: able } = bandable();
+        if (iids.length < 2 || iids.some(iid => !free.includes(iid)) || iids.filter(iid => !able.includes(iid)).length > 1) {
+          throw new Error('A band is two or more attackers, and only one of them may lack banding.');
+        }
+        if (!apply({ type: 'FORM_BAND', iids })) throw new Error('The rules engine refused the band.');
+      }
+      banding = iids.length > 0 && bandable() !== null;
+      if (!banding) apply({ type: 'ADVANCE_PHASE' });
     },
     block({ blocks: chosen }) {
       const able = blocks();
@@ -441,6 +479,7 @@ export function createDuelFlow(host) {
     mulligan: ['keep', 'mulligan'],
     main: ['play', 'toCombat', 'endTurn'],
     attack: ['attack'],
+    band: ['band'],
     block: ['block'],
     reply: ['play', 'pass'],
     discard: ['discard'],
@@ -458,6 +497,7 @@ export function createDuelFlow(host) {
       if (unsupported.length) throw new Error(`This deck has cards that aren't supported yet: ${unsupported.join(', ')}.`);
       events = [];
       endingTurn = false;
+      banding = false;
       mulliganOpen = true;
       waiting = null;
       // The AI decides on its opening hand now, while DuelCore still allows it.

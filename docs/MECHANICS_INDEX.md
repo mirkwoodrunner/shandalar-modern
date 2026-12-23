@@ -6839,6 +6839,42 @@ could also pay at any time. The AI never untapped its Monolith.
 
 **Tests:** `tests/scenarios/untap-rules-fixes.test.js` (9 more cases, 8 fail without the fix).
 
+## Playtest Fixes: Protection, Auras, Berserk, Balance, Clockwork Beast, Regeneration -- 2026-12-23
+
+Found by playing the Godot duel. Owner approved the edits to `DuelCore.js`, `cards.js`, `AI.js`, `layers.js` and
+`useDuelController.ts`. The web game changes too, except where noted.
+
+- **Damage to each creature:** Pestilence, Earthquake, Hurricane, Inferno and Sandstorm skipped protection and damage
+  shields. They now use `hurtCreatures`, which deals to all at once through `hurtCreature`. The AI no longer counts
+  on Pestilence to kill a protected creature.
+- **Abilities of Auras:** Blessing, Firebreathing, Holy Armor and The Brute had none that worked. The ability belongs to
+  the Aura (`pumpHostPP`, `pumpHostPower`, `pumpHostToughness`, `regenerateHost`) and finds its host itself.
+- **Auras leave with their host:** an Aura is stored as a record on its host and as its own card. `zMove` now drops
+  both, whichever leaves first. Before, a dead creature's Aura stayed in play, and a destroyed Aura kept working.
+- **Berserk:** destroys the creature at the beginning of the end step if it attacked. The bonus is until end of turn.
+- **Discards by the player:** Disrupting Scepter and Balance ask through `pendingCleanupDiscard`, with `sourceName` set
+  to the card. "At random" cards stay random. The AI's own discards stay automatic. The web AI loop and its stall
+  watchdog wait for the answer.
+- **Balance:** lands, then hands, then creatures (`balanceFrom`). The player picks each permanent through a
+  `balanceSacrifice` choice. SIMPLIFICATION: the AI still loses its newest ones.
+- **Clockwork Beast:** 0/4 with seven `P1P0` counters, minus one at the end of a combat it fought in
+  (`unwindsAfterCombat`, `turnState.foughtIids`), and `rewindSelf` in the upkeep. The AI never rewinds it.
+  `etbCounters` now also apply when a card returns from a graveyard.
+- **Regeneration against "destroy":** `destroyPermanent` honors the shield unless the source says "can't be
+  regenerated". It only worked against damage before.
+- **AI aim:** Shatter, Crumble and Disenchant hit legal targets only, including artifacts and enchantments that aren't
+  creatures. The AI used to aim them at the best creature of any kind.
+- **Bands:** the Godot duel now asks. The web game already did. An attacker's band from an earlier turn no longer
+  stops it from joining a new one.
+- **Card data, checked against `scryfall/shandalar-card-pool.json`:** keywords of Moorish Cavalry (trample, not first
+  strike), Zephyr Falcon, Nettling Imp, Sedge Troll and Elvish Archers, and the costs of 29 cards.
+
+**Known gaps, not fixed:** Crumble gives no life. Elder Land Wurm lacks defender. Instill Energy has no untap ability.
+Clockwork Avian is a stub.
+
+**Tests:** `tests/scenarios/playtest-2026-12-23.test.js`, "found by playing" in
+`src/session/__tests__/duelFlow.test.js`, and the AI wait in `tests/e2e/cleanup-discard.spec.ts`.
+
 ---
 
 # End of MECHANICS INDEX v1.50

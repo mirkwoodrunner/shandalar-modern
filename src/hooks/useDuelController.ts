@@ -881,6 +881,7 @@ export function useDuelController(
   }, [dispatch]);
 
   // ── AI main loop ───────────────────────────────────────────────────────────
+  const playerIsPicking = Boolean(s.pendingCleanupDiscard) || s.pendingChoice?.kind === 'balanceSacrifice';
   useEffect(() => {
     if (fatalError) return;
     // Scenario mode: the lesson board is a fixed position. Suppressing this
@@ -1073,6 +1074,9 @@ export function useDuelController(
       return;
     }
 
+    // Disrupting Scepter or Balance on the AI's turn: wait while the player picks.
+    if (playerIsPicking) return;
+
     if (s.active !== 'o' || aiRef.current) return;
     if (s.active === 'p' && (s.phase === 'COMBAT_ATTACKERS' || s.phase === 'COMBAT_BLOCKERS')) return;
     // COMBAT_BLOCKERS always belongs to the defending player's action, even
@@ -1102,7 +1106,7 @@ export function useDuelController(
       }
     }, aiSpeed);
     return () => clearTimeout(t);
-  }, [fatalError, s.phase, s.active, s.turn, s.over, s.pendingChoice, s.pendingTriggerTarget, s.pendingUpkeepChoice, s.stack?.length, s.pendingTutor, s.pendingTransmuteSacrifice, s.pendingTransmutePay, s.pendingConditionalCounter, s.pendingAnteExchange, s.pendingLampPicks, s.pendingMarufPicks, s.pendingRiverDivide, s.pendingRiverSides]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fatalError, s.phase, s.active, s.turn, s.over, s.pendingChoice, s.pendingTriggerTarget, s.pendingUpkeepChoice, s.stack?.length, s.pendingTutor, s.pendingTransmuteSacrifice, s.pendingTransmutePay, s.pendingConditionalCounter, s.pendingAnteExchange, s.pendingLampPicks, s.pendingMarufPicks, s.pendingRiverDivide, s.pendingRiverSides, playerIsPicking]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── AI stall watchdog ────────────────────────────────────────────────────────
   // Safety net for AI-turn deadlocks not already caught by a specific fix (see
@@ -1121,6 +1125,7 @@ export function useDuelController(
     // See docs/MECHANICS_INDEX.md, Bug Fix: AI Watchdog Fires On Player Priority.
     if (s.priorityWindow && s.priorityPasser === 'o') return;
     if (s.phase === 'COMBAT_BLOCKERS') return;
+    if (playerIsPicking) return;
     const timer = setTimeout(() => {
       reportFatalAiError(
         new Error(`AI turn watchdog: opponent has not yielded priority in ${AI_STALL_TIMEOUT_MS}ms`),
@@ -1128,7 +1133,7 @@ export function useDuelController(
       );
     }, AI_STALL_TIMEOUT_MS);
     return () => clearTimeout(timer);
-  }, [fatalError, s.over, s.active, s.turn, s.phase, s.stack?.length, s.priorityWindow, s.priorityPasser]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fatalError, s.over, s.active, s.turn, s.phase, s.stack?.length, s.priorityWindow, s.priorityPasser, playerIsPicking]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Game-over effect ───────────────────────────────────────────────────────
   useEffect(() => {

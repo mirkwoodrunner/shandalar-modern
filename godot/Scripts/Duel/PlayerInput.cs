@@ -76,12 +76,18 @@ public partial class PlayerInput : Node
                     (_picked.Count == 0 ? "No attack" : $"Attack with {_picked.Count}", () => Answer(new("attack") { Iids = [.. _picked] })),
                     _picked.Count == _ask.Attackers.Length ? null : ("Attack with all", AttackWithAll));
                 break;
+            case "band":
+                Hud.Ask(_picked.Count == 0 ? "Form a band? Pick who attacks as one." : "Blocking one blocks them all",
+                    _picked.Count == 0 ? ("No band", () => Answer(new("band") { Iids = [] }))
+                        : _ask.IsBand(_picked) ? ("Band together", () => Answer(new("band") { Iids = [.. _picked] })) : null,
+                    _picked.Count == 0 ? null : ("Cancel", () => { _picked.Clear(); Refresh(); }));
+                break;
             case "block":
                 Hud.Ask(_blocker is null ? "Choose blockers" : "Block which attacker?",
                     (Board.Blocks.Count == 0 ? "No blocks" : "Confirm blocks", () => Answer(new("block") { Blocks = new(Board.Blocks) })));
                 break;
             case "discard":
-                Hud.Ask($"Discard {_ask.Count}, {_picked.Count} chosen", _picked.Count == _ask.Count
+                Hud.Ask($"{(_ask.Title == "" ? "" : $"{_ask.Title}: ")}Discard {_ask.Count}, {_picked.Count} chosen", _picked.Count == _ask.Count
                     ? ("Discard", () => Answer(new("discard") { Iids = [.. _picked] })) : null);
                 break;
         }
@@ -117,6 +123,8 @@ public partial class PlayerInput : Node
             "main" or "reply" when Option(card) is not null => CanPlay,
             "attack" when _picked.Contains(card.Iid) => CanTarget,
             "attack" when _ask.Attackers.Contains(card.Iid) => CanPlay,
+            "band" when _picked.Contains(card.Iid) => Chosen,
+            "band" when _ask.CanJoin(_picked, card.Iid) => CanPlay,
             "block" when _blocker is not null && _ask.Blocks[_blocker.Iid].Contains(card.Iid) => CanTarget,
             "block" when card == _blocker || Board.Blocks.ContainsKey(card.Iid) => Chosen,
             "block" when _ask.Blocks.ContainsKey(card.Iid) => CanPlay,
@@ -280,6 +288,10 @@ public partial class PlayerInput : Node
                 Toggle(pressed.Iid);
                 if (!Board.Attacking.Remove(pressed.Iid)) Board.Attacking.Add(pressed.Iid);
                 Board.Layout();
+                Refresh();
+                break;
+            case "band" when clicked && pressed is not null && (_picked.Contains(pressed.Iid) || _ask.CanJoin(_picked, pressed.Iid)):
+                Toggle(pressed.Iid);
                 Refresh();
                 break;
             case "block" when _blocker is not null && CardAt(at) is { } attacker && attacker != _blocker:

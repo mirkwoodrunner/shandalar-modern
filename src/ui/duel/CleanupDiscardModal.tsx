@@ -76,10 +76,12 @@ function DiscardCardRow({ card, onClick, isSelected }: {
 interface CleanupDiscardModalProps {
   hand: any[];
   count: number;
+  /** The card asking for this discard. Left out, it is the hand limit. */
+  sourceName?: string;
   onConfirm: (iids: string[]) => void;
 }
 
-export function CleanupDiscardModal({ hand, count, onConfirm }: CleanupDiscardModalProps) {
+export function CleanupDiscardModal({ hand, count, sourceName, onConfirm }: CleanupDiscardModalProps) {
   const [selected, setSelected] = useState<string[]>([]);
 
   const toggle = (iid: string) => {
@@ -131,7 +133,7 @@ export function CleanupDiscardModal({ hand, count, onConfirm }: CleanupDiscardMo
             flexShrink: 0,
           }}>
             <div style={{ fontSize: 15, fontFamily: "'Cinzel',serif", color: '#e0c060', fontWeight: 700 }}>
-              {'◆'} Cleanup — Discard to Hand Size
+              {'◆'} {sourceName ? `${sourceName}: Discard` : 'Cleanup — Discard to Hand Size'}
             </div>
             <div style={{ fontSize: 9, color: '#6a5020', marginTop: 2 }}>
               Select {count} card{count === 1 ? '' : 's'} to discard.

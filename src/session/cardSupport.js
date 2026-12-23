@@ -85,9 +85,17 @@ const ABILITY_TARGETS = {
   tapTarget: 'tappable',
   ...Object.fromEntries([
     'pumpPower', 'pumpSelf', 'gainFlying', 'regenerate', 'pestilence', 'draw1', 'discardOne',
-    'armageddonDisk', 'addMana', 'addManaAny', 'addMana3Any',
+    'armageddonDisk', 'addMana', 'addManaAny', 'addMana3Any', 'rewindSelf',
+    'pumpHostPP', 'pumpHostPower', 'pumpHostToughness', 'regenerateHost',
   ].map(effect => [effect, 'none'])),
 };
+
+// Blessing and its like: the ability is the Aura's, and it works on what the Aura enchants.
+const HOST_ABILITIES = new Set(['pumpHostPP', 'pumpHostPower', 'pumpHostToughness', 'regenerateHost']);
+
+/** The permanent this Aura enchants, if any. */
+export const hostOf = (card, state) => both(state).find(c => c.enchantments?.some(e => e.iid === card.iid)
+  || c.iid === (card.enchantedLandIid ?? card.enchantedArtifactIid ?? card.enchantedCreatureIid));
 
 const PERMANENT_EFFECTS = new Set([undefined, 'lordEffect']);
 
@@ -116,7 +124,7 @@ export function spellTargets(card, state) {
 
 /**
  * This permanent's ability, if the player could use it now and had the mana:
- * { cost, targets, self }. Mana abilities are left out unless they cost the
+ * { cost, targets, self }, and mostX if its cost has an X. Mana abilities are left out unless they cost the
  * player something, because paying for a spell taps those by itself.
  */
 export function abilityOf(card, state, sorcerySpeed) {
@@ -139,7 +147,15 @@ export function abilityOf(card, state, sorcerySpeed) {
   if (act.effect === 'regenerate' && (card.regenerating || isProtectedFromSource(card, card, state))) return null;
   if (act.effect === 'gainFlying' && hasKw(card, KEYWORDS.FLYING.id, state)) return null;
   if (/only during your turn/i.test(card.text ?? '') && state.active !== 'p') return null;
+  if (act.myUpkeepOnly && !(state.active === 'p' && state.phase === PHASE.UPKEEP)) return null;
+  if (HOST_ABILITIES.has(act.effect)) {
+    const host = hostOf(card, state);
+    if (!host || (act.effect === 'regenerateHost' && host.regenerating)) return null;
+  }
+  // Clockwork Beast can't be wound past the counters it came with.
+  const mostX = act.effect === 'rewindSelf' ? card.etbCounters.P1P0 - (card.counters?.P1P0 ?? 0) : null;
+  if (mostX === 0) return null;
   const targets = TARGETS[ABILITY_TARGETS[act.effect]](state, card);
   if (targets?.length === 0) return null;
-  return { cost: abilityMana(act.cost), targets, self: act.effect === 'regenerate', mana };
+  return { cost: abilityMana(act.cost), targets, self: act.effect === 'regenerate', mana, mostX };
 }

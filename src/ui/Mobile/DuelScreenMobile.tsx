@@ -404,6 +404,7 @@ export default function DuelScreenMobile({ config, onDuelEnd, scenarioPanel }: D
         <CleanupDiscardModal
           hand={s_state.p.hand}
           count={s_state.pendingCleanupDiscard.count}
+          sourceName={s_state.pendingCleanupDiscard.sourceName}
           onConfirm={(iids: string[]) => resolveCleanupDiscard(iids)}
         />
       )}

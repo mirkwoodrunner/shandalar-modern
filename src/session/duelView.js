@@ -10,6 +10,7 @@ import { computeCharacteristics } from '../engine/layers.js';
 import { hasKw, isCre, isLand } from '../engine/DuelCore.js';
 import { ARCHETYPES, CARD_DB } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
+import { hostOf } from './cardSupport.js';
 
 const SIDES = ['p', 'o'];
 const KEYWORD_IDS = Object.values(KEYWORDS).map(k => k.id);
@@ -49,6 +50,8 @@ function cardView(card, state, onBattlefield = false) {
     regenerating: Boolean(card.regenerating),
     attacking: fighting && state.attackers.includes(card.iid),
     blocking: fighting ? (state.blockers[card.iid] ?? null) : null,
+    band: fighting && state.attackers.includes(card.iid) ? (card.bandId ?? null) : null,
+    attachedTo: hostOf(card, state)?.iid ?? null,
     keywords: creature ? KEYWORD_IDS.filter(id => hasKw(card, id, state)) : [],
     auras: (card.enchantments ?? []).map(e => e.name).filter(Boolean),
   };

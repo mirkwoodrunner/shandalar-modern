@@ -17,6 +17,8 @@ public partial class Board : Node3D
     private readonly Dictionary<string, CardNode> _cards = [];
     private readonly Dictionary<string, MeshInstance3D> _libraries = [];
     private const float Creature = 1.28f;
+    /// <summary>How much of a tucked Aura shows beside its host, in card widths.</summary>
+    public const float Peek = 0.3f;
 
     private int _order;
 
@@ -127,18 +129,23 @@ public partial class Board : Node3D
         pile.GetNode<Node3D>("Top").Position = new(0, height / 2 + 0.002f, 0);
     }
 
+    /// <summary>What this Aura is on, if that is on the table too.</summary>
+    private CardNode? HostOf(CardNode card) => card.OnTable && Find(card.AttachedTo) is { OnTable: true } host && host != card ? host : null;
+    private List<CardNode> AurasOn(CardNode host) => _cards.Values.Where(c => c.Host == host).OrderBy(c => c.Order).ToList();
+
     private List<CardNode> In(Zone zone, string who, Func<CardNode, bool>? where = null) =>
         _cards.Values.Where(c => c.Zone == zone && c.Who == who && (where?.Invoke(c) ?? true)).OrderBy(c => c.Order).ToList();
 
     /// <summary>Works out where every card belongs. Cards find their own way there.</summary>
     public void Layout()
     {
+        foreach (var card in _cards.Values) card.Host = HostOf(card);
         foreach (var who in new[] { "p", "o" })
         {
             var front = who == "p" ? -1f : 1f;
             LayCreatures(who, front);
             LayLands(who);
-            LayRow(In(Zone.Battlefield, who, c => c.Data is { Land: false, Creature: false }), new(2.55f, 0.03f, who == "p" ? 2.42f : -3.2f), 1.1f, 2.7f, 0.84f);
+            LayRow(In(Zone.Battlefield, who, c => c is { Host: null, Data: { Land: false, Creature: false } }), new(2.55f, 0.03f, who == "p" ? 2.42f : -3.2f), 1.1f, 2.7f, 0.84f);
             var grave = In(Zone.Graveyard, who);
             for (var i = 0; i < grave.Count; i++)
             {
@@ -146,6 +153,7 @@ public partial class Board : Node3D
                 grave[i].Home = new(new Basis(Vector3.Right, -Mathf.Pi / 2).Rotated(Vector3.Up, Mathf.Sin(i * 2.4f) * 0.07f).Scaled(Vector3.One * 0.8f), spot);
             }
         }
+        foreach (var host in _cards.Values.Where(c => c.OnTable && c.Host is null)) LayAuras(host);
         LayHand();
         var stack = _cards.Values.Where(c => c.Zone == Zone.Stack).OrderBy(c => c.Order).ToList();
         for (var i = 0; i < stack.Count; i++)
@@ -157,12 +165,14 @@ public partial class Board : Node3D
 
     private void LayCreatures(string who, float front)
     {
-        var row = In(Zone.Battlefield, who, c => c.Data is { Creature: true });
-        var spacing = Math.Min(1.78f, 10.4f / Math.Max(1, row.Count));
+        var row = In(Zone.Battlefield, who, c => c is { Host: null, Data.Creature: true });
+        // A band stands together, where its first member would.
+        row = row.OrderBy(c => c.Data!.Band is { } band ? row.FindIndex(o => o.Data!.Band == band) : row.IndexOf(c)).ToList();
+        var places = Spread(row, 1.78f, 10.4f, Creature);
         for (var i = 0; i < row.Count; i++)
         {
             var card = row[i];
-            var at = new Vector3((i - (row.Count - 1) / 2f) * spacing, 0.03f, who == "p" ? 0.98f : -1.55f);
+            var at = new Vector3(places[i], 0.03f, who == "p" ? 0.98f : -1.55f);
             if (Attacking.Contains(card.Iid)) at += new Vector3(0, 0.22f, front * 0.52f);
             card.Home = OnTable(card, at, Creature);
         }
@@ -181,23 +191,56 @@ public partial class Board : Node3D
 
     private void LayLands(string who)
     {
-        var lands = In(Zone.Battlefield, who, c => c.Data is { Land: true });
+        var lands = In(Zone.Battlefield, who, c => c is { Host: null, Data.Land: true });
         LayRow(lands, new(-3.6f, 0.03f, who == "p" ? 2.42f : -3.2f), 1.08f, 4.9f, 0.84f);
     }
 
-    private static void LayRow(List<CardNode> row, Vector3 centre, float spacing, float widest, float scale)
+    /// <summary>
+    /// Tucks the Auras of a card under its right side, each reaching a little further out than the one above
+    /// it. They follow their host's place and tilt exactly, whether it attacks, blocks or is tapped.
+    /// </summary>
+    private void LayAuras(CardNode host)
     {
-        spacing = Math.Min(spacing, widest / Math.Max(1, row.Count));
-        for (var i = 0; i < row.Count; i++)
+        const float smaller = 0.88f;
+        var auras = AurasOn(host);
+        for (var i = 0; i < auras.Count; i++)
         {
-            row[i].Home = OnTable(row[i], centre + new Vector3((i - (row.Count - 1) / 2f) * spacing, i * 0.012f, 0), scale);
+            var aside = CardNode.TileSize.X / 2 * (1 - smaller) + Peek * (i + 1);
+            auras[i].Home = new(host.Home.Basis * Basis.FromScale(Vector3.One * smaller), host.Home * new Vector3(aside, 0.05f, -0.035f * (i + 1)));
+            LayAuras(auras[i]);
         }
     }
 
-    private static Transform3D OnTable(CardNode card, Vector3 at, float scale)
+    /// <summary>Where each card of a row goes from left to right, with room beside it for its Auras.</summary>
+    private float[] Spread(List<CardNode> row, float spacing, float widest, float scale)
+    {
+        var rooms = row.Select(c => spacing + AurasOn(c).Count * Peek * scale).ToList();
+        var fit = Math.Min(1, widest / Math.Max(spacing, rooms.Sum()));
+        var left = -rooms.Sum() * fit / 2;
+        var places = new float[row.Count];
+        for (var i = 0; i < row.Count; i++)
+        {
+            places[i] = left + spacing * fit / 2;
+            left += rooms[i] * fit;
+        }
+        return places;
+    }
+
+    private void LayRow(List<CardNode> row, Vector3 centre, float spacing, float widest, float scale)
+    {
+        var places = Spread(row, spacing, widest, scale);
+        for (var i = 0; i < row.Count; i++)
+        {
+            row[i].Home = OnTable(row[i], centre + new Vector3(places[i], i * 0.012f, 0), scale);
+        }
+    }
+
+    private Transform3D OnTable(CardNode card, Vector3 at, float scale)
     {
         var turned = card.Data is { Tapped: true } ? Flat * new Basis(Vector3.Back, Mathf.DegToRad(-13)) : Flat;
-        return new(turned.Scaled(Vector3.One * scale), at + Vector3.Up * 0.12f * scale);
+        // Lifted off the table by as much as lies under it.
+        var lift = 0.12f + AurasOn(card).Count * 0.035f;
+        return new(turned.Scaled(Vector3.One * scale), at + Vector3.Up * lift * scale);
     }
 
     private void LayHand()

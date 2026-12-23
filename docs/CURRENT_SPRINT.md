@@ -3,6 +3,14 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-23)
+- **Playtest fixes** -- Protection against Pestilence and the like, abilities of Auras, Auras leaving with their
+  creature, Berserk, choices for Disrupting Scepter and Balance, Clockwork Beast's counters, regeneration against
+  "destroy", the AI's aim with Shatter, and wrong keywords or costs on 34 cards. The Godot duel also tucks Auras under
+  their creature and asks about bands. Owner approved the edits to protected files. See `docs/MECHANICS_INDEX.md`.
+  - Checks: `@engine` Vitest 1610 passed, 2 failed. `@learn`, `@premodern` and `@overworld` Vitest 330 passed, 1
+    failed. The 3 failures come from Windows line endings and the local time zone, and pass with LF and UTC. C# tests
+    53 passed. `--engine-check`, `--walk=check` and two whole duels by mouse pass. Five related Playwright specs
+    pass in chromium. `test:audit` was not run, and the effect on difficulty was not measured.
 - **Deliveries pay favors** -- In the Godot version, a delivery that would have given a mage a mana link now pays the
   player 1 permanent life, a town freed from a mage, or 120 seconds without new attacks. A
   delivery that pays a card names it first. Rules in `docs/SYSTEMS.md` Section 34.6.

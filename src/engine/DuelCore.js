@@ -509,8 +509,10 @@ export function consumeCreatureDamageShields(state, targetIid, amt, srcMeta) {
   // call sites in resolveCombat, so this one change covers non-combat and
   // combat damage to the cursed creature uniformly.
   if (targetCreature?.cantPreventOrRedirectDamage) return { state: ns, remainingAmt: amt };
+  // srcMeta.sourceCard covers a source in neither zone: RESOLVE_STACK has already
+  // taken a resolving spell off the stack.
   const sourceCard = srcMeta?.sourceIid
-    ? (getBF(ns, srcMeta.sourceIid) || ns.stack.find(item => item.card?.iid === srcMeta.sourceIid)?.card)
+    ? (getBF(ns, srcMeta.sourceIid) || ns.stack.find(item => item.card?.iid === srcMeta.sourceIid)?.card || srcMeta.sourceCard)
     : null;
   if (targetCreature && sourceCard && isProtectedFromSource(targetCreature, sourceCard, ns)) {
     const quality = isArt(sourceCard) ? 'artifact' : ({ W:'white', U:'blue', B:'black', R:'red', G:'green' }[computeCharacteristics(sourceCard, ns).color] || 'colorless');
@@ -556,7 +558,8 @@ export function consumeCreatureDamageShields(state, targetIid, amt, srcMeta) {
 // dmgWithShield()'s flat-shield system, which remains separate and is checked
 // afterward at its own 9 call sites. See docs/ENGINE_CONTRACT_SPEC.md --
 // Creature Damage Shields.
-export function hurtCreature(state, targetIid, amt, src = "", meta = null) {
+// `settle: false` leaves checkDeath to the caller -- see hurtCreatures below.
+export function hurtCreature(state, targetIid, amt, src = "", meta = null, { settle = true } = {}) {
   const inP = state.p.bf.some(c => c.iid === targetIid);
   const inO = state.o.bf.some(c => c.iid === targetIid);
   if (!inP && !inO) {
@@ -596,7 +599,7 @@ export function hurtCreature(state, targetIid, amt, src = "", meta = null) {
   // damage that would be dealt to Bronze Horse by spells that target it."
   // Adapted from Card-Forge/forge (b/bronze_horse.txt), GPL-3.0. See
   // THIRD_PARTY_NOTICES.md.
-  if (targetCard0?.preventDamageFromTargetingSpellsIfOtherCreature && meta?.sourceType === 'spell' && amt > 0) {
+  if (targetCard0?.preventDamageFromTargetingSpellsIfOtherCreature && meta?.sourceType === 'spell' && !meta.untargeted && amt > 0) {
     const controlsOtherCreature = state[side0].bf.some(c => c.iid !== targetIid && isCre(c));
     if (controlsOtherCreature) {
       return dlog(state, `${targetCard0.name}: prevents damage from targeted spells (controls another creature).`, 'effect');
@@ -611,6 +614,19 @@ export function hurtCreature(state, targetIid, amt, src = "", meta = null) {
       const bumped = c.damage + remainingAmt;
       return { ...c, damage: bumped };
     }) } };
+  }
+  return settle ? checkDeath(ns) : ns;
+}
+
+// Damage from `card` to several creatures at once, without targeting them
+// (Pestilence, Earthquake, Hurricane, Inferno, Sandstorm). Protection and every
+// other prevention apply to each creature. Deaths are checked once, after all of
+// the damage has been dealt.
+function hurtCreatures(state, creatures, amt, card) {
+  const meta = { sourceIid: card.iid, sourceType: inferSourceType(card), sourceCard: card, untargeted: true };
+  let ns = state;
+  for (const { iid } of creatures) {
+    if (getBF(ns, iid)) ns = hurtCreature(ns, iid, amt, card.name, meta, { settle: false });
   }
   return checkDeath(ns);
 }
@@ -993,12 +1009,25 @@ break;
 }
 if (!card) return s;
 
+// The other way round: an Aura that leaves the battlefield stops affecting its host.
+const freedHost = fromZone === "bf" && tz !== "bf"
+  ? [...ns.p.bf, ...ns.o.bf].find(c => c.enchantments?.some(e => e.iid === iid)) : null;
+if (freedHost) {
+  const side = freedHost.controller;
+  ns = { ...ns, [side]: { ...ns[side], bf: ns[side].bf.map(c => c.iid !== freedHost.iid ? c : {
+    ...c,
+    enchantments: c.enchantments.filter(e => e.iid !== iid),
+    ...(c.activated?.fromAura === iid && { activated: undefined }),
+  }) } };
+}
+
 // Cascade aura removal: when a permanent leaves the battlefield,
 // all attached auras go to their controller's graveyard. (SYSTEMS.md S10)
 if (card.enchantments?.length) {
 for (const aura of card.enchantments) {
 const auraOwner = aura.controller || fw;
 ns = dlog(ns, `${aura.name} falls off ${card.name}.`, "effect");
+ns = withoutAuraCard(ns, aura.iid);
 ns = { ...ns, [auraOwner]: { ...ns[auraOwner], gy: [...ns[auraOwner].gy, { ...aura.cardData }] } };
 // Takklemaggot: "When enchanted creature dies, that creature's controller
 // chooses a creature this card could enchant..." -- the generic fall-off
@@ -1017,7 +1046,9 @@ if (tz === "bf") {
 // Assign a monotonic enter-timestamp for layer ordering (CR 613.7d).
 const ts = (ns.layerClock ?? 0) + 1;
 ns = { ...ns, layerClock: ts };
-a = { ...a, tapped: false, summoningSick: !hasKw(card, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, eotBuffs: [], enchantments: [], enterTs: ts };
+a = { ...a, tapped: false, summoningSick: !hasKw(card, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, eotBuffs: [], enchantments: [], enterTs: ts,
+  // Its own counters come with it from any zone, as when Animate Dead returns a Clockwork Beast.
+  ...(card.etbCounters && fromZone !== "bf" && { counters: { ...card.etbCounters } }) };
 }
 if (tz === "gy" || tz === "hand" || tz === "exile" || tz === "lib") {
 // Strip typeEff/subtypeEff/colorEff/landTypeOverride here too -- a land that dies
@@ -1066,7 +1097,15 @@ if (fromZone === 'bf' && tz !== 'bf' && !opts.suppressLeaveEvent) {
 if (tz === 'bf' || fromZone === 'bf') {
   moved = recomputeTypeEffects(moved);
 }
-return moved;
+// A creature that only lived because of the Aura dies now.
+return freedHost ? checkDeath(moved) : moved;
+}
+
+// An attached Aura is stored twice: as a record in its host's enchantments[],
+// and as its own card on its controller's battlefield. Drops the card.
+function withoutAuraCard(state, iid) {
+  const drop = side => ({ ...side, bf: side.bf.filter(c => c.iid !== iid) });
+  return { ...state, p: drop(state.p), o: drop(state.o) };
 }
 
 // --- LAYER 4 TYPE-EFFECT BAKING -----------------------------------------------
@@ -1113,6 +1152,29 @@ export function recomputeTypeEffects(state) {
   return ns;
 }
 
+// What a regeneration shield does instead of letting the creature be destroyed.
+function regenerateNow(state, c) {
+  const w = c.controller;
+  let ns = tapPermanent(state, w, c.iid);
+  ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(x =>
+    x.iid === c.iid ? { ...x, damage: 0, regenerating: false } : x
+  )}};
+  return dlog(ns, `${c.name} regenerates.`, "effect");
+}
+
+// Destroys a permanent the way a card's "destroy" does: a regenerating creature
+// stays, unless the source says it can't be regenerated. Damage and combat go
+// through checkDeath instead.
+function destroyPermanent(state, target, source, message = `${source.name} destroys ${target.name}.`) {
+  const c = getBF(state, target.iid);
+  if (!c) return state;
+  if (c.regenerating && !c.cantRegenerateThisTurn && isCre(c) && !/can't be regenerated/i.test(source?.text ?? "")) {
+    return regenerateNow(state, c);
+  }
+  const ns = zMove(state, c.iid, c.controller, c.controller, "gy");
+  return message ? dlog(ns, message, "effect") : ns;
+}
+
 export function checkDeath(s) {
 let ns = s;
 // SBE loop: keep checking until no new deaths. Covers -X/-X dropping toughness to 0.
@@ -1130,11 +1192,7 @@ while (changed) {
       // Regenerate: tap, clear damage, remove flag — creature survives.
       // Hurr Jackal: cantRegenerateThisTurn prevents the shield from saving it.
       if (c.regenerating && !c.cantRegenerateThisTurn) {
-        ns = tapPermanent(ns, w, c.iid);
-        ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(x =>
-          x.iid === c.iid ? { ...x, damage: 0, regenerating: false } : x
-        )}};
-        ns = dlog(ns, `${c.name} regenerates.`, "effect");
+        ns = regenerateNow(ns, c);
         changed = true;
         continue;
       }
@@ -1818,21 +1876,21 @@ const r = card.restriction;
 let ok = true;
 if (r === "nonArtifactNonBlack" && (tgtC.color === "B" || isArt(tgtC))) ok = false;
 if (r === "nonBlack" && tgtC.color === "B") ok = false;
-if (ok) { ns = zMove(ns, tgtC.iid, tgtC.controller, tgtC.controller, "gy"); ns = dlog(ns, `${card.name} destroys ${tgtC.name}.`, "effect"); }
+if (ok) ns = destroyPermanent(ns, tgtC, card);
 }
 break;
 }
 case "destroyArtifact": {
 if (tgtC && isArt(tgtC)) {
   if (hasKw(tgtC, KEYWORDS.INDESTRUCTIBLE.id, ns)) { ns = dlog(ns, `${tgtC.name} is indestructible.`, 'effect'); break; }
-  ns = zMove(ns, tgtC.iid, tgtC.controller, tgtC.controller, "gy"); ns = dlog(ns, `${card.name} destroys ${tgtC.name}.`, "effect");
+  ns = destroyPermanent(ns, tgtC, card);
 }
 break;
 }
 case "destroyArtOrEnch": {
 if (tgtC && (isArt(tgtC) || isEnch(tgtC))) {
   if (hasKw(tgtC, KEYWORDS.INDESTRUCTIBLE.id, ns)) { ns = dlog(ns, `${tgtC.name} is indestructible.`, 'effect'); break; }
-  ns = zMove(ns, tgtC.iid, tgtC.controller, tgtC.controller, "gy"); ns = dlog(ns, `${card.name} destroys ${tgtC.name}.`, "effect");
+  ns = destroyPermanent(ns, tgtC, card);
 }
 break;
 }
@@ -1869,15 +1927,14 @@ case "cyclopeanTombMireCounter": {
   break;
 }
 case "destroyBlack": {
-if (tgtC && tgtC.color === "B") { ns = zMove(ns, tgtC.iid, tgtC.controller, tgtC.controller, "gy"); ns = dlog(ns, `${card.name} destroys ${tgtC.name}.`, "effect"); }
+if (tgtC && tgtC.color === "B") ns = destroyPermanent(ns, tgtC, card);
 break;
 }
 case "destroyBlueOrCounter": {
 const permTarget = tgt ? (ns.p.bf.find(c => c.iid === tgt) || ns.o.bf.find(c => c.iid === tgt)) : null;
 if (permTarget) {
   if (permTarget.color !== "U") { ns = dlog(ns, `${card.name} fizzles -- target is not blue.`, "effect"); break; }
-  ns = zMove(ns, permTarget.iid, permTarget.controller, permTarget.controller, "gy");
-  ns = dlog(ns, `${card.name} destroys ${permTarget.name}.`, "effect");
+  ns = destroyPermanent(ns, permTarget, card);
   break;
 }
 const stackTarget = findStackTarget(ns.stack, tgt, item.id);
@@ -1891,8 +1948,7 @@ case "destroyRedOrCounter": {
 const permTarget = tgt ? (ns.p.bf.find(c => c.iid === tgt) || ns.o.bf.find(c => c.iid === tgt)) : null;
 if (permTarget) {
   if (permTarget.color !== "R") { ns = dlog(ns, `${card.name} fizzles -- target is not red.`, "effect"); break; }
-  ns = zMove(ns, permTarget.iid, permTarget.controller, permTarget.controller, "gy");
-  ns = dlog(ns, `${card.name} destroys ${permTarget.name}.`, "effect");
+  ns = destroyPermanent(ns, permTarget, card);
   break;
 }
 const stackTarget = findStackTarget(ns.stack, tgt, item.id);
@@ -2046,6 +2102,13 @@ break;
 case "discardOneTgt":
 case "discardOne": {
 const discTgt = (tgt === "p" || tgt === "o") ? tgt : opp;
+// Disrupting Scepter doesn't say "at random", as Rag Man and Gwendlyn do, so the
+// player picks the card, through the same prompt as the hand limit. The AI's own
+// discard stays automatic.
+if (!/at random/i.test(card.text ?? "") && discTgt === "p" && ns.p.hand.length > 1) {
+ns = { ...ns, pendingCleanupDiscard: { controller: "p", count: 1, sourceName: card.name } };
+break;
+}
 if (ns[discTgt].hand.length) {
 const idx = Math.floor(Math.random() * ns[discTgt].hand.length);
 const dc = ns[discTgt].hand[idx];
@@ -2155,26 +2218,18 @@ if (tgtC) { ns = zMove(ns, tgtC.iid, tgtC.controller, caster, "bf"); ns = dlog(n
 break;
 }
 case "hurricane": {
-for (const w of ["p","o"]) {
-ns = hurt(ns, w, xVal, "Hurricane", { sourceIid: card.iid, sourceType: inferSourceType(card) });
-const fl = ns[w].bf.filter(c => isCre(c) && hasKw(c, KEYWORDS.FLYING.id));
-for (const c of fl) ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(x => x.iid === c.iid ? { ...x, damage: x.damage + xVal } : x) } };
-}
-ns = checkDeath(ns);
+for (const w of ["p","o"]) ns = hurt(ns, w, xVal, "Hurricane", { sourceIid: card.iid, sourceType: inferSourceType(card) });
+ns = hurtCreatures(ns, [...ns.p.bf, ...ns.o.bf].filter(c => isCre(c) && hasKw(c, KEYWORDS.FLYING.id)), xVal, card);
 break;
 }
 case "earthquake": {
-for (const w of ["p","o"]) {
-ns = hurt(ns, w, xVal, "Earthquake", { sourceIid: card.iid, sourceType: inferSourceType(card) });
-const ground = ns[w].bf.filter(c => isCre(c) && !hasKw(c, KEYWORDS.FLYING.id));
-for (const c of ground) ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(x => x.iid === c.iid ? { ...x, damage: x.damage + xVal } : x) } };
-}
-ns = checkDeath(ns);
+for (const w of ["p","o"]) ns = hurt(ns, w, xVal, "Earthquake", { sourceIid: card.iid, sourceType: inferSourceType(card) });
+ns = hurtCreatures(ns, [...ns.p.bf, ...ns.o.bf].filter(c => isCre(c) && !hasKw(c, KEYWORDS.FLYING.id)), xVal, card);
 break;
 }
 case "armageddonDisk": {
 ns = dlog(ns, "Nevinyrral's Disk fires!", "effect");
-for (const w of ["p","o"]) for (const c of [...ns[w].bf].filter(c => isCre(c) || isArt(c) || isEnch(c))) ns = zMove(ns, c.iid, w, w, "gy");
+for (const w of ["p","o"]) for (const c of [...ns[w].bf].filter(c => isCre(c) || isArt(c) || isEnch(c))) ns = destroyPermanent(ns, c, card, null);
 break;
 }
 case "enchantCreature": {
@@ -2231,7 +2286,7 @@ if (tgtC && card.mod) {
   // Regeneration Aura: grant {G}: Regenerate activated ability to the host creature.
   if (card.mod.regenerationAura) {
     ns = { ...ns, [tgtC.controller]: { ...ns[tgtC.controller], bf: ns[tgtC.controller].bf.map(c =>
-      c.iid === tgtC.iid ? { ...c, activated: c.activated || { cost: 'G', effect: 'regenerate' } } : c
+      c.iid === tgtC.iid ? { ...c, activated: c.activated || { cost: 'G', effect: 'regenerate', fromAura: card.iid } } : c
     )}};
   }
   // Earthbind: if host has flying at attach time, deal 2 damage and gain "loses flying".
@@ -2549,20 +2604,20 @@ if (tgtC) {
 break;
 }
 case "destroyTapped": {
-if (tgtC && tgtC.tapped) { ns = zMove(ns, tgtC.iid, tgtC.controller, tgtC.controller, "gy"); ns = dlog(ns, `${card.name} destroys ${tgtC.name}.`, "effect"); }
+if (tgtC && tgtC.tapped) ns = destroyPermanent(ns, tgtC, card);
 break;
 }
 // Ramses Overdark: "Destroy target enchanted creature." Same shape as destroyTapped
 // above, restricted to creatures with at least one attached Aura instead of tapped.
 case "destroyEnchantedCreature": {
-if (tgtC && tgtC.enchantments?.length) { ns = zMove(ns, tgtC.iid, tgtC.controller, tgtC.controller, "gy"); ns = dlog(ns, `${card.name} destroys ${tgtC.name}.`, "effect"); }
+if (tgtC && tgtC.enchantments?.length) ns = destroyPermanent(ns, tgtC, card);
 break;
 }
 // Tetsuo Umezawa: "Destroy target tapped or blocking creature." Same shape as
 // destroyTapped/destroyEnchantedCreature above, predicate widened to tapped OR
 // currently blocking.
 case "destroyTappedOrBlocking": {
-if (tgtC && (tgtC.tapped || tgtC.blocking != null)) { ns = zMove(ns, tgtC.iid, tgtC.controller, tgtC.controller, "gy"); ns = dlog(ns, `${card.name} destroys ${tgtC.name}.`, "effect"); }
+if (tgtC && (tgtC.tapped || tgtC.blocking != null)) ns = destroyPermanent(ns, tgtC, card);
 break;
 }
 case "regenerate": {
@@ -2578,11 +2633,35 @@ if (tgtC) { ns = tapPermanent(ns, tgtC.controller, tgtC.iid); ns = { ...ns, [tgt
 break;
 }
 case "pestilence": {
-for (const w of ["p","o"]) {
-ns = hurt(ns, w, 1, "Pestilence", { sourceIid: card.iid, sourceType: inferSourceType(card) });
-for (const c of ns[w].bf.filter(isCre)) ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(x => x.iid === c.iid ? { ...x, damage: x.damage+1 } : x) } };
+for (const w of ["p","o"]) ns = hurt(ns, w, 1, "Pestilence", { sourceIid: card.iid, sourceType: inferSourceType(card) });
+ns = hurtCreatures(ns, [...ns.p.bf, ...ns.o.bf].filter(isCre), 1, card);
+break;
 }
-ns = checkDeath(ns);
+// Blessing, Firebreathing, Holy Armor and The Brute: the ability is the Aura's own, so whoever
+// controls the Aura uses it, and it reaches the creature without targeting it.
+// hostIid is who it enchanted on activation, for an Aura that has left since.
+case "pumpHostPP":
+case "pumpHostPower":
+case "pumpHostToughness":
+case "regenerateHost": {
+const enchanted = [...ns.p.bf, ...ns.o.bf].find(c => c.enchantments?.some(e => e.iid === card.iid)) ?? getBF(ns, item.hostIid);
+if (!enchanted) { ns = dlog(ns, `${card.name} has no creature to affect.`, "effect"); break; }
+const change = card.effect === "regenerateHost"
+  ? { regenerating: true }
+  : { eotBuffs: [...(enchanted.eotBuffs || []), { power: card.effect === "pumpHostToughness" ? 0 : 1, toughness: card.effect === "pumpHostPower" ? 0 : 1 }] };
+ns = { ...ns, [enchanted.controller]: { ...ns[enchanted.controller], bf: ns[enchanted.controller].bf.map(c => c.iid === enchanted.iid ? { ...c, ...change } : c) } };
+ns = dlog(ns, `${enchanted.name} ${{ pumpHostPP: "gets +1/+1 until end of turn", pumpHostPower: "gets +1/+0 until end of turn", pumpHostToughness: "gets +0/+1 until end of turn", regenerateHost: "will regenerate" }[card.effect]}.`, "effect");
+break;
+}
+// Clockwork Beast: "{X}, {T}: Put up to X +1/+0 counters on this creature", never
+// above the number it entered with.
+case "rewindSelf": {
+const self = getBF(ns, card.iid);
+if (!self) break;
+const had = self.counters?.P1P0 || 0;
+const added = Math.max(0, Math.min(xVal, self.etbCounters.P1P0 - had));
+ns = { ...ns, [self.controller]: { ...ns[self.controller], bf: ns[self.controller].bf.map(c => c.iid === self.iid ? { ...c, counters: { ...c.counters, P1P0: had + added } } : c) } };
+ns = dlog(ns, `${card.name} gets ${added} +1/+0 counter(s).`, "effect");
 break;
 }
 case "orcishArtillery": {
@@ -2634,28 +2713,13 @@ ns = dlog(ns, `${card.name}: all artifacts destroyed.`, 'effect');
 break;
 }
 case "inferno6": {
-for (const w of ['p', 'o']) {
-  ns = hurt(ns, w, 6, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
-  const cresSnap = ns[w].bf.filter(isCre).map(c => c.iid);
-  for (const cid of cresSnap) {
-    ns = hurtCreature(ns, cid, 6, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
-  }
-}
+for (const w of ['p', 'o']) ns = hurt(ns, w, 6, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
+ns = hurtCreatures(ns, [...ns.p.bf, ...ns.o.bf].filter(isCre), 6, card);
 ns = dlog(ns, `${card.name}: 6 damage to each creature and each player.`, 'effect');
 break;
 }
 case "damageAttackers1": {
-for (const id of (ns.attackers || [])) {
-  for (const w of ['p', 'o']) {
-    const c = ns[w].bf.find(x => x.iid === id);
-    if (c) {
-      ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(x =>
-        x.iid === id ? { ...x, damage: x.damage + 1 } : x
-      ) } };
-    }
-  }
-}
-ns = checkDeath(ns);
+ns = hurtCreatures(ns, (ns.attackers || []).map(iid => ({ iid })), 1, card);
 ns = dlog(ns, `${card.name}: 1 damage to each attacking creature.`, 'effect');
 break;
 }
@@ -2670,7 +2734,7 @@ break;
 case "destroyAllBlack": {
 for (const w of ['p', 'o']) {
   const blacks = [...ns[w].bf.filter(c => isCre(c) && c.color === 'B')];
-  for (const c of blacks) ns = zMove(ns, c.iid, w, w, 'gy');
+  for (const c of blacks) ns = destroyPermanent(ns, c, card, null);
 }
 ns = dlog(ns, `${card.name}: all black creatures destroyed.`, 'effect');
 break;
@@ -2791,8 +2855,7 @@ break;
 }
 case "destroyBlueCreature": {
 if (tgtC && isCre(tgtC) && tgtC.color === 'U') {
-  ns = zMove(ns, tgtC.iid, tgtC.controller, tgtC.controller, 'gy');
-  ns = dlog(ns, `${card.name}: destroyed ${tgtC.name}.`, 'effect');
+  ns = destroyPermanent(ns, tgtC, card);
 }
 break;
 }
@@ -2944,6 +3007,7 @@ if (tgtC && tgtC.enchantedLandIid) {
       ns = { ...ns, [side]: { ...ns[side], bf: ns[side].bf.map((l, i) =>
         i === landIdx ? { ...l, enchantments: l.enchantments.filter(e => e.iid !== tgt) } : l
       ) } };
+      ns = withoutAuraCard(ns, tgt);
       ns = { ...ns, [auraOwner]: { ...ns[auraOwner], gy: [...ns[auraOwner].gy, { ...aura.cardData }] } };
       ns = dlog(ns, `${card.name} destroys ${aura.name}.`, "effect");
       found = true;
@@ -2997,8 +3061,7 @@ break;
 // --- BATCH 1B: Wall destruction, sacrifice-cost abilities --------------------
 case "destroyWall": {
 if (tgtC && tgtC.subtype?.includes('Wall')) {
-  ns = zMove(ns, tgtC.iid, tgtC.controller, tgtC.controller, "gy");
-  ns = dlog(ns, `${card.name} destroys ${tgtC.name}.`, "effect");
+  ns = destroyPermanent(ns, tgtC, card);
 } else {
   ns = dlog(ns, `${card.name}'s ability fizzles -- no legal Wall target.`, "effect");
 }
@@ -3009,8 +3072,7 @@ if (tgtC && isArt(tgtC)) {
   if (hasKw(tgtC, KEYWORDS.INDESTRUCTIBLE.id, ns)) {
     ns = dlog(ns, `${tgtC.name} is indestructible.`, 'effect');
   } else {
-    ns = zMove(ns, tgtC.iid, tgtC.controller, tgtC.controller, "gy");
-    ns = dlog(ns, `${card.name} destroys ${tgtC.name}.`, "effect");
+    ns = destroyPermanent(ns, tgtC, card);
   }
 } else {
   ns = dlog(ns, `${card.name}'s ability fizzles -- no legal artifact target.`, "effect");
@@ -3085,18 +3147,7 @@ break;
 }
 // --- END BATCH 1B CASES ------------------------------------------------------
 case "balance": {
-  const minLands = Math.min(ns.p.bf.filter(isLand).length, ns.o.bf.filter(isLand).length);
-  const minCres  = Math.min(ns.p.bf.filter(isCre).length,  ns.o.bf.filter(isCre).length);
-  const minHand  = Math.min(ns.p.hand.length, ns.o.hand.length);
-  for (const w of ["p","o"]) {
-    const excessLands = ns[w].bf.filter(isLand).slice(minLands);
-    for (const l of excessLands) ns = zMove(ns, l.iid, w, w, "gy");
-    const excessCres = ns[w].bf.filter(isCre).slice(minCres);
-    for (const cr of excessCres) ns = zMove(ns, cr.iid, w, w, "gy");
-    while (ns[w].hand.length > minHand) { const disc = ns[w].hand[ns[w].hand.length-1]; ns = discardCard(ns, w, disc.iid, { cause: 'effect', sourceName: card.name }); }
-  }
-  ns = checkDeath(ns);
-  ns = dlog(ns, "Balance: permanents and hands equalized.", "effect");
+  ns = balanceFrom(ns, "land");
   break;
 }
 case "drainPower": {
@@ -3153,7 +3204,7 @@ ns = dlog(ns, `Berserk fizzled — no valid target.`, "effect");
 break;
 }
 const pow = getPow(tgtC, ns);
-ns = { ...ns, [tgtC.controller]: { ...ns[tgtC.controller], bf: ns[tgtC.controller].bf.map(c => c.iid === tgtC.iid ? { ...c, power: (c.power||0)+pow, keywords: [...(c.keywords||[]),KEYWORDS.TRAMPLE.id], berserked: true } : c) } };
+ns = { ...ns, [tgtC.controller]: { ...ns[tgtC.controller], bf: ns[tgtC.controller].bf.map(c => c.iid === tgtC.iid ? { ...c, eotBuffs: [...(c.eotBuffs||[]), { power: pow, keywords: [KEYWORDS.TRAMPLE.id] }], berserked: true } : c) } };
 ns = dlog(ns, `Berserk doubles ${tgtC.name}'s power.`, "effect");
 break;
 }
@@ -3894,7 +3945,7 @@ case "pumpWhileTapped": {
 }
 case "destroyBlackCreature": {
   // Adapted from Card-Forge/forge (e/exorcist.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
-  if (tgtC && isCre(tgtC) && tgtC.color === "B") { ns = zMove(ns, tgtC.iid, tgtC.controller, tgtC.controller, "gy"); ns = dlog(ns, `${card.name} destroys ${tgtC.name}.`, "effect"); }
+  if (tgtC && isCre(tgtC) && tgtC.color === "B") ns = destroyPermanent(ns, tgtC, card);
   break;
 }
 case "shuffleGYIntoLibrary": {
@@ -3952,6 +4003,7 @@ case "destroyAuraOnOwnCreature": {
     if (aura) {
       const auraOwner = aura.controller || caster;
       ns = { ...ns, [caster]: { ...ns[caster], bf: ns[caster].bf.map(x => x.iid === c.iid ? { ...x, enchantments: x.enchantments.filter(e => e.iid !== tgt) } : x) } };
+      ns = withoutAuraCard(ns, tgt);
       ns = { ...ns, [auraOwner]: { ...ns[auraOwner], gy: [...ns[auraOwner].gy, { ...aura.cardData }] } };
       ns = dlog(ns, `${card.name} destroys ${aura.name}.`, "effect");
       mwFound = true;
@@ -4101,9 +4153,9 @@ case "destroyArtifactGainCMC": {
   if (tgtC && isArt(tgtC)) {
     if (hasKw(tgtC, KEYWORDS.INDESTRUCTIBLE.id, ns)) { ns = dlog(ns, `${tgtC.name} is indestructible.`, 'effect'); break; }
     const cmcGain = tgtC.cmc || 0;
-    ns = zMove(ns, tgtC.iid, tgtC.controller, tgtC.controller, "gy");
+    ns = destroyPermanent(ns, tgtC, card);
     ns = hurt(ns, caster, -cmcGain, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
-    ns = dlog(ns, `${card.name} destroys ${tgtC.name}; ${caster} gains ${cmcGain} life.`, "effect");
+    ns = dlog(ns, `${caster} gains ${cmcGain} life.`, "effect");
   }
   break;
 }
@@ -5414,7 +5466,7 @@ if (!ns.attackers.length) return ns;
 
 if (ns.fogActive) {
 ns = dlog(ns, "Fog prevents all combat damage!", "effect");
-ns = { ...ns, attackers:[], blockers:{}, fogActive:false };
+ns = { ...ns, turnState: { ...ns.turnState, foughtIids: [...ns.attackers, ...Object.keys(ns.blockers)] }, attackers:[], blockers:{}, fogActive:false };
 for (const w of ["p","o"]) ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => ({ ...c, attacking:false, blocking:null })) } };
 return ns;
 }
@@ -5691,7 +5743,8 @@ for (const attId of ns.attackers) {
   }
 }
 ns = checkDeath(ns);
-ns = { ...ns, attackers:[], blockers:{} };
+// The end of combat still has to know who fought (Clockwork Beast).
+ns = { ...ns, turnState: { ...ns.turnState, foughtIids: [...ns.attackers, ...Object.keys(ns.blockers)] }, attackers:[], blockers:{} };
 for (const w of ["p","o"]) ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => ({ ...c, attacking:false, blocking:null })) } };
 return ns;
 }
@@ -5714,8 +5767,7 @@ function finishCombatDamagePostSteps(ns) {
       const who = ['p','o'].find(w => ns[w].bf.some(c => c.iid === iid));
       if (who) {
         const c = ns[who].bf.find(x => x.iid === iid);
-        ns = zMove(ns, iid, who, who, 'gy');
-        ns = dlog(ns, `${c?.name ?? iid} destroyed for failing to attack.`, 'effect');
+        ns = destroyPermanent(ns, c, null, `${c.name} destroyed for failing to attack.`);
       }
     }
   }
@@ -5851,7 +5903,9 @@ if (next === PHASE.COMBAT_END) {
     const who = ['p','o'].find(w => ns[w].bf.some(c => c.iid === iid));
     if (who) {
       const vic = ns[who].bf.find(c => c.iid === iid);
-      if (vic && !vic.regenerating) {
+      if (vic?.regenerating && !vic.cantRegenerateThisTurn) {
+        ns = regenerateNow(ns, vic);
+      } else if (vic) {
         ns = zMove(ns, iid, who, who, 'gy');
         ns = dlog(ns, `Venom destroys ${vic.name}.`, 'effect');
         ns = emitEvent(ns, { type: 'ON_CREATURE_DIES', payload: { cardId: iid, previousController: who } });
@@ -5870,11 +5924,21 @@ if (next === PHASE.COMBAT_END) {
     const who = ['p','o'].find(w => ns[w].bf.some(c => c.iid === iid));
     if (who) {
       const c = ns[who].bf.find(x => x.iid === iid);
-      ns = zMove(ns, iid, who, who, 'gy');
-      ns = dlog(ns, `${c?.name || 'Creature'} destroyed at end of combat.`, 'effect');
+      ns = destroyPermanent(ns, c, null, `${c.name} destroyed at end of combat.`);
     }
   }
   ns = { ...ns, turnState: { ...ns.turnState, endOfCombatDestroy: [] } };
+  // Clockwork Beast: "At end of combat, if this creature attacked or blocked this
+  // combat, remove a +1/+0 counter from it."
+  for (const w of ['p', 'o']) {
+    for (const c of ns[w].bf.filter(x => x.unwindsAfterCombat && x.counters?.P1P0 > 0
+      && ns.turnState.foughtIids?.includes(x.iid))) {
+      ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(x => x.iid === c.iid
+        ? { ...x, counters: { ...x.counters, P1P0: x.counters.P1P0 - 1 } } : x) } };
+      ns = dlog(ns, `${c.name} loses a +1/+0 counter.`, 'effect');
+    }
+  }
+  ns = { ...ns, turnState: { ...ns.turnState, foughtIids: [] } };
   // scope: 'combat' eotBuffs expire here rather than lingering to CLEANUP's
   // normal until-end-of-turn wipe -- Battering Ram's "gains banding until end
   // of combat" grant is narrower than the standard eotBuff lifetime. Default
@@ -5919,8 +5983,22 @@ if (next === PHASE.END) {
     }
     // Glyph of Destruction: "destroy it at the beginning of the next end step."
     for (const c of [...ns[w].bf].filter(x => x.destroyAtNextEnd)) {
-      ns = zMove(ns, c.iid, w, w, 'gy');
-      ns = dlog(ns, `${c.name} is destroyed (delayed trigger).`, 'effect');
+      ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(x => x.iid === c.iid ? { ...x, destroyAtNextEnd: false } : x) } };
+      ns = destroyPermanent(ns, c, null, `${c.name} is destroyed (delayed trigger).`);
+    }
+    // Berserk: "At the beginning of the next end step, destroy that creature if
+    // it attacked this turn."
+    for (const c of [...ns[w].bf].filter(x => x.berserked)) {
+      const survivor = change => ({ ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(x => x.iid === c.iid ? { ...x, berserked: false, ...change } : x) } });
+      if (!ns.turnState.attackedThisCombat?.includes(c.iid) || hasKw(c, KEYWORDS.INDESTRUCTIBLE.id, ns)) {
+        ns = survivor({});
+      } else if (c.regenerating && !c.cantRegenerateThisTurn) {
+        ns = regenerateNow(survivor({}), c);
+      } else {
+        ns = zMove(ns, c.iid, w, w, 'gy');
+        ns = dlog(ns, `${c.name} is destroyed (Berserk).`, 'death');
+        ns = emitEvent(ns, { type: 'ON_CREATURE_DIES', payload: { cardId: c.iid, previousController: w, blockingId: null, blockedByIds: [] } });
+      }
     }
     ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => c.revertAnimateAtEnd
       ? { ...c, type: c.revertAnimateAtEnd.type, power: c.revertAnimateAtEnd.power, toughness: c.revertAnimateAtEnd.toughness, revertAnimateAtEnd: undefined }
@@ -6325,7 +6403,8 @@ if (w === ns.active && cocoonAura) {
     ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(x => x.iid === c.iid
       ? { ...x, counters: { ...x.counters, P1P1: (x.counters?.P1P1 || 0) + 1 }, keywords: x.keywords.includes(KEYWORDS.FLYING.id) ? x.keywords : [...x.keywords, KEYWORDS.FLYING.id], enchantments: x.enchantments.filter(e => e.iid !== cocoonAura.iid) }
       : x) } };
-    ns = { ...ns, [cocoonOwner]: { ...ns[cocoonOwner], gy: [...ns[cocoonOwner].gy, { ...cocoonAura.cardData }] } };
+    ns = withoutAuraCard(ns, cocoonAura.iid);
+    ns = { ...ns, [cocoonOwner]: { ...ns[cocoonOwner], gy:[...ns[cocoonOwner].gy, { ...cocoonAura.cardData }] } };
     ns = dlog(ns, `Cocoon is sacrificed -- ${c.name} gets a +1/+1 counter and gains flying.`, "effect");
   }
 }
@@ -7315,7 +7394,7 @@ if (ns.pendingSirenSweep) {
   const toDestroy = ns[activePlayer].bf.filter(c =>
     eligibleIids.includes(c.iid) && isCre(c) && !c.subtype?.includes("Wall") && !ns.turnState.attackedThisCombat.includes(c.iid)
   );
-  for (const c of toDestroy) ns = zMove(ns, c.iid, activePlayer, activePlayer, "gy");
+  for (const c of toDestroy) ns = destroyPermanent(ns, c, null, null);
   if (toDestroy.length) ns = dlog(ns, `Siren's Call: destroys ${toDestroy.length} creature(s) that didn't attack.`, "effect");
   ns = { ...ns, pendingSirenSweep: null };
 }
@@ -7331,7 +7410,7 @@ if ([...ns.p.bf, ...ns.o.bf].some(x => x.name === "Season of the Witch")) {
     const toDestroySotw = ns[w2].bf.filter(c =>
       isCre(c) && !c.tapped && !c.summoningSick && !c.subtype?.includes("Wall") && !ns.turnState.attackedThisCombat.includes(c.iid)
     );
-    for (const c of toDestroySotw) ns = zMove(ns, c.iid, w2, w2, "gy");
+    for (const c of toDestroySotw) ns = destroyPermanent(ns, c, null, null);
     if (toDestroySotw.length) ns = dlog(ns, `Season of the Witch destroys ${toDestroySotw.length} creature(s) that didn't attack.`, "effect");
   }
 }
@@ -8426,6 +8505,38 @@ function createPendingChoice(state, { sourceCardId, controller, options, kind = 
       ...extra,
     },
   };
+}
+
+// Balance: lands first, then hands, then creatures. The player chooses what to
+// give up, so this stops with a prompt and is called again from the answer. The
+// player with more is the only one who loses anything at a stage, so the count to
+// match never changes in between. The AI's own losses stay automatic.
+const BALANCE_STAGES = ["land", "hand", "creature"];
+function balanceFrom(state, stage) {
+  let ns = state;
+  for (const what of BALANCE_STAGES.slice(BALANCE_STAGES.indexOf(stage))) {
+    const has = w => (what === "hand" ? ns[w].hand : ns[w].bf.filter(what === "land" ? isLand : isCre));
+    const keep = Math.min(has("p").length, has("o").length);
+    const lose = (w, c) => (what === "hand"
+      ? discardCard(ns, w, c.iid, { cause: 'effect', sourceName: "Balance" })
+      : zMove(ns, c.iid, w, w, "gy"));
+    for (const c of has("o").slice(keep)) ns = lose("o", c);
+    const excess = has("p").length - keep;
+    if (excess > 0 && keep > 0) {
+      if (what === "hand") return { ...ns, pendingCleanupDiscard: { controller: "p", count: excess, sourceName: "Balance", thenBalance: "creature" } };
+      return createPendingChoice(ns, {
+        sourceCardId: "balance",
+        controller: "p",
+        kind: "balanceSacrifice",
+        stage: what,
+        prompt: `Balance: sacrifice a ${what}, ${excess} to go`,
+        options: has("p").map(c => ({ id: c.iid, label: c.name })),
+      });
+    }
+    // Nothing to choose when everything goes.
+    for (const c of has("p").slice(keep)) ns = lose("p", c);
+  }
+  return dlog(checkDeath(ns), "Balance: permanents and hands equalized.", "effect");
 }
 
 // Finds an emblem by id on either player (Titania's Song / Cyclopean Tomb
@@ -9695,8 +9806,9 @@ case "DECLARE_ATTACKER": {
   // declaration (not when un-declaring via the toggle above).
   // Adapted from Card-Forge/forge (t/time_elemental.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   // CR 702.22f: un-declaring an attacker removes it from combat, so any band
-  // it had joined this combat is left behind too.
-  const bandIdReset = att ? { bandId: null } : {};
+  // it had joined this combat is left behind too. Declaring one clears the band
+  // it was in on an earlier turn, which nothing else does.
+  const bandIdReset = att || c.bandId ? { bandId: null } : {};
   let ns3 = { ...s, attackers: atts, turnState: { ...s.turnState, attackedThisCombat: atc }, [side]: { ...s[side], bf: s[side].bf.map(x => x.iid === action.iid ? { ...x, attacking: !att, tapped: !att && !hasKw(x, KEYWORDS.VIGILANCE.id), ...goblinRockSledFlag, ...bandIdReset } : x) } };
   if (!att && c.sacrificeAtEndOfCombat) {
     ns3 = { ...ns3, turnState: { ...ns3.turnState, endOfCombatSacrifice: [...(ns3.turnState.endOfCombatSacrifice || []), c.iid] } };
@@ -9873,6 +9985,16 @@ case "RESOLVE_CLEANUP_DISCARD": {
   const handIids = new Set(s[pcd.controller].hand.map(c => c.iid));
   if (!iids.every(iid => handIids.has(iid))) return s;
   let ns = s;
+  if (pcd.sourceName) {
+    // Asked for by a card (Disrupting Scepter), not by the hand limit.
+    for (const iid of iids) {
+      const { name } = ns[pcd.controller].hand.find(c => c.iid === iid);
+      ns = discardCard(ns, pcd.controller, iid, { cause: 'effect', sourceName: pcd.sourceName });
+      ns = dlog(ns, `${pcd.controller} discards ${name}.`, 'effect');
+    }
+    ns = { ...ns, pendingCleanupDiscard: null };
+    return pcd.thenBalance ? balanceFrom(ns, pcd.thenBalance) : ns;
+  }
   for (const iid of iids) ns = discardCard(ns, pcd.controller, iid, { cause: 'gameRule' });
   ns = { ...ns, pendingCleanupDiscard: null };
   return dlog(ns, `${pcd.controller} discards ${iids.length} card(s) to hand size.`, 'effect');
@@ -10233,6 +10355,12 @@ case "ACTIVATE_ABILITY": {
     }
   }
 
+  // Blessing, Firebreathing, Holy Armor, The Brute: remember what the Aura enchants now.
+  const isHostAbility = ["pumpHostPP", "pumpHostPower", "pumpHostToughness", "regenerateHost"].includes(act.effect);
+  const hostIid = isHostAbility
+    ? [...s.p.bf, ...s.o.bf].find(c => c.enchantments?.some(e => e.iid === iid))?.iid : undefined;
+  if (isHostAbility && !hostIid) return dlog(s, `${card.name} isn't enchanting anything.`, "info");
+
   // Sacrificed-card capture (Priest of Yawgmoth, Life Chisel): the resolving
   // effect needs the sacrificed permanent's stats, so it's threaded through
   // the ability item rather than re-derived after zMove strips it.
@@ -10370,6 +10498,7 @@ case "ACTIVATE_ABILITY": {
     chosenColor,
     isAbility: true,
     sacrificedCard,
+    ...(hostIid && { hostIid }),
   };
   if (act.onceEachTurn) {
     s = { ...s, turnState: { ...s.turnState, activatedOnceIids: [...(s.turnState.activatedOnceIids || []), iid] } };
@@ -10892,6 +11021,12 @@ case "RESOLVE_CHOICE": {
       return applyHellsCaretakerReturn(ns, action.optionId, choice.controller, choice.cardName);
     }
     return applyRegrowthReturn(ns, action.optionId, choice.controller);
+  }
+
+  // Balance: give up the chosen permanent, then ask for the next one or move on.
+  if (choice.kind === 'balanceSacrifice') {
+    if (!choice.options.some(o => o.id === action.optionId)) return s;
+    return balanceFrom(zMove({ ...s, pendingChoice: null }, action.optionId, 'p', 'p', 'gy'), choice.stage);
   }
 
   // CR 702.22j/k: banding damage-division order choices, created directly by
