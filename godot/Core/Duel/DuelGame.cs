@@ -102,7 +102,8 @@ public sealed record PlayerView(int Life, int Library, string Mana, CardView[] H
 /// <param name="Hand">Iids only. The opponent's cards are never revealed to the host.</param>
 public sealed record OpponentView(string Name, int Life, int Library, string[] Hand, CardView[] Graveyard);
 
-public sealed record StackItem(string Id, CardView Card, string Who, string[] Targets, int? X, bool Ability);
+/// <param name="Trigger">What it does, if this ability triggered by itself.</param>
+public sealed record StackItem(string Id, CardView Card, string Who, string[] Targets, int? X, bool Ability, string? Trigger);
 
 public sealed record CardView
 {

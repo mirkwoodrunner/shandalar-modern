@@ -149,7 +149,7 @@ public class OverworldGameTests
 
         var won = step.View.Winner == "p";
         view = await _game.FinishDuelAsync(new(won, step.View.You.Life));
-        Assert.That(view.You.Life, Is.EqualTo(System.Math.Max(1, step.View.You.Life)));
+        Assert.That(view.You.Life, Is.EqualTo(won ? System.Math.Max(1, step.View.You.Life) : 8)); // Half of 16 after a defeat.
         Assert.That(view.Window?.Kind, Is.EqualTo(won ? "reward" : null));
         Assert.That(view.News, Is.Not.Empty);
     }

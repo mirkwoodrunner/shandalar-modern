@@ -72,7 +72,8 @@ describe('@engine-tier-moderate-1 Scenario: Moderate-tier Forge batch M2 -- keyw
     const wall = makeCreature('wl-1', { id: 'wall_of_light', name: 'Wall of Light', controller: 'p', keywords: [KEYWORDS.PROTECTION.id, KEYWORDS.DEFENDER.id], protection: ['black'] });
     const blackAttacker = makeCreature('ba-1', { controller: 'o', color: 'B' });
     const base = makeState({ phase: PHASE.MAIN_1, active: 'o', pBf: [wall], oBf: [blackAttacker] });
-    expect(canBlockDuel(wall, blackAttacker, base.p.bf, base)).toBe(false);
+    // Its own protection doesn't stop it from blocking.
+    expect(canBlockDuel(wall, blackAttacker, base.p.bf, base)).toBe(true);
     // Defender: can't attack.
     const attackState = { ...base, active: 'p', phase: PHASE.COMBAT_ATTACKERS };
     const s1 = duelReducer(attackState, { type: 'DECLARE_ATTACKER', iid: 'wl-1' });

@@ -312,8 +312,18 @@ export function stepOnce(s) {
 
 // --- PUBLIC API ---------------------------------------------------------------
 
-export function rollout(state, depthLimit = 20) {
+// A copy to play out. Its triggers resolve at once, because a rollout only empties the stack after its own
+// spells. Whatever is on the stack already resolves first.
+function copyToPlay(state) {
   let s = JSON.parse(JSON.stringify(state));
+  if (!s.ruleset?.triggersOnStack) return s;
+  s.ruleset.triggersOnStack = false;
+  for (let guard = 0; s.stack.length > 0 && guard < 16; guard++) s = duelReducer(s, { type: 'RESOLVE_STACK' });
+  return s;
+}
+
+export function rollout(state, depthLimit = 20) {
+  let s = copyToPlay(state);
   const startTurn = s.turn;
 
   // Absolute step bound. Every stepOnce advances at most one phase and a turn is
@@ -356,8 +366,8 @@ export function scoreMoves(state, candidateMoves, budgetMs = 800) {
     // This avoids the PLAN pseudo-action bug (TD-002) while keeping the planAttack
     // call site unchanged (it passes real action types with no nextState field).
     const next = candidate.nextState
-      ? JSON.parse(JSON.stringify(candidate.nextState))
-      : duelReducer(JSON.parse(JSON.stringify(state)), candidate.action);
+      ? copyToPlay(candidate.nextState)
+      : duelReducer(copyToPlay(state), candidate.action);
     return { ...candidate, next, wins: 0, iterations: 0, winRate: 0 };
   });
 

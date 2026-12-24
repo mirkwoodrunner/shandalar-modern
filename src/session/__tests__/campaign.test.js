@@ -120,12 +120,12 @@ describe('@engine @overworld Campaign', () => {
       expect(world().tiles[Math.floor(y)][Math.floor(x)].revealed).toBe(false);
     });
 
-    it('leaves a beaten player with one life, no reward, and a moment of peace', () => {
+    it('leaves a beaten player with half their maximum life, no reward, and a moment of peace', () => {
       start(7);
       meet();
       choose('fight');
       const { you, window } = finish(false, -4);
-      expect(you).toMatchObject({ life: 1, gold: 40 });
+      expect(you).toMatchObject({ life: 10, gold: 40 });
       expect(window).toBeNull();
       expect(world().safe).toBeGreaterThan(1);
       expect(() => finish(true)).toThrow('No duel');

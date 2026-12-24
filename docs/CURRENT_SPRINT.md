@@ -3,6 +3,27 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-24)
+- **14 cards whose triggers did nothing have their rules** -- Hypnotic Specter, Su-Chi, Erg Raiders, Fungusaur, Whirling
+  Dervish, Verduran Enchantress, Mana Crypt, Sea Serpent, Dandan, Unstable Mutation, Thicket Basilisk, Paralyze, Sandals of
+  Abdallah and War Barge. Owner approved. See `docs/MECHANICS_INDEX.md`, TRIGGER-CARDS-1.
+  - Checks: `@engine` Vitest passes but for the 2 known Windows line ending failures, `@overworld` and `@premodern` pass, and
+    `@learn` has its 1 known time zone failure. C# tests 55 passed. `--engine-check`, a whole duel by mouse (seed 2) and
+    `--walk=check` (land 7) pass. 180 automatic duels with these cards in both decks had no fault. `test:audit` was not run.
+  - Browser specs, stopped at the owner's request: `batch1a-desert-landwalk` fails 16 (15 on the known list) and Psychic Venom
+    in `tap-triggered-auras` fails 1 (not on it). Not compared with the last commit.
+- **Triggers use the stack in the Godot duel** -- Each trigger goes on the stack, and a panel shows its card, its owner
+  and what it does before it resolves. You can reply to the opponent's when they threaten you. City of Brass now deals its
+  damage there. The web game still resolves triggers at once. Edits to `DuelCore.js` and `AI.js`. See `docs/SYSTEMS.md`
+  Section 17.4.4 and `docs/MECHANICS_INDEX.md`, TRIGGER-STACK-1.
+- **Five playtest fixes** -- The AI holds Giant Growth until blocks and Tranquility until it is worth it, White Knight can block
+  Juzam Djinn, Spirit Link pays its caster, and a defeat (Godot) leaves half the maximum life. See `docs/MECHANICS_INDEX.md`,
+  "Playtest Fixes" of this date.
+  - Checks for both: `@engine` Vitest 1931 passed, 2 known failures from Windows line endings. `@overworld` and `@premodern`
+    pass, and `@learn` has its 1 known time zone failure. C# tests 55 passed. `--engine-check`, a whole duel by mouse (seed 2)
+    and `--walk=check` (land 7) pass. 240 automatic duels with the
+    cards that have triggers found one fault, a token without text. It is fixed, and 120 of them ran again without a fault.
+    Nine browser specs (desktop Chromium project) pass except A4-E04 in `batch-a4-sphere-cycle`, which is on the known list
+    in `docs/TEST_AUDIT_LOG.md`. `test:audit` was not run.
 - **Every card without ante has its rules** -- The last 27 cards work, from the Mana Batteries to Whimsy, and 12 cards
   that played wrongly, such as The Abyss and Healing Salve, do what they say. That makes 737 of the 744 cards playable in
   the Godot duel. The other 7 are for ante. Owner approved the edits to `DuelCore.js`, `layers.js` and `cards.js`. See

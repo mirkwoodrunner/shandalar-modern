@@ -1,0 +1,61 @@
+/**
+ * @module-tag engine
+ */
+// Spirit Link: "Whenever enchanted creature deals damage, you gain that much
+// life." "You" is the aura's controller, whoever has the creature.
+import { describe, it, expect } from 'vitest';
+import { duelReducer, hurt, hurtCreature } from '../../src/engine/DuelCore.js';
+import { PHASE } from '../../src/engine/phases.js';
+import { makeState, makeCreature } from '../../src/engine/__tests__/_factory.js';
+
+const link = controller => ({ iid: `link-${controller}`, name: 'Spirit Link', mod: { spiritLink: true }, controller, enterTs: 0 });
+/** The opponent's 3/3 with `links` on it. */
+const beast = (links, over = {}) => makeCreature('beast', { controller: 'o', power: 3, toughness: 3, enchantments: links, ...over });
+
+function attack(att, blocker) {
+  let s = { ...makeState({ active: 'o', phase: PHASE.COMBAT_BLOCKERS, oBf: [{ ...att, attacking: true }], pBf: blocker ? [blocker] : [] }), attackers: [att.iid] };
+  if (blocker) s = duelReducer(s, { type: 'DECLARE_BLOCKER', blId: blocker.iid, attId: att.iid });
+  while (s.phase !== PHASE.COMBAT_DAMAGE) s = duelReducer(s, { type: 'ADVANCE_PHASE' });
+  return s;
+}
+const lives = s => [s.p.life, s.o.life];
+
+describe('@engine Scenario: Spirit Link pays whoever cast it', () => {
+  it('your link on an attacker that hits you', () => {
+    expect(lives(attack(beast([link('p')])))).toEqual([20, 20]);
+    expect(lives(attack(beast([link('p')], { keywords: ['FIRST_STRIKE'] })))).toEqual([20, 20]);
+  });
+
+  it('their link on their own attacker', () => {
+    expect(lives(attack(beast([link('o')])))).toEqual([17, 23]);
+  });
+
+  it('one link from each player', () => {
+    expect(lives(attack(beast([link('p'), link('o')])))).toEqual([20, 23]);
+  });
+
+  it('a blocked attacker, and what tramples over', () => {
+    const wall = () => makeCreature('wall', { controller: 'p', power: 0, toughness: 2 });
+    expect(lives(attack(beast([link('p')]), wall()))).toEqual([22, 20]);
+    expect(lives(attack(beast([link('p')], { keywords: ['TRAMPLE'] }), wall()))).toEqual([22, 20]);
+  });
+
+  it('a linked blocker', () => {
+    const blocker = makeCreature('mine', { controller: 'p', power: 2, toughness: 5, enchantments: [link('o')] });
+    expect(lives(attack(beast([]), blocker))).toEqual([20, 22]);
+  });
+
+  it('damage outside combat', () => {
+    const s = makeState({ oBf: [beast([link('p')])], pBf: [makeCreature('mine', { controller: 'p' })] });
+    expect(lives(hurt(s, 'p', 1, 'Beast', { sourceIid: 'beast', sourceType: 'creature' }))).toEqual([20, 20]);
+    expect(lives(hurtCreature(s, 'mine', 1, 'Beast', { sourceIid: 'beast', sourceType: 'creature' }))).toEqual([21, 20]);
+  });
+
+  it('comes too late for a player the damage kills', () => {
+    const s = makeState({ oBf: [beast([link('p')])] });
+    s.p.life = 3;
+    const dead = hurt(s, 'p', 3, 'Beast', { sourceIid: 'beast', sourceType: 'creature' });
+    expect(dead.over).toMatchObject({ winner: 'o' });
+    expect(dead.p.life).toBe(0);
+  });
+});

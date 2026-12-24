@@ -578,6 +578,7 @@ describe('@engine Card support', () => {
       host.apply({ type: 'TAP_LAND', who: 'o', iid: 'island', mana: 'U' });
       expect(now().p.life).toBe(20);
       host.apply({ type: 'TAP_LAND', who: 'o', iid: 'forest2', mana: 'G' });
+      untilAsked(); // It resolves from the stack.
       expect(now().p.life).toBe(21);
     });
 

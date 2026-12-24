@@ -18,7 +18,7 @@ import { ARCHETYPES, getCardById } from '../data/cards.js';
 import KEYWORDS from '../data/keywords.js';
 import {
   isLand, isCre, isInst, isSort, isArt, isEnch, isPerm,
-  getBF, getPow, getTou, canBlockDuel,
+  getBF, getPow, getTou, canBlockDuel, getEffectiveBlockers,
   parseMana, reflectedColor, hasKw, isProtectedFromSource,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
@@ -348,6 +348,17 @@ function sweptValue(cards, state) {
     .reduce((sum, c) => sum + (isCre(c) ? evaluateCreatureValue(c, state) : 30 + 15 * (c.cmc || 0)), 0);
 }
 
+// What each of these sorceries destroys, on both sides.
+const SWEEPS = { wrathAll: isCre, destroyAllEnchantments: isEnch };
+
+// Spells to keep in hand during a main phase: pump spells, which wait for combat
+// (pumpTarget), and sweepers that wouldn't cost the player more than the AI.
+function heldInMain(card, state) {
+  if (card.effect === 'pumpCreature') return true;
+  const hits = SWEEPS[card.effect];
+  return Boolean(hits) && sweptValue(state.p.bf.filter(hits), state) <= sweptValue(state.o.bf.filter(hits), state);
+}
+
 const isManaArtifact = c => isArt(c) && !isCre(c) && MANA_EFFECTS.has(c.activated?.effect)
   && ['T', 'T,sac'].includes(c.activated.cost);
 
@@ -600,6 +611,7 @@ export function selectPlayableCards(state, phase) {
     const isInstantOk = isInst(card);
     const isPermanentOk = isPerm(card) && !isCre(card) && stackEmpty && permanentTargets(card, state) !== null;
     if (!isSorceryOk && !isInstantOk && !isPermanentOk) continue;
+    if (!isPerm(card) && heldInMain(card, state)) continue;
 
     if (card.castRestriction === 'beforeCombatDamage') {
       if (!BEFORE_COMBAT_DAMAGE_PHASES.has(phase)) continue;
@@ -731,17 +743,6 @@ function selectTarget(card, state, profile, xVal = null) {
     const targetScore = worth(target);
     const minThreatForRemoval = card.cmc >= 4 ? 5 : 2;
     if (targetScore < minThreatForRemoval && state.p.life > 8) return null;
-    return [target.iid];
-  }
-
-  const needsOwnCreature = ['pumpCreature','gainFlying','pumpPower','enchantCreature'].includes(card.effect);
-  if (needsOwnCreature) {
-    if (profile.greedySpells < 0.5) return null;
-    const ownCreatures = state.o.bf.filter(isCre);
-    if (!ownCreatures.length) return null;
-    const target = ownCreatures.reduce((a, b) =>
-      getPow(a, state) >= getPow(b, state) ? a : b
-    );
     return [target.iid];
   }
 
@@ -1299,19 +1300,58 @@ export function chooseGYCardReturn(choice, state) {
   return options.reduce((best, o) => (scoreOf(o.id) > scoreOf(best.id) ? o : best), options[0]).id;
 }
 
-// What happens if `blocker` blocks `att`, counting first strike and damage
-// already taken. attPower is what the blocker faces, which is more than att's own
+// What happens if `blocker` blocks `att`, counting first strike, protection and
+// damage already taken. attPower is what the blocker faces, which is more than att's own
 // power when att is in a band.
 function foreseeFight(att, blocker, state, attPower = getPow(att, state)) {
   const kills = (power, victim) => power > 0 && power >= getTou(victim, state) - (victim.damage || 0);
-  const attKills = kills(attPower, blocker);
-  const blockerKills = kills(getPow(blocker, state), att);
+  const attKills = kills(attPower, blocker) && !isProtectedFromSource(blocker, att, state);
+  const blockerKills = kills(getPow(blocker, state), att) && !isProtectedFromSource(att, blocker, state);
   const attFirst = hasKw(att, KEYWORDS.FIRST_STRIKE.id, state);
   const blockerFirst = hasKw(blocker, KEYWORDS.FIRST_STRIKE.id, state);
   return {
     attDies: blockerKills && !(attKills && attFirst && !blockerFirst),
     blockerDies: attKills && !(blockerKills && blockerFirst && !attFirst),
   };
+}
+
+// The creature to cast a pump spell on now, or null to keep the spell. Only once
+// blocks are final: to finish the player off, or where it turns a fight around most.
+function pumpTarget(card, state) {
+  if (state.phase !== PHASE.COMBAT_AFTER_BLOCKERS || state.stack?.length || state.fogActive) return null;
+  // Righteousness is for a blocking creature.
+  if (card.id === 'righteousness' && state.active === 'o') return null;
+
+  const power = creatures => creatures.reduce((sum, c) => sum + getPow(c, state), 0);
+  const fights = (state.attackers || []).map(iid => getBF(state, iid)).filter(Boolean)
+    .map(att => ({ att, blockers: getEffectiveBlockers(state, att.iid) }));
+
+  if (state.active === 'o') {
+    const unblocked = fights.filter(f => !f.blockers.length).map(f => f.att);
+    if (power(unblocked) >= state.p.life) return null;
+    const hitter = unblocked.find(c => canTarget(c, card, state));
+    if (hitter && power(unblocked) + card.mod.power >= state.p.life) return [hitter.iid];
+  }
+
+  // The best creature that c kills, less c itself if it dies. Allies are the
+  // other creatures blocking the same attacker.
+  const outcome = (c, foes, allies) => {
+    const results = foes.map(foe => ({
+      foe, ...foreseeFight({ ...foe, damage: (foe.damage || 0) + power(allies) }, c, state, power(foes)),
+    }));
+    const kills = results.filter(r => r.attDies).map(r => evaluateCreatureValue(r.foe, state));
+    return Math.max(0, ...kills) - (results.some(r => r.blockerDies) ? evaluateCreatureValue(c, state) : 0);
+  };
+  const gains = fights.filter(f => f.blockers.length).flatMap(({ att, blockers }) => (state.active === 'o'
+    ? [{ c: att, foes: blockers, allies: [] }]
+    : blockers.map(c => ({ c, foes: [att], allies: blockers.filter(b => b !== c) }))))
+    .filter(({ c }) => canTarget(c, card, state))
+    .map(({ c, foes, allies }) => {
+      const pumped = { ...c, eotBuffs: [...(c.eotBuffs || []), card.mod] };
+      return { iid: c.iid, gain: outcome(pumped, foes, allies) - outcome(c, foes, allies) };
+    });
+  const best = bestBy(gains, g => g.gain);
+  return best?.gain > 0 ? [best.iid] : null;
 }
 
 // The creature the AI misses least. A lord is worth more than its own body.
@@ -1321,7 +1361,9 @@ const leastValuable = (creatures, state) => creatures.reduce((worst, c) => {
 }, null);
 
 function planAttack(state, profile) {
-  const candidates = state.o.bf.filter(c => isCre(c) && !c.tapped && !c.summoningSick);
+  // Dandan can only attack a player with an Island. The engine would refuse it, and the sums below would be wrong.
+  const candidates = state.o.bf.filter(c => isCre(c) && !c.tapped && !c.summoningSick
+    && (!c.attackRequiresDefenderLand || state.p.bf.some(l => isLand(l) && l.subtype?.includes(c.attackRequiresDefenderLand))));
   if (!candidates.length) return passPlan(PHASE.COMBAT_ATTACKERS);
 
   const attackerIds = [];
@@ -1537,7 +1579,8 @@ function planInstantResponse(state, profile) {
   const stackTop = state.stack && state.stack.length
     ? state.stack[state.stack.length - 1]
     : null;
-  const opponentSpellOnStack = stackTop && stackTop.caster === 'p';
+  // A counterspell does nothing to an ability or a trigger.
+  const opponentSpellOnStack = stackTop && stackTop.caster === 'p' && !stackTop.isAbility;
 
   const actions = [];
 
@@ -1564,7 +1607,7 @@ function planInstantResponse(state, profile) {
                           (stackTop.card.effect === 'wrathAll' ? 10 : 0);
       if (spellThreat < 3 && profile.greedySpells < 0.7) continue;
       if (card.effect === 'destroyRedOrCounter') {
-        const redSpell = state.stack.filter(i => i.caster === 'p' && i.card?.color === 'R');
+        const redSpell = state.stack.filter(i => i.caster === 'p' && !i.isAbility && i.card?.color === 'R');
         if (redSpell.length) {
           spellTargets = [redSpell[redSpell.length - 1].id];
         } else {
@@ -1574,7 +1617,7 @@ function planInstantResponse(state, profile) {
           spellTargets = [target.iid];
         }
       } else if (card.effect === 'destroyBlueOrCounter') {
-        const blueSpell = state.stack.filter(i => i.caster === 'p' && i.card?.color === 'U');
+        const blueSpell = state.stack.filter(i => i.caster === 'p' && !i.isAbility && i.card?.color === 'U');
         if (blueSpell.length) {
           spellTargets = [blueSpell[blueSpell.length - 1].id];
         } else {
@@ -1640,6 +1683,8 @@ function planInstantResponse(state, profile) {
       const target = candidates.reduce((a, b) => getTou(b, state) > getTou(a, state) ? b : a);
       spellTargets = [target.iid];
     }
+
+    if (spellTargets === null && card.effect === 'pumpCreature') spellTargets = pumpTarget(card, state);
 
     if (spellTargets === null) continue;
 

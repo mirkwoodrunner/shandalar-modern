@@ -215,14 +215,15 @@ describe('@engine-core-mechanics-2 Scenario: tap centralization Phase 1', () => 
     // never "becomes tapped" -- routing it through tapPermanent would emit a
     // spurious ON_TAP.
     //
-    // Expect exactly 3, each individually accounted for. Assert identity rather
+    // 2026-12-24: the untap step no longer sets it for Paralyze. The creature
+    // simply doesn't untap, so one that paid {4} in the upkeep stays untapped.
+    //
+    // Expect exactly 2, each individually accounted for. Assert identity rather
     // than a bare count so a future bypass cannot hide behind a number bump.
-    expect(matches.length).toBe(3);
+    expect(matches.length).toBe(2);
     // 1. tapPermanent's own mutation -- the choke point itself.
     expect(matches.some(m => m.text.includes('c.iid === iid ? { ...c, tapped: true }'))).toBe(true);
-    // 2. Untap-step "stays tapped" computation (not a "becomes tapped" event).
-    expect(matches.some(m => m.text.includes('paralyzed || c.enchantments'))).toBe(true);
-    // 3. Tawnos's Coffin: the creature ENTERS the battlefield tapped (CR 603.2e).
+    // 2. Tawnos's Coffin: the creature ENTERS the battlefield tapped (CR 603.2e).
     expect(matches.some(m => m.text.includes('enchantments: embeddedAuras'))).toBe(true);
   });
 });

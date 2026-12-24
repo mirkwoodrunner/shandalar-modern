@@ -438,7 +438,9 @@ Per-effect target selection. Returns `null` if the spell has no valid target or 
 
 - **Counter-spells**: requires an opponent spell on the stack (`top.controller === 'p'`).
 - **Removal** (`destroy`, `exileCreature`, `bounce`, etc.): targets the highest-scoring threat via `scoreThreat`. Expensive removal (CMC ≥ 4) is withheld against trivial threats (score < 5) unless the opponent's life is ≤ 8.
-- **Pump spells**: requires `profile.greedySpells >= 0.5` and an AI creature on the battlefield; targets the highest-power creature.
+- **Pump spells** (`pumpCreature`) are never cast in a main phase (`heldInMain`). See Section 6.8.
+- **Wrath of God and Tranquility** (`SWEEPS`) stay in hand unless the player would lose more than the AI (`heldInMain`).
+  `selectPlayableCards` leaves out held cards, so the AI can spend the mana on something else.
 - **Berserk**: prefers an opposing attacker (they die EOT, making this removal); falls back to own attackers.
 - **Burn** (`burnTarget`, Drain Life included): at the player if they have 6 life or less, or if it would kill them. Otherwise
   at the most threatening creature it can kill that has 2 power or more, is a lord, or has an ability. Otherwise at the
@@ -589,6 +591,9 @@ The effect that triggers this response lives in `useDuelController.ts` (AI prior
 2. **Instant removal** (`destroy`, `exileCreature`, `bounce`, `destroyTapped`): cast during `COMBAT_BLOCKERS` phase if attacking threats exist; targets the highest-scoring threat via `scoreThreat`.
 3. **Burn at face**: cast only when damage would be lethal to the player (`dmg >= state.p.life`). Held otherwise.
 4. **Fog**: cast if incoming attack damage ≥ 4 or AI life ≤ 8.
+5. **Pump spells** (`pumpTarget`): cast in `COMBAT_AFTER_BLOCKERS`, on either player's turn, with an empty stack. First on an
+   unblocked attacker, if that makes the attack lethal. Otherwise on the AI's creature whose fight improves the most, by
+   living or by killing what it fights. If no fight improves, the AI keeps the spell. Righteousness only goes on a blocker.
 
 At most **one instant is cast per priority window**. After casting (or if no action is taken), `PASS_PRIORITY { who: 'o' }` is always appended.
 
@@ -1181,7 +1186,7 @@ All valid triggers are added to a centralized Trigger Queue.
 ### 17.4.1 Queue Behavior
 
 - The queue is processed to completion before advancing game phases
-- No new player actions may occur while the queue is non-empty
+- No new player actions may occur while the queue is non-empty, except as Section 17.4.4 allows
 
 ### 17.4.2 Ordering Rules (APNAP)
 
@@ -1198,6 +1203,25 @@ Each Trigger Instance resolves as follows:
 1. Execute effect
 1. Remove from queue
 1. Emit any resulting events (may enqueue new triggers)
+
+### 17.4.4 Triggers on the Stack (`ruleset.triggersOnStack`)
+
+The Godot duel turns this on in `duelHost.js`. Without it, as in the web game, Learn Mode and the AI's own lookahead,
+triggers resolve at once as described above.
+
+- Triggers wait in the queue until the action that caused them is done. They then go on the stack, the active player's
+  first, so the other player's resolve first. Each is a stack item with `isAbility: true` and `trigger: <instance>`.
+- Both players can reply. `RESOLVE_STACK` runs the effect, and only then asks for a choice or a payment.
+- Tapping for mana, declaring attackers or blockers and forming a band give nobody priority, so a trigger they cause
+  waits for the next action. A trigger from paying for a spell goes on the stack above that spell.
+- An upkeep ability that would change nothing doesn't go on the stack.
+- Damage, life and counters no longer need the source once the trigger is on the stack. A cost to keep a permanent does.
+- City of Brass deals its damage as a trigger. In the web game the duel screens deal it.
+
+**Simplification:** these still resolve at once: the coin flips of Mijae Djinn and Ydwen Efreet, Elder Land Wurm, Wall of
+Dust, Giant Badger, Murk Dwellers, Giant Slug, Siren's Call, Season of the Witch at the end step, Lich, and the "when
+... , sacrifice" abilities of Pestilence, Drop of Honey, Goblins of the Flarg, Serendib Djinn and Jihad. "When you control
+no Islands" does use the stack, but is only checked at the end of each turn. The color spheres, such as Iron Star, ask without using the stack.
 
 ---
 
@@ -1266,6 +1290,9 @@ Protection from a quality enforces:
 - Cannot be targeted by sources of that quality
 - Cannot be blocked by creatures of that quality
 - Damage from sources of that quality is prevented
+
+A creature may block an attacker that it has protection from. It takes no damage from it. That damage still counts as
+assigned to the blocker, so an attacker with trample can't deal it to the player.
 
 ### 17.6.2 Enforcement Points
 
@@ -2539,7 +2566,7 @@ Not part of the game build.
 - `preventDamage1Any` / `preventDamage1Creature` — Amulet/Oasis: prevention shield
 - `ebonyHorse` — untap attacker, remove from combat, set ebonyHorsed flag
 - `fightTargets` — Arena: two creatures deal power damage to each other
-- `warBarge` — target gains islandwalk EOT; marks warBargeTargeted
+- `warBarge` — target gains islandwalk EOT; the buff carries `warBargeIid`
 - `jadeStatue` — artifact becomes 3/6 Golem until EOC
 - `grantBandingEOT` — Helm of Chatzuk: target gains banding until EOT
 - `addManaWithSelfDamage` — Elves of Deep Shadow: add {B}, take 1 damage
@@ -2547,7 +2574,8 @@ Not part of the game build.
 ### New creature fields
 - `cantAttackTurn` — turn number through which the creature cannot attack (Wall of Dust)
 - `ebonyHorsed` — flag set when a creature is removed from combat by Ebony Horse
-- `warBargeTargeted` — tracks which War Barge artifact granted islandwalk
+- `eotBuffs[].warBargeIid`, `eotBuffs[].sandalsIid` — the artifact that granted islandwalk. `zMove` reads them when the
+  War Barge leaves or the creature with the Sandals dies
 
 ### Deferred (higher complexity)
 - `jandors_ring` — requires tracking the last-drawn card identity
@@ -2627,9 +2655,10 @@ pumpSelf->pumpSelfEOT, pumpX->pumpXEOT, gainFlying->gainFlyingEOT, grantFlying->
 
 ### Spirit Link
 
-Implemented as mod:{spiritLink:true} on the aura. Triggers inline at combat damage
-sites in DuelCore.js (not via triggeredAbilities pipeline -- auras are not standalone
-battlefield permanents and are not iterated by emitEvent).
+Implemented as mod:{spiritLink:true} on the aura. The aura's controller gains the life, whoever controls the
+creature, for all damage the creature deals. `spiritLinkGain` in DuelCore.js is called from `hurt`, `hurtCreature` and
+the creature damage in `resolveCombat` (not via triggeredAbilities pipeline -- auras are not standalone
+battlefield permanents and are not iterated by emitEvent). A player who drops to 0 life loses before gaining any.
 
 ---
 
@@ -3602,7 +3631,8 @@ on past 20 minutes (12 lands).
   this campaign. In a starting deck, each is replaced by a random card of the same color, picked with
   the same rarity weights.
 - A red amulet drops from an enemy playing a red deck, as on the web.
-- Life above the maximum, gained in a duel, is kept. A lost duel leaves 1 life.
+- Life above the maximum, gained in a duel, is kept. A lost duel leaves half the maximum life, rounded up.
+  On the web it leaves 1.
 
 ## 34.6 Towns, castles and other places
 
@@ -3666,7 +3696,7 @@ differ or were open:
   web, reaching the exit is enough, and pays nothing.
 - The deck can't be changed inside, and World Magics can't be used, as on the web.
 - The six dungeon modifiers have no effect in a duel, on the web or here, so the window doesn't mention them.
-- Losing a duel leads back to the land with 1 life. What was found stays with the player.
+- Losing a duel leads back to the land with half the maximum life. What was found stays with the player.
 - The dungeon is saved with everything in it (Section 34.7).
 
 # End of SYSTEMS v1.11

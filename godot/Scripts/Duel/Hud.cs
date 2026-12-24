@@ -24,6 +24,15 @@ public partial class Hud : CanvasLayer
     private readonly PanelContainer _picker = new();
     private readonly Label _x = Text(46, HorizontalAlignment.Center);
     private readonly Button _castX = Action(22, new("a4481f"));
+    private readonly PanelContainer _trigger = new() { Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
+    private readonly TextureRect _triggerFace = new()
+    {
+        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+        CustomMinimumSize = new(103, 144), MouseFilter = Control.MouseFilterEnum.Ignore,
+    };
+    private readonly Label _triggerWho = Text(17, HorizontalAlignment.Left);
+    private readonly Label _triggerName = Text(27, HorizontalAlignment.Left);
+    private readonly Label _triggerText = Text(20, HorizontalAlignment.Left);
     private ShaderMaterial _vignette = null!;
     private Action? _onMain;
     private Action? _onSecond;
@@ -76,6 +85,7 @@ public partial class Hud : CanvasLayer
         _main.Pressed += () => _onMain?.Invoke();
         _second.Pressed += () => _onSecond?.Invoke();
         BuildPicker(root);
+        BuildTrigger(root);
         _mana = CardFaces.ManaRow(() => _pool, 15);
         Pin(root, _mana, 0, 1, 0, 1, 28, -64, 420, -20);
         Pin(root, _curtain, 0, 0, 1, 1, 0, 0, 0, 0);
@@ -107,6 +117,24 @@ public partial class Hud : CanvasLayer
         _picker.AddChild(column);
         Pin(root, _picker, 0.5f, 0.5f, 0.5f, 0.5f, -165, -80, 165, 80);
         _picker.Hide();
+    }
+
+    private void BuildTrigger(Control root)
+    {
+        _trigger.AddThemeStyleboxOverride("panel", Box(new("17121a"), new("c39447"), 14, 16));
+        var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        row.AddThemeConstantOverride("separation", 18);
+        var column = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore };
+        _triggerWho.Modulate = new("c8b48a");
+        _triggerText.AddThemeFontOverride("font", CardFaces.Body);
+        _triggerText.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _triggerText.CustomMinimumSize = new(420, 0);
+        foreach (var c in new Control[] { _triggerWho, _triggerName, _triggerText }) column.AddChild(c);
+        row.AddChild(_triggerFace);
+        row.AddChild(column);
+        _trigger.AddChild(row);
+        Pin(root, _trigger, 0.5f, 0, 0.5f, 0, -300, 18, 300, 18);
+        _trigger.GrowHorizontal = Control.GrowDirection.Both;
     }
 
     private void BuildChoices(Control root)
@@ -231,6 +259,22 @@ public partial class Hud : CanvasLayer
 
     public void HideBanner() => _banner.Modulate = Colors.Transparent;
     public void Say(string text) => _spell.Text = text;
+
+    /// <summary>Says which ability triggered and what it does. Stays until <see cref="HideTrigger"/>.</summary>
+    public void ShowTrigger(string who, string name, string text, Texture2D face)
+    {
+        _triggerWho.Text = who == "p" ? "Your ability triggers" : "Your opponent's ability triggers";
+        (_triggerName.Text, _triggerText.Text, _triggerFace.Texture) = (name, text, face);
+        _trigger.ResetSize();
+        _trigger.Show();
+        _trigger.PivotOffset = new(_trigger.Size.X / 2, 0);
+        (_trigger.Modulate, _trigger.Scale) = (Colors.Transparent, Vector2.One * 0.92f);
+        var tween = _trigger.CreateTween().SetParallel();
+        tween.TweenProperty(_trigger, "modulate", Colors.White, 0.14);
+        tween.TweenProperty(_trigger, "scale", Vector2.One, 0.22).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Back);
+    }
+
+    public void HideTrigger() => _trigger.Hide();
 
     public void ShowPhase(string who, string phase) => _phase.Text = $"{(who == "p" ? "Your turn" : "Opponent's turn")}, " + phase switch
     {

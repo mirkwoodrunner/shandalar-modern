@@ -253,7 +253,9 @@ export function createDuelFlow(host) {
   /** Everything the player could play now, each with what it would do: its `uses`, more than one if the card has a choice. */
   function options() {
     const s = state();
-    if (s.over || DECLARE_PHASES.has(s.phase)) return [];
+    // A trigger that combat damage set off can be answered.
+    const answering = s.phase === PHASE.COMBAT_DAMAGE && s.stack.length > 0;
+    if (s.over || (DECLARE_PHASES.has(s.phase) && !answering)) return [];
     const sorcerySpeed = s.active === 'p' && SORCERY_SPEED_PHASES.includes(s.phase) && !s.stack.length;
     const landsAllowed = (s.landsPlayed < 1 || s.p.bf.some(c => c.id === 'fastbond'))
       && ![...s.p.bf, ...s.o.bf].some(c => c.id === 'worms_of_the_earth');
@@ -734,7 +736,13 @@ export function createDuelFlow(host) {
       closeWindow();
       return null;
     }
-    if (s.stack.length) { openWindow(); return null; }
+    // Mana taken without casting anything can leave a trigger waiting. Opening the window puts it on the stack.
+    if (s.stack.length || (s.triggerQueue.length && !banding)) {
+      openWindow();
+      // A castle or dungeon of silence lets nobody answer.
+      if (!state().priorityWindow) apply({ type: 'RESOLVE_STACK' });
+      return null;
+    }
     sphereMana = 0;
 
     if (banding) return { kind: 'band', ...bandable() };
@@ -868,9 +876,9 @@ export function createDuelFlow(host) {
       question.answer(id);
     },
     toCombat() {
-      // Stops early if unspent mana burns the player out on the way.
+      // Stops early for a trigger, or if unspent mana burns the player out on the way.
       const arrived = () => state().phase === PHASE.COMBAT_ATTACKERS || (state().phase === PHASE.COMBAT_BEGIN && worthReply());
-      while (!arrived() && apply({ type: 'ADVANCE_PHASE' }));
+      while (!arrived() && !state().stack.length && apply({ type: 'ADVANCE_PHASE' }));
     },
     attack({ iids }) {
       const able = attackers();

@@ -346,7 +346,8 @@ export function createCampaign() {
       const { won, life } = JSON.parse(resultJson);
       run.duel = null;
       if (won != null) {
-        run.you.life = Math.max(1, life);
+        // One life would only lead to the next defeat.
+        run.you.life = won ? Math.max(1, life) : Math.ceil(run.you.maxLife / 2);
         if (won) progress('duel_wins');
         call(outcomes, run.outcome, won);
       } else if (run.dungeon) campaign.dungeon.remove(run.outcome[1]); // Or they would meet again at once.
