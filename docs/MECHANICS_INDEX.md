@@ -6888,6 +6888,32 @@ Clockwork Avian is a stub.
 
 # End of MECHANICS INDEX v1.50
 
+## Playtest Fixes: Three Auras, Damage Order, AI Combat, Blocking Prompt -- 2026-12-23
+
+Found by playing the Godot duel. Owner approved the edits to `DuelCore.js`, `layers.js` and `AI.js`. The web game
+changes too, except for the prompt and the card text.
+
+- **Backfire** did nothing. `hurt` in `DuelCore.js` now deals the damage back when the Aura's controller is hurt by the
+  enchanted creature, in combat or by an ability.
+- **Spirit Shackle** did nothing. `addShackleCounters` puts on a -0/-2 counter (`counters.M0M2`, read in `layers.js`).
+  `tapPermanent` calls it for abilities, and `advPhase` for attackers once they are final.
+- **Aspect of Wolf** did nothing. `collectEffects` in `layers.js` counts the Forests of the Aura's controller.
+- **Damage among blockers** went to them in battlefield order, so a War Mammoth hit a Wall of Heat and spared the Goblin
+  Raiders next to it. See `orderBlockersForDamage` and `docs/SYSTEMS.md` Section 5.2.
+- **AI attacks and blocks:** see `docs/SYSTEMS.md` Section 6.5.
+- **Blocking prompt (Godot):** no more stop between attack and blocks if the player could only pump or regenerate.
+  That comes after the blocks. When the stop does appear, its button says "Choose blockers". See `waitsForBlocks` in
+  `src/session/cardSupport.js`.
+- **Card text (Godot):** text over 200 characters loses its reminder text (`CardFaces.cs`).
+
+**Difficulty:** in 270 duels against nine opponents, a scripted player with a starter deck won 62 before and 55 after.
+That is within chance.
+
+**Tests:** `tests/scenarios/duel-playtest-fixes.test.js` and "between the attack and the blocks" in
+`src/session/__tests__/duelFlow.test.js`.
+
+---
+
 ## Real-Time Overworld -- 2026-12-23
 
 Godot only. Rules: `docs/SYSTEMS.md` Section 34.

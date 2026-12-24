@@ -250,6 +250,9 @@ Combat is resolved entirely by DuelCore:
 - A creature is destroyed if damage ≥ toughness
 - Excess damage does NOT carry over unless explicitly defined by keyword or effect
 - Unblocked attackers deal damage directly to player
+- An attacker with several blockers kills as many as it can: it deals lethal damage to the one that needs the least,
+  then to the next. Between equals, the one with the higher mana value comes first. This goes for both players.
+  Simplification: the attacker's controller doesn't choose the split. Banding still does (Section 5.4)
 
 ---
 
@@ -462,10 +465,28 @@ Before the per-attacker blocking loop, `planBlock` computes `totalIncoming` (sum
 
 ### Per-Attacker Priority
 
-For each unblocked attacker the loop checks in order: favorable trade → survives → prevents lethal → skip.
+For each attacker the loop takes the first of these that a creature can do. Among several, the least valuable creature
+blocks, and a lord counts as worth more than its size.
+
+1. Kill the attacker and live.
+2. Live.
+3. Trade for an attacker worth at least as much. Never with a lord, and not over a small hit (below 2 damage for
+   profiles with aggression 0.6 or more, below 3 for the others).
+4. Be given up, only if the attacker isn't blocked yet and the damage coming through would leave 4 life or less.
+
+Both planners foresee a fight with first strike and damage already taken (`foreseeFight`) and know about landwalk.
+
+### Attacks
+
+- A creature with 0 power stays home, unless attacking pays another way (Merchant Ship). The AI never pays for pump
+  abilities, so Frozen Shade stays home too.
+- Whatever no untapped creature can block attacks.
+- A creature stays home if some blocker could kill it and live. A lord also stays home from a trade.
+- If the damage that the blockers can't stop would kill the player, everyone attacks.
+- What is left is a real choice. KARAG (aggression 1.0) attacks. The others attack when they would win every fight.
 
 <!-- corrected: risky-attack MCR call site (AI.js >= 0.8) was undocumented -->
-When `profile.aggression >= 0.8` (currently KARAG at 1.0, ARZAKON at 0.8), risky attacks are evaluated via `getBestMove(state, candidateMoves, 400)` before committing. Lower-aggression profiles use a probabilistic coin-flip (`Math.random() < profile.aggression`).
+When `profile.aggression` is at least 0.8 but below 1.0 (currently ARZAKON at 0.8), other risky attacks are evaluated via `getBestMove(state, candidateMoves, 400)` before committing. Lower-aggression profiles use a probabilistic coin-flip (`Math.random() < profile.aggression`).
 
 ## 6.6 Activated Abilities
 

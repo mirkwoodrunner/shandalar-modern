@@ -57,6 +57,9 @@ public partial class PlayerInput : Node
 
     // -- Prompts --------------------------------------------------------------------------------------------
 
+    /// <summary>What the button says that plays nothing more.</summary>
+    public static string PassLabel(Waiting ask) => ask.BlocksNext ? "Choose blockers" : "Continue";
+
     private void Refresh()
     {
         switch (_ask.Kind)
@@ -69,7 +72,7 @@ public partial class PlayerInput : Node
                 else Hud.Ask("", ("End turn", () => Answer(new("endTurn"))));
                 break;
             case "reply":
-                Hud.Ask(Board.View?.Stack.Length > 0 ? "Reply?" : "Play something?", ("Continue", () => Answer(new("pass"))));
+                Hud.Ask(Board.View?.Stack.Length > 0 ? "Reply?" : "Play something?", (PassLabel(_ask), () => Answer(new("pass"))));
                 break;
             case "attack":
                 Hud.Ask("Choose attackers",

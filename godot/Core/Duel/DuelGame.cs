@@ -43,6 +43,8 @@ public sealed record Waiting
     public required string Kind { get; init; }
     public PlayOption[] Playable { get; init; } = [];
     public bool CanAttack { get; init; }
+    /// <summary>For a reply: the player picks blockers right after this.</summary>
+    public bool BlocksNext { get; init; }
     /// <summary>What can attack, or for a band: the declared attackers that are in none yet.</summary>
     public string[] Attackers { get; init; } = [];
     /// <summary>For a band: which of the attackers have banding.</summary>

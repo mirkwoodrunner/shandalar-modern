@@ -46,7 +46,7 @@ rendering, and the overworld code.
    events. Animation needs events such as "this creature hit that one for 3". Most can be worked
    out by comparing states, because cards keep the same `iid` across zones. Some can't, such as
    who dealt damage inside one combined step. Those may need a small `DuelCore.js` addition, which
-   needs `ENGINE FILE EDIT APPROVED`.
+   needs the owner's approval.
 4. **Real game logic lives in React hooks.** `useDuelController.ts` (1,807 lines) and
    `useOverworldController.js` (1,784 lines) hold AI timing, priority, casting steps, quests, shops
    and rewards. This has to be pulled out, and it is where new bugs are most likely.

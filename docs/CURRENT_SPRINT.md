@@ -3,6 +3,13 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-23)
+- **Playtest fixes, second round: duels** -- Backfire, Spirit Shackle and Aspect of Wolf work, damage goes to the blocker
+  that dies first, the AI stops wasting creatures, and the player can block with Wall of Fire right away. The guard
+  for protected files now asks instead of blocking. Owner approved the edits to protected files. See
+  `docs/MECHANICS_INDEX.md`.
+  - Checks: `@engine` Vitest 1660 passed, 2 known failures from Windows line endings, and `AI.sim.test.js` fails at
+    random as before. C# tests 55 passed. 28 of 29 whole duels by mouse passed. Seed 29 fails as before, because a
+    blocker covers the next attacker. `test:audit` and Playwright were not run.
 - **Walkable dungeons (Godot G5)** -- Dungeons are rooms and corridors to explore, with enemies, chests and a hoard,
   instead of a row of duels. Rules in `docs/SYSTEMS.md` Section 34.8. The web game is unchanged. The dungeon modifiers
   still do nothing in a duel, which would need `DuelCore.js`.
