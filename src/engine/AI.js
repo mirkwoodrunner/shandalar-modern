@@ -662,6 +662,26 @@ export function selectBestCurve(candidates, manaBudget) {
   return greedy;
 }
 
+// The damage a burn spell does. Lava Axe is not here, since it can only hit a player.
+const burnDamage = (card, xVal) => ({
+  damage1: 1, damage2: 2, damage3: 3, psionicBlast: 4, damageX: xVal ?? 3, disintegrate: xVal ?? 3, drainLife: xVal ?? 3,
+})[card.effect];
+
+// Where to aim burn: at a player it nearly kills, else at the best creature worth
+// killing, else at the player.
+function burnTarget(card, state, xVal) {
+  const damage = burnDamage(card, xVal);
+  if (state.p.life <= Math.max(6, damage)) return 'p';
+  const worthIt = c => {
+    const needs = getTou(c, state) - (c.damage || 0);
+    // An X spell takes all the mana, so it isn't for a creature that needs far less.
+    if (needs > damage || (/X/.test(card.cost) && damage > needs + 2)) return false;
+    return getPow(c, state) >= 2 || c.effect === 'lordEffect' || Boolean(c.activated);
+  };
+  const targets = state.p.bf.filter(c => isCre(c) && !isProtectedFromSource(c, card, state) && worthIt(c));
+  return targets.length ? targets.reduce((a, b) => (scoreThreat(b, state) > scoreThreat(a, state) ? b : a)).iid : 'p';
+}
+
 // Returns target array for a spell, or null if no valid target / shouldn't cast.
 function selectTarget(card, state, profile, xVal = null) {
   if (isPerm(card) && !isCre(card)) return permanentTargets(card, state);
@@ -742,15 +762,7 @@ function selectTarget(card, state, profile, xVal = null) {
     return [target.iid];
   }
 
-  if (card.effect === 'disintegrate' || card.effect === 'drainLife') {
-    const threats = state.p.bf.filter(isCre);
-    const killThreshold = xVal ?? 3;
-    const killable = threats.filter(t => getTou(t, state) <= killThreshold);
-    const target = killable.length
-      ? killable.reduce((a, b) => scoreThreat(b, state) > scoreThreat(a, state) ? b : a)
-      : 'p';
-    return [typeof target === 'string' ? target : target.iid];
-  }
+  if (burnDamage(card, xVal)) return [burnTarget(card, state, xVal)];
 
   if (card.effect === 'regrowthCreature' || card.effect === 'reanimateOwn') {
     if (!state.o.gy.some(isCre)) return null;
@@ -772,8 +784,7 @@ function selectTarget(card, state, profile, xVal = null) {
 
   const targetsSelf = ['draw3','draw1','drawX','gainLife3','gainLifeX','gainLife1',
     'gainLife2','gainLife6','tutor'].includes(card.effect);
-  const targetsOpp = ['damage3','damage5','damageX','psionicBlast','chainLightning',
-    'damage1','damage2','ping'].includes(card.effect);
+  const targetsOpp = ['damage5','chainLightning','ping'].includes(card.effect);
   const tgt = targetsSelf ? 'o' : targetsOpp ? 'p' : null;
   return tgt ? [tgt] : [];
 }
@@ -855,8 +866,12 @@ function evaluateAndCast(playable, spellTargets, virtualState, profile) {
     }
   }
 
+  // The next burn spell in this plan needs another target.
+  const burned = burnDamage(card, xVal) ? spellTargets[0] : null;
+
   nextVirtual = {
     ...nextVirtual,
+    p: { ...nextVirtual.p, bf: nextVirtual.p.bf.filter(c => c.iid !== burned) },
     o: { ...nextVirtual.o, mana: poolAfterCast },
   };
 
@@ -1284,70 +1299,65 @@ export function chooseGYCardReturn(choice, state) {
   return options.reduce((best, o) => (scoreOf(o.id) > scoreOf(best.id) ? o : best), options[0]).id;
 }
 
+// What happens if `blocker` blocks `att`, counting first strike and damage
+// already taken. attPower is what the blocker faces, which is more than att's own
+// power when att is in a band.
+function foreseeFight(att, blocker, state, attPower = getPow(att, state)) {
+  const kills = (power, victim) => power > 0 && power >= getTou(victim, state) - (victim.damage || 0);
+  const attKills = kills(attPower, blocker);
+  const blockerKills = kills(getPow(blocker, state), att);
+  const attFirst = hasKw(att, KEYWORDS.FIRST_STRIKE.id, state);
+  const blockerFirst = hasKw(blocker, KEYWORDS.FIRST_STRIKE.id, state);
+  return {
+    attDies: blockerKills && !(attKills && attFirst && !blockerFirst),
+    blockerDies: attKills && !(blockerKills && blockerFirst && !attFirst),
+  };
+}
+
+// The creature the AI misses least. A lord is worth more than its own body.
+const leastValuable = (creatures, state) => creatures.reduce((worst, c) => {
+  const worth = x => evaluateCreatureValue(x, state) + (x.effect === 'lordEffect' ? 100 : 0);
+  return !worst || worth(c) < worth(worst) ? c : worst;
+}, null);
+
 function planAttack(state, profile) {
   const candidates = state.o.bf.filter(c => isCre(c) && !c.tapped && !c.summoningSick);
   if (!candidates.length) return passPlan(PHASE.COMBAT_ATTACKERS);
 
   const attackerIds = [];
+  const defenders = state.p.bf.filter(c => isCre(c) && !c.tapped);
+  const blockersOf = att => defenders.filter(b => canBlockDuel(b, att, state.p.bf, state));
+  // Nothing to gain with 0 power, except for a card like Merchant Ship.
+  const able = candidates.filter(c => getPow(c, state) > 0 || c.unblockedAttackGainLife);
 
-  if (profile.aggression >= 1.0) {
-    // Full aggro ? always attack with everything.
-    for (const c of candidates) attackerIds.push(c.iid);
-  } else {
-    const defBf = state.p.bf.filter(isCre);
+  // Each blocker stops one attacker. If what is left still kills, everyone goes.
+  const stoppable = able.filter(c => blockersOf(c).length)
+    .sort((a, b) => getPow(b, state) - getPow(a, state)).slice(0, defenders.length);
+  const through = able.filter(c => !stoppable.includes(c)).reduce((sum, c) => sum + getPow(c, state), 0);
+  const allOut = through >= state.p.life;
 
-    for (const att of candidates) {
-      const ap = getPow(att, state);
-      const at = getTou(att, state);
-      const attHasFlying = (att.keywords || []).includes(KEYWORDS.FLYING.id);
+  for (const att of able) {
+    const blockers = blockersOf(att);
+    if (allOut || !blockers.length) {
+      attackerIds.push(att.iid);
+      continue;
+    }
+    const fights = blockers.map(b => foreseeFight(att, b, state));
+    // Not worth it: a blocker kills it and lives. A lord stays home even for a trade.
+    if (fights.some(f => f.attDies && (!f.blockerDies || att.effect === 'lordEffect'))) continue;
 
-      // Check if attacker is effectively unblockable (flying with no opposing flyers).
-      const defFlyers = defBf.filter(b => (b.keywords || []).includes(KEYWORDS.FLYING.id));
-      const isUnblockable = attHasFlying && defFlyers.length === 0;
-
-      if (isUnblockable) {
-        attackerIds.push(att.iid);
-        continue;
-      }
-
-      // Find best potential blocker.
-      const validBlockers = defBf.filter(b => canBlockDuel(b, att));
-      const bestBlocker = validBlockers.reduce((best, b) => {
-        if (!best) return b;
-        return getPow(b, state) > getPow(best, state) ? b : best;
-      }, null);
-
-      if (!bestBlocker) {
-        // No blocker ? safe to attack.
-        attackerIds.push(att.iid);
-        continue;
-      }
-
-      const bp = getPow(bestBlocker, state);
-      const bt = getTou(bestBlocker, state);
-
-      // Win the trade: kill blocker AND survive.
-      const killsBlocker = ap >= bt;
-      const survives = at > bp;
-
-      if (killsBlocker && survives) {
-        // Favorable trade ? attack if board improves.
-        attackerIds.push(att.iid);
-        continue;
-      }
-
-      // Risky attack: use MCR to evaluate if aggression profile warrants it.
-      if (profile.aggression >= 0.8) {
-        // High aggression profiles (KARAG, ARZAKON, MORTIS) use MCR for risky attacks.
-        const candidateMoves = [
-          { action: { type: 'DECLARE_ATTACKER', iid: att.iid }, label: `attack_${att.iid}` },
-          { action: { type: 'ADVANCE_PHASE' }, label: 'pass' },
-        ];
-        const best = getBestMove(state, candidateMoves, 400);
-        if (best?.label?.startsWith('attack')) attackerIds.push(att.iid);
-      } else if (Math.random() < profile.aggression) {
-        attackerIds.push(att.iid);
-      }
+    if (profile.aggression >= 1.0 || fights.every(f => f.blockerDies && !f.attDies)) {
+      attackerIds.push(att.iid);
+    } else if (profile.aggression >= 0.8) {
+      // High aggression profiles use MCR for risky attacks.
+      const candidateMoves = [
+        { action: { type: 'DECLARE_ATTACKER', iid: att.iid }, label: `attack_${att.iid}` },
+        { action: { type: 'ADVANCE_PHASE' }, label: 'pass' },
+      ];
+      const best = getBestMove(state, candidateMoves, 400);
+      if (best?.label?.startsWith('attack')) attackerIds.push(att.iid);
+    } else if (Math.random() < profile.aggression) {
+      attackerIds.push(att.iid);
     }
   }
 
@@ -1441,9 +1451,11 @@ function planBlock(state, profile) {
 
     for (const att of sortedAttackers) {
       if (remainingDamage < state.o.life) break;
-      const chump = availableChumps.find(b =>
-        !alreadyBlocking.has(b.iid) && canBlockDuel(b, att)
+      const able = availableChumps.filter(b =>
+        !alreadyBlocking.has(b.iid) && canBlockDuel(b, att, state.o.bf, state)
       );
+      const surviving = able.filter(b => !foreseeFight(att, b, state, getBandRiskPower(att, state)).blockerDies);
+      const chump = leastValuable(surviving.length ? surviving : able, state);
       if (!chump) continue;
       alreadyBlocking.add(chump.iid);
       forcedChumps.add(`${chump.iid}|${att.iid}`);
@@ -1454,42 +1466,47 @@ function planBlock(state, profile) {
     }
   }
 
+  // What gets through if nobody else blocks. Goes down with each block below.
+  const blocked = new Set(blockActions.map(b => b.attackerId));
+  let unblockedDamage = incomingAttackerIds
+    .filter(id => !blocked.has(id))
+    .reduce((sum, id) => sum + (getBF(state, id) ? getPow(getBF(state, id), state) : 0), 0);
+
   for (const attId of incomingAttackerIds) {
     const att = getBF(state, attId);
     if (!att) continue;
 
     const ap = getPow(att, state);
-    const at = getTou(att, state);
     // Damage the blocker itself risks taking -- combined band power when att
     // is banded (702.22h), not just att's own ap. ap stays att's own power
-    // for the player-facing-damage checks below (preventLethal/preventDamage),
-    // which band membership doesn't change.
+    // for the damage to the player, which band membership doesn't change.
     const blockRiskPow = getBandRiskPower(att, state);
 
     const valid = available.filter(b =>
-      !alreadyBlocking.has(b.iid) && canBlockDuel(b, att)
+      !alreadyBlocking.has(b.iid) && canBlockDuel(b, att, state.o.bf, state)
     );
 
     if (!valid.length) continue;
 
-    // Priority: favorable trade > survive > prevent lethal > pass
-    const favorableTrade = valid.find(b =>
-      getPow(b, state) >= at && getTou(b, state) > blockRiskPow
-    );
-    const survives = valid.find(b => getTou(b, state) > blockRiskPow);
-    const preventLethal = state.o.life <= ap ? valid[0] : null;
-
-    // Chump fallback: block to prevent free damage even when our blocker dies.
-    // Passive profiles (aggression < 0.4) accept small hits; balanced/aggressive chump earlier.
+    // Priority: kill it and live > live > trade for something as good > chump when life is low
+    const fight = b => foreseeFight(att, b, state, blockRiskPow);
+    const winning = valid.filter(b => fight(b).attDies && !fight(b).blockerDies);
+    const surviving = valid.filter(b => !fight(b).blockerDies);
+    // Passive profiles accept small hits rather than lose a creature over them.
     const chumpThreshold = profile.aggression >= 0.6 ? 2 : 3;
-    const preventDamage = (!favorableTrade && !survives && ap >= chumpThreshold)
-      ? valid[0]
-      : null;
+    const trading = valid.filter(b => ap >= chumpThreshold && fight(b).attDies && b.effect !== 'lordEffect'
+      && evaluateCreatureValue(b, state) <= evaluateCreatureValue(att, state));
 
-    const chosen = favorableTrade || survives || preventLethal || preventDamage;
+    // Only give a creature away when the damage would leave the AI in danger.
+    const inDanger = !blocked.has(attId) && state.o.life - unblockedDamage <= 4 && ap >= chumpThreshold;
+
+    const chosen = leastValuable(winning, state) || leastValuable(surviving, state)
+      || leastValuable(trading, state) || (inDanger ? leastValuable(valid, state) : null);
     if (chosen) {
       alreadyBlocking.add(chosen.iid);
       blockActions.push({ type: 'BLOCK', blockerId: chosen.iid, attackerId: attId });
+      if (!blocked.has(attId)) unblockedDamage -= ap;
+      blocked.add(attId);
     }
   }
 

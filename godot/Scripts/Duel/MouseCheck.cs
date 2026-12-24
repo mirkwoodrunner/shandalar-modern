@@ -56,7 +56,7 @@ public partial class MouseCheck : Node
                 await Click(On("Discard"));
                 break;
             default:
-                await Click(On(wanted.Type switch { "keep" => "Keep", "mulligan" => "Mulligan", "pass" => "Continue", "toCombat" => "Attack", _ => "End turn" }));
+                await Click(On(wanted.Type switch { "keep" => "Keep", "mulligan" => "Mulligan", "pass" => PlayerInput.PassLabel(ask), "toCombat" => "Attack", _ => "End turn" }));
                 break;
         }
         await Frames(2);

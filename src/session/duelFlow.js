@@ -22,7 +22,7 @@ import {
 } from '../engine/DuelCore.js';
 import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { KEYWORDS } from '../data/keywords.js';
-import { abilityOf, spellTargets, unsupportedCards, usefulAtEnd } from './cardSupport.js';
+import { abilityOf, spellTargets, unsupportedCards, usefulAtEnd, waitsForBlocks } from './cardSupport.js';
 import { duelEvents, duelView, faceOf } from './duelView.js';
 import { planPayment, tapActions } from './mana.js';
 
@@ -207,6 +207,10 @@ export function createDuelFlow(host) {
     if (top && isCre(top.card) && !top.isAbility) return options.some(o => o.targets?.includes(top.card.iid));
     if (!top && s.phase === PHASE.UPKEEP) return options.some(o => getBF(s, o.iid)?.activated?.effect === 'tapTarget');
     if (!top && s.phase === PHASE.END) return options.some(o => o.kind === 'spell' || usefulAtEnd(getBF(s, o.iid)));
+    // Pumping before the blocks would only spend the mana early.
+    if (!top && s.phase === PHASE.COMBAT_AFTER_ATTACKERS) {
+      return options.some(o => !waitsForBlocks(getBF(s, o.iid) ?? s.p.hand.find(c => c.iid === o.iid)));
+    }
     return options.length > 0;
   }
 
@@ -368,7 +372,10 @@ export function createDuelFlow(host) {
         apply({ type: 'PASS_PRIORITY', who: 'o' });
         return null;
       }
-      if (worthReply()) return { kind: 'reply', playable: playable() };
+      if (worthReply()) {
+        const blocksNext = !s.stack.length && s.active === 'o' && s.phase === PHASE.COMBAT_AFTER_ATTACKERS && Object.keys(blocks()).length > 0;
+        return { kind: 'reply', playable: playable(), ...(blocksNext && { blocksNext }) };
+      }
       closeWindow();
       return null;
     }

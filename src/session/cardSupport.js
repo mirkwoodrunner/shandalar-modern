@@ -104,6 +104,12 @@ const USE_AT_END = new Set(['ping', 'damage1', 'orcishArtillery', 'draw1', 'dest
 export const usefulAtEnd = card => USE_AT_END.has(card.activated?.effect)
   || Boolean(card.tapped && card.activatedAbilities?.some(a => a.effect === 'payToUntapSelf'));
 
+/** Abilities and spells that only make the player's own creature fight better. They can wait until the blocks are known. */
+const BETTER_AFTER_BLOCKS = new Set([
+  'pumpPower', 'pumpSelf', 'regenerate', 'pumpHostPP', 'pumpHostPower', 'pumpHostToughness', 'regenerateHost', 'pumpCreature', 'berserk',
+]);
+export const waitsForBlocks = card => BETTER_AFTER_BLOCKS.has(card.activated?.effect ?? card.effect);
+
 export function unsupportedCards(cards) {
   return [...new Set(cards.filter(card => {
     if (card.activated && !(card.activated.effect in ABILITY_TARGETS)) return true;

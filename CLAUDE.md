@@ -181,15 +181,15 @@ with `chmod +x .claude/hooks/*.sh`.
 
 | Hook | Type | Fires on | Behaviour |
 |---|---|---|---|
-| `pre-edit-engine-guard.sh` | PreToolUse | Edit/Write/Create | Blocks writes to protected engine/data files. To override, include `ENGINE FILE EDIT APPROVED` (case-insensitive) in the prompt. Hard block (exit 2). |
+| `pre-edit-engine-guard.sh` | PreToolUse, PostToolUse, UserPromptSubmit | Edit/Write/Create | Makes Claude Code ask the project owner before the first write to a protected engine/data file. |
 | `pre-edit-screen-controller-redirect.sh` | PreToolUse | Edit/Write/Create | Warns when controller-scope logic (AI loop, priority window, phase dispatch) is detected in `DuelScreen.tsx` or `DuelScreenMobile.tsx`. Non-blocking -- a confirmation prompt. |
 | `post-edit-dual-screen-parity.sh` | PostToolUse | Edit/Write/Create | After edits to either screen file, diffs their `useDuelController` import lists and emits a parity checklist on divergence. Non-blocking. |
 | `post-edit-documentation-gate.sh` | PostToolUse | Edit/Write/Create | After any `src/` edit, checks git working tree for doc file changes. Prints the documentation checklist if none are found. Non-blocking. |
 | `post-edit-encoding-hygiene.sh` | PostToolUse | Edit/Write/Create | After any JS/TS file edit, scans for raw emoji, smart quotes, and em/en-dashes. Prints offending lines with line numbers. Non-blocking. |
 
-**Engine guard opt-in:** When a prompt legitimately requires editing a protected file,
-include the phrase `ENGINE FILE EDIT APPROVED` anywhere in the prompt text. The hook
-reads prompt context from `$CLAUDE_PROMPT` / `$CLAUDE_TASK` / `$CLAUDE_SYSTEM`.
+**Engine guard:** The owner's yes covers that file until their next prompt, so finish the approved work
+there. It covers no other work. If they say no, leave that edit out. Never write to a
+protected file in a way the hook can't see, such as a shell command.
 
 **Hook failure:** If a hook script errors internally, Claude Code logs the error and
 continues -- hooks are advisory infrastructure, not a hard dependency of the build.
@@ -272,7 +272,7 @@ Learn Mode now renders exercises on the real duel screen. What replaces it:
 
 **Prompt scope.** A Learn Mode prompt may now edit the duel UI files named
 above when the work is scenario mode. It still may not edit protected engine
-files (see "Protected Files") without the `ENGINE FILE EDIT APPROVED` override,
+files (see "Protected Files") without the owner's approval,
 and a Learn Mode prompt that needs a DuelCore change is still a STOP until a
 separate engine prompt lands it.
 

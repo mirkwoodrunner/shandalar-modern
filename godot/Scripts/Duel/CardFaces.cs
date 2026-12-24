@@ -154,6 +154,9 @@ public sealed partial class CardFaces
             _ => new(new("9a7a2c"), new("d0ae55"), new("e6d8ad")),
         };
 
+    [GeneratedRegex(@"\s*\([^)]*\)")]
+    private static partial Regex Reminder();
+
     private static void PaintFull(Painter p, CardView card, Texture2D? art, string? artist)
     {
         var window = new Rect2(58, 74, 396, 318);
@@ -170,6 +173,8 @@ public sealed partial class CardFaces
 
         // Basic lands read "T: Add R." in the card data. The old cards spelled it out.
         var text = card.Land && !card.Text.Contains('{') ? $"Tap to add {{{card.Text.TrimEnd('.')[^1..]}}} to your mana pool." : card.Text;
+        // Reminder text only repeats the rules. A crowded card is easier to read without it.
+        if (text.Length > 200) text = Reminder().Replace(text, "");
         p.Paragraph(Body, text, box.Grow(-15), Ink);
         if (artist is not null) p.Raised(Body, $"Illus. {artist}", new(54, 666), 290, 24);
         if (card.Creature) p.Raised(BodyBold, card.Strength, new(350, 672), 118, 40, HorizontalAlignment.Right);

@@ -57,6 +57,9 @@ public partial class PlayerInput : Node
 
     // -- Prompts --------------------------------------------------------------------------------------------
 
+    /// <summary>What the button says that plays nothing more.</summary>
+    public static string PassLabel(Waiting ask) => ask.BlocksNext ? "Choose blockers" : "Continue";
+
     private void Refresh()
     {
         switch (_ask.Kind)
@@ -69,7 +72,7 @@ public partial class PlayerInput : Node
                 else Hud.Ask("", ("End turn", () => Answer(new("endTurn"))));
                 break;
             case "reply":
-                Hud.Ask(Board.View?.Stack.Length > 0 ? "Reply?" : "Play something?", ("Continue", () => Answer(new("pass"))));
+                Hud.Ask(Board.View?.Stack.Length > 0 ? "Reply?" : "Play something?", (PassLabel(_ask), () => Answer(new("pass"))));
                 break;
             case "attack":
                 Hud.Ask("Choose attackers",
@@ -151,6 +154,21 @@ public partial class PlayerInput : Node
             .Select(c => (Card: c, At: c.Hit(from, along)))
             .Where(h => h.At is not null)
             .OrderBy(h => h.At).Select(h => h.Card).FirstOrDefault();
+    }
+
+    /// <summary>
+    /// The card a click means while choosing blockers. A creature that already blocks can cover its neighbour or
+    /// the next attacker, so what the click can use beneath it goes first.
+    /// </summary>
+    private CardNode? BlockAt(Vector2 mouse)
+    {
+        var top = CardAt(mouse);
+        if (_ask.Kind != "block" || top is null || !Board.Blocks.ContainsKey(top.Iid)) return top;
+        var (from, along) = Ray(mouse);
+        return Board.Cards
+            .Where(c => c.OnTable && (_blocker is null ? _ask.Blocks.ContainsKey(c.Iid) && !Board.Blocks.ContainsKey(c.Iid) : _ask.Blocks[_blocker.Iid].Contains(c.Iid)))
+            .Where(c => c.Hit(from, along) is not null)
+            .MinBy(c => c.Hit(from, along)) ?? top;
     }
 
     private string? TargetAt(Vector2 mouse)
@@ -257,7 +275,7 @@ public partial class PlayerInput : Node
             if (TargetAt(at) is { } target) Commit(_aiming, target);
             return;
         }
-        (_pressed, _pressedAt) = (CardAt(at), at);
+        (_pressed, _pressedAt) = (BlockAt(at), at);
         if (_ask.Kind == "block" && _pressed is not null && _blocker is null && _ask.Blocks.ContainsKey(_pressed.Iid))
         {
             // Picking up a creature that already blocks frees it.
@@ -294,7 +312,8 @@ public partial class PlayerInput : Node
                 Toggle(pressed.Iid);
                 Refresh();
                 break;
-            case "block" when _blocker is not null && CardAt(at) is { } attacker && attacker != _blocker:
+            // The click that picked the blocker up doesn't choose an attacker too.
+            case "block" when _blocker is not null && !(clicked && pressed == _blocker) && BlockAt(at) is { } attacker && attacker != _blocker:
                 if (_ask.Blocks[_blocker.Iid].Contains(attacker.Iid)) Board.Blocks[_blocker.Iid] = attacker.Iid;
                 StopBlocking();
                 break;
