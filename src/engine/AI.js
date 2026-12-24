@@ -662,6 +662,26 @@ export function selectBestCurve(candidates, manaBudget) {
   return greedy;
 }
 
+// The damage a burn spell does. Lava Axe is not here, since it can only hit a player.
+const burnDamage = (card, xVal) => ({
+  damage1: 1, damage2: 2, damage3: 3, psionicBlast: 4, damageX: xVal ?? 3, disintegrate: xVal ?? 3, drainLife: xVal ?? 3,
+})[card.effect];
+
+// Where to aim burn: at a player it nearly kills, else at the best creature worth
+// killing, else at the player.
+function burnTarget(card, state, xVal) {
+  const damage = burnDamage(card, xVal);
+  if (state.p.life <= Math.max(6, damage)) return 'p';
+  const worthIt = c => {
+    const needs = getTou(c, state) - (c.damage || 0);
+    // An X spell takes all the mana, so it isn't for a creature that needs far less.
+    if (needs > damage || (/X/.test(card.cost) && damage > needs + 2)) return false;
+    return getPow(c, state) >= 2 || c.effect === 'lordEffect' || Boolean(c.activated);
+  };
+  const targets = state.p.bf.filter(c => isCre(c) && !isProtectedFromSource(c, card, state) && worthIt(c));
+  return targets.length ? targets.reduce((a, b) => (scoreThreat(b, state) > scoreThreat(a, state) ? b : a)).iid : 'p';
+}
+
 // Returns target array for a spell, or null if no valid target / shouldn't cast.
 function selectTarget(card, state, profile, xVal = null) {
   if (isPerm(card) && !isCre(card)) return permanentTargets(card, state);
@@ -742,15 +762,7 @@ function selectTarget(card, state, profile, xVal = null) {
     return [target.iid];
   }
 
-  if (card.effect === 'disintegrate' || card.effect === 'drainLife') {
-    const threats = state.p.bf.filter(isCre);
-    const killThreshold = xVal ?? 3;
-    const killable = threats.filter(t => getTou(t, state) <= killThreshold);
-    const target = killable.length
-      ? killable.reduce((a, b) => scoreThreat(b, state) > scoreThreat(a, state) ? b : a)
-      : 'p';
-    return [typeof target === 'string' ? target : target.iid];
-  }
+  if (burnDamage(card, xVal)) return [burnTarget(card, state, xVal)];
 
   if (card.effect === 'regrowthCreature' || card.effect === 'reanimateOwn') {
     if (!state.o.gy.some(isCre)) return null;
@@ -772,8 +784,7 @@ function selectTarget(card, state, profile, xVal = null) {
 
   const targetsSelf = ['draw3','draw1','drawX','gainLife3','gainLifeX','gainLife1',
     'gainLife2','gainLife6','tutor'].includes(card.effect);
-  const targetsOpp = ['damage3','damage5','damageX','psionicBlast','chainLightning',
-    'damage1','damage2','ping'].includes(card.effect);
+  const targetsOpp = ['damage5','chainLightning','ping'].includes(card.effect);
   const tgt = targetsSelf ? 'o' : targetsOpp ? 'p' : null;
   return tgt ? [tgt] : [];
 }
@@ -855,8 +866,12 @@ function evaluateAndCast(playable, spellTargets, virtualState, profile) {
     }
   }
 
+  // The next burn spell in this plan needs another target.
+  const burned = burnDamage(card, xVal) ? spellTargets[0] : null;
+
   nextVirtual = {
     ...nextVirtual,
+    p: { ...nextVirtual.p, bf: nextVirtual.p.bf.filter(c => c.iid !== burned) },
     o: { ...nextVirtual.o, mana: poolAfterCast },
   };
 

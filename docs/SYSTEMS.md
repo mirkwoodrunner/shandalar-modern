@@ -440,7 +440,9 @@ Per-effect target selection. Returns `null` if the spell has no valid target or 
 - **Removal** (`destroy`, `exileCreature`, `bounce`, etc.): targets the highest-scoring threat via `scoreThreat`. Expensive removal (CMC ≥ 4) is withheld against trivial threats (score < 5) unless the opponent's life is ≤ 8.
 - **Pump spells**: requires `profile.greedySpells >= 0.5` and an AI creature on the battlefield; targets the highest-power creature.
 - **Berserk**: prefers an opposing attacker (they die EOT, making this removal); falls back to own attackers.
-- **Disintegrate / Drain Life**: kills the highest-threat creature it can kill within the X budget; otherwise fires at the opponent's face.
+- **Burn** (`burnTarget`, Drain Life included): at the player if they have 6 life or less, or if it would kill them. Otherwise
+  at the most threatening creature it can kill that has 2 power or more, is a lord, or has an ability. Otherwise at the
+  player. An X spell skips creatures that would take more than 2 damage too many. Two spells of one plan never aim at the same creature.
 - **Generic spells**: returns `['o']`, `['p']`, or `[]` depending on targeting direction.
 
 ### `evaluateAndCast(playable, spellTargets, virtualState, profile)` → `{ actions, newVirtualState } | null`

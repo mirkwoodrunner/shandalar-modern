@@ -164,3 +164,44 @@ describe('@engine Scenario: AI attacks and blocks with some sense', () => {
     expect(blocks([real('goblin_king', 'king', 'o'), real('monss_goblin_raiders', 'raiders', 'o')], real('hill_giant', 'giant', 'p'), 3)).toEqual(['raiders']);
   });
 });
+
+describe('@engine Scenario: AI aims its burn', () => {
+  /** What each spell in the AI's hand is aimed at, with this many Mountains. */
+  const aims = (spells, pBf, life = 16, lands = spells.length) => {
+    const s = makeState({
+      phase: PHASE.MAIN_1, active: 'o', pBf,
+      oHand: spells.map((id, i) => real(id, `spell${i}`, 'o')),
+      oBf: Array.from({ length: lands }, (_, i) => makeLand(`m${i}`, { controller: 'o', name: 'Mountain', subtype: 'Basic Mountain', produces: ['R'], tapped: false })),
+    });
+    return aiDecide({ ...s, landsPlayed: 1, p: { ...s.p, life }, oppArch: { id: 'KARAG', profileId: 'KARAG' } })
+      .filter(a => a.type === 'CAST_SPELL').map(a => a.tgt);
+  };
+  const giant = real('hill_giant', 'giant', 'p');
+
+  it('at the best creature it can kill', () => {
+    expect(aims(['lightning_bolt'], [real('monss_goblin_raiders', 'raiders', 'p'), giant])).toEqual(['giant']);
+  });
+
+  it('at a small creature only if that one does something', () => {
+    expect(aims(['lightning_bolt'], [real('monss_goblin_raiders', 'raiders', 'p')])).toEqual(['p']);
+    expect(aims(['lightning_bolt'], [real('prodigal_sorcerer', 'tim', 'p')])).toEqual(['tim']);
+  });
+
+  it('at the player when nothing dies from it, or when they are low on life', () => {
+    expect(aims(['lightning_bolt'], [real('war_mammoth', 'mammoth', 'p', { toughness: 4 })])).toEqual(['p']);
+    expect(aims(['lightning_bolt'], [giant], 6)).toEqual(['p']);
+  });
+
+  it('never two spells of one plan at the same creature', () => {
+    expect(aims(['lightning_bolt', 'chain_lightning'], [giant]).sort()).toEqual(['giant', 'p']);
+  });
+
+  it('not at a creature with protection from red', () => {
+    expect(aims(['lightning_bolt'], [real('hill_giant', 'giant', 'p', { protection: ['red'] })])).toEqual(['p']);
+  });
+
+  it('without spending a big X on a small creature', () => {
+    expect(aims(['fireball'], [real('grizzly_bears', 'bear', 'p')], 16, 8)).toEqual(['p']);
+    expect(aims(['fireball'], [real('grizzly_bears', 'bear', 'p')], 16, 4)).toEqual(['bear']);
+  });
+});

@@ -6901,6 +6901,8 @@ changes too, except for the prompt and the card text.
 - **Damage among blockers** went to them in battlefield order, so a War Mammoth hit a Wall of Heat and spared the Goblin
   Raiders next to it. See `orderBlockersForDamage` and `docs/SYSTEMS.md` Section 5.2.
 - **AI attacks and blocks:** see `docs/SYSTEMS.md` Section 6.5.
+- **AI burn** went at the player's face every time. It now kills good creatures first. See `burnTarget` in `AI.js` and
+  `docs/SYSTEMS.md` Section 6.4. In 180 duels against the three red decks, the scripted player won 21 before and 11 after.
 - **Blocking prompt (Godot):** no more stop between attack and blocks if the player could only pump or regenerate.
   That comes after the blocks. When the stop does appear, its button says "Choose blockers". See `waitsForBlocks` in
   `src/session/cardSupport.js`.
