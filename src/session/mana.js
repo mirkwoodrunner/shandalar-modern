@@ -15,14 +15,14 @@ const sum = pool => Object.values(pool).reduce((a, b) => a + b, 0);
 export const canTap = (card, state) => !card.tapped
   && (!isCre(card) || !card.summoningSick || hasKw(card, KEYWORDS.HASTE.id, state));
 
-export const isManaAbility = card => !isLand(card) && /^(add(Mana|BB)|sacrificeForMana)/.test(card.activated?.effect ?? '');
+export const isManaAbility = card => !isLand(card) && /^(add(Mana|BB)|sacrificeForMana|paidMana)/.test(card.activated?.effect ?? '');
 
 /**
- * Mana the player has to ask for: it costs life or a permanent, or the source stays
+ * Mana the player has to ask for: it costs mana, life or a permanent, or the source stays
  * tapped next turn. Tapping one of these without being told to would be a nasty surprise.
  */
 export const isCostlyMana = card => isManaAbility(card)
-  && (card.activated.cost.includes('sac') || card.activated.effect === 'addManaWithSelfDamage' || /doesn't untap/i.test(card.text ?? ''));
+  && (card.activated.cost.includes('sac') || ['paidMana', 'addManaWithSelfDamage'].includes(card.activated.effect) || /doesn't untap/i.test(card.text ?? ''));
 
 const BASIC_MANA = { Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G' };
 const TRON = ['tower', 'mine', 'plant'];
@@ -43,7 +43,7 @@ function landYields(land, state) {
   if (land.subtype?.includes('Plains') && bf.some(c => c.id === 'sunglasses_of_urza')) extra.push('R');
   if (land.subtype?.includes('Mountain') && all.some(c => c.name === 'Gauntlet of Might')) extra.push('R');
   if (land.tronPiece && TRON.every(piece => bf.some(c => c.tronPiece === piece))) extra.push(...(land.tronPiece === 'tower' ? 'CC' : 'C'));
-  const colors = land.landTypeOverride ? [BASIC_MANA[land.landTypeOverride]] : (land.produces ?? ['C']);
+  const colors = state.p.deepWater ? ['U'] : land.landTypeOverride ? [BASIC_MANA[land.landTypeOverride]] : (land.produces ?? ['C']);
   return colors.map(color => [...Array(taps).fill(color), ...extra]);
 }
 

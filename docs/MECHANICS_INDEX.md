@@ -6879,8 +6879,7 @@ Found by playing the Godot duel. Owner approved the edits to `DuelCore.js`, `car
 - **Card data, checked against `scryfall/shandalar-card-pool.json`:** keywords of Moorish Cavalry (trample, not first
   strike), Zephyr Falcon, Nettling Imp, Sedge Troll and Elvish Archers, and the costs of 29 cards.
 
-**Known gaps, not fixed:** Crumble gives no life. Elder Land Wurm lacks defender. Instill Energy has no untap ability.
-Clockwork Avian is a stub.
+**Known gaps then:** Crumble, Elder Land Wurm, Instill Energy and Clockwork Avian. LAST-CARDS-1 below fixed them.
 
 **Tests:** `tests/scenarios/playtest-2026-12-23.test.js`, "found by playing" in
 `src/session/__tests__/duelFlow.test.js`, and the AI wait in `tests/e2e/cleanup-discard.spec.ts`.
@@ -6939,12 +6938,7 @@ shops, rewards and starting decks.
 - **Fixed on the way:** a spell aimed at a permanent went to that permanent's ability if it was on the stack. Power Leak
   asked twice. A creature the engine wouldn't let attack was offered as an attacker.
 - **27 cards stayed out** because the engine didn't play them as printed. AS-PRINTED-1 below fixed those.
-- **Known gaps:** Fasting skips every draw without asking, and The Abyss goes to the graveyard instead of staying in
-  play. Both were playable before and still are, because a saved campaign may have them in its deck.
-- **Simplified by the engine:** Pirate Ship ignores Islands, Giant Turtle can attack every turn, Stone Giant's creature
-  survives, Crumble gives no life, Twiddle only taps, Healing Salve and Stream of Life work only for the caster, Guardian
-  Angel's extra ability is missing, and a sacrifice for an ability takes the first fitting card, which the duel names
-  before it happens.
+- **Known gaps then:** Fasting, The Abyss, and eight cards that did less than they say. LAST-CARDS-1 below fixed them.
 
 ---
 
@@ -7054,3 +7048,68 @@ Owner approved the edits to `DuelCore.js` and `cards.js`. **Duels get harder** a
 
 **Tests:** `tests/scenarios/ai-upkeep-cost.test.js`, and "as printed" in `cardSupport.test.js`. FN-02, DH-02, DH-04, LAND-P07
 and BOTH-02 expected the old behavior and were updated.
+
+---
+
+## The Last 27 Cards, and 12 That Played Wrongly (LAST-CARDS-1) -- 2026-12-24
+
+Owner approved the edits to `DuelCore.js`, `layers.js` and `cards.js`. 737 of the 744 cards can be played in the Godot
+duel. The other 7 are for ante, and say to leave them out of a game without it. No enemy deck holds any of these cards.
+
+**Cards that had no rules**
+
+| Card | Code in `DuelCore.js` |
+|---|---|
+| Apprentice Wizard, Celestial Prism | `paidMana`, which doesn't use the stack |
+| The five Mana Batteries | `chargeBattery`, `batteryMana`; counters in `counters.CHARGE`, color in `batteryColor` |
+| Dwarven Warriors, Dwarven Demolition Team | `unblockableTargetPowerLE2`, `destroyWall` (both existed) |
+| King Suleiman | `destroyDjinnOrEfreet` |
+| Aswan Jaguar | `buryChosenType`; the type comes from `randomTraits`, out of the opponent's library |
+| Rainbow Knights | `randomTraits` for the protection, `gainFirstStrikeEOT`, `pumpRandomPowerEOT` |
+| Prismatic Dragon | `randomColorSelf`, as an upkeep and as an ability |
+| Goblin Polka Band | `tapRandomCreatures`; `xMana` makes its X all red |
+| Argothian Pixies | `cantBlockedByArtifacts`, `preventDamageFromArtifactCreatures` |
+| Mijae Djinn | `flipForAttackers`, once attackers are final |
+| Ifh-Biff Efreet | `damage1FlyersAndPlayers`; `anyPlayer` lets either player use it |
+| Armageddon Clock | `doomUpkeep`, `removeDoomCounter`, and the draw step |
+| Bottle of Suleiman | `bottleOfSuleiman`, token `djinn_suleiman` |
+| Clockwork Avian | Same as Clockwork Beast |
+| Power Struggle | `exchangeAtRandom`, after the upkeep costs |
+| Cyclone | `cycloneUpkeep`, `settleUpkeepCost` |
+| Necropolis of Azar | `zMove` counts the dead in `counters.HUSK`; `createSpawnOfAzar`, token `spawn_of_azar` |
+| Call from the Grave | `callFromTheGrave` |
+| Deep Water | `deepWater` on the player, read when a land is tapped, cleared at cleanup |
+| Faerie Dragon, Whimsy | `FAERIE_DRAGON_WHIMS`, `WHIMS`, `playWhim`; what happened is kept in `state.whims` |
+
+- **Random effects:** the cards don't say what they can do. The lists (20 for Faerie Dragon, 16 for Whimsy) are those of
+  the 1997 game, from https://www.slightlymagic.net/forum/viewtopic.php?p=216262. No code was taken from there. A
+  whim without a legal target is wasted. The Godot duel says what was played on whom.
+- **Luck** goes through `shuffle`, so the host's seed decides it.
+
+**Cards that played wrongly**
+
+| Card | Before | Now |
+|---|---|---|
+| Fasting | Skipped every draw | Asks the player. The AI still always skips |
+| The Abyss | Went to the graveyard | Stays in play, and the player picks the creature. The AI loses its weakest one |
+| Pirate Ship | Ignored Islands | Needs one on each side |
+| Giant Turtle | Attacked every turn | Rests the turn after (`resting`) |
+| Stone Giant | Its creature survived | It dies at the end of the turn |
+| Crumble | Gave no life | Gives it to the artifact's controller |
+| Twiddle | Only tapped | Untaps what is tapped |
+| Healing Salve | Only gained its caster life | Any player gains it, or damage is prevented |
+| Stream of Life | Only for its caster | For either player |
+| Guardian Angel | Its {1} ability was missing (Godot) | The duel asks when it could help (`angelsOnCall` in `cardSupport.js`) |
+| Elder Land Wurm | Could always attack | Has defender until it blocks |
+| Instill Energy | Never untapped anything | Untaps its creature once each turn (`untapHost`). The AI doesn't use this |
+
+- **Sacrificing for an ability:** the player picks what goes (`sacIid` in `ACTIVATE_ABILITY`). Without a pick, the engine takes
+  the first fitting card as before.
+- **Takklemaggot** and Faerie Dragon share the -0/-1 counter `M0M1`, now read in `layers.js`. A creature that Takklemaggot
+  weakened used to keep the loss after it left play.
+- **Goblin King** had the creature type "Legend".
+- **Godot:** a card's text also shows its counters, chosen type or random protection (`notesOn` in `duelView.js`).
+- **Simplification:** two of The Abyss can be in play at once, because the engine has no "world" rule.
+
+**Tests:** "the last cards to get their rules" in `src/session/__tests__/cardSupport.test.js`, and
+`tests/scenarios/random-effects.test.js`. Tests that expected a card without rules, or the old Fasting, were updated.

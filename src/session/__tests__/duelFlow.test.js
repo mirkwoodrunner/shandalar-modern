@@ -98,7 +98,7 @@ describe('@engine Duel flow', () => {
   });
 
   it('refuses a deck with cards it cannot offer', () => {
-    expect(() => flow.begin(JSON.stringify({ ...SETUP, playerDeck: [...ARCHETYPES.RED_BURN.deck, 'cyclone'] })))
+    expect(() => flow.begin(JSON.stringify({ ...SETUP, playerDeck: [...ARCHETYPES.RED_BURN.deck, 'darkpact'] })))
       .toThrow(/aren't supported yet/);
   });
 

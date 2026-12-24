@@ -3,6 +3,13 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-24)
+- **Every card without ante has its rules** -- The last 27 cards work, from the Mana Batteries to Whimsy, and 12 cards
+  that played wrongly, such as The Abyss and Healing Salve, do what they say. That makes 737 of the 744 cards playable in
+  the Godot duel. The other 7 are for ante. Owner approved the edits to `DuelCore.js`, `layers.js` and `cards.js`. See
+  `docs/MECHANICS_INDEX.md`, LAST-CARDS-1.
+  - Checks: `@engine` Vitest 1893 passed, 2 known failures from Windows line endings. `@overworld` and `@premodern` pass, and
+    `@learn` has its 1 known time zone failure. C# tests 55 passed. `--engine-check`, a whole duel by mouse (seed 2) and
+    `--walk=check` (land 7) pass. Random games with every playable card had no fault. `test:audit` was not run.
 - **The AI pays upkeep costs, and six cards play as printed** -- The AI pays for Force of Nature instead of taking 8
   damage every turn, which makes three enemy decks harder. Demonic Hordes, Siren's Call, both Elemental Blasts, Gem Bazaar and
   Elephant Graveyard do what they say. Owner approved the edits to `DuelCore.js` and `cards.js`. See

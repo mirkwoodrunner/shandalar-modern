@@ -67,10 +67,19 @@ describe('@engine Scenario: upkeep-counter-batch-a9-2 -- self-referential counte
     const fasting = makeFasting('fast-3');
     let state = makeState({ phase: PHASE.UPKEEP, active: 'p', turn: 2, pBf: [fasting] });
     state = { ...state, p: { ...state.p, lib: [makeSpell('lib-1')] } };
-    const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' }); // UPKEEP -> DRAW
-    expect(s1.p.life).toBe(22);
-    expect(s1.p.hand.length).toBe(0);
-    expect(getBF(s1, 'fast-3')).toBeTruthy();
+    const asked = duelReducer(state, { type: 'ADVANCE_PHASE' }); // UPKEEP -> DRAW
+    expect(asked.pendingChoice.options.map(o => o.id)).toEqual(['SKIP', 'DRAW']);
+    const skipped = duelReducer(asked, { type: 'RESOLVE_CHOICE', optionId: 'SKIP' });
+    expect([skipped.p.life, skipped.p.hand.length, Boolean(getBF(skipped, 'fast-3'))]).toEqual([22, 0, true]);
+    const drawn = duelReducer(asked, { type: 'RESOLVE_CHOICE', optionId: 'DRAW' });
+    expect([drawn.p.life, drawn.p.hand.length, getBF(drawn, 'fast-3')]).toEqual([20, 1, null]);
+  });
+
+  it('Fasting: the AI skips its draw without being asked', () => {
+    let state = makeState({ phase: PHASE.UPKEEP, active: 'o', turn: 2, oBf: [makeFasting('fast-5', { controller: 'o' })] });
+    state = { ...state, o: { ...state.o, lib: [makeSpell('lib-1')] } };
+    const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' });
+    expect([s1.pendingChoice, s1.o.life, s1.o.hand.length]).toEqual([null, 22, 0]);
   });
 
   it('Fasting: destroys itself when its controller draws a card (any draw, not just the draw step)', () => {

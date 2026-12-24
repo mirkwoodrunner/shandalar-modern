@@ -46,11 +46,11 @@ const KNOWN_PRE_EXISTING_WARNING_IDS = new Set([
 ]);
 
 describe('@engine @premodern Scenario: enemy-deck-audit stub batch (mana batteries, Whimsy, Deep Water)', () => {
-  it('all 6 new ids exist in CARD_DB with effect === "STUB"', () => {
+  it('all 6 new ids exist in CARD_DB, with rules', () => {
     for (const id of NEW_IDS) {
       const card = CARD_DB.find(c => c.id === id);
       expect(card, `expected CARD_DB entry for id "${id}"`).toBeTruthy();
-      expect(card.effect).toBe('STUB');
+      expect(card.effect).not.toBe('STUB');
     }
   });
 

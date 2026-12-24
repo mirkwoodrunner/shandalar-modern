@@ -260,8 +260,9 @@ function collectEffects(card, state) {
   const m1m1 = card.counters?.M1M1 ?? 0;
   const p1p0 = card.counters?.P1P0 ?? 0; // Clockwork Beast
   const m0m2 = card.counters?.M0M2 ?? 0; // Spirit Shackle
-  if (p1p1 !== 0 || m1m1 !== 0 || p1p0 !== 0 || m0m2 !== 0) {
-    effects.push({ layer: '7c', power: p1p1 - m1m1 + p1p0, toughness: p1p1 - m1m1 - 2 * m0m2, enterTs: 0 });
+  const m0m1 = card.counters?.M0M1 ?? 0; // Takklemaggot, Faerie Dragon
+  if (p1p1 !== 0 || m1m1 !== 0 || p1p0 !== 0 || m0m2 !== 0 || m0m1 !== 0) {
+    effects.push({ layer: '7c', power: p1p1 - m1m1 + p1p0, toughness: p1p1 - m1m1 - 2 * m0m2 - m0m1, enterTs: 0 });
   }
 
   // 6. textSwap: persistent text-word substitution (Sleight of Mind, Magical Hack).

@@ -16,7 +16,7 @@ import { SeasonOfTheWitchUpkeepModal } from './SeasonOfTheWitchUpkeepModal';
 import { PsychicAllergyUpkeepModal } from './PsychicAllergyUpkeepModal';
 import { GabrielAngelfireUpkeepModal } from './GabrielAngelfireUpkeepModal';
 import { PayToUntapPrompt } from './PayToUntapPrompt';
-import { isLand, canPay } from '../../engine/DuelCore.js';
+import { abyssTargets, canPay, getBF, isLand } from '../../engine/DuelCore.js';
 
 const unlessPaid = (declineLabel: string) => ({
   component: PayToUntapPrompt,
@@ -67,6 +67,15 @@ export const UPKEEP_CHOICE_MODALS: Record<string, {
       lands: (s.o.bf as any[]).filter(isLand).map((c: any) => ({
         iid: c.iid, name: c.name, isIsland: !!c.subtype?.includes('Island'),
       })),
+      onResolve: resolveUpkeepChoice,
+    }),
+  },
+  abyssUpkeep: {
+    component: LandPickerUpkeepModal,
+    getProps: (s, choice, resolveUpkeepChoice) => ({
+      title: choice.cardName,
+      description: 'Choose a creature to destroy.',
+      lands: abyssTargets(s, getBF(s, choice.iid)).map((c: any) => ({ iid: c.iid, name: c.name, isIsland: false })),
       onResolve: resolveUpkeepChoice,
     }),
   },

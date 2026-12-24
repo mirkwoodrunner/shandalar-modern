@@ -18,13 +18,13 @@ import AI, {
   aiDecide, buildTapActions, chooseBandingDamageOrder, chooseGYCardReturn, chooseLegendRuleKeep, chooseRiverDivide,
 } from '../engine/AI.js';
 import {
-  applyCostTax, canBlockDuel, canPay, colorWordsOf, getBF, hasKw, isArt, isCre, isInst, isLand,
+  abyssTargets, applyCostTax, canBlockDuel, canPay, colorWordsOf, getBF, hasKw, isArt, isCre, isInst, isLand,
 } from '../engine/DuelCore.js';
 import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { CARD_DB } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
 import {
-  abilitiesOf, aimsAtStack, EXTRA_COSTS, landwalksOf, mostXOf, otherLandwalks, sacrificeFor, spellMoments, spellTargets,
+  abilitiesOf, aimsAtStack, angelsOnCall, EXTRA_COSTS, landwalksOf, mostXOf, otherLandwalks, sacrificesFor, spellMoments, spellTargets,
   unsupportedCards, worthStopping,
 } from './cardSupport.js';
 import { duelEvents, duelView, faceOf } from './duelView.js';
@@ -105,6 +105,9 @@ const UPKEEP = {
   demonicHordesUpkeep: () => ({
     title: 'Demonic Hordes want their due', cost: 'BBB', options: [['PAY'], ['DECLINE', 'Tap them and lose a land']],
   }),
+  abyssUpkeep: ({ iid }, _, __, s) => ({
+    title: 'The Abyss takes one of your creatures', options: abyssTargets(s, getBF(s, iid)).map(c => [c.iid, c.name, c]),
+  }),
   chooseOpponentsLand: ({ cardName }, _, { bf }) => ({
     title: `${cardName}: which land does your opponent lose?`, options: bf.filter(isLand).map(c => [c.iid, c.name, c]),
   }),
@@ -170,6 +173,8 @@ export function createDuelFlow(host) {
   let sphereMana = 0;
   // Which side of the Raging River each attacker takes, while the player decides.
   let riverSides = {};
+  // The moments at which the player has answered about Guardian Angel.
+  let angelsAsked = new Set();
 
   const state = () => host.current();
   const endingTurn = () => endedTurn === state().turn;
@@ -203,11 +208,14 @@ export function createDuelFlow(host) {
   // -- What the player can do ----------------------------------------------------
 
   /** The most X can be, up to a limit. */
-  function mostX(cost, limit, exceptIid = null) {
+  function mostX(cost, limit, exceptIid = null, xMana = undefined) {
     let x = 0;
-    while (x < limit && affords(cost, x + 1, exceptIid)) x++;
+    while (x < limit && affords(...withX(cost, x + 1, xMana), exceptIid)) x++;
     return x;
   }
+
+  /** A cost and its X, as planPayment takes them. Goblin Polka Band's X is all red mana. */
+  const withX = (cost, x, xMana) => (xMana ? [cost.replace('X', '') + xMana.repeat(x), 0] : [cost, x]);
 
   const manaValue = iid => (state().stack.find(i => i.card.iid === iid)?.card ?? getBF(state(), iid))?.cmc ?? 0;
 
@@ -233,7 +241,7 @@ export function createDuelFlow(host) {
     const uses = [];
     for (const ability of abilitiesOf(card, s, sorcerySpeed)) {
       const cost = applyCostTax(ability.cost, card, s, true);
-      const maxX = ability.mostX == null ? null : mostX(cost, ability.mostX, card.iid);
+      const maxX = ability.mostX == null ? null : mostX(cost, ability.mostX, card.iid, ability.xMana);
       if (maxX !== 0 && affords(cost, 0, card.iid)) uses.push({ ...ability, card, cost, maxX });
     }
     if (!uses.length) return null;
@@ -257,7 +265,7 @@ export function createDuelFlow(host) {
         if (sorcerySpeed && landsAllowed) found.push({ iid: card.iid, kind: 'land', uses: [] });
       } else if (!locked && (sorcerySpeed || isInst(card))) found.push(spellOption(card, s));
     }
-    for (const card of s.p.bf) found.push(abilityOption(card, s, sorcerySpeed));
+    for (const card of [...s.p.bf, ...s.o.bf.filter(c => c.activated?.anyPlayer)]) found.push(abilityOption(card, s, sorcerySpeed));
     return found.filter(Boolean);
   }
 
@@ -269,7 +277,7 @@ export function createDuelFlow(host) {
     const s = state();
     if (!isCre(c) || c.tapped || (c.summoningSick && !hasKw(c, KEYWORDS.HASTE.id, s))) return false;
     if (hasKw(c, KEYWORDS.DEFENDER.id, s) && !c.canAttackDespiteDefender) return false;
-    if (c.cantAttackTurn >= s.turn || c.enchantments?.some(e => e.mod?.cantAttack || e.mod?.cantAttackUnlessPay)) return false;
+    if (c.resting || c.cantAttackTurn >= s.turn || c.enchantments?.some(e => e.mod?.cantAttack || e.mod?.cantAttackUnlessPay)) return false;
     if ([...s.p.bf, ...s.o.bf].some(x => x.name === 'Moat') && !hasKw(c, KEYWORDS.FLYING.id, s)) return false;
     const controls = (w, subtype) => s[w].bf.filter(l => isLand(l) && l.subtype?.includes(subtype)).length;
     if (c.attackRequiresDefenderLand && !controls('o', c.attackRequiresDefenderLand)) return false;
@@ -306,6 +314,26 @@ export function createDuelFlow(host) {
     const landing = top && top.caster === 'o' && !top.isAbility && isCre(top.card) ? top.card.iid : null;
     return options().some(({ uses }) => uses.some(use => !use.mana
       && (!landing || use.targets?.includes(landing)) && worthStopping(use, s)));
+  }
+
+  /** Guardian Angel's offer to prevent more damage, if it could help and there is mana for it. Once each moment. */
+  function angelAsks() {
+    const s = state();
+    const most = mostX('', 20);
+    if (!most || endingTurn()) return false;
+    const moment = a => [s.turn, s.phase, s.stack[s.stack.length - 1]?.id, a.id].join();
+    const angel = angelsOnCall(s).find(a => !angelsAsked.has(moment(a)));
+    if (!angel) return false;
+    const ward = angel.targetPlayer ? 'you' : getBF(s, angel.targetIid).name;
+    return () => ask(
+      `Guardian Angel: prevent more damage to ${ward}?`,
+      Array.from({ length: most + 1 }, (_, n) => option(String(n), n ? `Pay ${n} to prevent ${n}` : 'No')),
+      n => {
+        angelsAsked.add(moment(angel));
+        if (n !== '0') pay(n);
+        for (let i = 0; i < Number(n); i++) apply({ type: 'ACTIVATE_TEMP_ABILITY', who: 'p', tempId: angel.id });
+      },
+    );
   }
 
   // -- The AI --------------------------------------------------------------------
@@ -603,7 +631,7 @@ export function createDuelFlow(host) {
       apply({ type: 'UPKEEP_CHOICE_RESOLVE', choice: id });
       if (choice.handlerKey === 'powerLeakPrompt') settleNumber();
     };
-    const { title, cost, options, only = () => true } = UPKEEP[choice.handlerKey](choice, state().p, state().o);
+    const { title, cost, options, only = () => true } = UPKEEP[choice.handlerKey](choice, state().p, state().o, state());
     const price = cost && affords(cost) ? [[options[0][0], `Pay ${cost}`]] : [];
     const open = cost ? [...price, ...options.slice(1)] : options.filter(([id]) => only(id));
     if (!open.length) return { answer: () => settle(null) };
@@ -627,8 +655,14 @@ export function createDuelFlow(host) {
     const top = stack[stack.length - 1];
     if (top?.caster === 'p' && top.card.effect === 'forkSpell' && aimCopy(top)) return;
     const looked = reveals(top);
+    const { whims } = state();
     apply({ type: top ? 'RESOLVE_STACK' : 'ADVANCE_PHASE' });
     if (looked?.cards.length) ask(looked.title, looked.cards.map(cardOption), () => {});
+    // Faerie Dragon and Whimsy: what luck made of them. Any answer closes it.
+    if (top && state().whims !== whims && state().whims.length) {
+      const on = who => ({ p: ' on you', o: ' on your opponent' }[who] ?? (who ? ` on ${who}` : ''));
+      ask(`${top.card.name} played at random`, state().whims.map((whim, i) => option(String(i), whim.as + on(whim.on))), () => {});
+    }
   }
 
   /** Fork resolves: asks where its copy goes, if it could go anywhere else. Returns false if not. */
@@ -658,7 +692,7 @@ export function createDuelFlow(host) {
   function leavePhase() {
     const s = state();
     const aiMayReply = s.o.hand.some(isInst) || s.o.bf.some(c => c.activated);
-    if ((REPLY_PHASES.has(s.phase) && aiMayReply) || worthReply()) openWindow();
+    if ((REPLY_PHASES.has(s.phase) && aiMayReply) || worthReply() || angelAsks()) openWindow();
     else apply({ type: 'ADVANCE_PHASE' });
   }
 
@@ -691,6 +725,8 @@ export function createDuelFlow(host) {
         apply({ type: 'PASS_PRIORITY', who: 'o' });
         return null;
       }
+      const angel = angelAsks();
+      if (angel) { angel(); return null; }
       if (worthReply()) {
         const blocksNext = !s.stack.length && s.active === 'o' && s.phase === PHASE.COMBAT_AFTER_ATTACKERS && Object.keys(blocks()).length > 0;
         return { kind: 'reply', playable: playable(), ...(blocksNext && { blocksNext }) };
@@ -734,20 +770,25 @@ export function createDuelFlow(host) {
     return s.stack.findLast(i => i.card.iid === target)?.id ?? target;
   }
 
-  /** Uses an ability. If it costs an artifact or a creature, the engine picks which, so the player is told first. */
-  function activate(use, target, x, agreed = false) {
-    const { card, cost, self, abilityId, effect } = use;
-    const lost = abilityId ? null : sacrificeFor(card, state());
-    if (lost && !agreed) {
-      ask(`${card.name} costs you ${lost.name}`, [option('yes', 'Sacrifice it', lost), CANCEL], id => { if (id === 'yes') activate(use, target, x, true); });
-      return;
+  /** Asks whatever else this ability needs to know, and then uses it. */
+  function activate(use, target, x, known = {}) {
+    const { card, cost, self, abilityId, effect, xMana } = use;
+    const pick = (title, choices, answer) => ask(title, [...choices, CANCEL], id => { if (id !== 'cancel') activate(use, target, x, { ...known, ...answer(id) }); });
+    const lost = abilityId ? null : sacrificesFor(card, state(), target);
+    if (lost && !known.sacIid) return pick(`${card.name}: sacrifice which one?`, lost.map(cardOption), sacIid => ({ sacIid }));
+    if (effect === 'paidMana' && card.activated.mana === 'any' && !known.chosenColor) {
+      return pick('One mana of which color?', Object.entries(COLOR_NAMES).map(([id, label]) => option(id, label)), chosenColor => ({ chosenColor }));
     }
-    pay(cost, x, card.iid);
+    if (effect === 'batteryMana' && card.counters?.CHARGE > 0 && !known.xVal) {
+      const amounts = Array.from({ length: card.counters.CHARGE + 1 }, (_, n) => option(String(n + 1), card.batteryColor.repeat(n + 1)));
+      return pick(`${card.name}: how much mana?`, amounts, n => ({ xVal: Number(n) }));
+    }
+    pay(...withX(cost, x, xMana), card.iid);
     const used = effect === 'addMana'
       ? apply({ type: 'TAP_ART_MANA', who: 'p', iid: card.iid })
       : apply({
         type: 'ACTIVATE_ABILITY', who: 'p', iid: card.iid, tgt: self ? card.iid : aimedAt(target, effect, true),
-        ...(abilityId && { abilityId }), ...(x && { xVal: x }),
+        ...(abilityId && { abilityId }), ...(x && { xVal: x }), ...known,
       });
     if (!used && !state().over) throw new Error(`The rules engine refused ${card.name}.`);
   }
@@ -891,6 +932,7 @@ export function createDuelFlow(host) {
       channeled = false;
       sphereMana = 0;
       riverSides = {};
+      angelsAsked = new Set();
       mulliganOpen = true;
       waiting = null;
       // The AI decides on its opening hand now, while DuelCore still allows it.

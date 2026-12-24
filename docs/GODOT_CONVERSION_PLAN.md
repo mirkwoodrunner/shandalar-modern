@@ -179,11 +179,11 @@ with each AI deck.
   the player. Unspent mana is shown, because it burns.
 - Bands: after attackers are declared, the duel asks for one band at a time (`band` in `duelFlow.js`).
 - Auras lie under the right side of what they enchant (`attachedTo` in the view, `LayAuras` in `Board.cs`).
-- 710 of the 744 cards, with everything they ask for (`cardSupport.test.js` plays each one). `cardSupport.js` says what
+- 737 of the 744 cards, with everything they ask for (`cardSupport.test.js` plays each one). `cardSupport.js` says what
   each effect may be aimed at and when it is worth a stop.
 - No engine event addition was needed. `duelView.js` also finds countered spells and stolen permanents.
 
-**Still to do:** ante, gamepad, and 34 cards. 7 are for ante, and 27 have no rules yet.
+**Still to do:** ante with the 7 cards for it, and gamepad.
 
 **Rules code fixed (owner approved, 2026-12-23):** Fireball, Orcish Artillery, Animate Dead, Power Sink,
 Mana Vault, and the AI's Birds of Paradise. See `docs/MECHANICS_INDEX.md`, "Rules Fixes for Six Cards".

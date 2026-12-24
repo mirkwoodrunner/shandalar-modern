@@ -94,6 +94,9 @@ const TARGETS = {
   wall: (s, card) => creatures(s, card, isWall),
   elephant: (s, card) => creatures(s, card, c => Boolean((c.subtypeEff ?? c.subtype)?.includes('Elephant'))),
   assemblyWorker: (s, card) => creatures(s, card, c => Boolean((c.subtypeEff ?? c.subtype)?.includes('Assembly-Worker'))),
+  djinnOrEfreet: (s, card) => creatures(s, card, c => /Djinn|Efreet/.test(c.subtypeEff ?? c.subtype ?? '')),
+  // Aswan Jaguar hunts the type it chose as it came into play.
+  chosenType: (s, card) => creatures(s, card, c => (c.subtypeEff ?? c.subtype ?? '').split(' ').includes(card.chosenType)),
   untappedWall: (s, card) => creatures(s, card, c => isWall(c) && !c.tapped),
   ownCreature: (s, card) => creatures(s, card, isMine),
   ownUntappedCreature: (s, card) => creatures(s, card, c => isMine(c) && !c.tapped && c.cmc > 0),
@@ -125,7 +128,6 @@ const TARGETS = {
   returnable: (s, card) => (/target permanent/i.test(card.text) ? permanents(s, card) : creatures(s, card)),
   artifactOrEnchantment: (s, card) => permanents(s, card, c => isArt(c) || isEnch(c)),
   tappable: (s, card) => permanents(s, card, c => isArt(c) || isCre(c) || isLand(c)),
-  untapped: (s, card) => permanents(s, card, c => !c.tapped && (isArt(c) || isCre(c) || isLand(c))),
   artifact: (s, card) => permanents(s, card, isArt),
   opponentsArtifact: (s, card) => permanents(s, card, c => isArt(c) && !isMine(c)),
   noncreatureArtifact: (s, card) => permanents(s, card, c => isArt(c) && !isCre(c)),
@@ -216,10 +218,10 @@ const SPELLS = {
   returnArtifactFromGYToHand: 'ownGraveyardArtifact',
   reanimate: 'graveyardCreature',
   restoreArtifactsFromGYToLibrary: 'playerWithArtifactCards',
-  ...each(['returnArtifacts', 'damageByWhiteCardsInHand', 'discardAllNonland', 'scryTop5Reveal'], 'player'),
+  ...each(['returnArtifacts', 'gainLifeX', 'damageByWhiteCardsInHand', 'discardAllNonland', 'scryTop5Reveal'], 'player'),
   scryTop3Reveal: 'player y',
 
-  tapTarget: 'untapped u',
+  tapTarget: 'tappable uab',
   telekinesisTapPreventUntapSkip: 'creature ua',
   ...each(['winterBlastTapX', 'tapXCreatures'], 'opponentsUntappedCreature'),
   bloodLust: 'creature bn',
@@ -243,17 +245,17 @@ const SPELLS = {
   tapAllBlueCreatures: 'none u',
   sirensCall: 'none u',
   reversePolarityGain: 'none e',
-  gainLife3: 'none be',
+  gainLife3: 'any bes',
   untapAllOwnLands: 'none bs',
   ...each([
     'earthquake', 'hurricane', 'wrathAll', 'destroyAllLands', 'destroyAllEnchantments', 'balance', 'extraTurn',
     'drawX', 'discardX', 'addMana', 'tutor', 'globalPump', 'lordEffect',
-    'reanimateOwn', 'timetwister', 'wheelOfFortune', 'windsOfChange', 'drainPower', 'gainLifeX', 'channel',
+    'reanimateOwn', 'timetwister', 'wheelOfFortune', 'windsOfChange', 'drainPower', 'channel',
     'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'destroyAllArtifacts',
     'jovialEvil', 'eternalFlameDrain', 'syphonSoul', 'typhoon', 'manaClash', 'martyrsCry', 'mindBomb',
     'fetchBasicToBf', 'transmute', 'addManaFromSacrificedValue', 'globalTypeEffect', 'sphereTrigger',
     'jihadETB', 'psychicAllergyETB', 'lichETB', 'shapeshifterETB', 'primalClayChoice', 'moldDemonETB',
-    'hazezonTamarEtb', 'guardianBeast',
+    'hazezonTamarEtb', 'guardianBeast', 'callFromTheGrave', 'whimsy',
   ], 'none'),
 };
 // Instants among those still get their stops.
@@ -275,6 +277,8 @@ const ABILITIES = {
   destroyBlackCreature: 'blackCreature abnse',
   destroyBlueCreature: 'blueCreature abnse',
   destroyWall: 'wall',
+  destroyDjinnOrEfreet: 'djinnOrEfreet abnse',
+  buryChosenType: 'chosenType abnse',
   destroyTargetLand: 'land',
   ...each(['destroyArtifact', 'destroyArtifactSac'], 'artifact'),
   destroyLandAura: 'auraOnLand',
@@ -359,10 +363,17 @@ const ABILITIES = {
   ...each(['counterBlack', 'counterGreen', 'counterWhite'], 'coloredSpell s'),
   coinFlipDrawOrCounterArtifact: 'ownArtifactSpell o',
   ...each(['pestilence', 'armageddonDisk'], 'none abns'),
+  damage1FlyersAndPlayers: 'none bne',
+  removeDoomCounter: 'none uy',
+  tapRandomCreatures: 'none u',
+  pumpRandomPowerEOT: 'none bn',
+  ...each(['faerieDragon', 'bottleOfSuleiman', 'createSpawnOfAzar', 'chargeBattery'], 'none e'),
+  ...each(['randomColorSelf', 'deepWater', 'untapHost'], 'none'),
   payToUntapSelf: 'none e',
   ...each(['drawCardSacArt', 'gainLifeSacrificedToughness', 'exchangeLifeTotals', 'shuffleGYIntoLibrary', 'extraTurn'], 'none'),
   ...each([
     'addMana', 'addManaAny', 'addMana3Any', 'addManaReflected', 'addMana3Red', 'addManaWithSelfDamage', 'addBBySacrificedCmc', 'rasputinAddMana', 'sacrificeForMana',
+    'paidMana', 'batteryMana',
   ], 'none'),
 };
 
@@ -372,7 +383,7 @@ const momentsOf = (uses, effect) => (uses[effect] ?? 'none').split(' ')[1] ?? ''
 export const aimsAtStack = (effect, ability) => STACK_KINDS.has(kindOf(ability ? ABILITIES : SPELLS, effect));
 
 // Blessing and its like: the ability is the Aura's, and it works on what the Aura enchants.
-const HOST_ABILITIES = new Set(['pumpHostPP', 'pumpHostPower', 'pumpHostToughness', 'regenerateHost']);
+const HOST_ABILITIES = new Set(['pumpHostPP', 'pumpHostPower', 'pumpHostToughness', 'regenerateHost', 'untapHost']);
 
 // -- When it does something ------------------------------------------------------
 
@@ -430,6 +441,9 @@ const ONLY_IF = {
   scavengingGhoulRegen: card => !card.regenerating,
   matrixRegen: card => !card.regenerating,
   grantWalkSelfDamage2: (_, s) => s.p.life > 2,
+  removeDoomCounter: card => card.counters?.DOOM > 0,
+  deepWater: (_, s) => !s.p.deepWater,
+  callFromTheGrave: (_, s) => [...s.p.gy, ...s.o.gy].some(isCre),
 };
 
 /** Effects that only undo harm. In reply to something, they are worth a stop only when it would hurt. */
@@ -438,13 +452,29 @@ const PROTECTS = new Set([
   'preventDamage2Self', 'regenerateTarget', 'preventAllDamageToTarget', 'pumpToughnessByTargetCMC', 'guardianAngel', 'alabasterPotionChoice',
   'chooseDamageShieldSource', 'chooseDamageShieldSourceForTarget', 'novaPentacleRedirect', 'addCreatureDamageShieldSelf',
   'rasputinPreventDamage1Self', 'safeHavenExile', 'bouncePermanentControlled', 'preventLandDestructionOnce', 'tawnosCoffinExile',
-  'pumpAssemblyWorker',
+  'pumpAssemblyWorker', 'gainLife3',
 ]);
 const SWEEPERS = new Set([
   'earthquake', 'hurricane', 'inferno6', 'pestilence', 'volcanicEruption', 'wrathAll', 'destroyAllLands', 'armageddonDisk',
   'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'debuffNonwhiteEOT',
 ]);
 const threatens = (item, s) => SWEEPERS.has(item.card.effect) || (item.targets ?? []).some(t => t === 'p' || s.p.bf.some(c => c.iid === t));
+
+/**
+ * Guardian Angel's {1} abilities that could save the player, or a creature of theirs, right now.
+ * Nothing on the table stands for them, so the flow asks instead of offering them to click.
+ */
+export function angelsOnCall(s) {
+  const now = momentOf(s);
+  const top = s.stack[s.stack.length - 1];
+  return (s.p.tempAbilities ?? []).filter(({ targetPlayer, targetIid }) => {
+    const creature = s.p.bf.find(c => c.iid === targetIid);
+    if (targetPlayer !== 'p' && !creature) return false;
+    if (now === 's') return SWEEPERS.has(top.card.effect) || Boolean(top.targets?.includes(targetPlayer ?? targetIid));
+    if (now === 'b') return targetPlayer === 'p' || blocks(creature, s);
+    return now === 'n' && Boolean(creature) && attacks(creature, s);
+  });
+}
 
 /** Which of the moments above is it? */
 export function momentOf(s) {
@@ -539,12 +569,13 @@ function isTimely(card, act, state) {
   return !(act.onceEachTurn && state.turnState.activatedOnceIids?.includes(card.iid));
 }
 
-/** What the engine will sacrifice to pay for this. It doesn't let anyone choose. */
-export function sacrificeFor(card, state) {
-  const cost = card.activated?.cost ?? '';
-  if (cost.includes('sacArt')) return state.p.bf.find(isArt) ?? null;
-  if (cost.includes('sacCre')) return state.p.bf.find(c => isCre(c) && c.iid !== card.iid) ?? state.p.bf.find(isCre) ?? null;
-  return null;
+/** What could be sacrificed to pay for this, or null if it costs nothing of the kind. What it is aimed at only if nothing else will do. */
+export function sacrificesFor(card, state, target) {
+  const kind = /sac(Art|Cre)/.exec(card.activated?.cost ?? '')?.[1];
+  if (!kind) return null;
+  const able = state.p.bf.filter(kind === 'Art' ? isArt : isCre);
+  const others = able.filter(c => c.iid !== target);
+  return (others.length ? others : able).sort((a, b) => (a.iid === card.iid) - (b.iid === card.iid));
 }
 
 /** The main ability of this permanent, or null if it can't be used now. */
@@ -558,7 +589,7 @@ function mainAbility(card, state) {
   if (act.beforeCombatDamageOnly && PHASE_SEQUENCE.indexOf(state.phase) >= PHASE_SEQUENCE.indexOf(PHASE.COMBAT_DAMAGE)) return null;
   if (HOST_ABILITIES.has(act.effect)) {
     const host = hostOf(card, state);
-    if (!host || (act.effect === 'regenerateHost' && host.regenerating)) return null;
+    if (!host || (act.effect === 'regenerateHost' && host.regenerating) || (act.effect === 'untapHost' && !host.tapped)) return null;
   }
   const mostX = {
     // Clockwork Beast can't be wound past the counters it came with.
@@ -566,9 +597,10 @@ function mainAbility(card, state) {
     aladdinsLampCharge: () => state.p.lib.length,
     untapXLands: () => state.p.bf.filter(isLand).length,
     bansheeDrain: () => Infinity,
+    tapRandomCreatures: () => creatures(state, card).length,
   }[act.effect]?.() ?? null;
   return {
-    effect: act.effect, cost: abilityMana(act.cost), self: act.effect === 'regenerate', mana, mostX,
+    effect: act.effect, cost: abilityMana(act.cost), self: act.effect === 'regenerate', mana, mostX, xMana: act.xMana,
     // Your upkeep is the only chance for these.
     moments: momentsOf(ABILITIES, act.effect) + (act.myUpkeepOnly ? 'y' : ''),
   };
@@ -577,7 +609,7 @@ function mainAbility(card, state) {
 /** One of several abilities a card has besides its main one, or null if it can't be used now. */
 function sideAbility(card, ab, state, sorcerySpeed) {
   const ability = {
-    abilityId: ab.id, effect: ab.effect, self: false, mana: ab.effect === 'rasputinAddMana', mostX: null, moments: momentsOf(ABILITIES, ab.effect),
+    abilityId: ab.id, effect: ab.effect, self: false, mana: ['rasputinAddMana', 'batteryMana'].includes(ab.effect), mostX: null, moments: momentsOf(ABILITIES, ab.effect),
     cost: ab.mana ?? (typeof ab.cost === 'string' ? '' : String(ab.cost?.generic ?? '')),
     label: ab.description ?? (ab.walkName ? `Gain ${ab.walkName} and take 2 damage` : '+1/+0 until end of turn'),
   };
@@ -591,13 +623,15 @@ function sideAbility(card, ab, state, sorcerySpeed) {
   }
   if ((ab.cost?.tap || ab.effect === 'safeHavenExile') && !canTap(card, state)) return null;
   if (ab.cost === 'counter' && !(card.counters?.DREAM > 0)) return null;
+  // A mana battery gives one mana even when it is empty.
+  if (ab.removes && ab.effect !== 'batteryMana' && !(card.counters?.[ab.removes] > 0)) return null;
   if (ONLY_IF[ab.effect] && !ONLY_IF[ab.effect](card, state)) return null;
   return ability;
 }
 
 /**
  * This permanent's abilities that the player could use now and had the mana:
- * { effect, cost, targets, self, mana, moments }, and mostX if its cost has an X. Mana abilities are left
+ * { effect, cost, targets, self, mana, moments }, and mostX if its cost has an X (with xMana, if that X is all of one color). Mana abilities are left
  * out unless they cost the player something, because paying for a spell taps those by itself.
  */
 export function abilitiesOf(card, state, sorcerySpeed) {
