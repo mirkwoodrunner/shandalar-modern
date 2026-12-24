@@ -14,7 +14,7 @@ import { TRUCE } from './campaignThreats.js';
 export const QUESTS = [
   { title: 'Trial by Combat', desc: 'Win 3 duels anywhere in Shandalar.', gold: 50, condition: { type: 'duel_wins', target: 3 } },
   { title: 'Into the Dark', desc: 'Clear a dungeon.', gold: 75, condition: { type: 'dungeons_cleared', target: 1 } },
-  { title: 'Chart the Wilds', desc: 'See 5 new tiles.', gold: 40, condition: { type: 'tiles_revealed', target: 5 } },
+  { title: 'Chart the Wilds', desc: 'See 60 new tiles.', gold: 40, condition: { type: 'tiles_revealed', target: 60 } },
   { title: 'Purge the Risen', desc: 'Defeat 5 monsters in the wilds.', card: 'swords_to_plowshares', condition: { type: 'monster_wins', target: 5 } },
   { title: 'Prove Your Power', desc: 'Defeat a mage in their castle.', card: 'wrath_of_god', condition: { type: 'mages_defeated', target: 1 } },
 ];
@@ -62,6 +62,13 @@ function stacks(ids) {
   const count = {};
   for (const id of ids) count[id] = (count[id] ?? 0) + 1;
   return Object.entries(count).map(([id, copies]) => ({ card: CARDS.get(id), copies })).sort((a, b) => byCost(a.card, b.card));
+}
+const WINDS = ['east', 'southeast', 'south', 'southwest', 'west', 'northwest', 'north', 'northeast'];
+/** How far one tile is from another, and which way. */
+function wayTo(from, to) {
+  const [dx, dy] = [to.x - from.x, to.y - from.y];
+  const tiles = Math.round(Math.hypot(dx, dy));
+  return `${tiles} ${tiles === 1 ? 'tile' : 'tiles'} to the ${WINDS[(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8]}`;
 }
 const without = (ids, id) => ids.filter((_, i) => i !== ids.indexOf(id));
 
@@ -173,6 +180,8 @@ export function createPlaces(campaign, threats) {
     };
   };
 
+  const townNamed = name => tilesOf('TOWN').find(t => t.townData.name === name);
+
   const guild = tile => {
     const { quest, delivery } = run();
     const { offer, errand } = tile.townData;
@@ -185,22 +194,25 @@ export function createPlaces(campaign, threats) {
       choices.push(done
         ? { id: 'claim', label: `Claim ${pays(quest)}`, do() {
           run().quest = null;
+          // The hall that gave it has no more work. Older saves don't say which that was.
+          const giver = [tile, ...tilesOf('TOWN')].find(t => t.townData.offer?.title === quest.title && (!quest.from || t.townData.name === quest.from));
+          if (giver) giver.townData.offer = null;
           if (quest.gold) { you().gold += quest.gold; say(`The guild pays ${quest.gold} gold.`, 'good'); } else collect(CARDS.get(quest.card));
         } }
         : { id: 'abandon', label: 'Give up the quest', do() { run().quest = null; } });
     } else if (offer) {
       lines.push(`${offer.title}. ${offer.desc} Pays ${pays(offer)}.`);
-      choices.push({ id: 'accept', label: 'Take the quest', do() { run().quest = { ...offer, count: 0 }; } });
+      choices.push({ id: 'accept', label: 'Take the quest', do() { run().quest = { ...offer, from: tile.townData.name, count: 0 }; } });
     }
     if (delivery) lines.push(`You are bringing ${delivery.item} to ${delivery.destTownName}.`);
     else if (errand && !errand.accepted) {
       const reward = errand.card ? CARDS.get(errand.card).name : FAVORS[errand.rewardType] ?? `${errand.rewardGold} gold`;
-      lines.push(`${errand.desc} Pays ${reward}.`);
+      const goal = townNamed(errand.destTownName);
+      lines.push(`${errand.desc} Pays ${reward}.`, `${errand.destTownName} is ${wayTo(tile, goal)}.`);
       choices.push({ id: 'deliver', label: 'Take the delivery', do() {
         errand.accepted = true;
         run().delivery = errand;
-        const goal = tilesOf('TOWN').find(t => t.townData.name === errand.destTownName);
-        if (!goal.revealed) world.chart(goal);
+        if (!world.current().opened.has(goal)) world.chart(goal);
       } });
     }
     return { kind: 'guild', title: 'Guild hall', lines: lines.length ? lines : ['No work today.'], choices: [...choices, back('town', tile)] };
@@ -569,6 +581,28 @@ export function createPlaces(campaign, threats) {
         townData.errand = { ...quest, rewardType: quest.rewardType === 'manalink' ? pick(Object.keys(FAVORS)) : quest.rewardType };
         if (quest.rewardType === 'card') townData.errand.card = pick(POOL).id;
       }
+    },
+
+    /** Quests in an older save follow the rules of this version. One that is already done stays done. */
+    refresh() {
+      const rules = quest => QUESTS.find(q => q.title === quest?.title);
+      for (const { townData } of tilesOf('TOWN')) townData.offer = rules(townData.offer) ?? townData.offer;
+      const { quest } = run();
+      if (quest && quest.count < quest.condition.target) Object.assign(quest, rules(quest));
+    },
+
+    /** The place that what the player has promised leads to, or null if there is none or they don't know one. */
+    goal() {
+      const { quest, delivery } = run();
+      if (delivery) return townNamed(delivery.destTownName) ?? null;
+      const known = quest && quest.count < quest.condition.target && {
+        dungeons_cleared: () => tilesOf('DUNGEON'),
+        mages_defeated: () => tilesOf('CASTLE').filter(t => world.current().opened.has(t)),
+      }[quest.condition.type]?.().filter(t => world.placeOn(t) && !world.placeOn(t).done);
+      if (!known?.length) return null;
+      const { x, y } = world.current().player;
+      const far = t => Math.hypot(t.x + 0.5 - x, t.y + 0.5 - y);
+      return known.reduce((a, b) => (far(b) < far(a) ? b : a));
     },
 
     /** Pages the player can open at any time. */

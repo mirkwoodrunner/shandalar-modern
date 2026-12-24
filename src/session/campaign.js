@@ -38,6 +38,12 @@ const FLAVOR = {
   bomb: 'Commands overwhelming magical force.',
 };
 
+/** What to say about a quest that leads somewhere, while the player knows no such place. */
+const NOWHERE = {
+  dungeons_cleared: 'You know of no dungeon yet. Sages sell clues.',
+  mages_defeated: 'You have found no castle yet.',
+};
+
 export function createCampaign() {
   /** Everything about this campaign, as plain data. */
   let run = null;
@@ -245,10 +251,13 @@ export function createCampaign() {
     const task = dungeon ? `${dungeon.foes.length || 'No'} ${dungeon.foes.length === 1 ? 'enemy' : 'enemies'} left`
       : delivery ? `Bring ${delivery.item} to ${delivery.destTownName}`
       : quest ? `${quest.title}, ${quest.count} of ${quest.condition.target}` : null;
+    const goal = dungeon ? null : places.goal();
+    const unknown = !dungeon && !delivery && !goal && quest?.count < quest?.condition.target && NOWHERE[quest.condition.type];
     const view = dungeon ? campaign.dungeon.view(met) : world.view(met);
     return JSON.stringify({
       ...view, time: view.time + run.below,
-      you: { ...you, deck: run.deck.length, binder: run.binder.length }, task,
+      you: { ...you, deck: run.deck.length, binder: run.binder.length },
+      task: unknown ? `${task}. ${unknown}` : task, target: goal && world.placeOn(goal),
       mages: COLORS.map(color => ({ color, name: MAGE_NAMES[color], links: links[color], defeated: defeated.includes(color) })),
       threshold: campaign.threshold(),
       attacks: dungeon ? [] : threats.view(),
@@ -293,6 +302,7 @@ export function createCampaign() {
       run = saved.run;
       world.resume(saved.world);
       threats.resume(saved.threats);
+      places.refresh();
       // Saves from before dungeons could be walked don't have it.
       run.below ??= 0;
       campaign.dungeon.resume();

@@ -140,6 +140,13 @@ public partial class Scenery : Node3D
         node.AddChild(new MeshInstance3D { Mesh = PlaceModel(place).Kept() });
         if (place is { Kind: "CASTLE", Done: false }) node.AddChild(new OmniLight3D { Position = new(0, 0.5f, 0.35f), LightColor = CardFaces.Tint(place.Color ?? "").Lightened(0.3f), LightEnergy = 0.7f, OmniRange = 1.4f });
         if (place.Kind == "TOWN") node.AddChild(new OmniLight3D { Position = new(0, 0.35f, 0.1f), LightColor = place.Held is { } mage ? CardFaces.Tint(mage).Lightened(0.2f) : new("ffb765"), LightEnergy = place.Held is null ? 0.5f : 1.1f, OmniRange = 1.0f });
+        // The name lies at the front edge, clear of the buildings and of whoever stands in the middle.
+        node.AddChild(new Label3D
+        {
+            Text = place.Name, Position = new(0, 0.04f, 0.5f), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FixedSize = true, NoDepthTest = true,
+            Font = CardFaces.BodyBold, FontSize = 32, PixelSize = 0.0005f, OutlineSize = 11, RenderPriority = 2, OutlineRenderPriority = 1,
+            Modulate = place.Done ? new("b5ab9c") : place.Held is { } holder ? CardFaces.Tint(holder).Lightened(0.55f) : new("fff1d0"), OutlineModulate = new("120d14"),
+        });
         AddChild(node);
         _places[key] = (place, node);
         node.Scale = Vector3.One * 0.01f;

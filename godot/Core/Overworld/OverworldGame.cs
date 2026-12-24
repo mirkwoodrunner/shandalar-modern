@@ -49,6 +49,8 @@ public sealed record MapView
     public DuelSetup? Duel { get; init; }
     /// <summary>What the player has promised to do, if anything.</summary>
     public string? Task { get; init; }
+    /// <summary>The place that Task leads to, if it leads to one the player knows.</summary>
+    public Place? Target { get; init; }
     public Mage[] Mages { get; init; } = [];
     /// <summary>A mage with this many towns wins.</summary>
     public int Threshold { get; init; }

@@ -32,6 +32,11 @@ function visit(tile) {
   world().visited = null;
   return pass(1);
 }
+/** Closes whatever is open first. */
+function visitAgain(tile) {
+  run().page = null;
+  return visit(tile);
+}
 const town = (over = {}) => {
   const tile = of('TOWN').find(t => !t.manaLink);
   Object.assign(tile.townData, over);
@@ -144,6 +149,84 @@ describe('@engine @overworld Campaign places', () => {
       visit(other);
       choose('guild');
       expect(choose('claim')).toMatchObject({ task: null, you: { gold: 90 } });
+    });
+
+    it.each(QUESTS.map(q => [q.title, q]))('pays for %s once in each guild hall', (title, quest) => {
+      const [tile, other] = of('TOWN').filter(t => !t.manaLink);
+      for (const t of [tile, other]) Object.assign(t.townData, { offer: quest, errand: undefined });
+      visit(tile);
+      choose('guild');
+      choose('accept');
+      run().quest.count = quest.condition.target;
+      visitAgain(other);
+      choose('guild');
+      const { window } = choose('claim');
+      // This one didn't give it, so it has the same work to offer.
+      expect(ids(window)).toEqual(['accept', 'back']);
+      expect(ids(visitAgain(tile).window)).not.toContain('guild');
+    });
+
+    it('offers a quest again that was given up', () => {
+      visit(town({ offer: QUESTS[0], errand: undefined }));
+      choose('guild');
+      choose('accept');
+      expect(ids(choose('abandon').window)).toEqual(['accept', 'back']);
+    });
+
+    it('brings an older save up to the rules of today', () => {
+      const old = { title: 'Chart the Wilds', desc: 'See 5 new tiles.', gold: 40, condition: { type: 'tiles_revealed', target: 5 } };
+      const tile = town({ offer: old, errand: undefined });
+      run().quest = { ...old, count: 2 };
+      const again = () => JSON.parse(campaign.resume(campaign.save())).view.task;
+      expect(again()).toBe('Chart the Wilds, 2 of 60');
+      // What was already earned is still paid, and then that hall is out of work.
+      run().quest = { ...old, count: 5 };
+      expect(again()).toBe('Chart the Wilds, 5 of 5');
+      const same = of('TOWN').find(t => t.townData.name === tile.townData.name);
+      expect(same.townData.offer).toEqual(QUESTS[2]);
+      visit(same);
+      choose('guild');
+      expect(choose('claim').you.gold).toBe(80);
+      expect(same.townData.offer).toBeNull();
+    });
+
+    describe('shows the way', () => {
+      it('to where a delivery goes, before and after taking it', () => {
+        const [from, to] = of('TOWN').filter(t => !t.manaLink);
+        from.townData.errand = { item: 'a letter', desc: 'Bring it.', destTownName: to.townData.name, rewardType: 'gold', rewardGold: 80 };
+        visit(from);
+        expect(choose('guild').window.lines.join(' ')).toMatch(new RegExp(`${to.townData.name} is \\d+ tiles? to the (north|south|east|west)`));
+        expect(choose('deliver').target).toMatchObject({ kind: 'TOWN', name: to.townData.name, x: to.x, y: to.y });
+      });
+
+      it('to the nearest dungeon the player knows', () => {
+        run().quest = { ...QUESTS[1], count: 0 };
+        const lost = pass(1);
+        expect(lost.target).toBeNull();
+        expect(lost.task).toContain('no dungeon yet');
+        const { player } = world();
+        const near = of('DUNGEON').sort((a, b) => Math.hypot(a.x + 0.5 - player.x, a.y + 0.5 - player.y) - Math.hypot(b.x + 0.5 - player.x, b.y + 0.5 - player.y));
+        for (const t of near) t.dungeonData.clued = true;
+        expect(pass(1)).toMatchObject({ target: { x: near[0].x, y: near[0].y }, task: 'Into the Dark, 0 of 1' });
+        run().quest.count = 1;
+        expect(pass(1).target).toBeNull();
+      });
+
+      it('to a castle whose mage still stands', () => {
+        run().quest = { ...QUESTS[4], count: 0 };
+        // The player starts in sight of the first of these.
+        const [fallen, standing] = of('CASTLE').sort((a, b) => world().opened.has(b) - world().opened.has(a));
+        expect(pass(1).target).toMatchObject({ x: fallen.x, y: fallen.y });
+        fallen.castleData.defeated = true;
+        expect(pass(1).task).toContain('no castle yet');
+        campaign.world.chart(standing);
+        expect(pass(1).target).toMatchObject({ x: standing.x, y: standing.y });
+      });
+
+      it('to nowhere when the quest can be done anywhere', () => {
+        run().quest = { ...QUESTS[0], count: 0 };
+        expect(pass(1)).toMatchObject({ target: null, task: 'Trial by Combat, 0 of 3' });
+      });
     });
 
     it('takes a delivery on arrival', () => {
