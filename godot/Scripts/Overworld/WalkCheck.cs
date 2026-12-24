@@ -80,7 +80,7 @@ public partial class WalkCheck : Node
         await Picture();
         _left = Map.View;
         Click(Map.Button("Save and leave")!.GetGlobalRect().GetCenter());
-        var start = GetParent().GetChildren().OfType<Hud>().First();
+        var start = GetParent().GetChildren().OfType<TitleScreen>().First();
         await Until(() => start.FindChoice("continue"), "The start screen does not offer to continue");
         for (var i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         await Picture();
@@ -176,6 +176,8 @@ public partial class WalkCheck : Node
             if (Map.View.You.Deck != left) throw new InvalidOperationException($"{id} left {Map.View.You.Deck} cards in the deck, not {left}");
         }
         GD.Print($"Deck of {size}, {card} out and back in");
+        // Or the next click on the map would land on a card.
+        while (Map.Window.Open is { } window) await Answer(window);
     }
 
     private void Click(Vector2 at)

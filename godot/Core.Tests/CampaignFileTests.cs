@@ -27,12 +27,20 @@ public class CampaignFileTests
 
         var saved = file.Look()!;
         Assert.That((saved.Color, saved.Difficulty, saved.Life, saved.MaxLife), Is.EqualTo(("G", "MAGICIAN", 16, 16)));
-        Assert.That(saved.Defeated, Is.Empty);
+        Assert.That((saved.Defeated, saved.Ante), Is.EqualTo((System.Array.Empty<string>(), false)));
 
         var save = file.Read();
         Assert.That(save, Does.Contain("\"defeated\":[]"));
         file.Write(save.Replace("\"defeated\":[]", "\"defeated\":[\"U\",\"R\"]"));
         Assert.That(file.Look()!.Defeated, Is.EqualTo(new[] { "U", "R" }));
+
+        // From before there was ante.
+        Assert.That(save, Does.Contain("\"ante\":false,"));
+        file.Write(save.Replace("\"ante\":false,", ""));
+        Assert.That(file.Look()!.Ante, Is.False);
+        await game.StartAsync(new(7, Ante: true));
+        file.Write(await game.SaveAsync());
+        Assert.That(file.Look()!.Ante, Is.True);
     }
 
     [TestCase("")]

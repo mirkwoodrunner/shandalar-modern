@@ -29,6 +29,9 @@ public partial class PadTour : Node
             await Picture("updates");
             await Press(JoyButton.B);
             await Until(() => Updates.Page.Open is null, "B did not close the updates");
+            await Pick("settings");
+            await Set("settings");
+            await Until(() => Start.GetViewport().GuiGetFocusOwner() is not null && Updates.Visible, "The start screen did not come back after the settings");
             await Pick("walk");
             await Press(JoyButton.B);
             await Until(() => Start.FindChoice("walk") is not null, "B did not go back to the start");
@@ -44,6 +47,11 @@ public partial class PadTour : Node
             await Pick("G");
             await Picture("difficulty");
             await Pick("APPRENTICE");
+            await Until(() => Start.FindChoice("ante") is not null, "It does not ask about the ante");
+            await Picture("ante");
+            await Press(JoyButton.B);
+            await Pick("APPRENTICE");
+            await Pick("ante");
             await Until(() => Map?.Button("Menu") is { } menu && menu.IsVisibleInTree() && Map.Places.Count > 0, "The map did not open");
             await Seconds(1);
             await Picture("map");
@@ -78,6 +86,10 @@ public partial class PadTour : Node
             await Press(JoyButton.Start);
             await Until(() => Map.Button("Save and leave")?.IsVisibleInTree() == true, "Start did not open the menu");
             await Picture("menu");
+            await PadCheck.FocusOn(this, Map.Button("Settings")!);
+            await Press(JoyButton.A);
+            await Set("settings-map");
+            Check(Map.Button("Settings")!.IsVisibleInTree(), "The settings closed the menu too");
             await Press(JoyButton.B);
             await Until(() => Map.Button("Save and leave")?.IsVisibleInTree() != true, "B did not close the menu");
             await Leave();
@@ -106,6 +118,20 @@ public partial class PadTour : Node
             GD.PrintErr(e);
             GetTree().Quit(1);
         }
+    }
+
+    /// <summary>Changes the duel speed in the open settings, and closes them.</summary>
+    private async Task Set(string picture)
+    {
+        SettingsPanel? Open() => GetTree().Root.FindChildren("*", nameof(CanvasLayer), true, false).OfType<SettingsPanel>().FirstOrDefault(s => !s.IsQueuedForDeletion());
+        await Until(() => Open() is not null, "The settings did not open");
+        await Picture(picture);
+        var (speed, full) = (GameSettings.DuelSpeed, GameSettings.FullScreen);
+        await PadCheck.FocusOn(this, Open()!.Find("speed"));
+        await Press(JoyButton.A);
+        Check(GameSettings.DuelSpeed != speed && GameSettings.FullScreen == full, "A did not change the duel speed, or something else too");
+        await Press(JoyButton.B);
+        await Until(() => Open() is null, "B did not close the settings");
     }
 
     private async Task Leave()

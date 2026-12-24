@@ -16,6 +16,29 @@ public partial class PadCheck : MouseCheck
     public PlayerInput Input { get; set; } = null!;
 
     protected override bool Drags => false;
+    private bool _set;
+
+    /// <summary>Opens the settings during the duel, changes one, and goes back to it.</summary>
+    private async Task TrySettings()
+    {
+        SettingsPanel? Open() => GetParent().GetChildren().OfType<SettingsPanel>().FirstOrDefault(s => !s.IsQueuedForDeletion());
+        void Check(bool right, string trouble) { if (!right) throw new InvalidOperationException(trouble); }
+        var spot = Input.Spot;
+        await Press(this, JoyButton.Start);
+        await Frames(3);
+        Check(Open() is not null, "Start did not open the settings");
+        await Picture("settings page");
+        await FocusOn(this, Open()!.Find("speed"));
+        await Press(this, JoyButton.A);
+        await Frames(3);
+        Check(GameSettings.DuelSpeed == 1, "A did not change the duel speed");
+        await Press(this, JoyButton.DpadLeft);
+        await Press(this, JoyButton.B);
+        await Frames(3);
+        Check(Open() is null, "B did not close the settings");
+        Check(Input.Spot == spot, "The gamepad played on behind the settings");
+        GameSettings.DuelSpeed = 0;
+    }
 
     protected override async Task Tap(string target)
     {
@@ -49,6 +72,11 @@ public partial class PadCheck : MouseCheck
     protected override async Task Press(string name)
     {
         await Frames(2);
+        if (!_set)
+        {
+            _set = true;
+            await TrySettings();
+        }
         await Picture(name);
         var button = Hud.Find(name) ?? throw new InvalidOperationException($"There is no \"{name}\" button");
         await Press(this, name == "-" ? JoyButton.DpadLeft : PadBadge.Of(button)!.Key);

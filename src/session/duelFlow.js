@@ -25,7 +25,7 @@ import { CARD_DB } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
 import {
   abilitiesOf, aimsAtStack, angelsOnCall, EXTRA_COSTS, landwalksOf, mostXOf, otherLandwalks, sacrificesFor, spellMoments, spellTargets,
-  unsupportedCards, worthStopping,
+  stakeOf, unsupportedCards, worthStopping,
 } from './cardSupport.js';
 import { duelEvents, duelView, faceOf } from './duelView.js';
 import { abilityMana, planPayment, tapActions } from './mana.js';
@@ -240,6 +240,8 @@ export function createDuelFlow(host) {
   function abilityOption(card, s, sorcerySpeed) {
     const uses = [];
     for (const ability of abilitiesOf(card, s, sorcerySpeed)) {
+      // Bronze Tablet takes what the opponent owns, not what they have stolen.
+      if (ability.effect === 'bronzeTabletExchange' && !(ability.targets = ability.targets.filter(iid => !owned.has(iid))).length) continue;
       const cost = applyCostTax(ability.cost, card, s, true);
       const maxX = ability.mostX == null ? null : mostX(cost, ability.mostX, card.iid, ability.xMana);
       if (maxX !== 0 && affords(cost, 0, card.iid)) uses.push({ ...ability, card, cost, maxX });
@@ -475,6 +477,12 @@ export function createDuelFlow(host) {
           apply({ type: 'RIVER_SIDES', who: 'p', sides: riverSides });
           riverSides = {};
         },
+      };
+    }
+    if (s.pendingAnteExchange?.caster === 'p') {
+      return {
+        title: 'Darkpact: take which card back from the ante?', options: [...s.pendingAnteExchange.cards.map(cardOption), option('', 'None')],
+        answer: iid => apply(iid ? { type: 'RESOLVE_ANTE_EXCHANGE', iid } : { type: 'DECLINE_ANTE_EXCHANGE' }),
       };
     }
     if (s.pendingTransmuteSacrifice?.caster === 'p') {
@@ -925,13 +933,18 @@ export function createDuelFlow(host) {
     over: [],
   };
 
+  /** The cards the player owns, by iid. DuelCore only knows who controls a card. */
+  let owned = new Set();
+
   /** What the duel is waiting for, without moving it on. Only valid once next() has said it is waiting. */
   let waiting = null;
 
   return {
     begin(setupJson) {
       host.start(setupJson);
-      const unsupported = unsupportedCards([...state().p.lib, ...state().p.hand]);
+      const deck = [...state().p.lib, ...state().p.hand, ...stakeOf(state(), 'p')];
+      const unsupported = unsupportedCards(deck, state().anteEnabled);
+      owned = new Set(deck.map(c => c.iid));
       if (unsupported.length) throw new Error(`This deck has cards that aren't supported yet: ${unsupported.join(', ')}.`);
       events = [];
       endedTurn = null;

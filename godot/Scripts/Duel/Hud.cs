@@ -44,6 +44,8 @@ public partial class Hud : CanvasLayer
     private readonly ScrollContainer _scroll = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
     private readonly HFlowContainer _options = new() { Alignment = FlowContainer.AlignmentMode.Center, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
     private readonly Button _never = Action(19, new("3a3440"));
+    private readonly Button _settings = Action(16, new("241d29"));
+    private readonly HBoxContainer _spoils = new() { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
     private Action? _onNever;
     private Tween? _reveal;
     private Control _mana = null!;
@@ -56,9 +58,12 @@ public partial class Hud : CanvasLayer
 
     /// <summary>What the gamepad points at.</summary>
     public PadCursor Cursor { get; } = new();
-    /// <summary>Something lies over the list to pick from, so the gamepad and the arrow keys must stay out of it.</summary>
+    /// <summary>The player wants the settings.</summary>
+    public event Action? Settings;
+    /// <summary>Something lies over the duel, so the gamepad and the keys must stay out of it.</summary>
     public bool Locked
     {
+        get => _locked;
         set
         {
             _locked = value;
@@ -90,7 +95,11 @@ public partial class Hud : CanvasLayer
         Pin(root, _hurt, 0, 0, 1, 1, 0, 0, 0, 0);
         Pin(root, _preview, 0, 0.5f, 0, 0.5f, 18, -236, 318, 184);
         Pin(root, Cursor, 0, 0, 1, 1, 0, 0, 0, 0);
-        Pin(root, _hints, 0, 0, 0, 0, 28, 22, 600, 48);
+        Pin(root, _settings, 0, 0, 0, 0, 24, 18, 128, 54);
+        _settings.Text = "Settings";
+        _settings.Pressed += () => Settings?.Invoke();
+        PadBadge.On(_settings, JoyButton.Start);
+        Pin(root, _hints, 0, 0, 0, 0, 152, 22, 700, 48);
         Pin(root, _phase, 1, 1, 1, 1, -420, -40, -28, -12);
         Pin(root, _prompt, 1, 1, 1, 1, -560, -254, -28, -180);
         Pin(root, _spell, 1, 0, 1, 0, -620, 22, -28, 60);
@@ -103,6 +112,8 @@ public partial class Hud : CanvasLayer
         Pin(root, _finale, 0, 0, 1, 1, 0, 0, 0, 0);
         Pin(root, _ribbon, 0, 0.5f, 1, 0.5f, 0, -100, 0, 20);
         Pin(root, _banner, 0, 0.5f, 1, 0.5f, 0, -100, 0, 20);
+        Pin(root, _spoils, 0, 0.5f, 1, 0.5f, 0, 28, 0, 300);
+        _spoils.AddThemeConstantOverride("separation", 60);
         _banner.Modulate = Colors.Transparent;
         _banner.AddThemeConstantOverride("outline_size", 22);
         _prompt.VerticalAlignment = VerticalAlignment.Bottom;
@@ -202,6 +213,12 @@ public partial class Hud : CanvasLayer
     public override void _UnhandledInput(InputEvent @event)
     {
         if (!Visible || _locked) return;
+        if (Pad.Pressed(@event, JoyButton.Start))
+        {
+            GetViewport().SetInputAsHandled();
+            Settings?.Invoke();
+            return;
+        }
         // Nobody should quit the game by going back once too often.
         var press = Choosing ? (@event.IsActionPressed("ui_cancel") && _never.Visible && _never.Text != "Quit" ? _never : null)
             : PickingX ? null
@@ -334,6 +351,32 @@ public partial class Hud : CanvasLayer
                 : new Gradient { Offsets = [0, 1], Colors = [new(0.55f, 0.56f, 0.62f, 0.7f), new(0.25f, 0.25f, 0.3f, 0.6f)] }).Kept(),
         };
         _finale.AddChild(_falling);
+    }
+
+    /// <summary>Below the last banner: the cards that changed hands for good.</summary>
+    public void ShowSpoils(Texture2D[] won, Texture2D[] gone)
+    {
+        // As big as fits beside each other, clear of the buttons on the right.
+        var wide = Math.Min(150, 700f / Math.Max(1, won.Length + gone.Length));
+        foreach (var (text, color, cards) in new[] { ("Yours to keep", new Color("ffd98a"), won), ("Lost for good", new("ff9a80"), gone) })
+        {
+            if (cards.Length == 0) continue;
+            var group = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            var heading = Text(24, HorizontalAlignment.Center);
+            (heading.Text, heading.Modulate) = (text, color);
+            var row = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
+            foreach (var card in cards)
+                row.AddChild(new TextureRect
+                {
+                    Texture = card, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                    CustomMinimumSize = new(wide, wide * 1.4f), MouseFilter = Control.MouseFilterEnum.Ignore,
+                });
+            group.AddChild(heading);
+            group.AddChild(row);
+            _spoils.AddChild(group);
+        }
+        _spoils.Modulate = Colors.Transparent;
+        _spoils.CreateTween().TweenProperty(_spoils, "modulate", Colors.White, 0.35);
     }
 
     public void HideBanner()

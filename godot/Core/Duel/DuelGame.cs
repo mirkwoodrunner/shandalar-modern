@@ -94,7 +94,21 @@ public sealed record PlayerAction(string Type)
 
 public sealed record DuelView(
     int Turn, string Active, string Phase, string? Winner,
-    PlayerView You, OpponentView Opponent, CardView[] Battlefield, StackItem[] Stack);
+    PlayerView You, OpponentView Opponent, CardView[] Battlefield, StackItem[] Stack)
+{
+    /// <summary>Null if nothing is at stake.</summary>
+    public AnteView? Ante { get; init; }
+}
+
+/// <summary>
+/// What a duel is played for: the cards each side has staked, which the winner gets, and those that already have
+/// a new owner for good, whoever wins.
+/// </summary>
+public sealed record AnteView(CardView[] Yours, CardView[] Theirs, CardView[] Gained, CardView[] Lost)
+{
+    public CardView[] Won(bool won) => won ? [.. Gained, .. Theirs] : Gained;
+    public CardView[] Gone(bool won) => won ? Lost : [.. Lost, .. Yours];
+}
 
 /// <param name="Mana">Unspent mana, one letter each.</param>
 public sealed record PlayerView(int Life, int Library, string Mana, CardView[] Hand, CardView[] Graveyard);

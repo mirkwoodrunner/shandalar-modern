@@ -3,6 +3,17 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-24)
+- **Godot campaigns can be played for ante** -- A new campaign asks, and "No" is the default. Both stakes lie face up on the
+  table, go to the winner in the end, and change the deck and the collection for good. All 7 ante cards work. Jeweled Bird
+  needed a fix in `DuelCore.js`, which the owner approved. See `docs/SYSTEMS.md` Section 34.9 and `docs/MECHANICS_INDEX.md`, GODOT-ANTE-1.
+- **The Godot game has settings** -- Full screen and duel speed (normal, fast, very fast), from the title screen, the map's menu
+  and during a duel. They are kept in `user://settings.cfg`. The checks ignore that file.
+  - Checks for both: `@engine` Vitest 1971 passed and its 2 known Windows line ending failures, `@overworld` 128 passed,
+    `@learn` and `@premodern` 252 passed and the 1 known time zone failure. C# tests 107 passed, 11 of them new.
+    `--engine-check`, whole duels by mouse and by gamepad (seed 2) and `--tour` (land 7) pass. `--walk=check` passes on lands 7
+    and 9, and with ante four lost duels took exactly four cards from the deck. `test:audit` and the browser specs were not
+    run. Not tried on a Steam Deck or in an exported build.
+  - `--walk=check` with `--save` had failed since the title screen, because it looked for the old start screen. Fixed.
 - **The Godot build carries the licenses of all its parts** -- Version 0.4.0 went out without them. The export now writes a
   `licenses` folder and fails if a library has no license. See `docs/GODOT_UPDATES.md`.
   - Checks: tried on the 0.4.0 builds for Windows and the Steam Deck, and with a made-up library without a license. C# tests

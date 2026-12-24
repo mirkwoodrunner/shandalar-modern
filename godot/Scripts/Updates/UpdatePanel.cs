@@ -21,11 +21,8 @@ namespace ShandalarModern;
 /// </summary>
 public partial class UpdatePanel : CanvasLayer
 {
-    private const string Settings = "user://settings.cfg";
-
     private readonly Button _corner = Hud.Action(18, new("241d29"));
     private readonly WindowPanel _page = new();
-    private readonly ConfigFile _settings = new();
     private string _told = "";
     private UpdateState _drawn;
 
@@ -38,16 +35,6 @@ public partial class UpdatePanel : CanvasLayer
 
     private static GameVersion Running => GameVersion.Parse(ProjectSettings.GetSetting("application/config/version").AsString());
 
-    private bool Automatic
-    {
-        get => _settings.GetValue("updates", "automatic", true).AsBool();
-        set
-        {
-            _settings.SetValue("updates", "automatic", value);
-            _settings.Save(Settings);
-        }
-    }
-
     public override void _Ready()
     {
         Layer = 5;
@@ -59,14 +46,13 @@ public partial class UpdatePanel : CanvasLayer
         _corner.Pressed += OpenPage;
         PadBadge.On(_corner, JoyButton.Y);
         root.AddChild(_page);
-        _settings.Load(Settings);
 
         var platform = OS.GetName() switch { "Windows" => UpdateManifest.Windows, "Linux" => UpdateManifest.Linux, _ => null };
         // The other checks come past the start screen too, and must not reach the network.
         if (OS.HasFeature("editor") || Main.Argument("walk") is not null || platform is null) return;
         IReleaseSource source = Main.Argument("releases") is { Length: > 0 } folder ? new FolderReleases(folder) { Pause = TimeSpan.FromMilliseconds(5) } : new GitHubReleases();
         Updater = new(Path.GetDirectoryName(OS.GetExecutablePath())!, platform, Running, ReleaseKey.Public, source);
-        if (Automatic) _ = Updater.CheckAsync();
+        if (GameSettings.CheckUpdates) _ = Updater.CheckAsync();
     }
 
     public override void _Process(double delta)
@@ -109,7 +95,7 @@ public partial class UpdatePanel : CanvasLayer
         else if (Updater is { CanCheck: true }) choices.Add(new("look", "Check now"));
         if (Updater is { CanCheck: true })
         {
-            choices.Add(new("automatic", $"Check at start: {(Automatic ? "on" : "off")}"));
+            choices.Add(new("automatic", $"Check at start: {(GameSettings.CheckUpdates ? "on" : "off")}"));
             if (Updater.CanGoBack) choices.Add(new("previous", $"Go back to {Updater.PreviousVersion}"));
         }
         if (_drawn == UpdateState.Downloading) choices.Add(new("stop", "Stop", Tone: "leave"));
@@ -129,7 +115,7 @@ public partial class UpdatePanel : CanvasLayer
             case "look": _ = Updater!.CheckAsync(); break;
             case "previous": _ = Updater!.GoBackAsync(); break;
             case "stop": Updater!.Cancel(); break;
-            case "automatic": Automatic = !Automatic; break;
+            case "automatic": GameSettings.CheckUpdates = !GameSettings.CheckUpdates; break;
             case "quit": GetTree().Quit(); return;
             default: Opened(false); return;
         }

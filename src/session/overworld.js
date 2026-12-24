@@ -27,7 +27,7 @@ const DATA = { TOWN: 'townData', DUNGEON: 'dungeonData', CASTLE: 'castleData', R
  * the clock, because something needs the player.
  */
 const PLAIN = {
-  shopPool: [],
+  shopPool: () => [],
   cost: tile => tile.terrain.moveC,
   tick: () => false,
   entered: () => false,
@@ -214,7 +214,7 @@ export function createOverworld(campaign = {}) {
     /** Starts a journey in the land grown from this seed. */
     start(seed) {
       if (!Number.isInteger(seed)) throw new Error('A journey needs an integer seed.');
-      const { tiles, startX, startY } = generateMap(seed, rules.shopPool);
+      const { tiles, startX, startY } = generateMap(seed, rules.shopPool());
       world = {
         tiles, random: createSeededRandom(seed ^ 0x5bd1e995), time: 0, safe: SAFE_START, opened: new Set(), unseen: [],
         player: { x: startX + 0.5, y: startY + 0.5, dir: [0, 1], moving: false }, enemies: [], nextId: 0,

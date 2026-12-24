@@ -62,6 +62,7 @@ public partial class Director : Node
                 case "tap": Tap(e.Iids, true); break;
                 case "untap": Tap(e.Iids, false); await Pause(0.18f); break;
                 case "draw": await Draw(e, i + 1 < events.Length && events[i + 1].Type == "draw"); break;
+                case "ante": await Stake(e); break;
                 case "land": await Land(e); break;
                 case "enter": await Enter(e); break;
                 case "cast": await Cast(e.Item!); break;
@@ -93,7 +94,7 @@ public partial class Director : Node
                 case "leave": await Leave(e.Left); break;
                 case "discard": await Discard(e); break;
                 case "stats": await Stats(e); break;
-                case "over": await Over(step.View.Winner); break;
+                case "over": await Over(step.View); break;
             }
         }
         Board.Sync(step.View);
@@ -108,8 +109,9 @@ public partial class Director : Node
     }
 
     /// <summary>The life total of whoever lost blows up.</summary>
-    private async Task Over(string? winner)
+    private async Task Over(DuelView end)
     {
+        var winner = end.Winner;
         Ambience.Turn(null);
         if (winner is null) { await Pause(0.7f); return; }
         var loser = Players[winner == "p" ? "o" : "p"];
@@ -120,6 +122,12 @@ public partial class Director : Node
         loser.Break();
         Effects.Explode(at, loser.Color);
         await Pause(1);
+        var stake = Board.Cards.Where(c => c.Zone == Zone.Ante && c.Who != winner).ToList();
+        if (stake.Count == 0) return;
+        foreach (var card in stake) Board.Put(card, Zone.Ante, winner);
+        Board.Layout();
+        foreach (var card in stake) card.Fly(0.7f, 1.4f);
+        await Pause(0.8f);
     }
 
     private void Phase(DuelEvent e)
@@ -150,6 +158,18 @@ public partial class Director : Node
         Board.Layout();
         card.Fly(0.5f, 0.5f);
         await Pause(another ? 0.09f : 0.3f);
+    }
+
+    /// <summary>Somebody stakes a card, face up.</summary>
+    private async Task Stake(DuelEvent e)
+    {
+        var card = Board.Find(e.Card!.Iid) ?? Board.Add(e.Card.Iid, e.Who!, Zone.Ante, e.Card);
+        card.SetFace(Board.Faces, e.Card);
+        if (e.From is "lib") card.Place(Board.LibraryTop(e.Who!));
+        Board.Put(card, Zone.Ante, e.Who);
+        Board.Layout();
+        card.Fly(0.6f, 1.4f);
+        await Pause(0.45f);
     }
 
     private async Task Land(DuelEvent e)

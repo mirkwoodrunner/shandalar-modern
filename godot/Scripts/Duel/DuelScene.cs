@@ -19,6 +19,7 @@ namespace ShandalarModern;
 /// -- --seed=7         play a particular duel
 /// -- --speed=4        run faster
 /// -- --from-turn=9    start at a later turn
+/// -- --ante           play for ante, as a campaign can
 /// -- --you=RED_BURN --opponent=BOSS_BLUE   skip the deck screen
 /// </code>
 /// </summary>
@@ -50,7 +51,7 @@ public partial class DuelScene : Node3D
     public override async void _Ready()
     {
         _autoplay |= Argument("autoplay") is not null;
-        if (Argument("speed") is { } speed) Engine.TimeScale = speed.ToFloat();
+        Hurry();
         try
         {
             await Prepare();
@@ -73,7 +74,7 @@ public partial class DuelScene : Node3D
                 opponent ??= await PickDeck("Choose your opponent", decks, "WHITE_WEENIE");
                 await PrepareCards(you, opponent);
                 GD.Print($"Duel seed {seed}, {you} against {opponent}");
-                var again = await PlayDuel(new() { Seed = seed++, PlayerArchetype = you, Opponent = opponent });
+                var again = await PlayDuel(new() { Seed = seed++, PlayerArchetype = you, Opponent = opponent, Ante = Argument("ante") is not null });
                 if (_autoplay) { GetTree().Quit(0); return; }
                 if (!again) (you, opponent) = (null, null);
             }
@@ -90,8 +91,19 @@ public partial class DuelScene : Node3D
         }
     }
 
+    /// <summary>Runs the duel as fast as the player wants it.</summary>
+    private static void Hurry() => Engine.TimeScale = Argument("speed") is { } speed ? speed.ToFloat() : GameSettings.DuelSpeeds[GameSettings.DuelSpeed].Speed;
+
+    private void OpenSettings()
+    {
+        if (_hud.Locked) return;
+        _hud.Locked = true;
+        SettingsPanel.Open(this, () => { _hud.Locked = false; Hurry(); });
+    }
+
     public override void _ExitTree()
     {
+        if (Argument("speed") is null) Engine.TimeScale = 1;
         _closing.Cancel();
         _game?.Dispose();
     }
@@ -101,6 +113,7 @@ public partial class DuelScene : Node3D
     private async Task Prepare()
     {
         AddChild(_hud);
+        _hud.Settings += OpenSettings;
         _hud.Loading("Setting the table");
         _camera = GetNode<Camera3D>("Camera");
         _effects = new() { Camera = _camera };
@@ -182,9 +195,16 @@ public partial class DuelScene : Node3D
         _hud.Banner(won ? "Victory" : "Defeat", won ? new("ffce6b") : new("c9cede"), stay: true);
         GD.Print($"{(won ? "Won" : "Lost")} on turn {step.View.Turn}");
         await _effects.Pause(1);
+        if (step.View.Ante is { } ante)
+        {
+            Texture2D[] Faces(CardView[] cards) => [.. cards.Select(c => CardFaces.Shared.Has(c.Id) ? CardFaces.Shared[c.Id].Full : CardFaces.Shared.Back)];
+            _hud.ShowSpoils(Faces(ante.Won(won)), Faces(ante.Gone(won)));
+            // Seen before the button that takes it all away.
+            await _effects.Pause(0.6f);
+        }
         if (Finished is not null)
         {
-            var result = new DuelResult(won, step.View.You.Life);
+            var result = new DuelResult(won, step.View.You.Life, AnteResult.Of(step.View.Ante));
             _hud.Ask("", ("Carry on", () => { _hud.Clear(); Finished(result); }));
             if (Unattended) _hud.PressMain();
             return false;
@@ -217,6 +237,8 @@ public partial class DuelScene : Node3D
         var draws = view.You.Hand.Select(c => new DuelEvent { Type = "draw", Who = "p", Iid = c.Iid, Card = c, From = "lib" })
             .Zip(view.Opponent.Hand.Select(iid => new DuelEvent { Type = "draw", Who = "o", Iid = iid, From = "lib" }))
             .SelectMany(pair => new[] { pair.First, pair.Second });
-        await director.Play(opening with { Events = [.. draws] });
+        var stakes = view.Ante is not { } ante ? []
+            : new[] { ("p", ante.Yours), ("o", ante.Theirs) }.SelectMany(side => side.Item2.Select(c => new DuelEvent { Type = "ante", Who = side.Item1, Card = c, From = "lib" }));
+        await director.Play(opening with { Events = [.. stakes, .. draws] });
     }
 }

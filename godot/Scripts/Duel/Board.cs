@@ -20,6 +20,11 @@ public partial class Board : Node3D
     /// <summary>How much of a tucked Aura shows beside its host, in card widths.</summary>
     public const float Peek = 0.3f;
 
+    private readonly Label3D _ante = new()
+    {
+        Text = "Ante", Font = CardFaces.Title, FontSize = 64, PixelSize = 0.0042f, Modulate = new("e2b765"), OutlineSize = 14, OutlineModulate = new(0, 0, 0, 0.7f),
+        RotationDegrees = new(-90, 0, 0), Position = StakeSpot("o") + new Vector3(0, 0.02f, -0.72f), Visible = false,
+    };
     private int _order;
 
     public required CardFaces Faces { get; init; }
@@ -53,10 +58,13 @@ public partial class Board : Node3D
             _libraries[who] = pile;
             SetLibrary(who, 40);
         }
+        AddChild(_ante);
     }
 
     public static Vector3 PlayerSpot(string who) => who == "p" ? new(0, 0.45f, 2.5f) : new(0, 0.45f, -3.35f);
     private static Vector3 LibrarySpot(string who) => who == "p" ? new(6.2f, 0, 0.1f) : new(6.3f, 0, -3.3f);
+    /// <summary>The two stakes lie side by side, across the table from the libraries.</summary>
+    private static Vector3 StakeSpot(string who) => new(-6.35f, 0.02f, who == "p" ? 0.62f : -0.62f);
     public Transform3D LibraryTop(string who) => new(new Basis(Vector3.Right, Mathf.Pi / 2).Scaled(Vector3.One * 0.8f), LibrarySpot(who) + Vector3.Up * 0.6f);
 
     public CardNode Add(string iid, string who, Zone zone, CardView? data)
@@ -107,6 +115,9 @@ public partial class Board : Node3D
         foreach (var iid in view.Opponent.Hand) Place(iid, "o", Zone.Hand, null);
         foreach (var c in view.You.Graveyard) Place(c.Iid, "p", Zone.Graveyard, c);
         foreach (var c in view.Opponent.Graveyard) Place(c.Iid, "o", Zone.Graveyard, c);
+        // In the end the winner has both.
+        foreach (var c in view.Ante?.Yours ?? []) Place(c.Iid, view.Winner ?? "p", Zone.Ante, c);
+        foreach (var c in view.Ante?.Theirs ?? []) Place(c.Iid, view.Winner ?? "o", Zone.Ante, c);
         foreach (var item in view.Stack) Place(item.Ability ? item.Id : item.Card.Iid, item.Who, Zone.Stack, item.Card);
         foreach (var card in _cards.Values.Where(c => !seen.Contains(c.Iid)).ToList()) Remove(card);
 
@@ -152,6 +163,13 @@ public partial class Board : Node3D
                 var spot = new Vector3(who == "p" ? 6.2f : 6.3f, 0.02f + i * 0.012f, who == "p" ? 1.4f : -2);
                 grave[i].Home = new(new Basis(Vector3.Right, -Mathf.Pi / 2).Rotated(Vector3.Up, Mathf.Sin(i * 2.4f) * 0.07f).Scaled(Vector3.One * 0.8f), spot);
             }
+        }
+        foreach (var who in new[] { "p", "o" })
+        {
+            var stake = In(Zone.Ante, who);
+            _ante.Visible |= stake.Count > 0;
+            for (var i = 0; i < stake.Count; i++)
+                stake[i].Home = new(new Basis(Vector3.Right, -Mathf.Pi / 2).Scaled(Vector3.One * 0.78f), StakeSpot(who) + new Vector3(i * 0.3f, i * 0.012f, 0));
         }
         foreach (var host in _cards.Values.Where(c => c.OnTable && c.Host is null)) LayAuras(host);
         LayHand();

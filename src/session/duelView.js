@@ -11,7 +11,7 @@ import { hasKw, isCre, isLand } from '../engine/DuelCore.js';
 import { ARCHETYPES, CARD_DB } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
 import { TOKEN_DB } from '../data/tokens.js';
-import { hostOf } from './cardSupport.js';
+import { hostOf, stakeOf } from './cardSupport.js';
 
 const SIDES = ['p', 'o'];
 const COLOR_NAMES = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
@@ -150,6 +150,13 @@ export function duelView(state) {
     },
     battlefield: SIDES.flatMap(w => state[w].bf.map(c => cardView(c, state, true))),
     stack: state.stack.map(item => stackView(item, state)),
+    ante: state.anteEnabled ? {
+      yours: stakeOf(state, 'p').map(c => cardView(c, state)),
+      theirs: stakeOf(state, 'o').map(c => cardView(c, state)),
+      // Cards with a new owner for good, whoever wins.
+      gained: state.ownershipChanges.filter(c => c.newOwner === 'p').map(c => cardView(c.card, state)),
+      lost: state.ownershipChanges.filter(c => c.newOwner === 'o').map(c => cardView(c.card, state)),
+    } : null,
   };
 }
 
@@ -159,6 +166,7 @@ function zonesOf(state) {
     for (const zone of ['hand', 'bf', 'gy', 'exile', 'lib']) {
       for (const card of state[w][zone] ?? []) zones.set(card.iid, { who: w, zone, card });
     }
+    for (const card of stakeOf(state, w)) zones.set(card.iid, { who: w, zone: 'ante', card });
   }
   for (const item of state.stack) {
     if (!item.isAbility) zones.set(item.card.iid, { who: item.caster, zone: 'stack', card: item.card });
@@ -251,6 +259,9 @@ export function duelEvents(prev, next) {
   const after = zonesOf(next);
   const moved = [...after].filter(([iid, at]) => before.get(iid)?.zone !== at.zone)
     .map(([iid, at]) => ({ iid, from: before.get(iid)?.zone ?? null, ...at }));
+  // Tempest Efreet moves a card straight from one hand to the other.
+  const handedOver = [...after].filter(([iid, at]) => at.zone === 'hand' && before.get(iid)?.zone === 'hand' && before.get(iid).who !== at.who)
+    .map(([iid, at]) => ({ iid, from: 'hand', ...at }));
   const show = (iid) => cardView(after.get(iid)?.card ?? before.get(iid).card, next, after.get(iid)?.zone === 'bf');
 
   if (next.turn !== prev.turn) events.push({ type: 'turn', who: next.active, turn: next.turn });
@@ -296,7 +307,8 @@ export function duelEvents(prev, next) {
     if (next[w].life !== prev[w].life) events.push({ type: 'life', who: w, was: prev[w].life, now: next[w].life });
   }
 
-  const leaving = moved.filter(m => m.from === 'bf');
+  // Jeweled Bird goes to the stakes, which has an event of its own.
+  const leaving = moved.filter(m => m.from === 'bf' && m.zone !== 'ante');
   if (leaving.length) {
     events.push({ type: 'leave', left: leaving.map(m => ({ iid: m.iid, who: before.get(m.iid).who, to: m.zone })) });
   }
@@ -331,7 +343,10 @@ export function duelEvents(prev, next) {
     }
   }
 
-  for (const m of moved.filter(x => x.zone === 'hand')) {
+  // A stake is there for everyone to see.
+  for (const m of moved.filter(x => x.zone === 'ante')) events.push({ type: 'ante', who: m.who, card: show(m.iid), from: m.from });
+
+  for (const m of [...moved.filter(x => x.zone === 'hand'), ...handedOver]) {
     // Never reveal which card the opponent drew.
     events.push({ type: 'draw', who: m.who, iid: m.iid, card: m.who === 'p' ? show(m.iid) : null, from: m.from });
   }

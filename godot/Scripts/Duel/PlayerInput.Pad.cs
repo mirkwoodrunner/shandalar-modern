@@ -29,7 +29,7 @@ public partial class PlayerInput
         if (_aiming is { } aim) return [.. aim.Targets!.Where(t => Players.ContainsKey(t) || Board.Find(t) is not null)];
         if (_blocker is not null) return [.. _ask.Blocks[_blocker.Iid].Where(a => Board.Find(a) is not null)];
         var graves = Board.Cards.Where(c => c.Zone == Zone.Graveyard).GroupBy(c => c.Who).Select(g => g.MaxBy(c => c.Order)!);
-        return [.. Board.Cards.Where(c => c.Zone is Zone.Battlefield or Zone.Stack || c is { Zone: Zone.Hand, Who: "p" }).Concat(graves).Select(c => c.Iid)];
+        return [.. Board.Cards.Where(c => c.Zone is Zone.Battlefield or Zone.Stack or Zone.Ante || c is { Zone: Zone.Hand, Who: "p" }).Concat(graves).Select(c => c.Iid)];
     }
 
     /// <summary>Whether A does something there.</summary>

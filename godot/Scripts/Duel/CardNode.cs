@@ -5,7 +5,7 @@ using ShandalarModern.Duel;
 
 namespace ShandalarModern;
 
-public enum Zone { Library, Hand, Stack, Battlefield, Graveyard, Gone }
+public enum Zone { Library, Hand, Stack, Battlefield, Graveyard, Ante, Gone }
 
 /// <summary>
 /// One card on screen. It always knows where it belongs (<see cref="Home"/>) and moves there with

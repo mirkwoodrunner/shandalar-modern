@@ -16,6 +16,7 @@ Steam, choose the Gamepad template.
 | X | The large button: Attack, End turn, Pass, Confirm blocks |
 | Y | The small button above it, such as End turn, Attack with all or Mulligan |
 | L1, R1 | Go to the previous or next card you can use, or the next target |
+| Menu button | The settings |
 
 - To block, press A on your creature, then A on the attacker.
 - For a spell with X, left and right change the number and A casts it.

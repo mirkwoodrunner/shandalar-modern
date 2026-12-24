@@ -455,7 +455,7 @@ public partial class MapScene : Node3D
     {
         if (_stopped) return;
         _stopped = true;
-        _hud.OpenMenu(() => _stopped = false, Leave);
+        _hud.OpenMenu(() => _stopped = false, closed => SettingsPanel.Open(this, closed), Leave);
     }
 
     /// <summary>Saves and goes. If saving fails, only the second try leaves without it.</summary>

@@ -7188,3 +7188,25 @@ Owner asked for it. Edits to `DuelCore.js`, `cards.js` and `AI.js`. The web game
 
 **Tests:** "Cards that had a trigger in their text only" in `src/session/__tests__/triggers.test.js`. TAP-14 in
 `tap-centralization.test.js` counted a line that Paralyze no longer needs.
+
+---
+
+## GODOT-ANTE-1: Ante in the Godot Campaign (2026-12-24)
+
+Godot only. Rules: `docs/SYSTEMS.md` Sections 26 and 34.9. Owner approved the fix for Jeweled Bird in `DuelCore.js`.
+
+| What | Where |
+|---|---|
+| Choice at the start, stakes and trades after a duel, duels without ante | `start`, `settle`, `deckFor` in `src/session/campaign.js` |
+| Ante cards in rewards, shops and the starting deck, only with ante | `poolFor` in `src/session/cardPool.js` |
+| When Contract from Below, Darkpact, Demonic Attorney, Rebirth, Bronze Tablet, Tempest Efreet and Jeweled Bird can be used | `src/session/cardSupport.js` |
+| Darkpact's question | `cardChoice` in `src/session/duelFlow.js` |
+| Both stakes and the cards with a new owner, and the `ante` event | `duelView`, `duelEvents` in `src/session/duelView.js` |
+| The stakes on the table, and what was won or lost | `Board.cs`, `Director.cs`, `Hud.ShowSpoils` in `godot/Scripts/Duel/` |
+
+- **Fixed in `DuelCore.js`, for the web game too:** `jeweledBirdAnte` put Jeweled Bird into the ante but left it on the
+  battlefield, so the card existed twice and could be used every turn. It now leaves play, and does nothing if it has left
+  before its ability resolves.
+
+**Tests:** `src/session/__tests__/ante.test.js`, `tests/scenarios/ante-cards.test.js`, and duels with 28 ante cards in the deck in
+`godot/Core.Tests/DuelGameTests.cs`.

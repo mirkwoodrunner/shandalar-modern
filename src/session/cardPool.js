@@ -6,6 +6,7 @@ import { CARD_DB } from '../data/cards.js';
 import { unsupportedCards } from './cardSupport.js';
 
 export const CARDS = new Map(CARD_DB.map(c => [c.id, c]));
-/** Every card this campaign can hand out. */
-export const POOL = CARD_DB.filter(c => !isLand(c) && !c.anteOnly && !unsupportedCards([c]).length);
-export const ofRarity = rarity => POOL.filter(c => c.rarity === rarity);
+const spells = CARD_DB.filter(c => !isLand(c) && !unsupportedCards([c], true).length);
+/** Every card a campaign can hand out, by whether it is played for ante. */
+const POOLS = { true: spells, false: spells.filter(c => !c.anteOnly) };
+export const poolFor = ante => POOLS[Boolean(ante)];

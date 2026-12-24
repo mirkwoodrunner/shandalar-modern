@@ -230,18 +230,25 @@ public partial class MapHud : CanvasLayer
         tween.TweenCallback(Callable.From(line.QueueFree));
     }
 
-    public void OpenMenu(Action carryOn, Action leave)
+    /// <param name="settings">Opens the settings over the menu. It gets what to do once they are closed.</param>
+    public void OpenMenu(Action carryOn, Action<Action> settings, Action leave)
     {
         foreach (var old in _buttons.GetChildren()) { _buttons.RemoveChild(old); old.QueueFree(); }
         var pages = _entries.Select(e => (e.Label, new Color("3f5a6b"), (Action)(() => { carryOn(); Page?.Invoke(e.Id); })));
-        (string, Color, Action)[] all = [("Carry on", new("3f6b2f"), carryOn), .. pages, ("Save and leave", new("a4481f"), leave)];
+        (string, Color, Action)[] all = [("Carry on", new("3f6b2f"), carryOn), .. pages, ("Settings", new("3a3440"), () => { }), ("Save and leave", new("a4481f"), leave)];
         foreach (var (text, color, act) in all)
         {
             var button = Hud.Action(24, color);
             button.Text = text;
             button.FocusMode = Control.FocusModeEnum.All;
             button.CustomMinimumSize = new(280, 60);
-            button.Pressed += () => { _box.Hide(); act(); };
+            // The menu stays open under the settings, so that the map stands still.
+            if (text == "Settings") button.Pressed += () =>
+            {
+                _box.FocusBehaviorRecursive = Control.FocusBehaviorRecursiveEnum.Disabled;
+                settings(() => { _box.FocusBehaviorRecursive = Control.FocusBehaviorRecursiveEnum.Inherited; button.GrabFocus(); });
+            };
+            else button.Pressed += () => { _box.Hide(); act(); };
             if (text == "Carry on") PadBadge.On(button, JoyButton.B);
             _buttons.AddChild(button);
         }

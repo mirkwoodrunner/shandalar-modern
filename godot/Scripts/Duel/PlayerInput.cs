@@ -190,7 +190,7 @@ public partial class PlayerInput : Node
 
     public override void _Process(double delta)
     {
-        if (Pad.InUse) MoveSpot(delta);
+        if (Pad.InUse && !Hud.Locked) MoveSpot(delta);
         ShowSpot();
         var mouse = _mouse;
         var card = Pad.InUse ? Board.Find(_spot) : GetViewport().GuiGetHoveredControl() is null ? CardAt(mouse) : null;
@@ -204,8 +204,8 @@ public partial class PlayerInput : Node
             Board.Layout();
         }
         // Only while the player is deciding, so it never hides what is happening.
-        var show = _answer is not null && card is { Data: not null } && card.Zone is Zone.Battlefield or Zone.Graveyard && _hoveredFor > 0.22f && _aiming is null;
-        Hud.Preview(Hud.Pointed ?? (show ? Board.Faces[card!.Data!.Id].Full : null), show && Hud.Pointed is null && OnTheLeft(card!));
+        var show = _answer is not null && card is { Data: not null } && card.Zone is Zone.Battlefield or Zone.Graveyard or Zone.Ante && _hoveredFor > 0.22f && _aiming is null;
+        Hud.Preview(Hud.Pointed ?? (show ? Board.Faces[card!.Data!.Id].Full : null), show && Hud.Pointed is null && (card!.Zone == Zone.Ante || OnTheLeft(card)));
 
         if (_pressed is { Zone: Zone.Hand } held && Option(held) is { } option && mouse.DistanceTo(_pressedAt) > DragStarts)
         {
@@ -249,7 +249,7 @@ public partial class PlayerInput : Node
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (_answer is null) return;
+        if (_answer is null || Hud.Locked) return;
         if (Hud.Choosing)
         {
             if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }) Hud.CancelChoice();

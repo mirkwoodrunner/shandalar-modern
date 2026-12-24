@@ -43,6 +43,7 @@ public partial class Main : Node
             GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Scenes/EngineCheck.tscn");
             return;
         }
+        GameSettings.Load();
         AddChild(new Pad());
         AddChild(_title);
         // The checks must never touch the player's own campaign.
@@ -50,7 +51,7 @@ public partial class Main : Node
         var tour = Argument("tour") is not null;
         _store = Argument("save") is { Length: > 0 } file ? new(file) : walk || tour ? null : new(ProjectSettings.GlobalizePath("user://campaign.json"));
         if (Argument("continue") is not null && _store is not null) Walk(null);
-        else if (walk) Walk(new(Seed(), Argument("color") ?? "R", Argument("difficulty") ?? "APPRENTICE"));
+        else if (walk) Walk(new(Seed(), Argument("color") ?? "R", Argument("difficulty") ?? "APPRENTICE", Argument("ante") is not null));
         else if (new[] { "duel", "autoplay", "you", "opponent", "from-turn" }.Any(a => Argument(a) is not null)) Duel();
         else Menu();
         if (tour) AddChild(new PadTour { Start = _title, Updates = _updates! });
@@ -60,10 +61,7 @@ public partial class Main : Node
     public override void _UnhandledKeyInput(InputEvent @event)
     {
         if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.F11 })
-        {
-            var full = DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen;
-            DisplayServer.WindowSetMode(full ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
-        }
+            GameSettings.FullScreen = !GameSettings.FullScreen;
     }
 
     private void Menu() => Menu("");
@@ -79,12 +77,13 @@ public partial class Main : Node
         var saved = exists ? _store!.Look() : null;
         _title.Open(saved?.Defeated ?? []);
         TitleChoice[] first = exists && trouble.Length == 0 ? [new("continue", "Continue", saved is null ? "" : Describe(saved))] : [];
-        _title.Ask(trouble, "", [.. first, new("walk", "New campaign"), new("duel", "Duel"), new("quit", "Quit")], id =>
+        _title.Ask(trouble, "", [.. first, new("walk", "New campaign"), new("duel", "Duel"), new("settings", "Settings"), new("quit", "Quit")], id =>
         {
             switch (id)
             {
                 case "continue": Walk(null); break;
                 case "duel": Duel(); break;
+                case "settings": Settings(); break;
                 case "quit": GetTree().Quit(); break;
                 case "walk" when exists: _title.Ask("Start over?", "This ends the campaign you have saved.", [new("new", "Start over")], _ => NewJourney(), Menu); break;
                 default: NewJourney(); break;
@@ -92,11 +91,19 @@ public partial class Main : Node
         });
     }
 
+    private void Settings()
+    {
+        _title.Locked = true;
+        // Its button would open the updates over the settings.
+        _updates!.Hide();
+        SettingsPanel.Open(this, () => { _updates.Show(); _title.Locked = false; });
+    }
+
     private static string Describe(SavedCampaign saved)
     {
         var level = Difficulties.FirstOrDefault(d => d.Id == saved.Difficulty)?.Name ?? saved.Difficulty;
         var mages = saved.Defeated.Length switch { 0 => "", 1 => ", 1 mage defeated", var n => $", {n} mages defeated" };
-        return $"{Magics.FirstOrDefault(m => m.Color == saved.Color).Name} {level}, {saved.Life} of {saved.MaxLife} life{mages}";
+        return $"{Magics.FirstOrDefault(m => m.Color == saved.Color).Name} {level}, {saved.Life} of {saved.MaxLife} life{mages}{(saved.Ante ? ", for ante" : "")}";
     }
 
     private static int Seed() => Argument("seed") is { } wanted ? wanted.ToInt() : (int)(GD.Randi() % 1_000_000) + 1;
@@ -117,10 +124,18 @@ public partial class Main : Node
 
     private void NewJourney() => _title.Ask("Choose your magic", "Five mages vie for dominion, and Arzakon waits beyond the barrier.",
         [.. Magics.Select(m => new TitleChoice(m.Color, m.Name, m.Motto, m.Color))],
-        color => _title.Ask("How hard should it be?", "",
-            [.. Difficulties.Select(d => new TitleChoice(d.Id, d.Name, $"{d.Description} {d.Life} life."))],
-            difficulty => Walk(new(Seed(), color, difficulty)), NewJourney, color),
-        Menu);
+        AskDifficulty, Menu);
+
+    private void AskDifficulty(string color) => _title.Ask("How hard should it be?", "",
+        [.. Difficulties.Select(d => new TitleChoice(d.Id, d.Name, $"{d.Description} {d.Life} life."))],
+        difficulty => AskAnte(color, difficulty), NewJourney, color);
+
+    private void AskAnte(string color, string difficulty) => _title.Ask("Play for ante?", "This holds for the whole campaign. Some rare cards only turn up when you do.",
+        [
+            new("safe", "No", "Your cards are yours, whoever wins."),
+            new("ante", "Yes", "Each side stakes a card, and the winner keeps both."),
+        ],
+        id => Walk(new(Seed(), color, difficulty, id == "ante")), () => AskDifficulty(color), color);
 
     private void Open(Node scene)
     {

@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createCampaign } from '../campaign.js';
 import { QUESTS, cardPrice, sellPrice } from '../campaignPlaces.js';
 import { ATTACK, FOOD, TRUCE } from '../campaignThreats.js';
-import { CARDS, POOL } from '../cardPool.js';
+import { CARDS, poolFor } from '../cardPool.js';
 import { deckFaces } from '../duelView.js';
 
 let campaign;
@@ -88,7 +88,7 @@ describe('@engine @overworld Campaign places', () => {
     it('trades commons and uncommons up', () => {
       visit(town());
       expect(choose('shop').window.choices.find(c => c.id === 'commons').off).toBe(true);
-      const commons = POOL.filter(c => c.rarity === 'C').slice(0, 4).map(c => c.id);
+      const commons = poolFor(false).filter(c => c.rarity === 'C').slice(0, 4).map(c => c.id);
       run().binder = [...commons];
       choose('commons');
       expect(run().binder).toHaveLength(2);
@@ -503,9 +503,9 @@ describe('@engine @overworld Campaign places', () => {
   });
 
   it('can show the face of every card it deals', () => {
-    const faces = deckFaces(POOL.map(c => c.id));
+    const faces = deckFaces(poolFor(true).map(c => c.id));
     // The eight more are the tokens some of them make.
-    expect(faces).toHaveLength(POOL.length + 8);
+    expect(faces).toHaveLength(poolFor(true).length + 8);
     expect(faces.filter(f => ![f.power, f.toughness, f.basePower, f.baseToughness].every(Number.isInteger))).toEqual([]);
     expect(faces.find(f => f.id === 'gaea_liege').strength).toBe('*/*');
   });

@@ -1,0 +1,74 @@
+using System;
+using Godot;
+
+namespace ShandalarModern;
+
+/// <summary>
+/// What the player has set, kept in one file. The checks start from the defaults and keep nothing, so they
+/// neither depend on the player's settings nor change them.
+/// <code>
+/// -- --settings=file   use this file instead
+/// </code>
+/// </summary>
+public static class GameSettings
+{
+    private const string Player = "user://settings.cfg";
+    private static readonly string[] Checks = ["autoplay", "walk", "tour", "update", "engine-check"];
+
+    /// <summary>The speeds a duel can have, slowest first.</summary>
+    public static readonly (string Name, float Speed)[] DuelSpeeds = [("Normal", 1), ("Fast", 1.5f), ("Very fast", 2.2f)];
+
+    private static string? _file;
+    private static bool _fullScreen, _checkUpdates = true;
+    private static int _duelSpeed;
+
+    /// <summary>Reads the file and takes over what it says. Call it once, before anything else is shown.</summary>
+    public static void Load()
+    {
+        _file = Main.Argument("settings") ?? (Array.Exists(Checks, name => Main.Argument(name) is not null) ? null : Player);
+        using var file = new ConfigFile();
+        if (_file is null || file.Load(_file) != Error.Ok) return;
+        _fullScreen = file.GetValue("screen", "full", false).AsBool();
+        _checkUpdates = file.GetValue("updates", "automatic", true).AsBool();
+        // Somebody may have edited the file.
+        _duelSpeed = Mathf.Clamp(file.GetValue("duel", "speed", 0).AsInt32(), 0, DuelSpeeds.Length - 1);
+        if (_fullScreen) ShowFullScreen();
+    }
+
+    public static bool FullScreen
+    {
+        get => _fullScreen;
+        set
+        {
+            _fullScreen = value;
+            ShowFullScreen();
+            Save("screen", "full", value);
+        }
+    }
+
+    /// <summary>Which of the <see cref="DuelSpeeds"/>.</summary>
+    public static int DuelSpeed
+    {
+        get => _duelSpeed;
+        set => Save("duel", "speed", _duelSpeed = value);
+    }
+
+    /// <summary>Look for a newer version whenever the game starts.</summary>
+    public static bool CheckUpdates
+    {
+        get => _checkUpdates;
+        set => Save("updates", "automatic", _checkUpdates = value);
+    }
+
+    private static void ShowFullScreen() =>
+        DisplayServer.WindowSetMode(_fullScreen ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Windowed);
+
+    private static void Save(string section, string key, Variant value)
+    {
+        if (_file is null) return;
+        using var file = new ConfigFile();
+        file.Load(_file);
+        file.SetValue(section, key, value);
+        if (file.Save(_file) is not Error.Ok and var error) GD.PrintErr($"The settings could not be saved: {error}");
+    }
+}
