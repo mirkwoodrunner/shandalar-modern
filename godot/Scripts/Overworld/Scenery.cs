@@ -14,6 +14,9 @@ public partial class Scenery : Node3D
     private static readonly StandardMaterial3D Painted = new() { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.9f, MetallicSpecular = 0.25f };
     private static readonly ShaderMaterial Leafy = new() { Shader = Held.Load<Shader>("res://Shaders/leaves.gdshader") };
 
+    private static readonly StandardMaterial3D Dark = new() { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.9f, AlbedoColor = new("6d6474") };
+    private const float Size = 0.25f; // The models of places are four units wide for one tile.
+
     private readonly Dictionary<int, (Place Place, Node3D Node)> _places = [];
     private Land _land = null!;
 
@@ -37,7 +40,7 @@ public partial class Scenery : Node3D
                 if (!taken.Contains((x, y))) Plant(spots, map.Terrain[y][x], x, y);
             }
         }
-        var models = spots.Keys.Select(s => s.Kind).Distinct().ToDictionary(kind => kind, kind => Model(kind).Kept());
+        var models = spots.Keys.Select(s => s.Kind).Distinct().ToDictionary(kind => kind, Shape);
         foreach (var ((kind, _, _), list) in spots)
         {
             var many = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = models[kind], InstanceCount = list.Count }.Kept();
@@ -49,7 +52,8 @@ public partial class Scenery : Node3D
             AddChild(new MultiMeshInstance3D
             {
                 Multimesh = many,
-                CastShadow = kind is "grass" or "reed" ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On,
+                MaterialOverride = Stiff(kind) ? Painted : Leafy,
+                CastShadow = kind.Split('_')[0] is "grass" or "reed" or "pebble" ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On,
             });
         }
     }
@@ -59,10 +63,10 @@ public partial class Scenery : Node3D
         (string Kind, int Count, float Size)[] plan = terrain switch
         {
             "FOREST" => [("fir", 5, 0.95f), ("oak", 3, 0.85f), ("bush", 2, 1)],
-            "PLAINS" => [("oak", Chance(x, y, 90) < 0.16f ? 1 : 0, 0.8f), ("bush", Chance(x, y, 91) < 0.4f ? 1 : 0, 0.9f), ("grass", 7, 1)],
-            "SWAMP" => [("dead", Chance(x, y, 92) < 0.6f ? 2 : 1, 1), ("reed", 6, 1), ("bush", Chance(x, y, 93) < 0.3f ? 1 : 0, 0.8f)],
-            "MOUNTAIN" => [("rock", 3, 1), ("fir", Chance(x, y, 94) < 0.4f ? 2 : 0, 0.7f)],
-            "ISLAND" => [("palm", Chance(x, y, 95) < 0.7f ? 2 : 1, 1), ("bush", 1, 1), ("grass", 3, 1)],
+            "PLAINS" => [("oak", Chance(x, y, 90) < 0.16f ? 1 : 0, 0.8f), ("bush", Chance(x, y, 91) < 0.4f ? 1 : 0, 0.9f), ("grass", 7, 1), ("pebble", Chance(x, y, 96) < 0.25f ? 1 : 0, 1)],
+            "SWAMP" => [("dead", Chance(x, y, 92) < 0.6f ? 2 : 1, 1), ("reed", 6, 1), ("bush", Chance(x, y, 93) < 0.3f ? 1 : 0, 0.8f), ("mushroom", Chance(x, y, 97) < 0.4f ? 1 : 0, 1)],
+            "MOUNTAIN" => [("rock", 3, 1), ("fir", Chance(x, y, 94) < 0.4f ? 2 : 0, 0.7f), ("pebble", Chance(x, y, 98) < 0.5f ? 1 : 0, 1)],
+            "ISLAND" => [("palm", Chance(x, y, 95) < 0.7f ? 2 : 1, 1), ("bush", 1, 1), ("grass", 3, 1), ("pebble", Chance(x, y, 99) < 0.25f ? 1 : 0, 1)],
             _ => [],
         };
         var i = 0;
@@ -75,13 +79,37 @@ public partial class Scenery : Node3D
                 if (height < 0.03f) continue; // No trees in the sea.
                 var scale = size * (0.7f + Chance(x, y, i + 2) * 0.55f);
                 var basis = Basis.FromEuler(new(0, Chance(x, y, i + 3) * Mathf.Tau, 0)).Scaled(new(scale, scale * (0.9f + Chance(x, y, i + 4) * 0.25f), scale));
-                var tone = Colors.White.Lerp(kind == "rock" ? Colors.LightGray : new(1.25f, 1.05f, 0.7f), Chance(x, y, i + 2)) * (0.8f + Chance(x, y, i + 3) * 0.4f);
-                var block = (kind, x / Block, y / Block);
+                var tone = Colors.White.Lerp(Stiff(kind) ? Colors.LightGray : new(1.25f, 1.05f, 0.7f), Chance(x, y, i + 2)) * (0.8f + Chance(x, y, i + 3) * 0.4f);
+                var form = Forms(kind) == 1 ? 1 : 1 + (int)(Chance(x, y, i + 50) * 2);
+                var block = ($"{kind}_{form}", x / Block, y / Block);
                 if (!spots.TryGetValue(block, out var list)) spots[block] = list = [];
                 list.Add((new(basis, new(px, height - 0.015f, py)), tone));
             }
         }
     }
+
+    /// <summary>How many different models there are of a plant or a rock.</summary>
+    private static int Forms(string kind) => kind is "reed" or "grass" or "mushroom" or "pebble" ? 1 : 2;
+
+    /// <summary>Whether the wind leaves it alone.</summary>
+    private static bool Stiff(string kind) => kind.Split('_')[0] is "rock" or "dead" or "mushroom" or "pebble";
+
+    /// <summary>The model of a plant or a rock from its file or, without one, out of simple shapes.</summary>
+    private static Mesh Shape(string kind)
+    {
+        if (Load($"Plants/plant_{kind}") is { } node)
+        {
+            var mesh = Meshes(node).First().Mesh.Kept();
+            node.Free();
+            return mesh;
+        }
+        return Model(kind.Split('_')[0]).Kept();
+    }
+
+    private static Node3D? Load(string file) =>
+        ResourceLoader.Exists($"res://Models/{file}.glb") ? Held.Load<PackedScene>($"res://Models/{file}.glb")?.Instantiate<Node3D>() : null;
+
+    private static IEnumerable<MeshInstance3D> Meshes(Node node) => node.FindChildren("*", "MeshInstance3D", owned: false).Cast<MeshInstance3D>();
 
     private static Mesh Model(string kind)
     {
@@ -122,7 +150,7 @@ public partial class Scenery : Node3D
                 for (var i = 0; i < 5; i++) s.At(new(Mathf.Sin(i * 2.4f) * 0.03f, 0, Mathf.Cos(i * 2.4f) * 0.03f), i * 2.4f, 0.35f).Cone(0, 0.065f, 0.008f, 0, new("8d8a3c"), 3);
                 break;
         }
-        return s.Finish(kind is "rock" or "dead" ? Painted : Leafy);
+        return s.Finish(Stiff(kind) ? Painted : Leafy);
     }
 
     // -- Places ------------------------------------------------------------------------------------------------
@@ -137,7 +165,7 @@ public partial class Scenery : Node3D
             old.Node.QueueFree();
         }
         var node = new Node3D { Position = _land.On(place.X + 0.5, place.Y + 0.5) };
-        node.AddChild(new MeshInstance3D { Mesh = PlaceModel(place).Kept() });
+        node.AddChild(Modeled(place) ?? new MeshInstance3D { Mesh = PlaceModel(place).Kept() });
         if (place is { Kind: "CASTLE", Done: false }) node.AddChild(new OmniLight3D { Position = new(0, 0.5f, 0.35f), LightColor = CardFaces.Tint(place.Color ?? "").Lightened(0.3f), LightEnergy = 0.7f, OmniRange = 1.4f });
         if (place.Kind == "TOWN") node.AddChild(new OmniLight3D { Position = new(0, 0.35f, 0.1f), LightColor = place.Held is { } mage ? CardFaces.Tint(mage).Lightened(0.2f) : new("ffb765"), LightEnergy = place.Held is null ? 0.5f : 1.1f, OmniRange = 1.0f });
         // The name lies at the front edge, clear of the buildings and of whoever stands in the middle.
@@ -151,6 +179,44 @@ public partial class Scenery : Node3D
         _places[key] = (place, node);
         node.Scale = Vector3.One * 0.01f;
         CreateTween().TweenProperty(node, "scale", Vector3.One, 0.5).SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
+    }
+
+    /// <summary>The model of a place from its file, or null without one. Every castle has its own, and its own way to fall apart.</summary>
+    private static Node3D? Modeled(Place place)
+    {
+        var model = Load("Places/" + place.Kind switch
+        {
+            "CASTLE" => "castle_" + place.Color switch { "W" => "white", "U" => "azure", "B" => "shadow", "R" => "fire", _ => "root" } + (place.Done ? "_fallen" : ""),
+            "TOWN" => $"town_{(int)(Chance(place.X, place.Y, 60) * 3) + 1}",
+            "RUIN" => "ruin_" + Ruin(place),
+            _ => "dungeon_gate",
+        });
+        if (model is null) return null;
+        model.Scale = Vector3.One * Size;
+        if (place is not { Kind: "TOWN", Held: { } mage }) return model;
+        // Under a mage the town goes dark, and only their banners have color.
+        foreach (var mesh in Meshes(model)) mesh.MaterialOverride = Dark;
+        foreach (var x in new[] { -0.2f, 0.2f })
+        {
+            if (Load("Places/mage_banner") is not { } banner) break;
+            // On the outer side of its pole, so that the visitor in the middle stays in view.
+            banner.Position = new Vector3(x, 0, 0.1f) / Size;
+            banner.Scale = new(Mathf.Sign(x), 1, 1);
+            foreach (var mesh in Meshes(banner).Where(m => m.Name.ToString().EndsWith("Cloth")))
+                mesh.MaterialOverride = new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.9f, AlbedoColor = CardFaces.Tint(mage), CullMode = BaseMaterial3D.CullModeEnum.Disabled }.Kept();
+            model.AddChild(banner);
+        }
+        return model;
+    }
+
+    /// <summary>What is left of a ruin goes by its name.</summary>
+    private static string Ruin(Place place)
+    {
+        bool Says(params string[] words) => words.Any(w => place.Name.Contains(w, StringComparison.OrdinalIgnoreCase));
+        if (Says("Obelisk", "Monolith")) return "obelisk";
+        if (Says("Arch", "Gate", "Threshold", "Rampart", "Vault")) return "arch";
+        if (Says("Tower", "Spire", "Keep", "Citadel", "Bastion", "Outpost", "Cistern")) return "tower";
+        return "columns";
     }
 
     /// <summary>Each leaves the middle and the front of its tile open, where a visitor stands.</summary>

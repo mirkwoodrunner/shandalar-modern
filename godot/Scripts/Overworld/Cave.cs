@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using ShandalarModern.Overworld;
 
@@ -12,14 +13,16 @@ namespace ShandalarModern;
 public partial class Cave : Node3D
 {
     private const float Tall = 0.5f; // Low enough to see a traveller behind it.
-    private const int Kinds = 5; // Different floors, and different walls.
+    private const int Kinds = 5; // Different floors, and different walls, when they are made of simple shapes.
     private static readonly Color Rock = new("5c6a70"), Paving = new("5f6d72"), Iron = new("33393e"), Wood = new("4e3a29"), Gold = new("e0b04a");
     private static readonly StandardMaterial3D Painted = new() { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.88f, MetallicSpecular = 0.3f };
     private static ImageTexture? _clouds;
     private static readonly ShaderMaterial Damp = new(), Vapor = new();
-    private static readonly Mesh[] Floors = new Mesh[Kinds], Walls = new Mesh[Kinds];
+    private static readonly Dictionary<string, Mesh?> Pieces = [];
+    private static Mesh[] _floors = [], _walls = [];
 
     private readonly HashSet<(int X, int Y)> _built = [];
+    private readonly HashSet<(int X, int Y, int Side, bool Corner)> _edged = [];
     private readonly Dictionary<int, Node3D> _lids = [];
     private readonly HashSet<int> _things = [];
     private readonly List<(OmniLight3D Light, Node3D Flame, float Phase)> _fires = [];
@@ -51,7 +54,37 @@ public partial class Cave : Node3D
             material.SetShaderParameter("clouds", _clouds);
         }
         Damp.SetShaderParameter("shift", new Vector2(Id % 97, Id % 89) * 0.37f);
-        for (var i = 0; i < Kinds; i++) (Floors[i], Walls[i]) = (Floors[i] ?? Floor(i), Walls[i] ?? Wall(i));
+        if (_floors.Length == 0) (_floors, _walls) = (Forms("floor", 8, Floor), Forms("wall", 4, Wall));
+    }
+
+    /// <summary>The model of a part of the dungeon from its file, or null without one.</summary>
+    private static Mesh? Piece(string name)
+    {
+        if (Pieces.TryGetValue(name, out var mesh)) return mesh;
+        var file = $"res://Models/Cave/cave_{name}.glb";
+        if (ResourceLoader.Exists(file) && Held.Load<PackedScene>(file)?.Instantiate() is { } node)
+        {
+            mesh = node.FindChildren("*", "MeshInstance3D", owned: false).Cast<MeshInstance3D>().First().Mesh;
+            node.Free();
+        }
+        return Pieces[name] = mesh;
+    }
+
+    private static Mesh[] Forms(string name, int count, Func<int, Mesh> plain)
+    {
+        var models = Enumerable.Range(1, count).Select(i => Piece($"{name}_{i}")).OfType<Mesh>().ToArray();
+        return models.Length > 0 ? models : Enumerable.Range(0, Kinds).Select(plain).ToArray();
+    }
+
+    /// <summary>Which of the forms to take. The later ones, with holes in them, come up less often.</summary>
+    private static int Form(float chance, int count) => (int)(Mathf.Pow(chance, 3) * count);
+
+    /// <summary>Adds a model from its file. False without one.</summary>
+    private static bool Model(Node3D to, string name, Material? material)
+    {
+        if (Piece(name) is not { } mesh) return false;
+        to.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = material });
+        return true;
     }
 
     /// <summary>Where the light in the player's hand is.</summary>
@@ -66,9 +99,9 @@ public partial class Cave : Node3D
             {
                 var kind = view.Rows[y][x];
                 if (kind == ' ' || !_built.Add((x, y))) continue;
-                var i = (int)(Chance(x, y, 0) * Kinds);
+                var forms = kind == '.' ? _floors : _walls;
                 var turn = (int)(Chance(x, y, 1) * 4) * Mathf.Pi / 2;
-                var piece = new MeshInstance3D { Mesh = kind == '.' ? Floors[i] : Walls[i], Position = Middle(x, y), Rotation = new(0, turn, 0) };
+                var piece = new MeshInstance3D { Mesh = forms[Form(Chance(x, y, 0), forms.Length)], MaterialOverride = Damp, Position = Middle(x, y), Rotation = new(0, turn, 0) };
                 AddChild(piece);
                 Rise(piece, from, atOnce);
                 if (kind == '#' && y + 1 < view.Rows.Length && view.Rows[y + 1][x] == '.' && x % 2 == 0 && Chance(x, y, 2) < 0.22f) Torch(x, y, from, atOnce);
@@ -77,6 +110,7 @@ public partial class Cave : Node3D
                 if (Chance(x, y, 4) < 0.07f) Drip(x, y, from, atOnce);
             }
         }
+        Edges(view.Rows, from, atOnce);
         foreach (var thing in view.Things)
         {
             if (_things.Add(thing.Id))
@@ -84,10 +118,39 @@ public partial class Cave : Node3D
                 var node = new Node3D { Position = Middle(thing.X, thing.Y) };
                 AddChild(node);
                 if (thing.Kind == "CHEST") Chest(node, thing);
-                else Stairs(node, thing.Kind == "ENTRANCE" ? new("bcd8ff") : new("d6e2da"));
+                else Stairs(node, thing.Kind == "ENTRANCE" ? "stairs" : "ladder", thing.Kind == "ENTRANCE" ? new("bcd8ff") : new("d6e2da"));
                 Rise(node, from, atOnce);
             }
             else if (thing.Open && _lids.Remove(thing.Id, out var lid)) Open(lid);
+        }
+    }
+
+    /// <summary>Pale stones along every wall that looks on a floor, and one on each corner.</summary>
+    private void Edges(string[] rows, Vector3 from, bool atOnce)
+    {
+        char At(int x, int y) => y >= 0 && y < rows.Length && x >= 0 && x < rows[y].Length ? rows[y][x] : ' ';
+        // Side 0 is the front. The others follow to the right, and corner 0 is the one between sides 0 and 1.
+        (int X, int Y)[] ways = [(0, 1), (1, 0), (0, -1), (-1, 0)];
+        void Stone(int x, int y, int side, bool corner)
+        {
+            if (Piece(corner ? "corner" : $"coping_{1 + (int)(Chance(x, y, 10 + side) * 2)}") is not { } mesh || !_edged.Add((x, y, side, corner))) return;
+            var stone = new MeshInstance3D { Mesh = mesh, MaterialOverride = Damp, Position = Middle(x, y), Rotation = new(0, side * Mathf.Pi / 2, 0) };
+            AddChild(stone);
+            Rise(stone, from, atOnce);
+        }
+        for (var y = 0; y < rows.Length; y++)
+        {
+            for (var x = 0; x < rows[y].Length; x++)
+            {
+                if (rows[y][x] != '#') continue;
+                for (var side = 0; side < 4; side++)
+                {
+                    var (a, b) = (ways[side], ways[(side + 1) % 4]);
+                    var (one, other, between) = (At(x + a.X, y + a.Y), At(x + b.X, y + b.Y), At(x + a.X + b.X, y + a.Y + b.Y));
+                    if (one == '.') Stone(x, y, side, false);
+                    if ((one, other) == ('.', '.') || (one, other, between) == ('#', '#', '.')) Stone(x, y, side, true);
+                }
+            }
         }
     }
 
@@ -167,11 +230,15 @@ public partial class Cave : Node3D
     {
         var torch = new Node3D { Position = Middle(x, y) + new Vector3(0, 0.36f, 0.56f) };
         AddChild(torch);
-        torch.AddChild(new MeshInstance3D { Mesh = new Sculptor().Box(new(0, -0.05f, -0.03f), new(0.09f, 0.05f, 0.06f), Iron).At(new(0, -0.12f, 0), 0, 0.3f).Cone(0, 0.2f, 0.018f, 0.03f, Wood, 6).Finish(Painted).Kept() });
+        if (!Model(torch, "torch", Painted)) torch.AddChild(new MeshInstance3D { Mesh = new Sculptor().Box(new(0, -0.05f, -0.03f), new(0.09f, 0.05f, 0.06f), Iron).At(new(0, -0.12f, 0), 0, 0.3f).Cone(0, 0.2f, 0.018f, 0.03f, Wood, 6).Finish(Painted).Kept() });
         var flame = new Node3D { Position = new(0, 0.1f, 0.05f) };
         torch.AddChild(flame);
-        flame.AddChild(new MeshInstance3D { Mesh = new Sculptor().Cone(0, 0.17f, 0.045f, 0, Colors.White, 6).Finish(Glowing(new("ff8a2a"), 3f)).Kept(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-        flame.AddChild(new MeshInstance3D { Mesh = new Sculptor().Cone(0.01f, 0.1f, 0.025f, 0, Colors.White, 6).Finish(Glowing(new("ffe08a"), 4f)).Kept(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Position = new(0, 0, 0.025f) });
+        if (Piece("flame") is { } fire) flame.AddChild(new MeshInstance3D { Mesh = fire, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        else
+        {
+            flame.AddChild(new MeshInstance3D { Mesh = new Sculptor().Cone(0, 0.17f, 0.045f, 0, Colors.White, 6).Finish(Glowing(new("ff8a2a"), 3f)).Kept(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            flame.AddChild(new MeshInstance3D { Mesh = new Sculptor().Cone(0.01f, 0.1f, 0.025f, 0, Colors.White, 6).Finish(Glowing(new("ffe08a"), 4f)).Kept(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Position = new(0, 0, 0.025f) });
+        }
         var light = new OmniLight3D { Position = new(0, 0.2f, 0.25f), LightColor = new("ff9550"), OmniRange = 2.6f, OmniAttenuation = 1.5f, LightEnergy = 0 };
         torch.AddChild(light);
         _fires.Add((light, flame, Chance(x, y, 3) * 20));
@@ -191,14 +258,24 @@ public partial class Cave : Node3D
         Rise(at, from, atOnce);
     }
 
-    /// <summary>Steps up to the world above, in the light that falls through.</summary>
-    private static void Stairs(Node3D at, Color light)
+    /// <summary>Steps or a ladder up to the world above, in the light that falls through.</summary>
+    private static void Stairs(Node3D at, string kind, Color light)
+    {
+        // At the back of the tile, so whoever comes or goes stands in front.
+        if (!Model(at, kind, kind == "stairs" ? Damp : Painted)) Steps(at);
+        Shaft(at, light);
+    }
+
+    private static void Steps(Node3D at)
     {
         var s = new Sculptor();
-        // At the back of the tile, so whoever comes or goes stands in front.
         for (var i = 0; i < 5; i++) s.Box(new(0, 0.04f + i * 0.045f, -0.07f - i * 0.09f), new(0.72f, 0.08f + i * 0.09f, 0.09f), Paving.Lightened(0.12f).Darkened(i % 2 * 0.1f));
         foreach (var side in new[] { -1, 1 }) s.Box(new(side * 0.4f, 0.23f, -0.25f), new(0.08f, 0.46f, 0.46f), Rock.Darkened(0.1f)).Box(new(side * 0.4f, 0.48f, -0.05f), new(0.12f, 0.06f, 0.12f), Rock.Lightened(0.1f));
         at.AddChild(new MeshInstance3D { Mesh = s.Finish(Damp).Kept() });
+    }
+
+    private static void Shaft(Node3D at, Color light)
+    {
         var shaft = new ShaderMaterial { Shader = Held.Load<Shader>("res://Shaders/shaft.gdshader") }.Kept();
         shaft.SetShaderParameter("color", light);
         at.AddChild(new MeshInstance3D
@@ -211,18 +288,23 @@ public partial class Cave : Node3D
 
     private void Chest(Node3D at, DungeonThing thing)
     {
-        at.AddChild(new MeshInstance3D
+        if (!Model(at, "chest", Painted)) at.AddChild(new MeshInstance3D
         {
             Mesh = new Sculptor().Box(new(0, 0.1f, 0), new(0.42f, 0.2f, 0.28f), Wood).Box(new(0, 0.196f, 0), new(0.36f, 0.012f, 0.22f), new("1a100a"))
                 .Box(new(-0.15f, 0.1f, 0), new(0.04f, 0.205f, 0.292f), Iron).Box(new(0.15f, 0.1f, 0), new(0.04f, 0.205f, 0.292f), Iron).Finish(Painted).Kept(),
         });
         var lid = new Node3D { Position = new(0, 0.205f, -0.14f) };
         at.AddChild(lid);
+        if (!Model(lid, "lid", Painted)) Arch(lid);
+        if (thing.Open) lid.RotationDegrees = new(-105, 0, 0);
+        else _lids[thing.Id] = lid;
+    }
+
+    private static void Arch(Node3D lid)
+    {
         var arch = new Sculptor().Box(new(0, 0.035f, 0.14f), new(0.43f, 0.07f, 0.29f), Wood.Lightened(0.06f)).Box(new(0, 0.085f, 0.14f), new(0.43f, 0.04f, 0.19f), Wood.Lightened(0.1f));
         foreach (var side in new[] { -1, 1 }) arch.Box(new(side * 0.15f, 0.045f, 0.14f), new(0.042f, 0.128f, 0.3f), Iron.Lightened(0.05f));
         lid.AddChild(new MeshInstance3D { Mesh = arch.Box(new(0, 0.01f, 0.292f), new(0.07f, 0.09f, 0.02f), Gold).Finish(Painted).Kept() });
-        if (thing.Open) lid.RotationDegrees = new(-105, 0, 0);
-        else _lids[thing.Id] = lid;
     }
 
     /// <summary>The lid swings back, and light and gold come out.</summary>
