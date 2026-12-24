@@ -98,7 +98,7 @@ describe('@engine Duel flow', () => {
   });
 
   it('refuses a deck with cards it cannot offer', () => {
-    expect(() => flow.begin(JSON.stringify({ ...SETUP, playerDeck: [...ARCHETYPES.RED_BURN.deck, 'mishrass_factory'] })))
+    expect(() => flow.begin(JSON.stringify({ ...SETUP, playerDeck: [...ARCHETYPES.RED_BURN.deck, 'cyclone'] })))
       .toThrow(/aren't supported yet/);
   });
 
@@ -418,7 +418,7 @@ describe('@engine Duel flow', () => {
     it('gives each colored symbol its own land, even when the first pick would be wrong', () => {
       const dual = makeLand('dual', { controller: 'p', name: 'Dual', produces: ['W', 'U'], tapped: false });
       const other = makeLand('other', { controller: 'p', name: 'Dual', produces: ['W', 'B'], tapped: false });
-      const state = { p: { bf: [other, dual], mana: {} } };
+      const state = { p: { bf: [other, dual], mana: {} }, o: { bf: [] } };
       expect(planPayment(state, 'WU')).toHaveLength(2);
       expect(planPayment(state, 'WB')).toHaveLength(2);
       expect(planPayment(state, 'UB')).toHaveLength(2);
@@ -426,7 +426,7 @@ describe('@engine Duel flow', () => {
     });
 
     it('never taps Sol Ring for one mana while a land will do, because the rest would burn', () => {
-      const state = { p: { bf: [bf('sol_ring'), ...lands('Island', 'U', 3)], mana: {} } };
+      const state = { p: { bf: [bf('sol_ring'), ...lands('Island', 'U', 3)], mana: {} }, o: { bf: [] } };
       expect(planPayment(state, '1').map(t => t.iid)).toEqual(['U0']);
       expect(planPayment(state, '2').map(t => t.iid)).toEqual(['sol_ring']);
       expect(planPayment(state, '3').map(t => t.iid)).toEqual(['sol_ring', 'U0']);

@@ -177,7 +177,7 @@ describe('@engine Legendary Creatures Batch 6: Rubinia Soulsinger control theft'
   });
 
   it('activating steals a target creature; stolen creature is untapped and summoning sick under the new controller', () => {
-    const rubinia = readyInstance('rubinia_soulsinger', 'p', { controller: 'p' });
+    const rubinia = readyInstance('rubinia_soulsinger', 'p', { controller: 'p', tapped: true });
     const target = makeCreature('c-1', { controller: 'o', tapped: true });
     const state = makeState({ phase: PHASE.MAIN_1, active: 'p', pBf: [rubinia], oBf: [target] });
     const item = { id: 'si-1', card: { ...rubinia, effect: 'rubiniaSteal' }, caster: 'p', targets: ['c-1'], xVal: 1, isAbility: true };

@@ -2255,7 +2255,6 @@ controlGrant: {
   grantorIid:        string,   // iid of the granting permanent (Aladdin or Old Man)
   grantorController: string,   // 'p' | 'o' -- original owner, target of revert
   condition:         string,   // 'whileGrantorControlled' | 'whileTappedAndPowerLte'
-  maxPower?:         number,   // Old Man only: power of Old Man at activation time
 }
 ```
 
@@ -2266,19 +2265,17 @@ strips `controlGrant`, resets `tapped:false, summoningSick:false, attacking:fals
 
 ### checkControlGrants(state)
 
-Called at the end of every `checkDeath` pass. Evaluates each bf permanent with a
+Called at the end of every `checkDeath` pass and of `RESOLVE_STACK`. Evaluates each bf permanent with a
 `controlGrant`:
 - `whileGrantorControlled`: if the grantor is no longer on any bf, revert.
 - `whileTappedAndPowerLte`: if the grantor is not tapped, or if the stolen creature's
-  computed power exceeds `maxPower`, revert. (Real-time P/T recheck simplified to SBE-pass
-  only -- no hook for mid-turn P/T mutations.)
+  computed power exceeds the grantor's current power, revert.
 
-### Old Man of the Sea pre-untap hook
+### Old Man of the Sea: staying tapped
 
-Before the untap `.map()` in the UNTAP phase block (DuelCore.js), a loop checks if Old Man
-would untap this step (not blocked by Meekstone or Paralyze). If so, any creatures stolen
-under `whileTappedAndPowerLte` are reverted first, then Old Man untaps normally.
-The optional "choose not to untap" clause is not implemented (no UI mechanism).
+While he holds a creature, Old Man stays tapped through the untap step and his controller is
+asked with the `optionalUntap` upkeep choice. Untapping him reverts the creature at once.
+Without a creature he untaps like any other (`holdsNobody`).
 
 ### Guardian Beast (static prevention)
 
@@ -2301,8 +2298,10 @@ Layer 3 effects use **baked-in field mutation** at resolve time so that direct `
 
 ### Sleight of Mind (color substitution)
 
-At resolution: mutates `card.color` in state if `card.color === fromColor`. Stores
-`textSwap: { type:'color', from, to, enterTs }` on the card for layer tracking.
+At resolution: `swapColorWord` replaces the color word in `protection`, `damageShieldColors`,
+a lord's `targets`, a counter ability's color, and `text`. The card's own color stays. The old
+values are kept in `printedWords`, and `zMove` puts them back when the card leaves the
+battlefield. A permanent without such a word is not a target (`colorWordsOf`).
 
 ### Magical Hack (land-type substitution)
 
@@ -2314,7 +2313,7 @@ At resolution: replaces `fromKw` with `toKw` in `card.keywords[]`. Stores
 `collectEffects` reads `card.textSwap` and pushes a `{ layer:3, ... }` entry.
 `computeCharacteristics` re-applies the substitution from `textSwap` (idempotent on an
 already-mutated field; ensures correct computed output for all callers using the layer
-pipeline). `from/to color` are processed in Layer 3 before Layer 5, and `from/to landtype`
+pipeline). `from/to landtype`
 keyword swaps are processed in Layer 3 before Layer 6.
 
 ### Passing from/to values through the stack
@@ -2483,9 +2482,9 @@ attacker/blocker. `pLands`/`oLands` additionally exclude currently-creature land
 (`isLand(c) && !isCre(c)`) so an animated land renders once, in the creatures row, not
 twice. `src/ui/Battlefield/Half.tsx` (desktop) had its own duplicate local
 `isLandCard`/`isCreatureCard` helpers (previously keyed off `card.isAnimatedLand`, the
-Mishra's Factory-only flag) reworked to delegate to the shared `isLand`/`isCre` (kept
-`isAnimatedLand` as an additional OR-condition for Mishra's Factory, which does not use
-`typeEff`). `FieldCard.tsx`'s local `isCre` check was fixed the same way.
+Mishra's Factory-only flag) reworked to delegate to the shared `isLand`/`isCre`. Mishra's
+Factory and Jade Statue use `typeEff` too: `becomeCreature` gives them a Layer 4 and a Layer 7b
+`eotBuffs` entry, and nothing sets `isAnimatedLand` any more. `FieldCard.tsx`'s local `isCre` check was fixed the same way.
 
 **Known display gap (pre-existing, not introduced here):** `getDisplayPT` (used by
 `FieldCard` to show P/T with no `state` available) only sums `eotBuffs`/counters -- it does

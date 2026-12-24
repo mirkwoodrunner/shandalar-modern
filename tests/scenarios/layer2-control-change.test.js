@@ -64,6 +64,9 @@ function makeOldMan(iid = 'om-1', overrides = {}) {
     toughness: 3,
     keywords: [],
     controller: 'p',
+    optionalUntap: true,
+    optionalUntapAlways: true,
+    activated: { cost: 'T', effect: 'oldManSteal' },
     ...overrides,
   });
 }
@@ -148,7 +151,7 @@ describe('@engine-layers-copy-1 Scenario: Layer 2 -- Control Change (Aladdin, Ol
 
   it('Old Man: steals a creature whose power is <= Old Man\'s power', () => {
     const target = makeCreature('c-1', { controller: 'o', power: 2, toughness: 2 });
-    const oldMan = makeOldMan('om-1', { tapped: false });
+    const oldMan = makeOldMan('om-1', { tapped: true });
     const state = makeState({ phase: PHASE.MAIN_1, active: 'p', pBf: [oldMan], oBf: [target] });
     const item = { ...makeAbilityItem({ ...oldMan, effect: 'oldManSteal' }, 'p', 'c-1') };
     const s = { ...state, stack: [item] };
@@ -158,7 +161,6 @@ describe('@engine-layers-copy-1 Scenario: Layer 2 -- Control Change (Aladdin, Ol
     const stolen = s1.p.bf.find(c => c.iid === 'c-1');
     expect(stolen).toBeDefined();
     expect(stolen.controlGrant?.condition).toBe('whileTappedAndPowerLte');
-    expect(stolen.controlGrant?.maxPower).toBe(2);
   });
 
   it('Old Man: fizzles when target creature power exceeds Old Man\'s power', () => {
@@ -206,10 +208,10 @@ describe('@engine-layers-copy-1 Scenario: Layer 2 -- Control Change (Aladdin, Ol
     expect(s1.o.bf.some(c => c.iid === 'c-1')).toBe(true);
   });
 
-  it('Old Man: stolen creature reverts before Old Man untaps at the start of the active player\'s turn', () => {
+  it('Old Man: stays tapped with his creature until his controller chooses, and reverts it when he untaps', () => {
     // Setup: it is o's turn at CLEANUP. p controls Old Man (tapped) and has a stolen creature.
     // When ADVANCE_PHASE runs, active switches to p, and p's untap step fires.
-    // The pre-untap hook reverts the stolen creature before Old Man untaps.
+    // "You may choose not to untap this creature during your untap step."
     const stolenCreature = makeCreature('c-1', {
       controller: 'p',
       power: 1,
@@ -231,13 +233,13 @@ describe('@engine-layers-copy-1 Scenario: Layer 2 -- Control Change (Aladdin, Ol
 
     const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' });
 
-    // Stolen creature reverts to o before Old Man untaps.
-    expect(s1.p.bf.some(c => c.iid === 'c-1')).toBe(false);
-    expect(s1.o.bf.some(c => c.iid === 'c-1')).toBe(true);
-    // Old Man is now on p's bf and untapped.
-    const om = s1.p.bf.find(c => c.iid === 'om-1');
-    expect(om).toBeDefined();
-    expect(om.tapped).toBe(false);
+    expect(s1.p.bf.find(c => c.iid === 'om-1').tapped).toBe(true);
+    expect(s1.p.bf.some(c => c.iid === 'c-1')).toBe(true);
+    expect(s1.pendingUpkeepChoice?.handlerKey).toBe('optionalUntap');
+
+    const s2 = duelReducer(s1, { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'UNTAP' });
+    expect(s2.p.bf.find(c => c.iid === 'om-1').tapped).toBe(false);
+    expect(s2.o.bf.some(c => c.iid === 'c-1')).toBe(true);
   });
 
   // ── Guardian Beast ──────────────────────────────────────────────────────────

@@ -18,6 +18,18 @@ import { GabrielAngelfireUpkeepModal } from './GabrielAngelfireUpkeepModal';
 import { PayToUntapPrompt } from './PayToUntapPrompt';
 import { isLand, canPay } from '../../engine/DuelCore.js';
 
+const unlessPaid = (declineLabel: string) => ({
+  component: PayToUntapPrompt,
+  getProps: (s: any, choice: any, resolveUpkeepChoice: (choice: string) => void) => ({
+    cardName: choice.cardName,
+    question: `Pay for ${choice.cardName}?`,
+    declineLabel,
+    cost: choice.upkeepCost,
+    canPay: canPay(s.p.mana, choice.upkeepCost),
+    onResolve: resolveUpkeepChoice,
+  }),
+});
+
 export const UPKEEP_CHOICE_MODALS: Record<string, {
   component: (props: any) => JSX.Element;
   getProps: (s: any, choice: any, resolveUpkeepChoice: (choice: string) => void) => any;
@@ -45,6 +57,8 @@ export const UPKEEP_CHOICE_MODALS: Record<string, {
       onResolve: resolveUpkeepChoice,
     }),
   },
+  sacrificeUnlessPaid: unlessPaid('Sacrifice it'),
+  demonicHordesUpkeep: unlessPaid('Tap it and take 3 damage'),
   curseArtifactUpkeep: {
     component: CurseArtifactUpkeepModal,
     getProps: (s, choice, resolveUpkeepChoice) => ({

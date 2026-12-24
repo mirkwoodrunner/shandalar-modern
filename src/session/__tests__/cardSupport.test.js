@@ -1,0 +1,761 @@
+/**
+ * @module-tag engine
+ */
+// Cards that need more from the player than a target: what the duel asks, when it
+// stops for them, and that every card it accepts can really be played.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CARD_DB } from '../../data/cards.js';
+import { unsupportedCards } from '../cardSupport.js';
+import { createDuelFlow } from '../duelFlow.js';
+import { createDuelHost } from '../duelHost.js';
+import { deckFaces } from '../duelView.js';
+
+let host;
+let flow;
+let made;
+
+const byId = id => CARD_DB.find(c => c.id === id);
+/** A real card. Its iid is its id, with a number from the second copy on. */
+function card(id, controller = 'p', over = {}) {
+  made[id] = (made[id] ?? 0) + 1;
+  return {
+    ...byId(id), iid: made[id] > 1 ? `${id}${made[id]}` : id, controller, tapped: false, summoningSick: false, damage: 0,
+    counters: { ...byId(id).etbCounters }, enchantments: [], eotBuffs: [], ...over,
+  };
+}
+const cards = (ids, controller) => ids.map(id => (typeof id === 'string' ? card(id, controller) : id));
+const lands = (id, n, controller) => cards(Array(n).fill(id), controller);
+
+const act = action => JSON.parse(flow.act(JSON.stringify(action)));
+function untilAsked() {
+  const events = [];
+  for (;;) {
+    const step = JSON.parse(flow.next());
+    events.push(...step.events);
+    if (step.waiting) return { ...step.waiting, view: step.view, events };
+  }
+}
+const play = (iid, more = {}) => { act({ type: 'play', iid, ...more }); return untilAsked(); };
+const choose = id => { act({ type: 'choose', id }); return untilAsked(); };
+const pass = () => { act({ type: 'pass' }); return untilAsked(); };
+
+/** Sets the board and plays on to the next question. */
+function start({ p = {}, o = {}, ...rest } = {}) {
+  const s = host.current();
+  const side = (w, { bf = [], hand = [], gy = [], ...more }) => ({
+    ...s[w], bf: cards(bf, w), hand: cards(hand, w), gy: cards(gy, w), life: 20, ...more,
+  });
+  host.apply({
+    type: 'DEBUG_SET_ACTIVE',
+    patch: { phase: 'MAIN_1', active: 'p', landsPlayed: 0, ...rest, p: side('p', p), o: side('o', o) },
+  });
+  return untilAsked();
+}
+const now = () => host.current();
+const inPlay = iid => [...now().p.bf, ...now().o.bf].find(c => c.iid === iid);
+const offer = (asked, iid) => asked.playable.find(o => o.iid === iid);
+const labels = asked => asked.options.map(o => o.label);
+
+beforeEach(() => {
+  made = {};
+  host = createDuelHost();
+  flow = createDuelFlow(host);
+  flow.begin(JSON.stringify({ seed: 7, playerArchetype: 'RED_BURN', opponent: 'WHITE_WEENIE' }));
+  untilAsked();
+  act({ type: 'keep' });
+});
+afterEach(() => host.end());
+
+describe('@engine Card support', () => {
+  it('refuses only stubs and ante cards', () => {
+    const refused = CARD_DB.filter(c => unsupportedCards([c]).length);
+    const unexplained = refused.filter(c => c.effect !== 'STUB' && !c.anteOnly);
+    expect(unexplained.map(c => c.id)).toEqual([]);
+  });
+
+  describe('paying', () => {
+    it('leaves lands that make no mana alone', () => {
+      expect(offer(start({ p: { bf: ['maze_of_ith', 'safe_haven'], hand: ['sol_ring'] } }), 'sol_ring')).toBeUndefined();
+    });
+
+    it("counts everything a land's tap makes", () => {
+      const growth = { name: 'Wild Growth', iid: 'growth', mod: { wildGrowth: true } };
+      const forest = card('forest', 'p', { enchantments: [growth] });
+      expect(offer(start({ p: { bf: [forest], hand: ['grizzly_bears'] } }), 'grizzly_bears')).toBeDefined();
+      play('grizzly_bears');
+      expect(inPlay('grizzly_bears')).toBeDefined();
+      expect(now().p.life).toBe(20);
+    });
+
+    it('taps an Evil Presence land for black only', () => {
+      const asked = start({ p: { bf: [card('forest', 'p', { landTypeOverride: 'Swamp' })], hand: ['llanowar_elves', 'dark_ritual'] } });
+      expect(asked.playable.map(o => o.iid)).toEqual(['dark_ritual']);
+    });
+
+    it("uses Fellwar Stone for a color of the opponent's", () => {
+      const asked = start({ p: { bf: ['fellwar_stone'], hand: ['lightning_bolt', 'swords_to_plowshares'] }, o: { bf: ['mountain'] } });
+      expect(offer(asked, 'lightning_bolt')).toBeDefined();
+      expect(offer(asked, 'swords_to_plowshares')).toBeUndefined();
+    });
+
+    it('takes mana that costs life only when told to', () => {
+      const asked = start({ p: { bf: ['elves_of_deep_shadow'], hand: ['dark_ritual'] } });
+      expect(asked.playable).toEqual([expect.objectContaining({ iid: 'elves_of_deep_shadow', kind: 'mana' })]);
+      play('elves_of_deep_shadow');
+      expect(now().p.life).toBe(19);
+      expect(now().p.mana.B).toBe(1);
+    });
+
+    it('turns life into mana with Channel, and shows it as one loss', () => {
+      start({ p: { bf: lands('forest', 2), hand: ['channel'] } });
+      const asked = play('channel');
+      expect(asked.title).toMatch(/^Channel/);
+      expect(asked.options).toHaveLength(20);
+      act({ type: 'choose', id: '7' });
+      const { events, view } = untilAsked();
+      expect(events.filter(e => ['hit', 'life'].includes(e.type))).toEqual([]);
+      expect(view.you.mana).toBe('CCCCCCC');
+      expect(now().p.life).toBe(13);
+    });
+  });
+
+  describe('aiming', () => {
+    it("hits a permanent even while that permanent's ability is on the stack", () => {
+      const asked = start({ p: { bf: lands('plains', 2), hand: ['disenchant'] }, o: { bf: ['rod_of_ruin', ...lands('island', 3, 'o')] } });
+      expect(offer(asked, 'disenchant').targets).toEqual(['rod_of_ruin']);
+      act({ type: 'endTurn' });
+      const s = now();
+      host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { phase: 'END', active: 'o', o: { ...s.o, mana: { ...s.o.mana, C: 3 } } } });
+      host.apply({ type: 'ACTIVATE_ABILITY', who: 'o', iid: 'rod_of_ruin', tgt: 'p' });
+      expect(untilAsked().kind).toBe('reply');
+      play('disenchant', { target: 'rod_of_ruin' });
+      expect(inPlay('rod_of_ruin')).toBeUndefined();
+    });
+
+    it("sets Detonate's X by itself", () => {
+      const asked = start({ p: { bf: lands('mountain', 3), hand: ['detonate'] }, o: { bf: ['sol_ring', 'jayemdae_tome', 'mox_pearl'] } });
+      expect(offer(asked, 'detonate')).toMatchObject({ targets: ['sol_ring'], maxX: null });
+      play('detonate', { target: 'sol_ring' });
+      expect(inPlay('sol_ring')).toBeUndefined();
+      expect(now().o.life).toBe(19);
+    });
+
+    it('asks which word Magical Hack puts in', () => {
+      start({ p: { bf: lands('island', 1), hand: ['magical_hack'] }, o: { bf: ['shanodin_dryads'] } });
+      const asked = play('magical_hack', { target: 'shanodin_dryads' });
+      expect(labels(asked)).toEqual(['Plainswalk', 'Islandwalk', 'Swampwalk', 'Mountainwalk', 'Never mind']);
+      choose('MOUNTAINWALK');
+      expect(inPlay('shanodin_dryads').keywords).toContain('MOUNTAINWALK');
+    });
+
+    it('lets Pyramids do either of its two things, by what it is aimed at', () => {
+      const aura = card('wild_growth', 'o', { enchantedLandIid: 'forest' });
+      const forest = card('forest', 'o', { enchantments: [{ iid: 'wild_growth', name: 'Wild Growth', mod: { wildGrowth: true } }] });
+      const asked = start({ p: { bf: ['pyramids', ...lands('plains', 2)] }, o: { bf: [forest, aura] } });
+      expect(offer(asked, 'pyramids').targets).toContain('wild_growth');
+    });
+  });
+
+  describe('what a card costs besides mana', () => {
+    it('asks what to sacrifice, and can be called off', () => {
+      start({ p: { bf: ['swamp', 'grizzly_bears', 'hill_giant'], hand: ['sacrifice'] } });
+      expect(labels(play('sacrifice'))).toEqual(['Grizzly Bears', 'Hill Giant', 'Never mind']);
+      expect(choose('cancel').kind).toBe('main');
+      expect([inPlay('swamp').tapped, now().p.hand]).toEqual([false, [expect.objectContaining({ iid: 'sacrifice' })]]);
+      play('sacrifice');
+      const { view } = choose('hill_giant');
+      expect(inPlay('hill_giant')).toBeUndefined();
+      expect(view.you.mana).toBe('BBBB');
+    });
+
+    it('says what the engine will take for an ability, before it does', () => {
+      start({ p: { bf: ['fallen_angel', 'grizzly_bears'] } });
+      const asked = play('fallen_angel');
+      expect(asked).toMatchObject({ title: 'Fallen Angel costs you Grizzly Bears' });
+      choose('cancel');
+      expect(inPlay('grizzly_bears')).toBeDefined();
+      play('fallen_angel');
+      choose('yes');
+      expect(inPlay('grizzly_bears')).toBeUndefined();
+    });
+
+    it('walks through Transmute Artifact', () => {
+      const lib = cards(['forest', 'jayemdae_tome', 'sol_ring'], 'p');
+      start({ p: { bf: ['mox_pearl', ...lands('island', 6)], hand: ['transmute_artifact'], lib } });
+      expect(play('transmute_artifact').title).toBe('Transmute which artifact?');
+      expect(choose('mox_pearl').options.map(o => o.id).sort()).toEqual(['', 'jayemdae_tome', 'sol_ring']);
+      expect(labels(choose('jayemdae_tome'))).toEqual(['Pay 4', 'Put it in your graveyard']);
+      choose('pay');
+      expect(inPlay('jayemdae_tome')).toBeDefined();
+    });
+  });
+
+  describe('a little life for a little mana', () => {
+    it('offers a sphere before the spell is cast', () => {
+      start({ p: { bf: ['wooden_sphere', ...lands('forest', 3)], hand: ['grizzly_bears'] } });
+      expect(play('grizzly_bears')).toMatchObject({ kind: 'choice', title: 'Grizzly Bears sets off your Wooden Sphere' });
+      choose('pay');
+      expect(now().p.life).toBe(21);
+      expect(inPlay('grizzly_bears')).toBeDefined();
+    });
+
+    it('does not mention it when there is no mana to spare', () => {
+      start({ p: { bf: ['wooden_sphere', ...lands('forest', 2)], hand: ['grizzly_bears'] } });
+      expect(play('grizzly_bears').kind).toBe('main');
+    });
+
+    it("offers it for the opponent's spells too", () => {
+      start({ p: { bf: ['ivory_cup', 'forest'] }, o: { hand: ['savannah_lions'], bf: ['plains'] } });
+      act({ type: 'endTurn' });
+      const asked = untilAsked();
+      expect(asked).toMatchObject({ kind: 'choice', title: expect.stringMatching(/casts a white spell$/) });
+      choose('pay');
+      expect(now().p.life).toBe(21);
+      expect(inPlay('savannah_lions')).toBeDefined();
+    });
+
+    it('pays for Soul Net when a creature dies', () => {
+      start({ p: { bf: ['soul_net', ...lands('mountain', 2)], hand: ['lightning_bolt'] }, o: { bf: ['grizzly_bears'] } });
+      const asked = play('lightning_bolt', { target: 'grizzly_bears' });
+      expect(asked).toMatchObject({ title: 'Soul Net', options: [{ label: 'Pay 1: gain 1 life' }, { label: 'Decline' }] });
+      choose('pay');
+      expect(now().p.life).toBe(21);
+    });
+  });
+
+  describe('looking at cards', () => {
+    it("shows the opponent's hand for Glasses of Urza", () => {
+      start({ p: { bf: ['glasses_of_urza'] }, o: { hand: ['hill_giant', 'forest'] } });
+      const asked = play('glasses_of_urza', { target: 'o' });
+      expect(asked).toMatchObject({ title: "Your opponent's hand" });
+      expect(asked.options.map(o => o.card.id)).toEqual(['hill_giant', 'forest']);
+      expect(choose('forest').kind).toBe('main');
+    });
+
+    it("draws the chosen card with Aladdin's Lamp", () => {
+      const lib = cards(['forest', 'hill_giant', 'sol_ring', 'island'], 'p');
+      const bf = ['aladdinss_lamp', ...lands('mountain', 3)];
+      const asked = start({ turn: 3, phase: 'UPKEEP', p: { bf, lib } });
+      expect(asked).toMatchObject({ kind: 'reply' });
+      const pick = play('aladdinss_lamp', { x: 3 });
+      expect(pick.options.map(o => o.id)).toEqual(['forest', 'hill_giant', 'sol_ring']);
+      choose('hill_giant');
+      expect(now().p.hand.map(c => c.iid)).toEqual(['hill_giant']);
+    });
+
+    it("fetches a card from the binder with Ring of Ma'ruf", () => {
+      const asked = start({ turn: 3, phase: 'UPKEEP', p: { bf: ['ring_of_maruf', ...lands('mountain', 5)], binderIds: ['shivan_dragon', 'forest'] } });
+      expect(asked.kind).toBe('reply');
+      const pick = play('ring_of_maruf');
+      expect(pick.options.map(o => o.id).sort()).toEqual(['forest', 'shivan_dragon']);
+      choose('shivan_dragon');
+      expect(now().p.hand.map(c => c.id)).toContain('shivan_dragon');
+    });
+  });
+
+  describe('fighting', () => {
+    const toAttack = position => { start(position); act({ type: 'toCombat' }); return untilAsked(); };
+
+    it('asks which side of the Raging River each attacker takes', () => {
+      toAttack({ p: { bf: ['raging_river', 'grizzly_bears', 'hill_giant'] }, o: { bf: ['wall_of_stone', 'pearled_unicorn'] } });
+      act({ type: 'attack', iids: ['grizzly_bears', 'hill_giant'] });
+      expect(untilAsked().title).toBe('Grizzly Bears crosses the river');
+      expect(choose('left').title).toBe('Hill Giant crosses the river');
+      act({ type: 'choose', id: 'right' });
+      expect([inPlay('grizzly_bears').riverSide, inPlay('hill_giant').riverSide]).toEqual(['left', 'right']);
+      expect(now().pendingRiverSides).toBeNull();
+    });
+
+    it('lets only those attack that the engine would let', () => {
+      const bf = ['goblin_rock_sled', 'grizzly_bears', card('hill_giant', 'p', { cantAttackTurn: 99 })];
+      expect(toAttack({ p: { bf }, o: { bf: ['forest'] } }).attackers).toEqual(['grizzly_bears']);
+    });
+
+    it('offers a Circle of Protection only against its own color', () => {
+      const fight = attacker => {
+        made = {};
+        return start({
+          active: 'o', phase: 'COMBAT_AFTER_ATTACKERS', attackers: [attacker], blockers: {},
+          p: { bf: ['circle_of_protection_white', 'plains'] }, o: { bf: [attacker] },
+        });
+      };
+      expect(fight('hill_giant')).toMatchObject({ kind: 'main' });
+      expect(fight('savannah_lions')).toMatchObject({ kind: 'reply' });
+      play('circle_of_protection_white');
+      expect(now().p.life).toBe(20);
+    });
+  });
+
+  describe('at the start of a turn', () => {
+    const upkeep = p => start({ phase: 'END', active: 'o', p });
+
+    it.each([
+      ['cosmic_horror', 3, 'swamp', 'Cosmic Horror wants its due', 'DECLINE', 13],
+      ['cosmic_horror', 6, 'swamp', 'Cosmic Horror wants its due', 'PAY', 20],
+      ['yawgmoth_demon', 0, 'swamp', null, null, 18],
+    ])('%s with %i lands', (id, n, land, title, answer, life) => {
+      const asked = upkeep({ bf: [id, ...lands(land, n)] });
+      if (title && asked.kind === 'choice') {
+        expect(asked.title).toBe(title);
+        choose(answer);
+      }
+      expect(now().p.life).toBe(life);
+    });
+
+    it.each([
+      ['stasis', 'U', 'island'], ['conversion', 'WW', 'plains'], ['junun_efreet', 'BB', 'swamp'],
+      ['forethought_amulet', '3', 'swamp'], ['demonic_hordes', 'BBB', 'swamp'],
+    ])('taps lands to keep %s for %s', (id, cost, land) => {
+      const asked = upkeep({ bf: [id, ...lands(land, 3)] });
+      expect(labels(asked)[0]).toBe(`Pay ${cost}`);
+      choose('PAY');
+      expect(inPlay(id)).toMatchObject({ tapped: false });
+      expect(now().p.life).toBe(20);
+      expect(now().p.bf.filter(c => c.tapped)).toHaveLength(Number(cost) || cost.length);
+    });
+
+    it('loses what the player refuses to pay for', () => {
+      upkeep({ bf: ['stasis', ...lands('island', 1)] });
+      choose('DECLINE');
+      expect(inPlay('stasis')).toBeUndefined();
+    });
+
+    it('untaps blue creatures under Magnetic Mountain for what the player can pay', () => {
+      const tapped = { tapped: true };
+      const asked = upkeep({ bf: ['magnetic_mountain', card('merfolk_of_the_pearl_trident', 'p', tapped), card('phantom_monster', 'p', tapped), ...lands('mountain', 5)] });
+      expect(labels(asked)).toEqual(['None', '1 for 4 mana']);
+      choose('1');
+      expect(now().p.bf.filter(c => c.color === 'U' && !c.tapped)).toHaveLength(1);
+    });
+
+    it('turns Tetravus counters into tokens the host has a face for', () => {
+      const asked = upkeep({ bf: ['tetravus'] });
+      expect(asked.title).toBe('Turn how many counters into Tetravites?');
+      const { view } = choose('2');
+      const tokens = view.battlefield.filter(c => c.id === 'tetravite');
+      expect(tokens).toHaveLength(2);
+      expect(deckFaces(['tetravus']).map(f => f.id)).toEqual(['tetravus', 'tetravite']);
+    });
+
+    it('stops in the upkeep for what can only be done there', () => {
+      expect(upkeep({ bf: ['life_chisel', 'grizzly_bears'] })).toMatchObject({ kind: 'reply', view: { phase: 'UPKEEP', active: 'p' } });
+      expect(upkeep({ bf: ['life_chisel'] }).kind).toBe('main');
+    });
+
+    it('lets a Vesuvan Doppelganger change its mind', () => {
+      start({ p: { bf: lands('island', 5), hand: ['vesuvan_doppelganger'] }, o: { bf: ['grizzly_bears', 'serra_angel'] } });
+      play('vesuvan_doppelganger', { target: 'grizzly_bears' });
+      expect(inPlay('vesuvan_doppelganger').name).toBe('Grizzly Bears');
+      const s = now();
+      host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { phase: 'END', active: 'o', o: { ...s.o, hand: [] } } });
+      expect(untilAsked()).toMatchObject({ title: 'Grizzly Bears: copy which creature?' });
+      choose('serra_angel');
+      expect(inPlay('vesuvan_doppelganger').name).toBe('Serra Angel');
+    });
+  });
+
+  describe('cards that need a special moment', () => {
+    it('makes up for artifact damage with Reverse Polarity at the end of the turn', () => {
+      const hurt = { damageBySourceType: { p: { artifact: 3 } }, damageTakenThisTurn: { p: 3 } };
+      const { turnState } = now();
+      expect(start({ p: { bf: lands('plains', 2), hand: ['reverse_polarity'] } }).playable).toEqual([]);
+      const asked = start({
+        active: 'o', phase: 'END', turnState: { ...turnState, ...hurt }, p: { life: 10, bf: lands('plains', 2), hand: ['reverse_polarity'] },
+      });
+      expect(asked.kind).toBe('reply');
+      play('reverse_polarity2');
+      expect(now().p.life).toBe(16);
+    });
+
+    it('offers Simulacrum only after damage', () => {
+      const { turnState } = now();
+      const p = () => ({ life: 10, bf: [...lands('swamp', 2), 'hill_giant'], hand: ['simulacrum'] });
+      expect(start({ p: p() }).playable).toEqual([]);
+      made = {};
+      const asked = start({ p: p(), turnState: { ...turnState, damageTakenThisTurn: { p: 2 } } });
+      expect(offer(asked, 'simulacrum').targets).toEqual(['hill_giant']);
+      play('simulacrum', { target: 'hill_giant' });
+      expect(now().p.life).toBe(12);
+    });
+
+    it.each(['power_leak', 'feedback'])('puts %s on an enchantment', id => {
+      const asked = start({ p: { bf: lands('island', 3), hand: [id] }, o: { bf: ['castle', 'grizzly_bears'] } });
+      expect(offer(asked, id).targets).toEqual(['castle']);
+      play(id, { target: 'castle' });
+      expect(inPlay('castle').enchantments).toHaveLength(1);
+    });
+
+    it('lets a blocking Wall kill its attacker with Glyph of Destruction', () => {
+      const asked = start({
+        active: 'o', phase: 'COMBAT_AFTER_BLOCKERS', attackers: ['hill_giant'], blockers: { wall_of_wood: 'hill_giant' },
+        p: { bf: [card('wall_of_wood', 'p', { blocking: 'hill_giant' }), 'mountain'], hand: ['glyph_of_destruction'] }, o: { bf: ['hill_giant'] },
+      });
+      expect(offer(asked, 'glyph_of_destruction').targets).toEqual(['wall_of_wood']);
+      play('glyph_of_destruction', { target: 'wall_of_wood' });
+      expect([inPlay('hill_giant'), now().p.life]).toEqual([undefined, 20]);
+    });
+
+    it('counters a creature with Remove Soul', () => {
+      start({ p: { bf: lands('island', 2), hand: ['remove_soul'] }, o: { bf: ['plains'], hand: ['savannah_lions'] } });
+      act({ type: 'endTurn' });
+      expect(untilAsked().playable).toEqual([expect.objectContaining({ iid: 'remove_soul', targets: ['savannah_lions'] })]);
+      play('remove_soul', { target: 'savannah_lions' });
+      expect(inPlay('savannah_lions')).toBeUndefined();
+    });
+  });
+
+  // Cards that used to be refused because the engine got them wrong.
+  describe('as printed', () => {
+    const strength = (view, iid) => { const c = view.battlefield.find(x => x.iid === iid); return `${c.power}/${c.toughness}`; };
+    const names = zone => zone.map(c => c.id);
+    /** The opponent's turn, with these creatures of theirs already attacking. */
+    const attacked = (attackers, { p, o = {}, ...rest }) => start({
+      active: 'o', phase: 'COMBAT_AFTER_ATTACKERS', attackers, ...rest, p, o: { ...o, bf: [...(o.bf ?? []), ...attackers.map(id => card(id, 'o', { tapped: true, attacking: true }))] },
+    });
+    /** The opponent has cast this. */
+    const facing = (id, target, sides) => {
+      const spell = card(id, 'o');
+      return start({ ...sides, active: 'o', stack: [{ id: `s-${id}`, card: spell, caster: 'o', targets: target ? [target] : [], xVal: 1 }] });
+    };
+    /** Ends the turn, and returns the next question of a later one. */
+    const endOfTurn = () => { act({ type: 'endTurn' }); return untilAsked(); };
+
+    it('Arena: your creature fights one the opponent picks', () => {
+      const asked = start({ p: { bf: ['arena', ...lands('plains', 3), 'hill_giant', 'savannah_lions'] }, o: { bf: ['grizzly_bears', 'ornithopter'] } });
+      expect(offer(asked, 'arena').targets.sort()).toEqual(['hill_giant', 'savannah_lions']);
+      play('arena', { target: 'hill_giant' });
+      expect([inPlay('hill_giant').tapped, inPlay('hill_giant').damage, names(now().o.gy), inPlay('grizzly_bears').tapped]).toEqual([true, 0, ['ornithopter'], false]);
+    });
+
+    it('Ashes to Ashes: exiles two nonartifact creatures for 5 damage', () => {
+      const asked = start({ p: { bf: lands('swamp', 3), hand: ['ashes_to_ashes'] }, o: { bf: ['hill_giant', 'grizzly_bears', 'ornithopter'] } });
+      expect(offer(asked, 'ashes_to_ashes').targets).toEqual(['hill_giant', 'grizzly_bears']);
+      expect(labels(play('ashes_to_ashes', { target: 'hill_giant' }))).toEqual(['Grizzly Bears', 'Never mind']);
+      choose('grizzly_bears');
+      expect([names(now().o.exile), names(now().o.bf), now().p.life]).toEqual([['hill_giant', 'grizzly_bears'], ['ornithopter'], 15]);
+    });
+
+    it('Ashes to Ashes: needs two targets', () => {
+      expect(offer(start({ p: { bf: lands('swamp', 3), hand: ['ashes_to_ashes'] }, o: { bf: ['hill_giant'] } }), 'ashes_to_ashes')).toBeUndefined();
+    });
+
+    it("Ashnod's Altar: turns a creature into two mana at once", () => {
+      start({ p: { bf: ['ashnods_altar', 'grizzly_bears'], hand: ['sol_ring'] } });
+      play('ashnods_altar');
+      const asked = choose('yes');
+      expect([now().p.mana.C, inPlay('grizzly_bears'), Boolean(inPlay('ashnods_altar')), now().stack.length]).toEqual([2, undefined, true, 0]);
+      expect(asked.kind).toBe('main');
+    });
+
+    it('Atog: eats an artifact and grows until end of turn', () => {
+      start({ p: { bf: ['atog', 'sol_ring'] } });
+      play('atog');
+      const { view } = choose('yes');
+      expect([strength(view, 'atog'), inPlay('sol_ring')]).toEqual(['3/4', undefined]);
+      expect(strength(endOfTurn().view, 'atog')).toBe('1/2');
+    });
+
+    it('Bazaar of Baghdad: draws two, then asks which three to discard', () => {
+      start({ p: { bf: ['bazaar_of_baghdad'], hand: ['giant_growth', 'hill_giant'] } });
+      const asked = play('bazaar_of_baghdad');
+      expect([asked.kind, asked.count, now().p.hand.length]).toEqual(['discard', 3, 4]);
+      const [growth, , ...drawn] = now().p.hand.map(c => c.iid);
+      act({ type: 'discard', iids: [growth, ...drawn] });
+      expect(names(now().p.hand)).toEqual(['hill_giant']);
+    });
+
+    it('Jalum Tome: draws one, then asks which to discard', () => {
+      start({ p: { bf: ['jalum_tome', ...lands('plains', 2)], hand: ['giant_growth'] } });
+      expect(play('jalum_tome')).toMatchObject({ kind: 'discard', count: 1 });
+      act({ type: 'discard', iids: ['giant_growth'] });
+      expect([names(now().p.gy), now().p.hand.length]).toEqual([['giant_growth'], 1]);
+    });
+
+    it.each([
+      ['deathgrip', 'swamp', 'grizzly_bears', 'savannah_lions', 0],
+      ['lifeforce', 'forest', 'black_knight', 'savannah_lions', 0],
+      ['stromgald_cabal', 'swamp', 'savannah_lions', 'grizzly_bears', 1],
+    ])('%s: counters a spell of its color, and nothing else', (id, land, spell, other, life) => {
+      expect(facing(spell, null, { p: { bf: [id, ...lands(land, 2)] } }).playable).toEqual([expect.objectContaining({ iid: id, targets: [spell] })]);
+      play(id, { target: spell });
+      expect([inPlay(spell), names(now().o.gy), now().p.life]).toEqual([undefined, [spell], 20 - life]);
+      made = {};
+      facing(other, null, { p: { bf: [id, ...lands(land, 2)] } });
+      expect(inPlay(other)).toBeDefined();
+    });
+
+    it('Desert: hits an attacker once the fight is over', () => {
+      let asked = attacked(['savannah_lions'], { p: { bf: ['desert'] } });
+      expect([now().phase, asked.playable]).toEqual(['COMBAT_END', [expect.objectContaining({ iid: 'desert', targets: ['savannah_lions'] })]]);
+      asked = play('desert', { target: 'savannah_lions' });
+      expect([names(now().o.gy), now().p.life]).toEqual([['savannah_lions'], 18]);
+    });
+
+    it('Fork: copies your own spell and aims the copy elsewhere', () => {
+      start({ p: { bf: lands('mountain', 3), hand: ['lightning_bolt', 'fork'] }, o: { bf: ['hill_giant'] } });
+      const reply = play('lightning_bolt', { target: 'o' });
+      expect(offer(reply, 'fork').targets).toEqual(['lightning_bolt']);
+      const asked = play('fork', { target: 'lightning_bolt' });
+      expect(labels(asked)).toEqual(['The same target', 'You', 'Hill Giant']);
+      choose('hill_giant');
+      expect([inPlay('hill_giant'), now().o.life, names(now().p.gy).sort()]).toEqual([undefined, 17, ['fork', 'lightning_bolt']]);
+    });
+
+    it("Fork: turns the opponent's spell back on them", () => {
+      facing('lightning_bolt', 'p', { p: { bf: lands('mountain', 2), hand: ['fork'] } });
+      play('fork', { target: 'lightning_bolt' });
+      choose('o');
+      expect([now().p.life, now().o.life]).toEqual([17, 17]);
+    });
+
+    it("Fork: counters the opponent's counterspell with a copy of it", () => {
+      const bolt = card('lightning_bolt');
+      const counter = card('counterspell', 'o');
+      start({
+        p: { bf: lands('mountain', 2), hand: ['fork'] },
+        stack: [{ id: 's1', card: bolt, caster: 'p', targets: ['o'], xVal: 1 }, { id: 's2', card: counter, caster: 'o', targets: ['s1'], xVal: 1 }],
+      });
+      play('fork', { target: 'counterspell' });
+      choose('counterspell');
+      expect([now().o.life, names(now().o.gy)]).toEqual([17, ['counterspell']]);
+    });
+
+    it('Howl from Beyond and Jump wear off', () => {
+      start({ p: { bf: [...lands('swamp', 3), 'island', 'grizzly_bears'], hand: ['howl_from_beyond', 'jump'] } });
+      play('howl_from_beyond', { target: 'grizzly_bears', x: 2 });
+      const { view } = play('jump', { target: 'grizzly_bears' });
+      expect([strength(view, 'grizzly_bears'), view.battlefield.find(c => c.iid === 'grizzly_bears').keywords]).toEqual(['4/2', ['FLYING']]);
+      const later = endOfTurn().view;
+      expect([strength(later, 'grizzly_bears'), later.battlefield.find(c => c.iid === 'grizzly_bears').keywords]).toEqual(['2/2', []]);
+    });
+
+    describe('Island Sanctuary', () => {
+      const draw = () => start({ turn: 3, phase: 'UPKEEP', p: { bf: ['island_sanctuary'] }, o: { bf: ['hill_giant', 'serra_angel'] } });
+      it('asks before it takes the draw', () => {
+        expect(draw().title).toBe('Island Sanctuary: skip your draw?');
+        choose('DRAW');
+        expect([now().p.hand.length, Boolean(now().p.islandSanctuaryProtected)]).toEqual([1, false]);
+      });
+      it('lets only flyers attack until your next turn', () => {
+        draw();
+        choose('SKIP');
+        expect(now().p.hand.length).toBe(0);
+        act({ type: 'endTurn' });
+        for (let asked = untilAsked(); asked.kind !== 'choice';) asked = asked.kind === 'block' ? (act({ type: 'block', blocks: {} }), untilAsked()) : pass();
+        expect([now().p.life, now().active]).toEqual([16, 'p']);
+      });
+    });
+
+    it('Ivory Guardians: grow while the opponent has a red permanent', () => {
+      const asked = start({ p: { bf: lands('mountain', 1).concat('ivory_guardians'), hand: ['lightning_bolt'] }, o: { bf: ['hill_giant'] } });
+      expect([strength(asked.view, 'ivory_guardians'), offer(asked, 'lightning_bolt').targets.includes('ivory_guardians')]).toEqual(['4/4', false]);
+      expect(strength(play('lightning_bolt', { target: 'hill_giant' }).view, 'ivory_guardians')).toBe('3/3');
+    });
+
+    it('Jade Statue: attacks as a 3/6 and is an artifact again afterwards', () => {
+      const asked = start({ p: { bf: ['jade_statue', ...lands('plains', 2)] } });
+      expect([asked.canAttack, offer(asked, 'jade_statue')]).toEqual([true, undefined]);
+      act({ type: 'toCombat' });
+      expect(offer(untilAsked(), 'jade_statue')).toBeDefined();
+      const fight = play('jade_statue');
+      expect([fight.kind, strength(fight.view, 'jade_statue')]).toEqual(['attack', '3/6']);
+      act({ type: 'attack', iids: ['jade_statue'] });
+      const { view, kind } = untilAsked();
+      expect([kind, now().o.life, view.battlefield.find(c => c.iid === 'jade_statue').creature]).toEqual(['main', 17, false]);
+    });
+
+    it('Jade Statue: blocks, and stays out of it when it came this turn', () => {
+      attacked(['hill_giant'], { p: { bf: ['jade_statue', ...lands('plains', 2)] } });
+      expect(play('jade_statue')).toMatchObject({ kind: 'block', blocks: { jade_statue: ['hill_giant'] } });
+      made = {};
+      expect(start({ active: 'p', phase: 'MAIN_1', attackers: [], p: { bf: [card('jade_statue', 'p', { summoningSick: true }), ...lands('plains', 2)] } }).canAttack).toBe(false);
+    });
+
+    it("Lifetap: gains life for the opponent's Forests only", () => {
+      start({ p: { bf: ['lifetap', 'forest'], hand: ['giant_growth', 'icy_manipulator'] }, o: { bf: ['forest', 'island'] } });
+      host.apply({ type: 'TAP_LAND', who: 'p', iid: 'forest', mana: 'G' });
+      expect(now().p.life).toBe(20);
+      host.apply({ type: 'TAP_LAND', who: 'o', iid: 'island', mana: 'U' });
+      expect(now().p.life).toBe(20);
+      host.apply({ type: 'TAP_LAND', who: 'o', iid: 'forest2', mana: 'G' });
+      expect(now().p.life).toBe(21);
+    });
+
+    it('Mightstone: strengthens attackers on either side', () => {
+      start({ p: { bf: ['mightstone', 'grizzly_bears'] } });
+      act({ type: 'toCombat' });
+      expect(strength(untilAsked().view, 'grizzly_bears')).toBe('2/2');
+      act({ type: 'attack', iids: ['grizzly_bears'] });
+      untilAsked();
+      expect(now().o.life).toBe(17);
+      made = {};
+      attacked(['hill_giant'], { p: { bf: ['mightstone'] } });
+      expect(now().p.life).toBe(16);
+    });
+
+    describe("Mishra's Factory", () => {
+      it('attacks as a 2/2 and is only a land again next turn', () => {
+        let asked = start({ p: { bf: ['mishrass_factory', 'plains'] } });
+        expect(asked.canAttack).toBe(false);
+        asked = play('mishrass_factory');
+        expect([asked.canAttack, strength(asked.view, 'mishrass_factory'), inPlay('plains').tapped]).toEqual([true, '2/2', true]);
+        act({ type: 'toCombat' });
+        untilAsked();
+        act({ type: 'attack', iids: ['mishrass_factory'] });
+        untilAsked();
+        expect(now().o.life).toBe(18);
+        expect(endOfTurn().view.battlefield.find(c => c.iid === 'mishrass_factory')).toMatchObject({ creature: false, land: true });
+      });
+      it('blocks, and another one makes it bigger', () => {
+        attacked(['hill_giant'], { p: { bf: ['mishrass_factory', 'mishrass_factory', 'plains'] } });
+        expect(play('mishrass_factory')).toMatchObject({ kind: 'reply' });
+        expect(pass()).toMatchObject({ kind: 'block', blocks: { mishrass_factory: ['hill_giant'] } });
+        act({ type: 'block', blocks: { mishrass_factory: 'hill_giant' } });
+        const asked = untilAsked();
+        expect(offer(asked, 'mishrass_factory2').targets).toEqual(['mishrass_factory']);
+        expect(strength(play('mishrass_factory2', { target: 'mishrass_factory' }).view, 'mishrass_factory')).toBe('3/3');
+        // The blocker could tap for itself as well.
+        pass();
+        expect(names(now().o.gy)).toEqual(['hill_giant']);
+      });
+    });
+
+    it('Natural Selection: puts the top three back in any order, or shuffles', () => {
+      const cast = () => { start({ p: { bf: ['forest'], hand: ['natural_selection'], lib: cards(['swamp', 'plains', 'island', 'mountain'], 'p') } }); return play('natural_selection', { target: 'p' }); };
+      expect(labels(cast())).toEqual(['Swamp', 'Plains', 'Island', 'Shuffle the library']);
+      expect(labels(choose('island'))).toEqual(['Swamp', 'Plains']);
+      choose('plains');
+      expect(names(now().p.lib)).toEqual(['island', 'plains', 'swamp', 'mountain']);
+      made = {};
+      cast();
+      choose('SHUFFLE');
+      expect(names(now().p.lib).sort()).toEqual(['island', 'mountain', 'plains', 'swamp']);
+    });
+
+    describe('Nettling Imp', () => {
+      const goad = (creature, over) => {
+        const asked = start({ active: 'o', phase: 'UPKEEP', p: { bf: ['nettling_imp', 'serra_angel'] }, o: { bf: [card(creature, 'o', over), 'wall_of_wood', card('savannah_lions', 'o', { summoningSick: true })] } });
+        expect(offer(asked, 'nettling_imp').targets).toEqual([creature]);
+        let next = play('nettling_imp', { target: creature });
+        const seen = { attacked: false };
+        for (let i = 0; i < 12 && now().active === 'o'; i++) {
+          seen.attacked ||= now().attackers.includes(creature);
+          if (next.kind === 'block') { act({ type: 'block', blocks: {} }); next = untilAsked(); } else if (next.kind === 'reply') next = pass(); else break;
+        }
+        return seen;
+      };
+      it('makes a creature attack', () => {
+        expect(goad('grizzly_bears').attacked).toBe(true);
+        expect([Boolean(inPlay('grizzly_bears')), now().p.life]).toEqual([true, 18]);
+      });
+      it('destroys one that could not', () => {
+        goad('grizzly_bears', { cantAttackTurn: 999 });
+        expect(names(now().o.gy)).toContain('grizzly_bears');
+      });
+    });
+
+    describe('Old Man of the Sea', () => {
+      const steal = () => {
+        const asked = start({ p: { bf: ['old_man_of_the_sea'] }, o: { bf: ['grizzly_bears', 'hill_giant'] } });
+        expect(offer(asked, 'old_man_of_the_sea').targets).toEqual(['grizzly_bears']);
+        play('old_man_of_the_sea', { target: 'grizzly_bears' });
+        expect(inPlay('grizzly_bears').controller).toBe('p');
+        // To the player's next untap step.
+        host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { active: 'o', phase: 'END' } });
+        act({ type: 'endTurn' });
+        return untilAsked();
+      };
+      it('keeps what he took for as long as he stays tapped', () => {
+        expect(steal()).toMatchObject({ kind: 'choice', title: 'Untap Old Man of the Sea?' });
+        choose('DECLINE');
+        expect([inPlay('grizzly_bears').controller, inPlay('old_man_of_the_sea').tapped]).toEqual(['p', true]);
+      });
+      it('gives it back when he untaps', () => {
+        steal();
+        choose('UNTAP');
+        expect([inPlay('grizzly_bears').controller, inPlay('old_man_of_the_sea').tapped]).toEqual(['o', false]);
+      });
+    });
+
+    it('Samite Healer: prevents 1 damage', () => {
+      facing('lightning_bolt', 'p', { p: { bf: ['samite_healer'] } });
+      play('samite_healer', { target: 'p' });
+      expect(now().p.life).toBe(18);
+    });
+
+    it('Shield Wall: helps every creature of yours until end of turn', () => {
+      start({ p: { bf: [...lands('plains', 2), 'grizzly_bears'], hand: ['shield_wall'] }, o: { bf: ['hill_giant'] } });
+      const { view } = play('shield_wall');
+      expect([strength(view, 'grizzly_bears'), strength(view, 'hill_giant')]).toEqual(['2/4', '3/3']);
+      expect(strength(endOfTurn().view, 'grizzly_bears')).toBe('2/2');
+    });
+
+    it('Sleight of Mind: rewrites what a protection says, and not the color', () => {
+      const asked = start({ p: { bf: ['island', 'swamp', 'swamp'], hand: ['sleight_of_mind', 'terror'] }, o: { bf: ['white_knight', 'grizzly_bears'] } });
+      expect([offer(asked, 'sleight_of_mind').targets, offer(asked, 'terror').targets]).toEqual([['white_knight'], ['grizzly_bears']]);
+      expect(play('sleight_of_mind', { target: 'white_knight' })).toMatchObject({ title: 'Black becomes' });
+      const after = choose('R');
+      expect([inPlay('white_knight').color, offer(after, 'terror').targets]).toEqual(['W', ['white_knight', 'grizzly_bears']]);
+    });
+
+    it('Sleight of Mind: changes what Deathgrip counters', () => {
+      start({ p: { bf: ['deathgrip', 'island', ...lands('swamp', 2)], hand: ['sleight_of_mind'] } });
+      play('sleight_of_mind', { target: 'deathgrip' });
+      choose('W');
+      expect(facing('savannah_lions', null, { p: { bf: [inPlay('deathgrip'), ...lands('swamp', 2)] } }).playable).toEqual([expect.objectContaining({ iid: 'deathgrip' })]);
+    });
+
+    describe('Time Vault', () => {
+      it('earns a turn, and asks before it takes one away', () => {
+        start({ p: { bf: ['time_vault'] } });
+        play('time_vault');
+        act({ type: 'endTurn' });
+        const { turn } = now();
+        expect(untilAsked()).toMatchObject({ kind: 'choice', title: 'Time Vault: skip your turn to untap it?' });
+        choose('TAKE');
+        expect([now().active, now().turn, inPlay('time_vault').tapped]).toEqual(['p', turn + 1, true]);
+      });
+      it('untaps for a skipped turn', () => {
+        start({ turn: 2, active: 'o', phase: 'END', p: { bf: [card('time_vault', 'p', { tapped: true })] } });
+        choose('SKIP');
+        // Turn 3 is the one skipped, and turn 4 is the opponent's.
+        expect([now().turn, now().active, inPlay('time_vault').tapped]).toEqual([5, 'p', false]);
+      });
+    });
+
+    it('Uncle Istvan: takes nothing from creatures', () => {
+      start({ active: 'o', phase: 'COMBAT_BLOCKERS', attackers: ['hill_giant'], p: { bf: ['uncle_istvan'] }, o: { bf: [card('hill_giant', 'o', { tapped: true })] } });
+      act({ type: 'block', blocks: { uncle_istvan: 'hill_giant' } });
+      untilAsked();
+      expect([Boolean(inPlay('uncle_istvan')), inPlay('hill_giant').damage]).toEqual([true, 1]);
+    });
+  });
+
+  // The engine writes to the console when it blocks a play. The flow should never offer one of those.
+  it('plays every card it accepts', () => {
+    const complaints = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const colors = ['plains', 'island', 'swamp', 'mountain', 'forest'];
+    const failed = [];
+    for (const { id, type } of CARD_DB.filter(c => !unsupportedCards([c]).length)) {
+      made = {};
+      const spell = /Instant|Sorcery|Enchantment/.test(type);
+      try {
+        let asked = start({
+          p: { bf: [...colors.flatMap(land => lands(land, 2)), 'ornithopter', ...(spell ? [] : [id])], hand: [id], gy: ['hill_giant', 'mox_pearl'] },
+          o: { bf: ['forest', 'grizzly_bears', 'mox_ruby'] },
+        });
+        for (let i = 0; i < 6 && asked.kind !== 'over'; i++) {
+          const mine = asked.playable?.find(o => byId(id).name === [...now().p.bf, ...now().p.hand].find(c => c.iid === o.iid)?.name);
+          if (asked.kind === 'main' && mine) asked = play(mine.iid, { target: mine.targets?.[0], x: mine.maxX ? 1 : 0 });
+          else if (asked.kind === 'choice') asked = choose(asked.options[0].id);
+          else break;
+        }
+      } catch (error) { failed.push(`${id}: ${error.message}`); }
+    }
+    const blocked = complaints.mock.calls.flat().filter(text => /CAST_SPELL blocked/.test(text));
+    complaints.mockRestore();
+    expect(failed).toEqual([]);
+    expect([...new Set(blocked)]).toEqual([]);
+  }, 60000);
+});

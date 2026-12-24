@@ -90,7 +90,8 @@ Builds land in `godot/build/`. All other commands are in `godot/CLAUDE.md`.
 1. **Dungeon modifiers.** The six in the map data do nothing in a duel. Making them work needs edits to `DuelCore.js`,
    which the owner has to approve.
 2. **Duel adjustments.** Bugs found by playing are fixed. Any other wishes for how it looks and feels are still open.
-3. **The rest of G3.** 394 of 744 cards can appear. Ante and gamepad play in duels are also missing.
+3. **The rest of G3.** 710 of 744 cards can appear. Of the rest, 27 have no rules yet and 7 are for ante. Ante and gamepad
+   play in duels are also missing.
 4. **Sound.** There is none yet.
 
 The campaign is saved in `%APPDATA%\Godot\app_userdata\Shandalar Modern\campaign.json`.

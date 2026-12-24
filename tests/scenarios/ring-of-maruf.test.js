@@ -236,15 +236,15 @@ describe('@engine-card-scenarios-2 Ring of Maruf -- pick mechanics', () => {
   });
 
   it('RM-14: followUps survive the suspension -- a Jalum-Tome-style draw followup still runs after the pick resumes', () => {
-    // drawThenDiscardOwn (Jalum Tome): performDraws(caster, 1, [discardLastDrawn]).
+    // drawThenDiscardOwn (Jalum Tome): performDraws(caster, 1, [discardChosen]).
     const state = chargedState({ lib: 3 });
     const tome = makeRing({ iid: 'tome-1', id: 'jalum_tome', name: 'Jalum Tome', effect: 'drawThenDiscardOwn' });
     const s1 = duelReducer({ ...state, stack: [{ id: 'st-1', card: tome, caster: 'p', targets: [], xVal: 1, isAbility: true }] }, { type: 'RESOLVE_STACK' });
     expect(s1.pendingMarufPicks).toHaveLength(1);
-    expect(s1.pendingMarufPicks[0].followUps).toEqual([{ id: 'discardLastDrawn', sourceName: 'Jalum Tome' }]);
+    expect(s1.pendingMarufPicks[0].followUps).toEqual([{ id: 'discardChosen', count: 1, sourceName: 'Jalum Tome' }]);
     const s2 = duelReducer(s1, { type: 'MARUF_PICK', id: 'lightning_bolt' });
-    // The fetched card satisfied the (single) draw; the followup then discards
-    // the most recently drawn card -- the fetched one -- leaving it in the GY.
+    // The fetched card satisfied the (single) draw; the followup then discards it,
+    // without asking, because it is the only card in hand.
     expect(s2.p.hand).toHaveLength(0);
     expect(s2.p.gy.some(c => c.id === 'lightning_bolt')).toBe(true);
   });

@@ -191,7 +191,7 @@ public partial class Board : Node3D
 
     private void LayLands(string who)
     {
-        var lands = In(Zone.Battlefield, who, c => c is { Host: null, Data.Land: true });
+        var lands = In(Zone.Battlefield, who, c => c is { Host: null, Data: { Land: true, Creature: false } });
         LayRow(lands, new(-3.6f, 0.03f, who == "p" ? 2.42f : -3.2f), 1.08f, 4.9f, 0.84f);
     }
 

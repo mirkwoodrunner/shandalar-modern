@@ -129,10 +129,11 @@ describe('@engine-layers-copy-1 Scenario: Layer 3 -- Text Substitution (Magical 
 
   // ── Sleight of Mind (color word substitution) ───────────────────────────────
 
-  it('Sleight of Mind: swaps card color B → U on a permanent; baked-in mutation and textSwap stored', () => {
+  it('Sleight of Mind: swaps a color word B → U and leaves the card its own color', () => {
     const target = makeCreature('cr-1', {
       controller: 'o',
-      color: 'B',
+      color: 'W',
+      protection: ['black'],
     });
     const sleightCard = {
       iid: 'sm-1',
@@ -171,20 +172,12 @@ describe('@engine-layers-copy-1 Scenario: Layer 3 -- Text Substitution (Magical 
     const cr = s1.o.bf.find(c => c.iid === 'cr-1');
     expect(cr).toBeDefined();
 
-    // Baked-in mutation: .color is now 'U' on the card in state.
-    expect(cr.color).toBe('U');
-
-    // textSwap field stored for layer tracking.
-    expect(cr.textSwap?.type).toBe('color');
-    expect(cr.textSwap?.from).toBe('B');
-    expect(cr.textSwap?.to).toBe('U');
-
-    // computeCharacteristics returns the substituted color.
-    const chars = computeCharacteristics(cr, s1);
-    expect(chars.color).toBe('U');
+    expect(cr.protection).toEqual(['blue']);
+    expect(cr.color).toBe('W');
+    expect(computeCharacteristics(cr, s1).color).toBe('W');
   });
 
-  it('Sleight of Mind: no-ops when the card color does not match fromColor', () => {
+  it('Sleight of Mind: does nothing to a card without that color word', () => {
     const target = makeCreature('cr-1', {
       controller: 'o',
       color: 'R', // not 'B'
@@ -224,10 +217,7 @@ describe('@engine-layers-copy-1 Scenario: Layer 3 -- Text Substitution (Magical 
     const s1 = duelReducer(state, { type: 'RESOLVE_STACK' });
     const cr = s1.o.bf.find(c => c.iid === 'cr-1');
 
-    // Color unchanged: target was R, not B.
-    expect(cr.color).toBe('R');
-    // textSwap still recorded (the text-substitution persists; the color just happened not to match).
-    expect(cr.textSwap?.from).toBe('B');
+    expect(cr).toEqual(target);
   });
 
 });

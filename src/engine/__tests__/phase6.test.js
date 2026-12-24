@@ -978,44 +978,27 @@ describe('@engine-phases-priority-1 Demonic Hordes Upkeep', () => {
     expect(hasLog).toBe(false);
   });
 
-  it('DH-02: player controls Demonic Hordes on own turn with no B mana — drawback fires', () => {
-    // burnMana clears the pool before upkeep handlers run, so DH can never auto-pay.
-    // The drawback (tap + 3 damage) fires on the controller own turn.
-    const dh = makeDemonicHordesCard('dh-2', 'p');
-    const state = buildTestState({
-      phase: PHASE.UNTAP,
-      active: 'p',
-      pBf: [dh],
-    });
+  it('DH-02: refusing BBB taps it and deals 3 damage to its controller', () => {
+    const state = buildTestState({ phase: PHASE.UNTAP, active: 'p', pBf: [makeDemonicHordesCard('dh-2', 'p')] });
+    const asked = duelReducer(state, { type: 'ADVANCE_PHASE' });
+    expect(asked.pendingUpkeepChoice).toMatchObject({ handlerKey: 'demonicHordesUpkeep', iid: 'dh-2', upkeepCost: 'BBB' });
+    expect(asked.p.life).toBe(20);
 
-    const result = duelReducer(state, { type: 'ADVANCE_PHASE' });
-
-    expect(result.phase).toBe(PHASE.UPKEEP);
-    const dhAfter = result.p.bf.find(c => c.iid === 'dh-2');
-    expect(dhAfter.tapped).toBe(true);
+    const result = duelReducer(asked, { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'DECLINE' });
+    expect(result.p.bf.find(c => c.iid === 'dh-2').tapped).toBe(true);
     expect(result.p.life).toBe(17);
-    const hasLog = result.log.some(e => e.text && e.text.toLowerCase().includes('demonic hordes'));
-    expect(hasLog).toBe(true);
+    expect(result.log.some(e => e.text?.includes('Demonic Hordes'))).toBe(true);
   });
 
-  it('DH-03: BBB pre-set is cleared by burnMana before handler runs; drawback still fires', () => {
-    // burnMana empties the mana pool at every phase boundary before upkeep handlers run.
-    // Even with B:3 set, the handler sees B:0 and applies the drawback.
-    const dh = makeDemonicHordesCard('dh-3', 'p');
-    const state = buildTestState({
-      phase: PHASE.UNTAP,
-      active: 'p',
-      pBf: [dh],
-      pMana: { B: 3 },
-    });
+  it('DH-03: paying BBB after the question keeps it untapped and harmless', () => {
+    const state = buildTestState({ phase: PHASE.UNTAP, active: 'p', pBf: [makeDemonicHordesCard('dh-3', 'p')] });
+    const asked = duelReducer(state, { type: 'ADVANCE_PHASE' });
+    const paid = { ...asked, p: { ...asked.p, mana: { ...asked.p.mana, B: 3 } } };
 
-    const result = duelReducer(state, { type: 'ADVANCE_PHASE' });
-
-    expect(result.phase).toBe(PHASE.UPKEEP);
-    const dhAfter = result.p.bf.find(c => c.iid === 'dh-3');
-    // mana was cleared by burnMana; drawback fires regardless of pre-set pool
-    expect(dhAfter.tapped).toBe(true);
-    expect(result.p.life).toBe(17);
+    const result = duelReducer(paid, { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'PAY' });
+    expect(result.p.bf.find(c => c.iid === 'dh-3').tapped).toBe(false);
+    expect(result.p.life).toBe(20);
+    expect(result.p.mana.B).toBe(0);
   });
 
   it('DH-04 (regression): each player controls a Demonic Hordes; each only fires on its own upkeep', () => {
@@ -1029,7 +1012,7 @@ describe('@engine-phases-priority-1 Demonic Hordes Upkeep', () => {
       pBf: [dhP],
       oBf: [dhO],
     });
-    const afterPUpkeep = duelReducer(stateP, { type: 'ADVANCE_PHASE' });
+    const afterPUpkeep = duelReducer(duelReducer(stateP, { type: 'ADVANCE_PHASE' }), { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'DECLINE' });
 
     // 'p' DH fires (its controller's turn)
     const dhPAfterP = afterPUpkeep.p.bf.find(c => c.iid === 'dh-p');

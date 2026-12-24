@@ -14,20 +14,7 @@
 // the pre-existing activatedAbilities[] array (Wormwood Treefolk / Mishra's
 // Factory precedent), not a schema change.
 //
-// Deviation from the original test plan (documented, not silent): the prompt
-// this batch was written from expected "survives when paid" + "correct mana
-// deducted on payment" sub-tests per card, matching sacrificeUnless_U's shape
-// exactly. Verified live (see tests/scenarios/stub-batch-rd-conv-stasis.test.js
-// CONV-04/STAS-04): mana burns to zero at the SAME phase-transition boundary
-// the upkeep switch checks affordability in, for every existing card using this
-// exact shape (Phantasmal Forces included) -- there is no queueUpkeepChoice
-// deferral here, so a human/AI player can never actually have mana in the pool
-// at the moment the check runs. Paying is therefore unreachable through
-// duelReducer for this card shape, not something specific to these 3 dragons.
-// The 3-tests-per-card upkeep coverage below is redirected accordingly: fires
-// and sacrifices (card data asserted inline); the same burn-then-check ordering
-// regression as CONV-04/STAS-04 (protects against a future ordering fix
-// silently changing behavior); and doesn't fire outside the upkeep transition.
+// The upkeep cost itself is covered in tests/scenarios/upkeep-cost.test.js.
 //
 // Styled after tests/scenarios/legendary-creatures-batch-1-2.test.js and
 // tests/scenarios/banding-cards-batch.test.js: real CARD_DB-backed instances
@@ -44,8 +31,11 @@ function makeReadyInstance(id, controller, overrides = {}) {
   return { ...inst, iid: `${id}-1`, summoningSick: false, tapped: false, eotBuffs: [], ...overrides };
 }
 
+/** Goes on without paying the upkeep cost that was asked for. tests/scenarios/upkeep-cost.test.js covers the rest. */
+const refuse = s => duelReducer(s, { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'DECLINE' });
+
 describe('@engine Scenario: legendary-creatures-batch-3 -- Palladia-Mors', () => {
-  it('has correct card data and is sacrificed at upkeep when the {R}{G}{W} cost cannot be paid', () => {
+  it('has correct card data and is sacrificed at upkeep when the {R}{G}{W} cost is refused', () => {
     const dragon = makeReadyInstance('palladia_mors', 'p');
     expect(dragon.type).toBe('Legendary Creature');
     expect(dragon.subtype).toBe('Elder Dragon');
@@ -57,19 +47,10 @@ describe('@engine Scenario: legendary-creatures-batch-3 -- Palladia-Mors', () =>
     expect(hasKw(dragon, KEYWORDS.TRAMPLE.id)).toBe(true);
 
     const state = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [dragon] });
-    const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' }); // UNTAP -> UPKEEP
+    const s1 = refuse(duelReducer(state, { type: 'ADVANCE_PHASE' })); // UNTAP -> UPKEEP
     expect(s1.phase).toBe(PHASE.UPKEEP);
     expect(s1.p.bf.some(c => c.iid === 'palladia_mors-1')).toBe(false);
     expect(s1.p.gy.some(c => c.iid === 'palladia_mors-1')).toBe(true);
-  });
-
-  it('is still sacrificed even when {R}{G}{W} was pre-loaded before the transition (mana burn clears the pool first -- same documented behavior as Stasis/Conversion)', () => {
-    const dragon = makeReadyInstance('palladia_mors', 'p');
-    let state = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [dragon] });
-    state = { ...state, p: { ...state.p, mana: { ...state.p.mana, R: 1, G: 1, W: 1 } } };
-    const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' });
-    expect(s1.p.mana).toEqual({ W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 });
-    expect(s1.p.bf.some(c => c.iid === 'palladia_mors-1')).toBe(false);
   });
 
   it('does not fire outside of the upkeep transition -- untouched through main phase 1', () => {
@@ -81,7 +62,7 @@ describe('@engine Scenario: legendary-creatures-batch-3 -- Palladia-Mors', () =>
 });
 
 describe('@engine Scenario: legendary-creatures-batch-3 -- Nicol Bolas', () => {
-  it('has correct card data and is sacrificed at upkeep when the {U}{B}{R} cost cannot be paid', () => {
+  it('has correct card data and is sacrificed at upkeep when the {U}{B}{R} cost is refused', () => {
     const dragon = makeReadyInstance('nicol_bolas', 'p');
     expect(dragon.type).toBe('Legendary Creature');
     expect(dragon.subtype).toBe('Elder Dragon');
@@ -92,18 +73,9 @@ describe('@engine Scenario: legendary-creatures-batch-3 -- Nicol Bolas', () => {
     expect(hasKw(dragon, KEYWORDS.FLYING.id)).toBe(true);
 
     const state = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [dragon] });
-    const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' });
+    const s1 = refuse(duelReducer(state, { type: 'ADVANCE_PHASE' }));
     expect(s1.p.bf.some(c => c.iid === 'nicol_bolas-1')).toBe(false);
     expect(s1.p.gy.some(c => c.iid === 'nicol_bolas-1')).toBe(true);
-  });
-
-  it('is still sacrificed even when {U}{B}{R} was pre-loaded before the transition (mana burn clears the pool first)', () => {
-    const dragon = makeReadyInstance('nicol_bolas', 'p');
-    let state = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [dragon] });
-    state = { ...state, p: { ...state.p, mana: { ...state.p.mana, U: 1, B: 1, R: 1 } } };
-    const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' });
-    expect(s1.p.mana).toEqual({ W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 });
-    expect(s1.p.bf.some(c => c.iid === 'nicol_bolas-1')).toBe(false);
   });
 
   it('does not fire outside of the upkeep transition -- untouched through main phase 1', () => {
@@ -149,7 +121,7 @@ describe('@engine Scenario: legendary-creatures-batch-3 -- Nicol Bolas', () => {
 });
 
 describe('@engine Scenario: legendary-creatures-batch-3 -- Vaevictis Asmadi', () => {
-  it('has correct card data and is sacrificed at upkeep when the {B}{R}{G} cost cannot be paid', () => {
+  it('has correct card data and is sacrificed at upkeep when the {B}{R}{G} cost is refused', () => {
     const dragon = makeReadyInstance('vaevictis_asmadi', 'p');
     expect(dragon.type).toBe('Legendary Creature');
     expect(dragon.subtype).toBe('Elder Dragon');
@@ -161,18 +133,9 @@ describe('@engine Scenario: legendary-creatures-batch-3 -- Vaevictis Asmadi', ()
     expect(dragon.activatedAbilities.map(a => a.mana).sort()).toEqual(['B', 'G', 'R']);
 
     const state = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [dragon] });
-    const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' });
+    const s1 = refuse(duelReducer(state, { type: 'ADVANCE_PHASE' }));
     expect(s1.p.bf.some(c => c.iid === 'vaevictis_asmadi-1')).toBe(false);
     expect(s1.p.gy.some(c => c.iid === 'vaevictis_asmadi-1')).toBe(true);
-  });
-
-  it('is still sacrificed even when {B}{R}{G} was pre-loaded before the transition (mana burn clears the pool first)', () => {
-    const dragon = makeReadyInstance('vaevictis_asmadi', 'p');
-    let state = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [dragon] });
-    state = { ...state, p: { ...state.p, mana: { ...state.p.mana, B: 1, R: 1, G: 1 } } };
-    const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' });
-    expect(s1.p.mana).toEqual({ W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 });
-    expect(s1.p.bf.some(c => c.iid === 'vaevictis_asmadi-1')).toBe(false);
   });
 
   it('does not fire outside of the upkeep transition -- untouched through main phase 1', () => {

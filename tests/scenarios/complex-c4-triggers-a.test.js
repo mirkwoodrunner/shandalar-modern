@@ -40,8 +40,13 @@ describe('@engine-tier-complex-1 Scenario: Complex-tier Forge batch C4 checkpoin
     const base = makeState({ phase: PHASE.UPKEEP, active: 'p', turn: 2, pBf: [sanctuary] });
     const state = { ...base, p: { ...base.p, lib: [makeLand('l1')], hand: [] } };
     const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' }); // -> DRAW
-    expect(s1.p.hand).toHaveLength(0);
-    expect(s1.p.islandSanctuaryProtected).toBe(true);
+    expect(s1.pendingChoice?.options.map(o => o.id)).toEqual(['SKIP', 'DRAW']);
+    const s2 = duelReducer(s1, { type: 'RESOLVE_CHOICE', optionId: 'SKIP' });
+    expect(s2.p.hand).toHaveLength(0);
+    expect(s2.p.islandSanctuaryProtected).toBe(true);
+    const drew = duelReducer(s1, { type: 'RESOLVE_CHOICE', optionId: 'DRAW' });
+    expect(drew.p.hand).toHaveLength(1);
+    expect(drew.p.islandSanctuaryProtected).toBeFalsy();
   });
 
   it("Island Sanctuary: a non-flying/non-islandwalk creature can't attack the protected player", () => {

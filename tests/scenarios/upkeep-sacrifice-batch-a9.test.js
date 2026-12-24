@@ -2,7 +2,7 @@
  * @module-tag engine
  */
 // tests/scenarios/upkeep-sacrifice-batch-a9.test.js
-// A9 upkeep-trigger batch: Junún Efreet, Curse Artifact, Serendib Djinn,
+// A9 upkeep-trigger batch: Curse Artifact, Serendib Djinn,
 // Dance of Many, Forethought Amulet, Mana Vortex's cast-time additional
 // cost. See docs/CURRENT_SPRINT.md / docs/MECHANICS_INDEX.md for the full
 // batch. This file covers the sacrifice-shaped upkeep effects; see
@@ -14,15 +14,6 @@ import { describe, it, expect } from 'vitest';
 import { duelReducer, hurt } from '../../src/engine/DuelCore.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { makeState, makeCreature, makeLand, makeSpell } from '../../src/engine/__tests__/_factory.js';
-
-function makeJununEfreet(iid, overrides = {}) {
-  return makeCreature(iid, {
-    id: 'junun_efreet', name: 'Junún Efreet', type: 'Creature', subtype: 'Efreet',
-    color: 'B', cmc: 3, cost: '1BB', power: 3, toughness: 3, keywords: [],
-    upkeep: 'sacrificeUnless_BB', controller: 'p',
-    ...overrides,
-  });
-}
 
 function makeCurseArtifactHost(iid, overrides = {}) {
   return {
@@ -76,29 +67,10 @@ function makeManaVortex(iid, overrides = {}) {
   });
 }
 
+/** Goes on without paying the upkeep cost that was asked for. tests/scenarios/upkeep-cost.test.js covers the rest. */
+const refuse = s => duelReducer(s, { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'DECLINE' });
+
 describe('@engine Scenario: upkeep-sacrifice-batch-a9 -- sacrifice-shaped upkeep triggers', () => {
-
-  it('Junún Efreet: still sacrificed even when {B}{B} was pre-loaded before the transition (mana burns to zero at the same phase boundary first -- same documented behavior as Nicol Bolas/Palladia-Mors/Vaevictis Asmadi, whose shape sacrificeUnless_BB copies verbatim)', () => {
-    const efreet = makeJununEfreet('efreet-1');
-    let state = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [efreet] });
-    state = { ...state, p: { ...state.p, mana: { ...state.p.mana, B: 2 } } };
-
-    const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' }); // UNTAP -> UPKEEP
-
-    expect(s1.p.mana).toEqual({ W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 });
-    expect(s1.p.bf.some(c => c.iid === 'efreet-1')).toBe(false);
-    expect(s1.p.gy.some(c => c.iid === 'efreet-1')).toBe(true);
-  });
-
-  it("Junún Efreet: failing to pay {B}{B} at upkeep sacrifices it", () => {
-    const efreet = makeJununEfreet('efreet-1');
-    const state = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [efreet] });
-
-    const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' }); // UNTAP -> UPKEEP
-
-    expect(s1.p.bf.some(c => c.iid === 'efreet-1')).toBe(false);
-    expect(s1.p.gy.some(c => c.iid === 'efreet-1')).toBe(true);
-  });
 
   it('Curse Artifact: human sacrifice branch destroys the enchanted artifact, no damage', () => {
     const art = makeCurseArtifactHost('art-1', { controller: 'p' });
@@ -191,10 +163,9 @@ describe('@engine Scenario: upkeep-sacrifice-batch-a9 -- sacrifice-shaped upkeep
   it('Dance of Many: when it leaves the battlefield, the linked token is exiled', () => {
     const token = { iid: 'tok-1', id: 'grizzly_bears', name: 'Grizzly Bears', type: 'Creature', subtype: 'Bear', color: 'G', power: 2, toughness: 2, keywords: [], tapped: false, summoningSick: false, attacking: false, blocking: null, damage: 0, counters: {}, eotBuffs: [], enchantments: [], isToken: true, sourceIid: 'dom-1', controller: 'p' };
     const dom = makeDanceOfMany('dom-1', { linkedTokenIid: 'tok-1', triggeredAbilities: [DANCE_OF_MANY_ITSELF_LEAVES] });
-    // No U mana available -- sacrificeUnless_UU fails and Dance of Many is sacrificed.
     const state = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [dom, token] });
 
-    const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' }); // UNTAP -> UPKEEP
+    const s1 = refuse(duelReducer(state, { type: 'ADVANCE_PHASE' })); // UNTAP -> UPKEEP
 
     expect(s1.p.bf.some(c => c.iid === 'dom-1')).toBe(false);
     expect(s1.p.gy.some(c => c.iid === 'dom-1')).toBe(true);
@@ -202,22 +173,6 @@ describe('@engine Scenario: upkeep-sacrifice-batch-a9 -- sacrifice-shaped upkeep
     expect(s1.p.bf.some(c => c.iid === 'tok-1')).toBe(false);
     expect(s1.p.gy.some(c => c.iid === 'tok-1')).toBe(false);
     expect(s1.p.exile.some(c => c.iid === 'tok-1')).toBe(false);
-  });
-
-  it('Forethought Amulet: sacrifice-unless-pay-{3} sacrifices it whether or not mana was pre-loaded (mana burns to zero at the same phase boundary first -- same documented behavior as sacrificeUnless_WW/UBR/BRG/BB above)', () => {
-    const amuletPaid = makeForethoughtAmulet('fa-1');
-    let statePaid = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [amuletPaid] });
-    statePaid = { ...statePaid, p: { ...statePaid.p, mana: { ...statePaid.p.mana, C: 3 } } };
-    const s1 = duelReducer(statePaid, { type: 'ADVANCE_PHASE' });
-    expect(s1.p.mana).toEqual({ W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 });
-    expect(s1.p.bf.some(c => c.iid === 'fa-1')).toBe(false);
-    expect(s1.p.gy.some(c => c.iid === 'fa-1')).toBe(true);
-
-    const amuletUnpaid = makeForethoughtAmulet('fa-2');
-    const stateUnpaid = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [amuletUnpaid] });
-    const s2 = duelReducer(stateUnpaid, { type: 'ADVANCE_PHASE' });
-    expect(s2.p.bf.some(c => c.iid === 'fa-2')).toBe(false);
-    expect(s2.p.gy.some(c => c.iid === 'fa-2')).toBe(true);
   });
 
   it('Forethought Amulet: reduces 3+ damage from an instant/sorcery source to 2, but leaves other sources untouched', () => {

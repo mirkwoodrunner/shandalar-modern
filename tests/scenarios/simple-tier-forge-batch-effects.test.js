@@ -138,7 +138,7 @@ describe('@engine-tier-simple-1 Scenario: Simple-tier Forge batch -- spell effec
     expect(s1.p.lib.some(c => c.iid === 'lib-1')).toBe(false);
   });
 
-  it('Natural Selection (scryTop3Reveal): reveals top 3 without mutating library order', () => {
+  it('Natural Selection (scryTop3Reveal): the player orders the top 3', () => {
     const c1 = makeLand('lib-1'); const c2 = makeLand('lib-2'); const c3 = makeLand('lib-3'); const c4 = makeLand('lib-4');
     const base = makeState({ phase: PHASE.MAIN_1, active: 'p' });
     const state = {
@@ -147,8 +147,11 @@ describe('@engine-tier-simple-1 Scenario: Simple-tier Forge batch -- spell effec
       stack: [spellItem('natural_selection', 'scryTop3Reveal', 'p', ['o'])],
     };
     const s1 = duelReducer(state, { type: 'RESOLVE_STACK' });
-    expect(s1.o.lib.map(c => c.iid)).toEqual(['lib-1', 'lib-2', 'lib-3', 'lib-4']);
-    expect(s1.log.at(-1).text).toMatch(/lib-1|Forest/);
+    expect(s1.pendingChoice?.options.map(o => o.id)).toEqual(['lib-1', 'lib-2', 'lib-3', 'SHUFFLE']);
+    const s2 = duelReducer(s1, { type: 'RESOLVE_CHOICE', optionId: 'lib-3' });
+    const s3 = duelReducer(s2, { type: 'RESOLVE_CHOICE', optionId: 'lib-2' });
+    expect(s3.pendingChoice).toBeNull();
+    expect(s3.o.lib.map(c => c.iid)).toEqual(['lib-3', 'lib-2', 'lib-1', 'lib-4']);
   });
 
   it('Reset (untapAllOwnLands + cast restriction): untaps caster\'s lands', () => {

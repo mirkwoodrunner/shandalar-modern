@@ -6921,6 +6921,55 @@ That is within chance.
 
 ---
 
+## 289 More Cards in the Hosted Duel -- 2026-12-23
+
+Godot only. 683 of the 744 cards can now be played there, up from 394 (four of them thanks to the upkeep fix below), and they show up in
+shops, rewards and starting decks.
+
+| Mechanic | Code | Tests |
+|---|---|---|
+| What each effect may be aimed at, and when to stop for it | `SPELLS`, `ABILITIES`, `momentOf` in `src/session/cardSupport.js` | `src/session/__tests__/cardSupport.test.js` |
+| Questions before a play: which ability, what to sacrifice, which word, a sphere's mana | `prepareSpell`, `activate` in `src/session/duelFlow.js` | same |
+| Questions from the engine: Transmute Artifact, Aladdin's Lamp, Ring of Ma'ruf, Raging River, damage shields, Channel | `cardChoice` in `duelFlow.js` | same |
+| Upkeep costs | `UPKEEP` in `duelFlow.js` | same |
+| Lands that make more, less or no mana | `landYields` in `src/session/mana.js` | same |
+| Faces for tokens | `deckFaces` in `src/session/duelView.js` | same |
+
+- **Fixed on the way:** a spell aimed at a permanent went to that permanent's ability if it was on the stack. Power Leak
+  asked twice. A creature the engine wouldn't let attack was offered as an attacker.
+- **27 cards stayed out** because the engine didn't play them as printed. AS-PRINTED-1 below fixed those.
+- **Known gaps:** Fasting skips every draw without asking, and The Abyss goes to the graveyard instead of staying in
+  play. Both were playable before and still are, because a saved campaign may have them in its deck.
+- **Simplified by the engine:** Pirate Ship ignores Islands, Giant Turtle can attack every turn, Stone Giant's creature
+  survives, Crumble gives no life, Twiddle only taps, Healing Salve and Stream of Life work only for the caster, Siren's
+  Call destroys but doesn't force attacks, Guardian Angel's extra ability is missing, and a sacrifice for an ability
+  takes the first fitting card, which the duel names before it happens.
+
+---
+
+## Fix: Upkeep Costs Nobody Could Pay (UPKEEP-COST-1) -- 2026-12-24
+
+Owner approved the edit to `DuelCore.js`. The web game changes too.
+
+- **Before:** mana burns when the upkeep starts, and the cost was taken from the pool right after that. Phantasmal Forces,
+  Stasis, Conversion, Junun Efreet, Dance of Many, Forethought Amulet, Palladia-Mors, Nicol Bolas, Vaevictis Asmadi and
+  Chromium were always sacrificed, and Demonic Hordes always tapped and dealt 3 damage. The first ten also asked their
+  price in the opponent's upkeep.
+- **Now:** the player is asked in their own upkeep and can tap lands first, as for Cosmic Horror. One case in `advPhase`
+  covers all eleven, and `settleUpkeepCost` pays or applies the penalty.
+- **Prompts:** `sacrificeUnlessPaid` and `demonicHordesUpkeep`, in `src/ui/duel/upkeepChoiceRegistry.tsx` for the web and
+  `UPKEEP` in `src/session/duelFlow.js` for Godot.
+- **Simplification:** the AI still never pays, like for Cosmic Horror and Force of Nature. No enemy deck has the eleven
+  cards, but three have Force of Nature, which deals 8 damage to the AI every turn.
+- **Demonic Hordes** still deals 3 damage if unpaid. The card says to sacrifice a land of an opponent's choice.
+- **Known gap (web only):** 15 other upkeep questions have no entry in `upkeepChoiceRegistry.tsx`, Cosmic Horror and
+  Sunken City among them. Nothing shows, and the turn can't go on.
+
+**Tests:** `tests/scenarios/upkeep-cost.test.js`, DH-02 to DH-04 in `phase6.test.js`, `cardSupport.test.js`, and in a
+browser `tests/e2e/upkeep-cost-prompt.spec.ts`. Older tests that expected the bug now refuse the cost instead.
+
+---
+
 ## Real-Time Overworld -- 2026-12-23
 
 Godot only. Rules: `docs/SYSTEMS.md` Section 34.
@@ -6942,3 +6991,41 @@ Godot only. Rules: `docs/SYSTEMS.md` Section 34.
 | Windows over the map | `godot/Scripts/Overworld/WindowPanel.cs` | `-- --walk=check` |
 | Bridge to C# | `godot/Core/Overworld/OverworldGame.cs` | `godot/Core.Tests/OverworldGameTests.cs` |
 | Map on screen, controls | `godot/Scripts/Overworld/` | `-- --walk=check` |
+
+---
+
+## Fix: 27 Cards That Didn't Do What They Say (AS-PRINTED-1) -- 2026-12-24
+
+Owner approved the edits to `DuelCore.js`, `layers.js` and `cards.js`. No enemy deck has any of these cards, so duels are
+as hard as before.
+
+| Card | Before | Now | Code |
+|---|---|---|---|
+| Samite Healer | Gained life | Prevents 1 damage | `cards.js` |
+| Howl from Beyond, Jump | Never wore off | Until end of turn | `cards.js` |
+| Atog, Ashnod's Altar | Sacrificed themselves | Take an artifact or a creature. The Altar's mana skips the stack | `pumpSelf22EOT`, `sacrificeForMana` |
+| Shield Wall | Helped only Walls | All your creatures get +0/+2 | `pumpOwnToughness2EOT` |
+| Uncle Istvan, Lifetap | Did nothing | As printed | `staticDamagePrevented`, `hurtCreature`, `evaluateCondition` |
+| Mightstone, Ivory Guardians | Did nothing | Steps 10a and 12a of the layers | `collectEffects` in `layers.js` |
+| Deathgrip, Lifeforce, Stromgald Cabal | Countered nothing | Counter a spell of their color | `counterSpell`, `counterColorOf` |
+| Bazaar of Baghdad, Jalum Tome | Discarded the newest cards | You choose | `discardChosen` in `DRAW_FOLLOWUPS` |
+| Arena | Nobody fought | The opponent picks a creature, both tap and fight | `fightTargets`, `chooseFighter` |
+| Ashes to Ashes | Took one target | Takes two | `action.tgt2` of `CAST_SPELL` |
+| Desert | Never found an attacker | Strikes at end of combat | `turnState.lastAttackers` |
+| Fork | Copied nothing | Puts a red copy on the stack, with a new target if you like | `forkSpell`, `action.copyTgt` of `RESOLVE_STACK` |
+| Sleight of Mind | Changed the color of the card | Changes a color word | `swapColorWord`, `docs/SYSTEMS.md` Section 18.8 |
+| Mishra's Factory, Jade Statue | Never a real creature, or stayed one | A creature until end of turn, or of combat | `becomeCreature` |
+| Nettling Imp | Forced nobody | The creature attacks, or dies at the end step | `forceAttack`, `destroyIfIdleAtEnd` |
+| Old Man of the Sea | Untapped every turn | You may keep him tapped | `holdsNobody`, `docs/SYSTEMS.md` Section 18.7 |
+| Natural Selection | Changed nothing | You order the cards or shuffle | `askLibraryOrder` |
+| Island Sanctuary, Time Vault | Never asked | Ask first | `drawForTurn`, `timeVaultSkip` |
+
+- **Fixed on the way (Godot):** an extra turn was skipped if the player had pressed "End turn" for the one before it. This
+  hit Time Walk too. Paying a cost now taps plain lands before a Desert or a Mishra's Factory.
+- **Simplifications:** Sleight of Mind can't change a spell, and knows only the color words in protections, damage
+  shields, creature bonuses and counter abilities. The opponent picks for Arena when it resolves. The AI always skips
+  its draw for Island Sanctuary and its turn for Time Vault, and leaves the library alone for Natural Selection.
+- **Known gap:** Gem Bazaar and Elephant Graveyard have no rules beyond {C}, but were playable before and still are.
+
+**Tests:** "as printed" in `src/session/__tests__/cardSupport.test.js` plays each card the way the Godot duel does.
+`tests/scenarios/cards-as-printed.test.js` has the AI's side and the edge cases.

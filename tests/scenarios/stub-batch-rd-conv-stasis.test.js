@@ -27,6 +27,9 @@ function makeReverseDamage(iid, overrides = {}) {
   });
 }
 
+/** Goes on without paying the upkeep cost that was asked for. tests/scenarios/upkeep-cost.test.js covers the rest. */
+const refuse = s => duelReducer(s, { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'DECLINE' });
+
 describe('@engine-batch-stubs-3 Scenario: Reverse Damage', () => {
   it('RD-01: casting with a legal source on board and choosing it (human path) records gainLifeOnPrevent:true', () => {
     const rd = makeReverseDamage('rd-1');
@@ -143,32 +146,16 @@ describe('@engine-batch-stubs-3 Scenario: Conversion', () => {
     expect(s3.p.mana.R).toBe(0);
   });
 
-  it('CONV-03: Conversion sacrificed at upkeep (can\'t pay {W}{W}) -- the Mountain reverts on the next recompute', () => {
+  it('CONV-03: Conversion sacrificed at upkeep -- the Mountain reverts on the next recompute', () => {
     const mountain = makeLand('mtn-1', { id: 'mountain', name: 'Mountain', subtype: 'Basic Mountain', color: '', produces: ['R'] });
     const conv = { ...CONVERSION, iid: 'conv-1', controller: 'p', tapped: false, damage: 0, counters: {}, eotBuffs: [], enchantments: [], enterTs: 1 };
     let state = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [mountain, conv] });
     state = recomputeTypeEffects(state); // bake the effect in, as if it had already been resolved
     expect(state.p.bf.find(c => c.iid === 'mtn-1').landTypeOverride).toBe('Plains');
-    state = withMana(state, 'p', { W: 1 }); // insufficient
 
-    const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' }); // UNTAP -> UPKEEP
+    const s1 = refuse(duelReducer(state, { type: 'ADVANCE_PHASE' })); // UNTAP -> UPKEEP
     expect(s1.p.bf.find(c => c.iid === 'conv-1')).toBeUndefined(); // sacrificed
     expect(s1.p.bf.find(c => c.iid === 'mtn-1').landTypeOverride).toBeUndefined(); // reverted
-  });
-
-  it('CONV-04: mana is checked at exactly the {W}{W} threshold -- burnMana\'s per-phase-boundary reset (existing engine behavior, shared with Force of Nature) means even a pre-loaded, cost-matching pool is cleared before the upkeep check runs, so Conversion is still sacrificed', () => {
-    // See FN-02 (src/engine/__tests__/phase6.test.js) for the equivalent existing
-    // regression guard on Force of Nature's direct-check upkeep branch -- this is
-    // not new behavior introduced by Conversion, it's ADVANCE_PHASE's unconditional
-    // burnMana call (every phase boundary) running before ANY sacrificeUnless_*
-    // case gets to inspect the mana pool.
-    const conv = { ...CONVERSION, iid: 'conv-1', controller: 'p', tapped: false, damage: 0, counters: {}, eotBuffs: [], enchantments: [], enterTs: 1 };
-    let state = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [conv] });
-    state = withMana(state, 'p', { W: 2 }); // exactly the cost -- still cleared first
-
-    const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' });
-    expect(s1.p.mana.W).toBe(0);
-    expect(s1.p.bf.find(c => c.iid === 'conv-1')).toBeUndefined();
   });
 
   it('CONV-05 (regression): Blood Moon\'s own nonBasicLand filter/effect is unaffected by the new Mountain filter branch -- both active simultaneously don\'t interfere', () => {
@@ -242,12 +229,11 @@ describe('@engine-batch-stubs-3 Scenario: Stasis', () => {
     expect(s1.o.bf.find(c => c.iid === 'oland-1').tapped).toBe(true); // opponent's untap also skipped
   });
 
-  it('STAS-03: Stasis sacrificed at upkeep (can\'t pay {U}) -- the very next untap step proceeds normally', () => {
+  it('STAS-03: Stasis sacrificed at upkeep -- the very next untap step proceeds normally', () => {
     const stasis = makeStasis('stasis-1');
-    let state = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [stasis] });
-    state = withMana(state, 'p', { U: 5 }); // burnMana clears this before the check -- sacrificed regardless
+    const state = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [stasis] });
 
-    const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' }); // UNTAP -> UPKEEP: sacrifice fires
+    const s1 = refuse(duelReducer(state, { type: 'ADVANCE_PHASE' })); // UNTAP -> UPKEEP: sacrifice fires
     expect(s1.p.bf.find(c => c.iid === 'stasis-1')).toBeUndefined();
 
     // Roll forward through the rest of this turn cycle to CLEANUP.
@@ -266,19 +252,6 @@ describe('@engine-batch-stubs-3 Scenario: Stasis', () => {
     const s2 = duelReducer(s, { type: 'ADVANCE_PHASE' }); // CLEANUP -> UNTAP
     expect(s2.phase).toBe(PHASE.UNTAP);
     expect(s2[nextActive].bf.find(c => c.iid === 'land-2').tapped).toBe(false);
-  });
-
-  it('CONV-04-equivalent / STAS-04: mana is checked at exactly the {U} threshold -- burnMana\'s per-phase-boundary reset means even a pre-loaded, cost-matching pool is cleared before the check, so Stasis is still sacrificed (same existing engine behavior as Force of Nature\'s FN-02)', () => {
-    const stasis = makeStasis('stasis-1');
-    let state = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [stasis] });
-    state = withMana(state, 'p', { U: 1 }); // exactly the cost -- still cleared first
-
-    const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' });
-    expect(s1.p.mana.U).toBe(0);
-    expect(s1.p.bf.find(c => c.iid === 'stasis-1')).toBeUndefined();
-    // The untap-skip gate itself is unaffected by the sacrifice happening one phase
-    // later -- next untap step (tested in STAS-03) still proceeds normally only
-    // because Stasis is gone by then, not because of anything in this upkeep step.
   });
 
   it('STAS-05 (regression): Winter Orb/Damping Field/Magnetic Mountain gates still function correctly when Stasis is NOT on the battlefield', () => {

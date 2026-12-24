@@ -2,7 +2,30 @@
 
 ## Focus (priority order)
 
+## Completed (2026-12-24)
+- **27 cards play as printed** -- Cards such as Mishra's Factory, Fork, Old Man of the Sea and Time Vault did something
+  other than what they say, so the Godot duel refused them. All 27 now work, which makes 710 of the 744 cards playable.
+  Of the rest, 27 have no rules and 7 are for ante. Owner approved the edits to `DuelCore.js`, `layers.js` and
+  `cards.js`. See `docs/MECHANICS_INDEX.md`, AS-PRINTED-1.
+  - Checks: `@engine` Vitest passes except the 2 known failures from Windows line endings. `@overworld` and `@premodern`
+    pass, and `@learn` has its 1 known time zone failure. C# tests 55 passed. `--engine-check`, a whole duel by mouse
+    (seed 2) and `--walk=check` (land 7) pass. Random games with each of the 27 had no fault.
+- **Upkeep costs can be paid** -- Eleven cards, such as Stasis and Nicol Bolas, were lost or punished their owner every
+  upkeep because the mana burned before the cost was checked. The player is now asked first, in the web game too. Owner
+  approved the edit to `DuelCore.js`. See `docs/MECHANICS_INDEX.md`, UPKEEP-COST-1.
+  - Checks: `@engine` Vitest 1764 passed, 2 known failures from Windows line endings. C# tests 55 passed. A whole duel by
+    mouse and `--walk=check` pass. The new browser spec passes on both screen sizes. In `stub-batch-rd-conv-stasis`,
+    the Conversion test fails at random, and just the same on `main` (8 of 20 runs).
+
 ## Completed (2026-12-23)
+- **289 more cards (Godot)** -- 683 of the 744 cards can be played in the Godot duel, up from 394, with every question
+  they ask. 27 of the rest needed a fix in the rules engine (see above), 27 have no rules, 7 are for ante. Four of them came with the
+  upkeep fix above. The web game is unchanged apart from that fix. See `docs/MECHANICS_INDEX.md`.
+  - Checks: `@engine` Vitest 1715 passed, 2 known failures from Windows line endings, and `AI.sim.test.js` fails at
+    random as before. C# tests 55 passed. A random game with each of them had no fault. `--engine-check` and a
+    whole duel by mouse pass. `--walk=check` passes on lands 1, 2 and 7.
+    `test:audit` drew `@overworld`: Vitest passed, Playwright could not start on Windows
+    (`docs/TEST_AUDIT_LOG.md`).
 - **Playtest fixes, second round: the map (Godot)** -- A guild hall pays its quest once, Chart the Wilds asks for 60
   tiles, places carry their names, and a marker shows the way to a delivery, dungeon or castle. Works in older saves.
   Rules in `docs/SYSTEMS.md` Section 34.6. The web game is unchanged.

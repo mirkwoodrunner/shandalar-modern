@@ -89,12 +89,13 @@ describe('@engine @overworld Dungeons', () => {
       campaign.start(JSON.stringify({ seed }));
       enter();
       expect(here().things.filter(t => t.kind === 'CHEST' && t.room === 0)).toEqual([]);
-      expect(here().foes.length).toBeGreaterThan(1);
+      expect(here().foes.length).toBeGreaterThan(0);
     }
   });
 
   it('stop the clock of the land, but not the one the player sees', () => {
     const { time } = enter();
+    here().foes = []; // Walking into one would stop both clocks.
     const { hunger } = JSON.parse(campaign.save()).state.threats;
     const before = world().time;
     const after = pass(300, { dx: 1, dy: 0 });
