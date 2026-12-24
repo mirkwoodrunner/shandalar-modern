@@ -53,9 +53,9 @@ for (const [label, viewport] of [['desktop', { width: 1280, height: 800 }], ['mo
     test('refusing says and does what the card threatens', async ({ page }) => {
       await reachUpkeep(page, hordes);
       const refuse = page.locator('[data-testid="pay-to-untap-decline"]');
-      await expect(refuse).toHaveText('Tap it and take 3 damage');
+      await expect(refuse).toHaveText('Tap it and lose a land');
       await refuse.click();
-      await expect.poll(() => mine(page)).toMatchObject({ open: false, life: 17 });
+      await expect.poll(() => mine(page)).toMatchObject({ open: false, life: 20, cards: ['uc-1', 'uc-land-1', 'uc-land-2'] });
     });
   });
 }

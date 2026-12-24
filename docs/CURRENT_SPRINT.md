@@ -3,6 +3,14 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-24)
+- **The AI pays upkeep costs, and six cards play as printed** -- The AI pays for Force of Nature instead of taking 8
+  damage every turn, which makes three enemy decks harder. Demonic Hordes, Siren's Call, both Elemental Blasts, Gem Bazaar and
+  Elephant Graveyard do what they say. Owner approved the edits to `DuelCore.js` and `cards.js`. See
+  `docs/MECHANICS_INDEX.md`, FIVE-FIXES-1.
+  - Checks: `@engine` Vitest 1841 passed, 2 known failures from Windows line endings. `@overworld` and `@premodern` pass, and
+    `@learn` has its 1 known time zone failure. C# tests 55 passed. `--engine-check`, a whole duel by mouse (seed 2) and
+    `--walk=check` (land 7) pass. In 275 automatic duels against the three decks, the AI paid for Force of Nature 109 times and
+    took its damage 24 times, always with the five-color deck. `upkeep-cost-prompt.spec.ts` passes. `test:audit` was not run.
 - **27 cards play as printed** -- Cards such as Mishra's Factory, Fork, Old Man of the Sea and Time Vault did something
   other than what they say, so the Godot duel refused them. All 27 now work, which makes 710 of the 744 cards playable.
   Of the rest, 27 have no rules and 7 are for ante. Owner approved the edits to `DuelCore.js`, `layers.js` and

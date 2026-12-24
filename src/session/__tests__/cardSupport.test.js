@@ -633,6 +633,61 @@ describe('@engine Card support', () => {
       expect(names(now().p.lib).sort()).toEqual(['island', 'mountain', 'plains', 'swamp']);
     });
 
+    it.each([[true, 15], [false, 20]])("Siren's Call: cast %s, the player ends the turn on %i life", (cast, life) => {
+      // Neither would walk into the Angel by itself. The Lions weren't there when the turn began.
+      let next = start({ active: 'o', phase: 'UPKEEP', p: { bf: [...lands('island', 1), 'serra_angel'], hand: ['sirenss_call'] }, o: { bf: ['grizzly_bears', 'wall_of_wood', 'hill_giant', card('savannah_lions', 'o', { summoningSick: true })] } });
+      if (cast) next = play('sirenss_call');
+      for (let i = 0; i < 12 && now().active === 'o'; i++) {
+        if (next.kind === 'block') { act({ type: 'block', blocks: {} }); next = untilAsked(); } else if (next.kind === 'reply') next = pass(); else break;
+      }
+      expect([now().active, now().p.life, names(now().o.gy)]).toEqual(['p', life, []]);
+    });
+
+    it("Siren's Call: destroys what could not attack, except Walls and new arrivals", () => {
+      start({ active: 'o', phase: 'UPKEEP', p: { bf: [...lands('island', 1), 'moat'], hand: ['sirenss_call'] }, o: { bf: ['grizzly_bears', 'wall_of_wood', card('savannah_lions', 'o', { summoningSick: true })] } });
+      let next = play('sirenss_call');
+      for (let i = 0; i < 12 && now().active === 'o' && next.kind === 'reply'; i++) next = pass();
+      expect(names(now().o.gy)).toEqual(['grizzly_bears']);
+    });
+
+    it.each([
+      ['blue_elemental_blast', 'island', 'hill_giant'], ['red_elemental_blast', 'mountain', 'phantom_monster'],
+    ])('%s: the spell it counters goes to the graveyard', (id, land, spell) => {
+      expect(offer(facing(spell, null, { p: { bf: lands(land, 1), hand: [id] } }), id).targets).toEqual([spell]);
+      play(id, { target: spell });
+      expect([inPlay(spell), names(now().o.gy)]).toEqual([undefined, [spell]]);
+    });
+
+    it('Demonic Hordes: costs a land of the other side\'s choice', () => {
+      const asked = start({ phase: 'END', active: 'o', p: { bf: ['demonic_hordes', 'swamp', 'swamp', 'swamp', 'forest'] } });
+      expect(labels(asked)).toEqual(['Pay BBB', 'Tap them and lose a land']);
+      choose('DECLINE');
+      expect([names(now().p.gy), inPlay('demonic_hordes').tapped, now().p.life]).toEqual([['forest'], true, 20]);
+      made = {};
+      const picks = start({ phase: 'UNTAP', active: 'o', o: { bf: ['demonic_hordes', 'swamp', 'forest'] } });
+      expect([picks.title, labels(picks)]).toEqual(['Demonic Hordes: which land does your opponent lose?', ['Swamp', 'Forest']]);
+      choose('swamp');
+      expect(now().o.gy.map(c => c.id)).toContain('swamp');
+    });
+
+    it('Gem Bazaar: pays with the color it shows, then draws another', () => {
+      const asked = start({ p: { bf: [card('gem_bazaar', 'p', { produces: ['G'] })], hand: ['llanowar_elves', 'savannah_lions'] } });
+      expect(asked.view.battlefield.find(c => c.id === 'gem_bazaar').text).toMatch(/\(Next: green mana\.\)$/);
+      expect([Boolean(offer(asked, 'llanowar_elves')), Boolean(offer(asked, 'savannah_lions'))]).toEqual([true, false]);
+      play('llanowar_elves');
+      expect([Boolean(inPlay('llanowar_elves')), inPlay('gem_bazaar').tapped]).toEqual([true, true]);
+      expect('WUBRG').toContain(inPlay('gem_bazaar').produces[0]);
+    });
+
+    it('Elephant Graveyard: makes mana, or saves an Elephant', () => {
+      const asked = start({ p: { bf: ['elephant_graveyard', 'war_mammoth', 'grizzly_bears'], hand: ['sol_ring'] }, o: { bf: ['hill_giant'] } });
+      expect(offer(asked, 'elephant_graveyard').targets).toEqual(['war_mammoth']);
+      play('elephant_graveyard', { target: 'war_mammoth' });
+      expect([inPlay('war_mammoth').regenerating, inPlay('elephant_graveyard').tapped]).toEqual([true, true]);
+      made = {};
+      expect(offer(start({ p: { bf: ['elephant_graveyard'], hand: ['sol_ring'] } }), 'sol_ring')).toBeTruthy();
+    });
+
     describe('Nettling Imp', () => {
       const goad = (creature, over) => {
         const asked = start({ active: 'o', phase: 'UPKEEP', p: { bf: ['nettling_imp', 'serra_angel'] }, o: { bf: [card(creature, 'o', over), 'wall_of_wood', card('savannah_lions', 'o', { summoningSick: true })] } });

@@ -3438,7 +3438,8 @@ convention has a latent (pre-existing, not introduced here) ordering issue:
 so an AI-controlled player's mana pool is always 0 by the time any
 "pay mana or sacrifice" upkeep check runs in the same transition. This
 already affected Force of Nature and is not fixed here (out of scope --
-logged per CLAUDE.md's protected-file observation rule). The player-facing
+logged per CLAUDE.md's protected-file observation rule; fixed 2026-12-24, see
+FIVE-FIXES-1). The player-facing
 path (via `UPKEEP_CHOICE_HANDLERS`, where mana is tapped in response to the
 prompt) is unaffected and fully functional.
 
@@ -6941,9 +6942,9 @@ shops, rewards and starting decks.
 - **Known gaps:** Fasting skips every draw without asking, and The Abyss goes to the graveyard instead of staying in
   play. Both were playable before and still are, because a saved campaign may have them in its deck.
 - **Simplified by the engine:** Pirate Ship ignores Islands, Giant Turtle can attack every turn, Stone Giant's creature
-  survives, Crumble gives no life, Twiddle only taps, Healing Salve and Stream of Life work only for the caster, Siren's
-  Call destroys but doesn't force attacks, Guardian Angel's extra ability is missing, and a sacrifice for an ability
-  takes the first fitting card, which the duel names before it happens.
+  survives, Crumble gives no life, Twiddle only taps, Healing Salve and Stream of Life work only for the caster, Guardian
+  Angel's extra ability is missing, and a sacrifice for an ability takes the first fitting card, which the duel names
+  before it happens.
 
 ---
 
@@ -6959,9 +6960,7 @@ Owner approved the edit to `DuelCore.js`. The web game changes too.
   covers all eleven, and `settleUpkeepCost` pays or applies the penalty.
 - **Prompts:** `sacrificeUnlessPaid` and `demonicHordesUpkeep`, in `src/ui/duel/upkeepChoiceRegistry.tsx` for the web and
   `UPKEEP` in `src/session/duelFlow.js` for Godot.
-- **Simplification:** the AI still never pays, like for Cosmic Horror and Force of Nature. No enemy deck has the eleven
-  cards, but three have Force of Nature, which deals 8 damage to the AI every turn.
-- **Demonic Hordes** still deals 3 damage if unpaid. The card says to sacrifice a land of an opponent's choice.
+- **Left for later:** the AI never paid, and unpaid Demonic Hordes dealt 3 damage. FIVE-FIXES-1 below fixed both.
 - **Known gap (web only):** 15 other upkeep questions have no entry in `upkeepChoiceRegistry.tsx`, Cosmic Horror and
   Sunken City among them. Nothing shows, and the turn can't go on.
 
@@ -7025,7 +7024,33 @@ as hard as before.
 - **Simplifications:** Sleight of Mind can't change a spell, and knows only the color words in protections, damage
   shields, creature bonuses and counter abilities. The opponent picks for Arena when it resolves. The AI always skips
   its draw for Island Sanctuary and its turn for Time Vault, and leaves the library alone for Natural Selection.
-- **Known gap:** Gem Bazaar and Elephant Graveyard have no rules beyond {C}, but were playable before and still are.
+- **Left for later:** Gem Bazaar and Elephant Graveyard only made {C}. FIVE-FIXES-1 below gave them their rules.
 
 **Tests:** "as printed" in `src/session/__tests__/cardSupport.test.js` plays each card the way the Godot duel does.
 `tests/scenarios/cards-as-printed.test.js` has the AI's side and the edge cases.
+
+---
+
+## Fix: The AI's Upkeep Costs, and Six Cards (FIVE-FIXES-1) -- 2026-12-24
+
+Owner approved the edits to `DuelCore.js` and `cards.js`. **Duels get harder** against `GREEN_STOMPY`, `BOSS_GREEN` and
+`FIVE_COLOR_BOMB`: their Force of Nature no longer deals 8 damage to the AI every turn.
+
+| Card | Before | Now | Code |
+|---|---|---|---|
+| Force of Nature, Cosmic Horror, Rohgahh, Sunken City, Primordial Ooze and the eleven of UPKEEP-COST-1, for the AI | Never paid | Taps for the cost and pays if it can | `aiPaysUpkeep` |
+| Energy Flux, for the AI | Lost every artifact | Pays for those with a mana value of 2 or more | `aiPaysUpkeep` |
+| Erosion, Power Leak, Farmstead, for the AI | Never paid mana | Pays if two lands stay untapped | `aiPaysUpkeep` |
+| Demonic Hordes | Dealt 3 damage if unpaid | Taps, and costs a land that the opponent chooses | `sacrificeLandOfOpponentsChoice`, `chooseOpponentsLand` |
+| Siren's Call | Forced nobody | Creatures that can attack do | `sirensCall`, through `mustAttack` |
+| Red and Blue Elemental Blast | A countered spell vanished | It goes to its owner's graveyard | `counterSpell` |
+| Gem Bazaar | Made {C} | Makes a random color, and draws a new one after each tap | `randomMana`, `randomColor` |
+| Elephant Graveyard | Made {C} | Regenerates an Elephant too | `regenerateElephant` |
+
+- **Paying:** the AI taps lands first, then artifacts, then creatures, and never sacrifices Black Lotus. Mana Vault, Brass
+  Man and Colossus of Sardia use the same code now.
+- **Which land:** the AI takes one that makes several colors, or else the color the player has the fewest lands for.
+- **Gem Bazaar (Godot):** its text shows the color that comes next. A tap can't be undone, or it would draw again.
+
+**Tests:** `tests/scenarios/ai-upkeep-cost.test.js`, and "as printed" in `cardSupport.test.js`. FN-02, DH-02, DH-04, LAND-P07
+and BOTH-02 expected the old behavior and were updated.

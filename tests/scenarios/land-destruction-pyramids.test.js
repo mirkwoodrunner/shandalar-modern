@@ -240,7 +240,7 @@ describe('@engine-card-scenarios-6 Scenario: migrated raw-site parity', () => {
   });
 
   it('LAND-P07: Erosion, AI branch -- land destroyed when the AI can\'t/won\'t pay', () => {
-    const host = makeLand('host-1', { name: 'Island', controller: 'o', enchantments: [{ name: 'Erosion' }] });
+    const host = makeLand('host-1', { name: 'Island', controller: 'o', tapped: true, enchantments: [{ name: 'Erosion' }] }); // Untapped, it could pay for itself.
     const base = makeState({ phase: PHASE.UNTAP, active: 'o', oBf: [host] });
     const state = { ...base, o: { ...base.o, life: 1, mana: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 } } };
     const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' }); // UNTAP -> UPKEEP

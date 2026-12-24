@@ -92,6 +92,7 @@ const TARGETS = {
   creatureWithoutAbility: (s, card) => creatures(s, card, c => !c.activated),
   landwalker: (s, card) => creatures(s, card, c => landwalksOf(c).length > 0),
   wall: (s, card) => creatures(s, card, isWall),
+  elephant: (s, card) => creatures(s, card, c => Boolean((c.subtypeEff ?? c.subtype)?.includes('Elephant'))),
   assemblyWorker: (s, card) => creatures(s, card, c => Boolean((c.subtypeEff ?? c.subtype)?.includes('Assembly-Worker'))),
   untappedWall: (s, card) => creatures(s, card, c => isWall(c) && !c.tapped),
   ownCreature: (s, card) => creatures(s, card, isMine),
@@ -299,6 +300,7 @@ const ABILITIES = {
   urzasAvengerChoice: 'none mb',
   animateLand: 'none a',
   pumpAssemblyWorker: 'assemblyWorker bns',
+  regenerateElephant: 'elephant bns',
   // It has to be a creature before attackers or blockers are chosen.
   jadeStatue: 'none ac',
   pumpCreature: 'creature bns',

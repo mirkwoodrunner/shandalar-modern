@@ -58,7 +58,18 @@ export const UPKEEP_CHOICE_MODALS: Record<string, {
     }),
   },
   sacrificeUnlessPaid: unlessPaid('Sacrifice it'),
-  demonicHordesUpkeep: unlessPaid('Tap it and take 3 damage'),
+  demonicHordesUpkeep: unlessPaid('Tap it and lose a land'),
+  chooseOpponentsLand: {
+    component: LandPickerUpkeepModal,
+    getProps: (s, choice, resolveUpkeepChoice) => ({
+      title: choice.cardName,
+      description: 'Choose which land your opponent loses.',
+      lands: (s.o.bf as any[]).filter(isLand).map((c: any) => ({
+        iid: c.iid, name: c.name, isIsland: !!c.subtype?.includes('Island'),
+      })),
+      onResolve: resolveUpkeepChoice,
+    }),
+  },
   curseArtifactUpkeep: {
     component: CurseArtifactUpkeepModal,
     getProps: (s, choice, resolveUpkeepChoice) => ({

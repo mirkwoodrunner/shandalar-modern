@@ -1055,7 +1055,8 @@ const ts = (ns.layerClock ?? 0) + 1;
 ns = { ...ns, layerClock: ts };
 a = { ...a, tapped: false, summoningSick: !hasKw(card, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, eotBuffs: [], enchantments: [], enterTs: ts,
   // Its own counters come with it from any zone, as when Animate Dead returns a Clockwork Beast.
-  ...(card.etbCounters && fromZone !== "bf" && { counters: { ...card.etbCounters } }) };
+  ...(card.etbCounters && fromZone !== "bf" && { counters: { ...card.etbCounters } }),
+  ...(card.randomMana && fromZone !== "bf" && { produces: randomColor() }) };
 }
 if (tz === "gy" || tz === "hand" || tz === "exile" || tz === "lib") {
 // Strip typeEff/subtypeEff/colorEff/landTypeOverride here too -- a land that dies
@@ -1531,6 +1532,9 @@ DISCARD_REPLACEMENTS['library_of_leng'] = {
 
 // --- CASTLE MODIFIER: OVERGROWTH ---------------------------------------------
 
+// Gem Bazaar (randomMana): the color its next tap makes, as `produces`.
+const randomColor = () => [shuffle([..."WUBRG"])[0]];
+
 export function applyOvergrowthTap(s, who, iid, mana) {
 const c = s[who].bf.find(x => x.iid === iid);
 if (!c || c.tapped || !isLand(c)) return s;
@@ -1539,7 +1543,7 @@ if (!c || c.tapped || !isLand(c)) return s;
 // color the caller requested and whatever this land normally produces.
 // See docs/SYSTEMS.md S18.9.
 const LAND_TYPE_MANA = { Plains: "W", Island: "U", Swamp: "B", Mountain: "R", Forest: "G" };
-const m = c.landTypeOverride ? LAND_TYPE_MANA[c.landTypeOverride] : (mana || c.produces?.[0] || "C");
+const m = c.landTypeOverride ? LAND_TYPE_MANA[c.landTypeOverride] : ((!c.randomMana && mana) || c.produces?.[0] || "C");
 // Mishra's Workshop: {T}: Add {C}{C}{C}.
 // Adapted from Card-Forge/forge (m/mishras_workshop.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 // SIMPLIFICATION: the "spend this mana only to cast artifact spells" restriction
@@ -1553,6 +1557,11 @@ mana: { ...ns[who].mana, [m]: (ns[who].mana[m] || 0) + amount },
 },
 };
 ns = dlog(ns, `${who} taps ${c.name} → +${amount}${m}${amount > 1 ? " (Overgrowth)" : ""}.`, "mana");
+if (c.randomMana && !c.landTypeOverride) {
+  // Undoing the tap would let the player draw another color, so it can't be undone.
+  ns = { ...ns, ...(who === "p" && { manaTapSnapshot: null }),
+    [who]: { ...ns[who], bf: ns[who].bf.map(x => x.iid === iid ? { ...x, produces: randomColor() } : x) } };
+}
 const allBF_tap = [...ns.p.bf, ...ns.o.bf];
 if (allBF_tap.some(x => x.id === "mana_flare")) {
 ns = { ...ns, [who]: { ...ns[who], mana: { ...ns[who].mana, [m]: (ns[who].mana[m] || 0) + 1 } } };
@@ -2019,7 +2028,7 @@ if (permTarget) {
 const stackTarget = findStackTarget(ns.stack, tgt, item.id);
 if (!stackTarget) { ns = dlog(ns, `${card.name} fizzles -- no valid target.`, "effect"); break; }
 if (stackTarget.card?.color !== "U") { ns = dlog(ns, `${card.name} fizzles -- target spell is not blue.`, "effect"); break; }
-ns = { ...ns, stack: ns.stack.filter(i => i.id !== stackTarget.id) };
+ns = counterSpell(ns, stackTarget);
 ns = dlog(ns, `${card.name} counters ${stackTarget.card.name}.`, "effect");
 break;
 }
@@ -2033,7 +2042,7 @@ if (permTarget) {
 const stackTarget = findStackTarget(ns.stack, tgt, item.id);
 if (!stackTarget) { ns = dlog(ns, `${card.name} fizzles -- no valid target.`, "effect"); break; }
 if (stackTarget.card?.color !== "R") { ns = dlog(ns, `${card.name} fizzles -- target spell is not red.`, "effect"); break; }
-ns = { ...ns, stack: ns.stack.filter(i => i.id !== stackTarget.id) };
+ns = counterSpell(ns, stackTarget);
 ns = dlog(ns, `${card.name} counters ${stackTarget.card.name}.`, "effect");
 break;
 }
@@ -4855,11 +4864,8 @@ case "telekinesisTapPreventUntapSkip": {
 case "sirensCall": {
   const activeWho = ns.active;
   const eligible = ns[activeWho].bf.filter(c => isCre(c) && !c.summoningSick);
-  for (const c of eligible) {
-    ns = { ...ns, [activeWho]: { ...ns[activeWho], bf: ns[activeWho].bf.map(x =>
-      x.iid === c.iid ? { ...x, eotBuffs: [...(x.eotBuffs || []), { keywords: [KEYWORDS.MUST_ATTACK.id] }] } : x
-    ) } };
-  }
+  // The declare-attackers step sends in whatever is able to attack, as for Nettling Imp.
+  ns = { ...ns, [activeWho]: { ...ns[activeWho], bf: ns[activeWho].bf.map(x => eligible.includes(x) ? { ...x, mustAttack: true } : x) } };
   ns = { ...ns, pendingSirenSweep: { activePlayer: activeWho, eligibleIids: eligible.map(c => c.iid) } };
   ns = dlog(ns, `${card.name}: ${activeWho}'s creatures attack this turn if able.`, "effect");
   break;
@@ -6000,7 +6006,7 @@ if (next === PHASE.COMBAT_ATTACKERS) {
       };
     }
   });
-  // Nettling Imp's victim attacks if it is able to, which an ordinary declaration
+  // The victims of Nettling Imp and Siren's Call attack if they are able to, which an ordinary declaration
   // judges. Nobody has to pay a cost for it.
   for (const c of ns[activeWho].bf) {
     if (!c.mustAttack || ns.attackers.includes(c.iid) || c.attackCostSacLands || c.enchantments?.some(e => e.mod?.cantAttackUnlessPay)) continue;
@@ -6388,10 +6394,10 @@ if (!c.controller || c.controller !== w) continue;
 // Adapted from Card-Forge/forge (e/energy_flux.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 if (w === ns.active && isArt(c) && [...ns.p.bf, ...ns.o.bf].some(x => x.name === "Energy Flux")) {
   if (w === "o") {
-    const totalMana = Object.values(ns.o.mana).reduce((a, b) => a + b, 0);
-    if (totalMana >= 2) {
-      ns = { ...ns, o: { ...ns.o, mana: payMana(ns.o.mana, "2") } };
-      ns = dlog(ns, `${c.name}: opponent pays {2} (Energy Flux).`, "mana");
+    // The AI lets go of a Mox or another artifact that costs less than its keep.
+    const paid = c.cmc >= 2 ? aiPaysUpkeep(ns, "2") : null;
+    if (paid) {
+      ns = dlog(paid, `${c.name}: opponent pays {2} (Energy Flux).`, "mana");
     } else {
       ns = zMove(ns, c.iid, w, w, "gy");
       ns = dlog(ns, `${c.name} sacrificed (Energy Flux).`, "death");
@@ -6407,9 +6413,9 @@ if (w === ns.active && isArt(c) && [...ns.p.bf, ...ns.o.bf].some(x => x.name ===
 const farmsteadAura = c.enchantments?.find(e => e.name === "Farmstead");
 if (w === ns.active && isLand(c) && farmsteadAura) {
   if (w === "o") {
-    if ((ns.o.mana.W ?? 0) >= 2) {
-      ns = { ...ns, o: { ...ns.o, mana: { ...ns.o.mana, W: ns.o.mana.W - 2 } } };
-      ns = hurt(ns, "o", -1, "Farmstead", { sourceIid: farmsteadAura.iid, sourceType: 'enchantment' });
+    const paid = aiPaysUpkeep(ns, "WW", { spare: 2 });
+    if (paid) {
+      ns = hurt(paid, "o", -1, "Farmstead", { sourceIid: farmsteadAura.iid, sourceType: 'enchantment' });
     }
   } else {
     ns = queueUpkeepChoice(ns, { cardName: "Farmstead", handlerKey: "farmsteadUpkeep", iid: c.iid });
@@ -6431,7 +6437,7 @@ if (w === ns.active) {
 }
 // Power Leak: "that player may pay any amount of mana. This Aura deals 2
 // damage to that player. Prevent X of that damage, where X is the amount
-// paid this way." SIMPLIFICATION: AI never pays (auto-decides 0, takes 2);
+// paid this way." SIMPLIFICATION: the AI pays only what leaves it two lands;
 // human is queued via pendingUpkeepChoice first (mana burns at this very
 // transition, so the actual numberChoice -- and its affordability-based
 // option list -- can only be built once the player has had a chance to add
@@ -6440,7 +6446,9 @@ if (w === ns.active) {
 const powerLeakAura = c.enchantments?.find(e => e.name === "Power Leak");
 if (w === ns.active && powerLeakAura) {
   if (w === "o") {
-    ns = hurt(ns, "o", 2, "Power Leak", { sourceIid: powerLeakAura.iid, sourceType: 'enchantment' });
+    const x = [2, 1].find(n => aiPaysUpkeep(ns, String(n), { spare: 2 })) ?? 0;
+    if (x) ns = dlog(aiPaysUpkeep(ns, String(x), { spare: 2 }), `Power Leak: opponent pays {${x}}.`, "mana");
+    if (x < 2) ns = hurt(ns, "o", 2 - x, "Power Leak", { sourceIid: powerLeakAura.iid, sourceType: 'enchantment' });
   } else {
     ns = queueUpkeepChoice(ns, { cardName: "Power Leak", handlerKey: "powerLeakPrompt", iid: c.iid });
   }
@@ -6451,8 +6459,10 @@ if (w === ns.active && powerLeakAura) {
 const erosionAura = c.enchantments?.find(e => e.name === "Erosion");
 if (w === ns.active && isLand(c) && erosionAura) {
   if (w === "o") {
-    if (canPay(ns.o.mana, "1")) {
-      ns = { ...ns, o: { ...ns.o, mana: payMana(ns.o.mana, "1") } };
+    // Mana it can spare, then life, and its last mana only when life won't do.
+    const paid = aiPaysUpkeep(ns, "1", { spare: ns.o.life > 1 ? 2 : 0 });
+    if (paid) {
+      ns = dlog(paid, "Erosion: opponent pays {1}.", "mana");
     } else if (ns.o.life > 1) {
       ns = hurt(ns, "o", 1, "Erosion", { sourceIid: erosionAura.iid, sourceType: 'enchantment' });
     } else {
@@ -6733,9 +6743,9 @@ case "rasputinUpkeep": {
 case "forceOfNatureUpkeep": {
 if (w !== ns.active) break;
 if (w === "o") {
-  if ((ns.o.mana.G ?? 0) >= 4) {
-    ns = { ...ns, o: { ...ns.o, mana: { ...ns.o.mana, G: ns.o.mana.G - 4 } } };
-    ns = dlog(ns, "Force of Nature: opponent paid GGGG upkeep.", "mana");
+  const paid = aiPaysUpkeep(ns, "GGGG");
+  if (paid) {
+    ns = dlog(paid, "Force of Nature: opponent paid GGGG upkeep.", "mana");
   } else {
     ns = hurt(ns, "o", 8, "Force of Nature", { sourceIid: c.iid, sourceType: inferSourceType(c) });
     ns = dlog(ns, "Force of Nature: opponent takes 8 damage (could not pay GGGG).", "damage");
@@ -6759,8 +6769,7 @@ break;
 case "sacrificeSelf": if (next === PHASE.CLEANUP) { ns = { ...ns, turnState: { ...ns.turnState, sacrificedIids: [...(ns.turnState.sacrificedIids || []), c.iid] } }; ns = zMove(ns, c.iid, w, w, "gy"); } break;
 // "At the beginning of your upkeep, sacrifice this unless you pay <cost>."
 // The cost is the end of the name. Mana has just burned, so the player is
-// asked and can tap lands first, like Cosmic Horror below. SIMPLIFICATION: the
-// AI has no such step and always loses the permanent, also like Cosmic Horror.
+// asked and can tap lands first, like Cosmic Horror below. The AI pays if it can.
 // sacrificeUnless_BB adapted from Card-Forge/forge (j/junun_efreet.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 case "sacrificeUnless_U":     // Phantasmal Forces, Stasis
 case "sacrificeUnless_WW":    // Conversion
@@ -6771,7 +6780,7 @@ case "sacrificeUnless_RGW":   // Palladia-Mors
 case "sacrificeUnless_UBR":   // Nicol Bolas
 case "sacrificeUnless_BRG":   // Vaevictis Asmadi
 case "sacrificeUnless_WUB":   // Chromium
-case "demonicHordesUpkeep": { // BBB, or tap it and take 3 damage
+case "demonicHordesUpkeep": { // BBB, or tap it and lose a land
   if (w !== ns.active) break;
   const hordes = c.upkeep === "demonicHordesUpkeep";
   const upkeepCost = hordes ? "BBB" : c.upkeep.slice("sacrificeUnless_".length);
@@ -6826,9 +6835,9 @@ break;
 case "rohgahhUpkeep": {
 if (w !== ns.active) break;
 if (w === "o") {
-  if (canPay(ns.o.mana, "RRR")) {
-    ns = { ...ns, o: { ...ns.o, mana: payMana(ns.o.mana, "RRR") } };
-    ns = dlog(ns, `${c.name}: opponent pays RRR upkeep.`, "mana");
+  const paid = aiPaysUpkeep(ns, "RRR");
+  if (paid) {
+    ns = dlog(paid, `${c.name}: opponent pays RRR upkeep.`, "mana");
   } else {
     ns = rohgahhTapAndTransfer(ns, w, c.iid);
   }
@@ -7021,9 +7030,9 @@ case "wallOfTombstonesUpkeep": {
 case "cosmicHorrorUpkeep": {
   if (w !== ns.active) break;
   if (w === "o") {
-    if (canPay(ns.o.mana, "3BBB")) {
-      ns = { ...ns, o: { ...ns.o, mana: payMana(ns.o.mana, "3BBB") } };
-      ns = dlog(ns, `${c.name}: opponent pays {3}{B}{B}{B}.`, "mana");
+    const paid = aiPaysUpkeep(ns, "3BBB");
+    if (paid) {
+      ns = dlog(paid, `${c.name}: opponent pays {3}{B}{B}{B}.`, "mana");
     } else {
       ns = zMove(ns, c.iid, w, w, "gy");
       ns = hurt(ns, w, 7, c.name, { sourceIid: c.iid, sourceType: inferSourceType(c) });
@@ -7040,9 +7049,9 @@ case "cosmicHorrorUpkeep": {
 case "sunkenCityUpkeep": {
   if (w !== ns.active) break;
   if (w === "o") {
-    if (canPay(ns.o.mana, "UU")) {
-      ns = { ...ns, o: { ...ns.o, mana: payMana(ns.o.mana, "UU") } };
-      ns = dlog(ns, `${c.name}: opponent pays {U}{U}.`, "mana");
+    const paid = aiPaysUpkeep(ns, "UU");
+    if (paid) {
+      ns = dlog(paid, `${c.name}: opponent pays {U}{U}.`, "mana");
     } else {
       ns = zMove(ns, c.iid, w, w, "gy");
       ns = dlog(ns, `${c.name}: sacrificed (could not pay {U}{U}).`, "death");
@@ -7078,30 +7087,12 @@ case "dropOfHoneyUpkeep": {
 case "payToUntapSelf": {
   if (w !== ns.active || !c.tapped) break;
   if (w === "o") {
-    // SIMPLIFICATION: the AI pays a generic cost (Mana Vault, Brass Man) whenever
-    // two lands stay untapped, using the color it has most of. A big attacker
-    // (Colossus of Sardia) is worth all its mana, artifacts included.
-    // It has no floating mana yet.
+    // SIMPLIFICATION: the AI pays (Mana Vault, Brass Man) from its lands whenever two
+    // of them stay untapped. A big attacker (Colossus of Sardia) is worth all its mana.
     const big = isCre(c) && c.power >= 5;
-    const makes = x => x.tapped ? 0 : isLand(x) ? 1
-      : big && isArt(x) && !isCre(x) && x.activated?.effect === "addMana" ? x.activated.mana.length : 0;
-    const total = ns.o.bf.reduce((n, x) => n + makes(x), 0);
-    if (/^\d+$/.test(c.untapCost) && total >= Number(c.untapCost) + (big ? 0 : 2)) {
-      while (!canPay(ns.o.mana, c.untapCost)) {
-        const free = ns.o.bf.filter(x => makes(x));
-        const owed = Number(c.untapCost) - Object.values(ns.o.mana).reduce((a, b) => a + b, 0);
-        // The most mana that doesn't leave any over to burn.
-        const fits = free.filter(x => makes(x) <= owed);
-        const same = x => free.filter(y => isLand(y) && y.produces?.[0] === x.produces?.[0]).length;
-        const pick = fits.length
-          ? fits.reduce((a, b) => ((makes(b) - makes(a) || same(b) - same(a)) > 0 ? b : a))
-          : free.reduce((a, b) => (makes(b) < makes(a) ? b : a));
-        ns = isLand(pick) ? applyOvergrowthTap(ns, "o", pick.iid, pick.produces?.[0])
-          : duelReducer(ns, { type: "TAP_ART_MANA", who: "o", iid: pick.iid });
-      }
-    }
-    if (canPay(ns.o.mana, c.untapCost)) {
-      ns = { ...ns, o: { ...ns.o, mana: payMana(ns.o.mana, c.untapCost) } };
+    const paid = aiPaysUpkeep(ns, c.untapCost, big ? {} : { spare: 2, landsOnly: true });
+    if (paid) {
+      ns = paid;
       ns = { ...ns, o: { ...ns.o, bf: ns.o.bf.map(x => x.iid === c.iid ? { ...x, tapped: false } : x) } };
       ns = dlog(ns, `${c.name}: opponent pays {${c.untapCost}} to untap.`, "mana");
     }
@@ -7199,9 +7190,9 @@ case "primordialOozeUpkeep": {
   ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(x => x.iid === c.iid ? { ...x, counters: { ...x.counters, P1P1: newCount } } : x) } };
   ns = dlog(ns, `Primordial Ooze puts a +1/+1 counter on itself (${newCount}).`, "effect");
   if (w === "o") {
-    if (canPay(ns.o.mana, String(newCount))) {
-      ns = { ...ns, o: { ...ns.o, mana: payMana(ns.o.mana, String(newCount)) } };
-      ns = dlog(ns, `Primordial Ooze: opponent pays {${newCount}}.`, "mana");
+    const paid = aiPaysUpkeep(ns, String(newCount));
+    if (paid) {
+      ns = dlog(paid, `Primordial Ooze: opponent pays {${newCount}}.`, "mana");
     } else {
       ns = tapPermanent(ns, "o", c.iid);
       ns = hurt(ns, "o", newCount, "Primordial Ooze", { sourceIid: c.iid, sourceType: inferSourceType(c) });
@@ -8819,6 +8810,14 @@ const UPKEEP_CHOICE_HANDLERS = {
   // permanent, choice.upkeepCost the mana it wants. See settleUpkeepCost.
   sacrificeUnlessPaid: { resolve: resolveUpkeepCost },
   demonicHordesUpkeep: { resolve: resolveUpkeepCost },
+  // The AI's Demonic Hordes: action.choice is the land that the player takes from it.
+  chooseOpponentsLand: {
+    resolve(s, choice, action) {
+      const lands = s.o.bf.filter(isLand);
+      const land = lands.find(c => c.iid === action.choice) ?? lands[0];
+      return land ? dlog(zMove(s, land.iid, "o", "o", "gy"), `${choice.cardName}: ${land.name} is sacrificed.`, "death") : s;
+    },
+  },
   // Island Fish Jasconius / Leviathan: "may pay [cost] to untap." choice.iid is the creature.
   // Adapted from Card-Forge/forge (i/island_fish_jasconius.txt, l/leviathan.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   payToUntapSelf: {
@@ -9261,17 +9260,85 @@ function rohgahhTapAndTransfer(state, owner, rohgahhIid) {
   return dlog(s, `Rohgahh of Kher Keep: taps and transfers control of ${targets.length} permanent(s) to ${opp}.`, "effect");
 }
 
-// Pays a permanent's upkeep cost from the pool, or applies what happens if it
-// isn't paid: Demonic Hordes taps and deals 3 damage, any other is sacrificed.
-function settleUpkeepCost(s, who, card, cost, pay) {
-  if (pay && canPay(s[who].mana, cost)) {
-    return dlog({ ...s, [who]: { ...s[who], mana: payMana(s[who].mana, cost) } }, `${card.name}: paid ${cost} upkeep.`, "mana");
+// The colors one tap of this permanent could give the AI, or none if it has no mana to
+// give now. Black Lotus is left out, because an upkeep isn't worth sacrificing it for.
+function aiManaColors(c, s) {
+  if (c.tapped) return "";
+  if (isLand(c)) {
+    if (c.landTypeOverride) return { Plains: "W", Island: "U", Swamp: "B", Mountain: "R", Forest: "G" }[c.landTypeOverride];
+    // Maze of Ith and Safe Haven, for example, make no mana.
+    return c.produces?.join("") ?? (c.activated || c.activatedAbilities ? "" : "C");
   }
+  if (isCre(c) && c.summoningSick) return "";
+  switch (c.activated?.effect) {
+    case "addMana": return c.activated.mana || "";
+    case "addManaAny": return "WUBRG";
+    case "addManaReflected": return reflectedColor(s, "o") || "";
+    default: return "";
+  }
+}
+
+// Pays an upkeep cost for the AI, or returns null if it can't. Mana has just burned, so
+// the AI taps for the cost here, while the player gets a prompt and taps lands first.
+// `spare` is how many lands have to stay untapped, for a cost that isn't worth a whole
+// turn. `landsOnly` keeps its artifacts and creatures out of it.
+function aiPaysUpkeep(state, cost, { spare = 0, landsOnly = false } = {}) {
+  const need = parseMana(cost);
+  const sum = pool => Object.values(pool).reduce((a, b) => a + b, 0);
+  let s = state;
+  while (!canPay(s.o.mana, cost)) {
+    const sources = s.o.bf.filter(c => !landsOnly || isLand(c)).map(card => ({ card, colors: aiManaColors(card, s) })).filter(x => x.colors);
+    const makers = m => sources.filter(x => x.colors.includes(m));
+    // The missing color with the fewest sources goes first, so nothing else takes them.
+    const color = [..."WUBRG"].filter(m => (s.o.mana[m] || 0) < need[m]).sort((a, b) => makers(a).length - makers(b).length)[0];
+    const owed = sum(need) - sum(s.o.mana);
+    const amount = x => (isLand(x.card) || x.card.activated.effect !== "addMana" ? 1 : x.colors.length);
+    // Creatures have other work to do. Then comes the source that wastes least: the one with
+    // the fewest colors for a colored cost, and the most mana that fits for the rest. Among
+    // equals, a color that plenty of others make.
+    const rank = x => [
+      isCre(x.card) ? 1 : 0,
+      color ? new Set(x.colors).size : amount(x) <= owed ? -amount(x) : amount(x),
+      -makers(x.colors[0]).length,
+    ];
+    const pick = (color ? makers(color) : sources).map(x => ({ ...x, rank: rank(x) }))
+      .sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.rank[2] - b.rank[2])[0];
+    if (!pick) return null;
+    const { iid } = pick.card;
+    const mana = color ?? pick.colors[0];
+    s = isLand(pick.card) ? applyOvergrowthTap(s, "o", iid, mana) : duelReducer(s, { type: "TAP_ART_MANA", who: "o", iid, mana });
+    if (s.o.bf.some(c => c.iid === iid && !c.tapped)) return null;
+  }
+  if (spare && s.o.bf.filter(c => isLand(c) && !c.tapped).length < spare) return null;
+  return { ...s, o: { ...s.o, mana: payMana(s.o.mana, cost) } };
+}
+
+// Pays a permanent's upkeep cost, or applies what happens if it isn't paid: Demonic
+// Hordes taps and costs its controller a land, any other permanent is sacrificed.
+function settleUpkeepCost(s, who, card, cost, pay) {
+  const paid = !pay ? null
+    : who === "o" ? aiPaysUpkeep(s, cost)
+    : canPay(s.p.mana, cost) ? { ...s, p: { ...s.p, mana: payMana(s.p.mana, cost) } } : null;
+  if (paid) return dlog(paid, `${card.name}: paid ${cost} upkeep.`, "mana");
   if (card.upkeep === "demonicHordesUpkeep") {
-    const ns = hurt(tapPermanent(s, who, card.iid), who, 3, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
-    return dlog(ns, `${card.name}: BBB not paid, so it taps and deals 3 damage.`, "damage");
+    return sacrificeLandOfOpponentsChoice(dlog(tapPermanent(s, who, card.iid), `${card.name}: BBB not paid, so it taps.`, "effect"), who, card);
   }
   return dlog(zMove(s, card.iid, who, who, "gy"), `${card.name} sacrificed.`, "death");
+}
+
+// Demonic Hordes: "sacrifice a land of an opponent's choice." The player is asked which
+// land the AI loses. The AI takes a land that makes several colors, or else one of the
+// color that the player has the fewest lands for.
+function sacrificeLandOfOpponentsChoice(s, who, card) {
+  const lands = s[who].bf.filter(isLand);
+  if (!lands.length) return s;
+  if (who === "o" && lands.length > 1) {
+    return queueUpkeepChoice(s, { cardName: card.name, handlerKey: "chooseOpponentsLand", iid: card.iid });
+  }
+  const colors = l => l.produces ?? ["C"];
+  const alike = l => lands.filter(x => colors(x)[0] === colors(l)[0]).length;
+  const land = lands.reduce((a, b) => ((colors(b).length - colors(a).length || alike(a) - alike(b)) > 0 ? b : a));
+  return dlog(zMove(s, land.iid, who, who, "gy"), `${card.name}: ${land.name} is sacrificed.`, "death");
 }
 
 function resolveUpkeepCost(s, choice, action) {
@@ -9546,7 +9613,8 @@ case "PLAY_LAND": {
   // sickness restriction). Now that a land can be animated into a creature
   // (Living Lands, Kormus Bell) it must track sickness like any other permanent --
   // see docs/SYSTEMS.md S18.9.
-  const lArr = { ...c, controller: w, tapped: kismetTapsLand, summoningSick: !hasKw(c, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, counters: {} };
+  const lArr = { ...c, controller: w, tapped: kismetTapsLand, summoningSick: !hasKw(c, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, counters: {},
+    ...(c.randomMana && { produces: randomColor() }) };
   s = { ...s, [w]: { ...s[w], hand: s[w].hand.filter(x => x.iid !== action.iid), bf: [...s[w].bf, lArr] }, landsPlayed: s.landsPlayed + 1 };
   if (fastbondActive && prevLandsPlayed >= 1) {
     s = hurt(s, w, 1, "Fastbond", { sourceIid: fastbondCard.iid, sourceType: inferSourceType(fastbondCard) });
@@ -10203,6 +10271,19 @@ case "ACTIVATE_ABILITY": {
       ns = { ...ns, [side]: { ...ns[side], bf: ns[side].bf.map(c => c.iid === tgt
         ? { ...c, eotBuffs: [...(c.eotBuffs || []), { power: 1, toughness: 1 }] } : c) } };
       return dlog(ns, `${card.name} gives ${worker.name} +1/+1 until end of turn.`, "effect");
+    }
+
+    if (ab.effect === "regenerateElephant") {
+      if (card.tapped) return dlog(s, `${card.name} is already tapped.`, "info");
+      if (isCre(card) && card.summoningSick && !hasKw(card, KEYWORDS.HASTE.id, s)) return dlog(s, `${card.name} has summoning sickness.`, "info");
+      const elephant = getBF(s, tgt);
+      if (!elephant || !isCre(elephant) || !(elephant.subtypeEff ?? elephant.subtype ?? "").includes("Elephant")) {
+        return dlog(s, `${card.name} needs an Elephant to regenerate.`, "info");
+      }
+      const ns = tapPermanent(s, w, iid);
+      const side = elephant.controller;
+      return dlog({ ...ns, [side]: { ...ns[side], bf: ns[side].bf.map(c => c.iid === tgt ? { ...c, regenerating: true } : c) } },
+        `${card.name} regenerates ${elephant.name}.`, "effect");
     }
 
     if (ab.effect === "desertPing") {

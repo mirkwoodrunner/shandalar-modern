@@ -103,7 +103,10 @@ const UPKEEP = {
     title: `Keep ${cardName}?`, cost: upkeepCost, options: [['PAY'], ['DECLINE', 'Sacrifice it']],
   }),
   demonicHordesUpkeep: () => ({
-    title: 'Demonic Hordes want their due', cost: 'BBB', options: [['PAY'], ['DECLINE', 'Tap them and take 3 damage']],
+    title: 'Demonic Hordes want their due', cost: 'BBB', options: [['PAY'], ['DECLINE', 'Tap them and lose a land']],
+  }),
+  chooseOpponentsLand: ({ cardName }, _, { bf }) => ({
+    title: `${cardName}: which land does your opponent lose?`, options: bf.filter(isLand).map(c => [c.iid, c.name, c]),
   }),
   sunkenCityUpkeep: () => ({ title: 'Keep Sunken City?', cost: 'UU', options: [['PAY'], ['DECLINE', 'Sacrifice it']] }),
   sacIslandsToUntapSelf: ({ cardName }, { bf }) => ({
@@ -600,7 +603,7 @@ export function createDuelFlow(host) {
       apply({ type: 'UPKEEP_CHOICE_RESOLVE', choice: id });
       if (choice.handlerKey === 'powerLeakPrompt') settleNumber();
     };
-    const { title, cost, options, only = () => true } = UPKEEP[choice.handlerKey](choice, state().p);
+    const { title, cost, options, only = () => true } = UPKEEP[choice.handlerKey](choice, state().p, state().o);
     const price = cost && affords(cost) ? [[options[0][0], `Pay ${cost}`]] : [];
     const open = cost ? [...price, ...options.slice(1)] : options.filter(([id]) => only(id));
     if (!open.length) return { answer: () => settle(null) };

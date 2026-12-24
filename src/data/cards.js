@@ -819,8 +819,8 @@ export const CARD_DB = [
 // packs). All classified effect:"STUB" -- each has a real-but-unimplemented
 // mechanic (random selection, coin flips, or ability text this engine has no
 // generic handler for yet). See docs/MECHANICS_INDEX.md for the batch entry.
-{id:"gem_bazaar",name:"Gem Bazaar",type:"Land",color:"",cmc:0,cost:"",keywords:[],rarity:"C",text:"When Gem Bazaar comes into play, choose a random color.\n{T}: Add to your mana pool one mana of the color last chosen. Then choose a random color.",effect:"STUB"},
-{id:"elephant_graveyard",name:"Elephant Graveyard",type:"Land",color:"",cmc:0,cost:"",keywords:[],rarity:"U",text:"{T}: Add {C}.\n{T}: Regenerate target Elephant.",effect:"STUB"},
+{id:"gem_bazaar",name:"Gem Bazaar",type:"Land",color:"",cmc:0,cost:"",keywords:[],rarity:"C",text:"When Gem Bazaar comes into play, choose a random color.\n{T}: Add to your mana pool one mana of the color last chosen. Then choose a random color.",randomMana:true},
+{id:"elephant_graveyard",name:"Elephant Graveyard",type:"Land",color:"",cmc:0,cost:"",keywords:[],rarity:"U",text:"{T}: Add {C}.\n{T}: Regenerate target Elephant.",produces:["C"],activatedAbilities:[{id:"elephant_graveyard_regenerate",cost:{tap:true},effect:"regenerateElephant",description:"Regenerate target Elephant"}]},
 {id:"apprentice_wizard",name:"Apprentice Wizard",type:"Creature",subtype:"Human Wizard",color:"U",cmc:3,cost:"1UU",power:0,toughness:1,keywords:[],rarity:"C",text:"{U}, {T}: Add {C}{C}{C}.",effect:"STUB"},
 {id:"dwarven_warriors",name:"Dwarven Warriors",type:"Creature",subtype:"Dwarf Warrior",color:"R",cmc:3,cost:"2R",power:1,toughness:1,keywords:[],rarity:"C",text:"{T}: Target creature with power 2 or less can't be blocked this turn.",effect:"STUB"},
 {id:"goblin_polka_band",name:"Goblin Polka Band",type:"Creature",subtype:"Goblin",color:"R",cmc:2,cost:"RR",power:1,toughness:1,keywords:[],rarity:"C",text:"{2}, {T}, Pay {R} for each target: Tap any number of random target creatures. Goblins tapped in this way do not untap during their controllers' next untap phases.",effect:"STUB"},

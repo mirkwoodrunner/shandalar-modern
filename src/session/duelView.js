@@ -14,6 +14,7 @@ import { TOKEN_DB } from '../data/tokens.js';
 import { hostOf } from './cardSupport.js';
 
 const SIDES = ['p', 'o'];
+const COLOR_NAMES = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
 const KEYWORD_IDS = Object.values(KEYWORDS).map(k => k.id);
 
 /** Which token each of these cards makes, by card id. */
@@ -50,6 +51,8 @@ function cardView(card, state, onBattlefield = false) {
   const fighting = state.phase.startsWith('COMBAT') && state.phase !== 'COMBAT_END';
   return {
     ...view,
+    // Gem Bazaar: which color comes next is luck, but no secret.
+    ...(card.randomMana && !card.landTypeOverride && { text: `${view.text}\n(Next: ${COLOR_NAMES[card.produces?.[0]] ?? 'colorless'} mana.)` }),
     controller: card.controller,
     tapped: Boolean(card.tapped),
     sick: creature && Boolean(card.summoningSick) && !hasKw(card, KEYWORDS.HASTE.id, state),
