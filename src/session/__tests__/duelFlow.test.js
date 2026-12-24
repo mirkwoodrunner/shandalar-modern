@@ -518,6 +518,32 @@ describe('@engine Duel flow', () => {
       expect(offered(untilAsked().waiting, 'prodigal_sorcerer').targets).toEqual(['o', 'p', 'prodigal_sorcerer']);
     });
 
+    describe('between the attack and the blocks', () => {
+      const attacked = (pBf, hand = []) => {
+        position({
+          active: 'o', phase: 'COMBAT_ATTACKERS', attackers: ['orc'],
+          p: { hand, bf: [...pBf, ...lands('Mountain', 'R', 3)] },
+          o: { hand: [], bf: [theirs('orc', { power: 2, toughness: 2, attacking: true, tapped: true })] },
+        });
+        return untilAsked().waiting;
+      };
+
+      it('goes straight to the blocks when Wall of Fire could only pump itself, and offers that afterwards', () => {
+        const waiting = attacked([bf('wall_of_fire')]);
+        expect(waiting.kind).toBe('block');
+        act({ type: 'block', blocks: { wall_of_fire: 'orc' } });
+        const after = untilAsked();
+        expect(after.waiting.kind).toBe('reply');
+        expect(after.view.phase).toBe('COMBAT_AFTER_BLOCKERS');
+        expect(offered(after.waiting, 'wall_of_fire')).toBeTruthy();
+      });
+
+      it('still stops when the player could kill an attacker, and says that the blocks come next', () => {
+        expect(attacked([bf('wall_of_fire')], [bolt])).toMatchObject({ kind: 'reply', blocksNext: true });
+        expect(attacked([], [bolt]).blocksNext).toBeUndefined();
+      });
+    });
+
     it('stops when unspent mana burns the player out on the way to combat', () => {
       position({
         p: { life: 1, hand: [], bf: [mine('bear')], mana: { W: 0, U: 0, B: 3, R: 0, G: 0, C: 0 } }, o: { hand: [], bf: [] },

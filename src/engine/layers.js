@@ -198,6 +198,12 @@ function collectEffects(card, state) {
         enterTs: enchTs,
       });
     }
+    // Aspect of Wolf: half the Forests of the Aura's controller, rounded down for
+    // power and up for toughness.
+    if (aura.mod.aspectOfWolf) {
+      const forests = (state[aura.controller]?.bf ?? []).filter(l => isLand(l) && l.subtype?.includes('Forest')).length;
+      effects.push({ layer: '7c', power: Math.floor(forests / 2), toughness: Math.ceil(forests / 2), enterTs: enchTs });
+    }
     if (aura.mod.keywords?.length) {
       effects.push({ layer: 6, addKeywords: aura.mod.keywords, enterTs: enchTs });
     }
@@ -253,8 +259,9 @@ function collectEffects(card, state) {
   const p1p1 = card.counters?.P1P1 ?? 0;
   const m1m1 = card.counters?.M1M1 ?? 0;
   const p1p0 = card.counters?.P1P0 ?? 0; // Clockwork Beast
-  if (p1p1 !== 0 || m1m1 !== 0 || p1p0 !== 0) {
-    effects.push({ layer: '7c', power: p1p1 - m1m1 + p1p0, toughness: p1p1 - m1m1, enterTs: 0 });
+  const m0m2 = card.counters?.M0M2 ?? 0; // Spirit Shackle
+  if (p1p1 !== 0 || m1m1 !== 0 || p1p0 !== 0 || m0m2 !== 0) {
+    effects.push({ layer: '7c', power: p1p1 - m1m1 + p1p0, toughness: p1p1 - m1m1 - 2 * m0m2, enterTs: 0 });
   }
 
   // 6. textSwap: persistent text-word substitution (Sleight of Mind, Magical Hack).

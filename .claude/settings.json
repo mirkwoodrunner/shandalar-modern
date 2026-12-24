@@ -21,6 +21,10 @@
         "hooks": [
           {
             "type": "command",
+            "command": ".claude/hooks/pre-edit-engine-guard.sh"
+          },
+          {
+            "type": "command",
             "command": ".claude/hooks/post-edit-dual-screen-parity.sh"
           },
           {
@@ -30,6 +34,16 @@
           {
             "type": "command",
             "command": ".claude/hooks/post-edit-encoding-hygiene.sh"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": ".claude/hooks/pre-edit-engine-guard.sh"
           }
         ]
       }

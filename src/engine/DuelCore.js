@@ -857,6 +857,17 @@ if (amt > 0 && ns[who].lichActive && !meta?.isLifeLoss) {
     ns = dlog(ns, `${who}'s Lich: sacrifices ${amt} permanent(s).`, "effect");
   }
 }
+// Backfire: "Whenever enchanted creature deals damage to you, this Aura deals
+// that much damage to that creature's controller." Its own damage names the
+// Aura as the source, so it can't set itself off.
+if (amt > 0 && !ns.over && !meta?.isLifeLoss) {
+  const dealer = getBF(ns, meta?.sourceIid);
+  for (const aura of dealer?.enchantments ?? []) {
+    if (aura.mod?.backfire && aura.controller === who && !ns.over) {
+      ns = hurt(ns, dealer.controller, amt, aura.name, { sourceIid: aura.iid, sourceType: 'enchantment' });
+    }
+  }
+}
 return ns;
 }
 
@@ -1404,7 +1415,25 @@ export function tapPermanent(state, who, iid) {
   // resolves rather than sitting queued until some unrelated later action
   // happens to drain it. Same pairing here so Blight/Psychic Venom/Relic Bind
   // resolve at the moment of tapping, not on a delay.
-  return processTriggerQueue(ns);
+  return addShackleCounters(processTriggerQueue(ns), iid);
+}
+
+// Spirit Shackle: "Whenever enchanted creature becomes tapped, put a -0/-2
+// counter on it." tapPermanent covers everything but attacking, which taps in
+// DECLARE_ATTACKER and can still be taken back there. advPhase calls this once
+// the attackers are final.
+function addShackleCounters(state, iid) {
+  const card = getBF(state, iid);
+  const count = (card?.enchantments ?? []).filter(e => e.mod?.spiritShackle).length;
+  if (!count) return state;
+  const w = card.controller;
+  let ns = { ...state, [w]: { ...state[w], bf: state[w].bf.map(c =>
+    c.iid === iid ? { ...c, counters: { ...c.counters, M0M2: (c.counters?.M0M2 || 0) + count } } : c
+  ) } };
+  ns = dlog(ns, `Spirit Shackle puts a -0/-2 counter on ${card.name}.`, "effect");
+  // A creature tapping to regenerate still has its damage. checkDeath is
+  // already running for it and looks again afterwards.
+  return card.regenerating ? ns : checkDeath(ns);
 }
 
 // --- DISCARD CENTRALIZATION (PHASE 1) ----------------------------------------
@@ -5321,6 +5350,17 @@ function resolveStoredOrder(storedOrder, recipients) {
   return filtered.length === recipients.length ? filtered : recipients;
 }
 
+// The blockers in the order `attId` damages them. A stored banding choice wins.
+// Otherwise the one that needs the least to die comes first, so the attacker
+// kills as many as it can (CR 510.1c lets its controller divide the damage).
+// On a tie the more expensive creature comes first. SYSTEMS.md S5.
+function orderBlockersForDamage(ns, attId, blockers) {
+  const stored = (ns.turnState?.combatDamageOrders || {})[bandAttackerChoiceKey(attId)];
+  if (stored) return resolveStoredOrder(stored, blockers.map(b => b.iid)).map(id => blockers.find(b => b.iid === id));
+  const needs = b => getTou(b, ns) - (b.damage || 0);
+  return [...blockers].sort((a, b) => needs(a) - needs(b) || (b.cmc || 0) - (a.cmc || 0));
+}
+
 // CR 702.22j: if any of attId's blockers has banding, the DEFENDING player
 // (not the attacker's controller) chooses how attId's damage is divided
 // among them. Only meaningful with 2+ blockers -- a single blocker has
@@ -5525,8 +5565,7 @@ const actrl = att.controller;
 const defW = actrl === "p" ? "o" : "p";
 const hasLifelink = hasKw(att, KEYWORDS.LIFELINK.id) || (ns.castleMod?.name === "Death's Embrace" && actrl === "o");
 const rawBlockers = getEffectiveBlockers(ns, attId);
-const attOrder = resolveStoredOrder((ns.turnState?.combatDamageOrders || {})[bandAttackerChoiceKey(attId)], rawBlockers.map(b => b.iid));
-const blockers = attOrder.map(id => rawBlockers.find(b => b.iid === id));
+const blockers = orderBlockersForDamage(ns, attId, rawBlockers);
 const attGaseous = isGaseous(att);
 const attFS = hasKw(att, KEYWORDS.FIRST_STRIKE.id);
 
@@ -5623,8 +5662,7 @@ const actrl = att.controller;
 const defW = actrl === "p" ? "o" : "p";
 const hasLifelink = hasKw(att, KEYWORDS.LIFELINK.id) || (ns.castleMod?.name === "Death's Embrace" && actrl === "o");
 const rawBlockers2 = getEffectiveBlockers(ns, attId);
-const attOrder2 = resolveStoredOrder((ns.turnState?.combatDamageOrders || {})[bandAttackerChoiceKey(attId)], rawBlockers2.map(b => b.iid));
-const blockers = attOrder2.map(id => rawBlockers2.find(b => b.iid === id));
+const blockers = orderBlockersForDamage(ns, attId, rawBlockers2);
 const attGaseous = isGaseous(att);
 const attFS = hasKw(att, KEYWORDS.FIRST_STRIKE.id);
 
@@ -5842,6 +5880,10 @@ if (next === PHASE.COMBAT_BEGIN) {
 if (s.phase === PHASE.COMBAT_ATTACKERS && s.attackers && s.attackers.length > 0) {
   ns = emitEvent(ns, { type: 'ON_ATTACKS_DECLARED', payload: { attackerIids: [...s.attackers], attackingPlayer: s.active, activePlayer: s.active } });
   ns = processTriggerQueue(ns);
+  for (const iid of s.attackers) {
+    const att = getBF(s, iid);
+    if (att?.tapped && !hasKw(att, KEYWORDS.VIGILANCE.id, s)) ns = addShackleCounters(ns, iid);
+  }
 }
 
 // Issue B11: auto-declare MUST_ATTACK creatures as attackers at start of declare-attackers step.
