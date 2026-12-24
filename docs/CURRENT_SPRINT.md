@@ -8,7 +8,7 @@
   for protected files now asks, once for each file and prompt. Owner approved the edits to protected files. See
   `docs/MECHANICS_INDEX.md`.
   - Checks: `@engine` Vitest 1666 passed, 2 known failures from Windows line endings, and `AI.sim.test.js` fails at
-    random as before. C# tests 55 passed. 28 of 29 whole duels by mouse passed. Seed 29 fails as before, because a
+    random as before. C# tests 55 passed. Whole duels by mouse pass, now also seed 29, where a
     blocker covers the next attacker. `test:audit` and Playwright were not run.
 - **Walkable dungeons (Godot G5)** -- Dungeons are rooms and corridors to explore, with enemies, chests and a hoard,
   instead of a row of duels. Rules in `docs/SYSTEMS.md` Section 34.8. The web game is unchanged. The dungeon modifiers

@@ -6909,6 +6909,8 @@ changes too, except for the prompt and the card text.
 - **Blocking prompt (Godot):** no more stop between attack and blocks if the player could only pump or regenerate.
   That comes after the blocks. When the stop does appear, its button says "Choose blockers". See `waitsForBlocks` in
   `src/session/cardSupport.js`.
+- **Overlapping blockers (Godot):** a creature that already blocks could cover its neighbour or the next attacker, and a
+  click there took its block away. The click now goes to the card beneath. See `BlockAt` in `PlayerInput.cs`.
 - **Card text (Godot):** text over 200 characters loses its reminder text (`CardFaces.cs`).
 
 **Difficulty:** in 270 duels against nine opponents, a scripted player with a starter deck won 62 before and 55 after.
