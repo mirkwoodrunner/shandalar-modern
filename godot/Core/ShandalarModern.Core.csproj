@@ -24,7 +24,7 @@
   <ItemGroup>
     <EngineSource Include="$(RepoRoot)src/engine/*.js;$(RepoRoot)src/data/*.js;$(RepoRoot)src/session/*.js;$(RepoRoot)scripts/godot-bundle.mjs" />
   </ItemGroup>
-  <Target Name="BundleEngine" BeforeTargets="BeforeBuild" Inputs="@(EngineSource)" Outputs="$(GeneratedDir)engine.bundle.js;$(GeneratedDir)parity.json">
+  <Target Name="BundleEngine" BeforeTargets="BeforeBuild" Inputs="@(EngineSource)" Outputs="$(GeneratedDir)engine.bundle.js;$(GeneratedDir)parity.json;$(GeneratedDir)start.json">
     <Exec Command="node &quot;$(RepoRoot)scripts/godot-bundle.mjs&quot;" StandardOutputImportance="high" />
   </Target>
 </Project>

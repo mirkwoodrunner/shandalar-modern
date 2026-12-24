@@ -3,6 +3,14 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-24)
+- **The Godot game has a title screen** -- The player's wizard looks over the evening sea at the five castles, all made of the
+  map's own models. The menu says whose campaign "Continue" goes on with, and the view turns to the castle of the color you
+  point at. The castles match the save (the owner's wish): those of defeated mages are dark ruins, as on the map.
+  - The difficulty texts come from `src/data/difficulties.js` through a new generated file, `start.json`.
+  - Checks: C# tests 95 passed, 6 of them new. `--engine-check`, a whole duel by mouse and by gamepad (seed 2) and
+    `--walk=check` (land 7) pass. `--tour` (land 7) passes, and now also covers the five colors, the warning before starting
+    over and a broken save. 1.6 ms per frame on the owner's PC. Not tried on a Steam Deck or in an exported build. No Vitest
+    run, because nothing under `src/` changed.
 - **Big moments in Godot duels look big** -- Power or damage of 4 or more, X of 4 or more, sweepers and the end of the duel get
   magic circles, light in the joints of the table, scorch marks and shaking. Everything else stays quiet (the owner's decision).
   The loser's life total explodes. Each family of creatures arrives in its own way, such as bones for skeletons, grave dirt for

@@ -7,11 +7,11 @@ namespace ShandalarModern;
 
 /// <summary>
 /// Goes from the start screen into a new campaign, around the map and back, with nothing but a gamepad. It fails
-/// if a button does not do what the screen says. It starts a campaign, so it needs a file of its own, with --save.
+/// if a button does not do what the screen says. It starts a campaign and breaks the save in the end, so it needs a file of its own, with --save.
 /// </summary>
 public partial class PadTour : Node
 {
-    public required Hud Start { get; init; }
+    public required TitleScreen Start { get; init; }
     public required UpdatePanel Updates { get; init; }
     private int _pictures;
 
@@ -34,6 +34,13 @@ public partial class PadTour : Node
             await Until(() => Start.FindChoice("walk") is not null, "B did not go back to the start");
             await Picture("start");
             await Pick("walk");
+            await Until(() => Start.FindChoice("G") is not null, "The colors did not open");
+            foreach (var color in "WUBRG")
+            {
+                await PadCheck.FocusOn(this, Start.FindChoice(color.ToString())!);
+                if (Main.Argument("shots") is not null) await Seconds(1.6);
+                await Picture($"magic-{color}");
+            }
             await Pick("G");
             await Picture("difficulty");
             await Pick("APPRENTICE");
@@ -73,14 +80,24 @@ public partial class PadTour : Node
             await Picture("menu");
             await Press(JoyButton.B);
             await Until(() => Map.Button("Save and leave")?.IsVisibleInTree() != true, "B did not close the menu");
-            await Press(JoyButton.Start);
-            await Until(() => Map.Button("Save and leave")?.IsVisibleInTree() == true, "Start did not open the menu again");
-            await PadCheck.FocusOn(this, Map.Button("Save and leave")!);
-            await Press(JoyButton.A);
-            await Until(() => Start.FindChoice("continue") is not null, "The start screen does not offer to continue");
+            await Leave();
             await Picture("continue");
+            await Pick("walk");
+            await Until(() => Start.FindChoice("new") is not null, "It does not warn before it ends the saved campaign");
+            await Picture("warning");
+            await Press(JoyButton.B);
             await Pick("continue");
             await Until(() => Map?.Places.Count > 0, "The campaign did not continue");
+            if (Main.Argument("save") is { Length: > 0 } file)
+            {
+                await Seconds(0.5);
+                await CloseWindows();
+                await Leave();
+                System.IO.File.WriteAllText(file, "This is no campaign");
+                await Pick("continue");
+                await Until(() => Start.Choosing && Start.FindChoice("continue") is null, "A broken save did not lead back to the start");
+                await Picture("broken");
+            }
             GD.Print("The whole tour worked with the gamepad");
             GetTree().Quit(0);
         }
@@ -89,6 +106,15 @@ public partial class PadTour : Node
             GD.PrintErr(e);
             GetTree().Quit(1);
         }
+    }
+
+    private async Task Leave()
+    {
+        await Press(JoyButton.Start);
+        await Until(() => Map!.Button("Save and leave")?.IsVisibleInTree() == true, "Start did not open the menu");
+        await PadCheck.FocusOn(this, Map!.Button("Save and leave")!);
+        await Press(JoyButton.A);
+        await Until(() => Start.FindChoice("continue") is not null, "The start screen does not offer to continue");
     }
 
     /// <summary>Somebody may have caught the player on the way. If there is no way out of it, the duel plays itself.</summary>
