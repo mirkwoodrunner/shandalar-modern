@@ -3,6 +3,10 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-24)
+- **The Godot build carries the licenses of all its parts** -- Version 0.4.0 went out without them. The export now writes a
+  `licenses` folder and fails if a library has no license. See `docs/GODOT_UPDATES.md`.
+  - Checks: tried on the 0.4.0 builds for Windows and the Steam Deck, and with a made-up library without a license. C# tests
+    96 passed. No new export yet, because the Godot editor hangs. No Vitest run, because nothing under `src/` changed.
 - **The Godot game has a title screen** -- The player's wizard looks over the evening sea at the five castles, all made of the
   map's own models. The menu says whose campaign "Continue" goes on with, and the view turns to the castle of the color you
   point at. The castles match the save (the owner's wish): those of defeated mages are dark ruins, as on the map.

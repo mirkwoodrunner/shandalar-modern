@@ -36,6 +36,10 @@ Only step 4 puts anything online. It makes a draft, uploads everything, checks t
 public. It refuses if `godot`, `src` or `scripts` have uncommitted changes, or if the commit isn't pushed, so the tag always has the
 source of what was published.
 
+**Licenses.** The export puts a `licenses` folder into the build, with the license of the game, Godot, the fonts and every library.
+It goes by the build's own list of libraries, and stops if one has no license (`scripts/godot-licenses.mjs`). Version 0.4.0
+was published without this folder.
+
 **The key.** The list of files in a release is signed with `~/.shandalar-modern/release-key.pem`, which exists only on the
 computer that makes releases. The game has the public half in `godot/Core/Updates/ReleaseKey.cs` and refuses anything else.
 Back the key up. If it is lost, everybody has to install again. Never commit it.
@@ -51,6 +55,8 @@ Back the key up. If it is lost, everybody has to install again. Never commit it.
 - **Nothing may be loaded after the swap.** Godot opens its pack again for each file it loads. With a new pack in
   place, a running game reads the wrong bytes: in a trial, the next duel crashed. So the update page can't be left while it
   downloads, and afterwards it only offers to quit. Never start an update from anywhere the player can go on playing.
+- File names may only have letters, digits, dots, dashes and underscores. GitHub changes other signs, such as spaces, and the
+  game would not find the file. The release tool refuses such a name.
 - An older release must stay on GitHub, because newer lists point to files in it.
 - The game contacts only GitHub, and sends nothing about the player. It never does so from the editor or in `--walk` checks.
 

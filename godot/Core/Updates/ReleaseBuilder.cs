@@ -30,8 +30,12 @@ public static class ReleaseBuilder
     /// <summary>Copies the new files into a folder under their release names.</summary>
     public static void CopyAssets(string build, UpdateManifest manifest, string folder)
     {
+        var files = NewFiles(manifest);
+        // GitHub changes other signs in a file's name, and then no game could find the file.
+        if (files.Find(f => !f.Asset.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_')) is { } odd)
+            throw new InvalidOperationException($"GitHub would rename {odd.Path}. Use only letters, digits, dots, dashes and underscores");
         Directory.CreateDirectory(folder);
-        foreach (var file in NewFiles(manifest)) File.Copy(Path.Combine(build, file.Path), Path.Combine(folder, file.Asset), overwrite: true);
+        foreach (var file in files) File.Copy(Path.Combine(build, file.Path), Path.Combine(folder, file.Asset), overwrite: true);
     }
 
     /// <summary>Zips the whole build for a first install, in one folder. The Linux binary starts right after unzipping.</summary>

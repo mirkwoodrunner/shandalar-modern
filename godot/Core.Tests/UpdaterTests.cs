@@ -318,6 +318,14 @@ public class UpdaterTests
         Assert.That(restarted.CanGoBack, Is.True);
     }
 
+    [Test]
+    public void A_file_that_GitHub_would_rename_is_not_released()
+    {
+        var files = new Dictionary<string, string>(Build("pack 1")) { ["licenses/V8 LICENSE.txt"] = "text" };
+        Assert.That(() => Release("0.1.0", files), Throws.InvalidOperationException.With.Message.Contains("licenses/V8 LICENSE.txt"));
+        Assert.That(Directory.Exists(Path.Combine(Releases, "v0.1.0")), Is.False);
+    }
+
     /// <summary>Notes each download, and can lose the connection after so many.</summary>
     private sealed class Watched(FolderReleases inner) : IReleaseSource
     {
