@@ -72,6 +72,17 @@ public partial class CardNode : Node3D
     /// <summary>A spot on the card that can be seen and clicked. Only the right edge of a tucked Aura shows.</summary>
     public Vector3 Grip => Host is null ? Centre : _pivot.GlobalTransform * new Vector3(TileSize.X / 2 - Board.Peek / 2, 0, 0);
 
+    /// <summary>The corners of the part that can be seen, which of a tucked Aura is only the right edge.</summary>
+    public Vector3[] Corners
+    {
+        get
+        {
+            var half = CardSize / 2;
+            var left = Host is null ? -half.X : half.X - Board.Peek;
+            return [.. new Vector3[] { new(left, half.Y, 0), new(half.X, half.Y, 0), new(half.X, -half.Y, 0), new(left, -half.Y, 0) }.Select(c => _pivot.GlobalTransform * c)];
+        }
+    }
+
     public override void _Ready()
     {
         _pivot.Name = "Pivot";

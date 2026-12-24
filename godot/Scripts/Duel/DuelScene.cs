@@ -14,6 +14,8 @@ namespace ShandalarModern;
 /// <code>
 /// -- --autoplay       play one duel unattended, then exit 0, or 1 if anything failed
 /// -- --autoplay=mouse play it by really moving, clicking and dragging the mouse
+/// -- --autoplay=pad   play it by really pressing the buttons of a gamepad
+/// -- --shots=folder   with --autoplay=pad, save a picture of every kind of decision
 /// -- --seed=7         play a particular duel
 /// -- --speed=4        run faster
 /// -- --from-turn=9    start at a later turn
@@ -52,6 +54,7 @@ public partial class DuelScene : Node3D
         {
             await Prepare();
             if (Argument("autoplay") == "mouse") AddChild(_mouse = new() { Hud = _hud, Players = _players });
+            if (Argument("autoplay") == "pad") AddChild(_mouse = new PadCheck { Hud = _hud, Players = _players });
             if (Setup is not null)
             {
                 // The one card that can bring in others the player owns.
@@ -141,6 +144,7 @@ public partial class DuelScene : Node3D
         AddChild(director);
         AddChild(input);
         if (_mouse is not null) _mouse.Board = board;
+        if (_mouse is PadCheck pad) pad.Input = input;
 
         var step = await _game!.BeginAsync(setup);
         void ShowLife()

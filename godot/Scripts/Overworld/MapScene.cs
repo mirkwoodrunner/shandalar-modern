@@ -79,6 +79,8 @@ public partial class MapScene : Node3D
     /// <summary>The newest moment of the journey.</summary>
     public MapView View => _views[^1];
     public Journey Map => _map!;
+    /// <summary>How far away the camera is.</summary>
+    public float Zoom => _zoom;
     /// <summary>Every place on the map so far.</summary>
     public IReadOnlyList<Place> Places => _places;
 
@@ -131,7 +133,7 @@ public partial class MapScene : Node3D
             ShowPlaces(_map.View.Opened);
             Settle(_map.View);
             _stopped = false;
-            _hud.Hint(OS.HasFeature("steamdeck") ? "Walk with the left stick" : "Walk with WASD, the arrow keys, the left stick or a click");
+            _hud.Hint(Pad.InUse || OS.HasFeature("steamdeck") ? "Walk with the left stick, zoom with the right one" : "Walk with WASD, the arrow keys, the left stick or a click");
             _hud.Show(_map.View);
             // It may have been saved with a window open, or a duel to fight.
             if (_map.View.Window is not null || _map.View.Duel is not null) Ask(() => Task.FromResult(_map.View));
@@ -189,6 +191,7 @@ public partial class MapScene : Node3D
         Draw();
         var ease = 1 - Mathf.Exp(-6 * (float)delta);
         _looking = _looking.Lerp(_you.Position, ease);
+        if (!_stopped && Pad.Zoom is not 0 and var push) _zoomWanted = Mathf.Clamp(_zoomWanted * Mathf.Exp(-push * 1.4f * (float)delta), 7, 20);
         _zoom = Mathf.Lerp(_zoom, _zoomWanted, ease);
         PlaceCamera();
     }
@@ -250,9 +253,12 @@ public partial class MapScene : Node3D
             foreach (var place in view.Found) _scenery.Show(place);
             foreach (var news in view.News) _hud.Tell(news);
             _hud.Show(view);
-            _stopped = view.Window is not null || view.Duel is not null || view.Over is not null;
-            if (!first || _stopped || view.Time - _savedAt > SaveEvery) await Save();
-            if (!_stopped) return;
+            // The player can open the menu at any moment, also during the save. That stops time too, but asks nothing.
+            var asks = view.Window is not null || view.Duel is not null || view.Over is not null;
+            if (asks) _hud.CloseMenu();
+            _stopped = asks || _hud.MenuOpen;
+            if (!first || asks || view.Time - _savedAt > SaveEvery) await Save();
+            if (!asks) return;
             _clock = view.Time;
             if (view.Duel is { } duel)
             {
@@ -406,8 +412,14 @@ public partial class MapScene : Node3D
     public override void _UnhandledInput(InputEvent @event)
     {
         if (_map is null) return;
-        if (@event.IsActionPressed("ui_cancel") || @event is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.Start }) OpenMenu();
-        else if (@event.IsActionPressed("ui_accept") && View.Attacks is [var first, ..]) Defend(first);
+        if (@event.IsActionPressed("ui_cancel") || Pad.Pressed(@event, JoyButton.Start))
+        {
+            // B only goes back. Opening the menu has a button of its own.
+            if (!_hud.CloseMenu() && !Pad.Pressed(@event, JoyButton.B)) OpenMenu();
+        }
+        else if (!_stopped && _hud.PageFor(@event) is { } page) _page = page;
+        else if (!_stopped && Pad.Pressed(@event, JoyButton.Y) && View.Attacks is [var nearest, ..]) Defend(nearest);
+        else if (@event is not InputEventJoypadButton && @event.IsActionPressed("ui_accept") && View.Attacks is [var first, ..]) Defend(first);
         else if (@event is InputEventMouseButton { Pressed: true } button)
         {
             if (button.ButtonIndex == MouseButton.Left) Click(button.Position);

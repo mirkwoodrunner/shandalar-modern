@@ -33,6 +33,8 @@ public partial class UpdatePanel : CanvasLayer
     public GameUpdater? Updater { get; private set; }
     public WindowPanel Page => _page;
     public Button Corner => _corner;
+    /// <summary>Told when the page opens and when it closes.</summary>
+    public required Action<bool> Opened { get; init; }
 
     private static GameVersion Running => GameVersion.Parse(ProjectSettings.GetSetting("application/config/version").AsString());
 
@@ -55,6 +57,7 @@ public partial class UpdatePanel : CanvasLayer
         Hud.Pin(root, _corner, 1, 1, 1, 1, -24, -66, -24, -20);
         _corner.GrowHorizontal = Control.GrowDirection.Begin;
         _corner.Pressed += OpenPage;
+        PadBadge.On(_corner, JoyButton.Y);
         root.AddChild(_page);
         _settings.Load(Settings);
 
@@ -70,8 +73,7 @@ public partial class UpdatePanel : CanvasLayer
     {
         if (!Visible) return;
         var notice = Updater is null ? null : UpdateText.Notice(Updater);
-        var key = Input.GetConnectedJoypads().Count > 0 ? "Y" : "U";
-        var corner = notice is null ? $"Version {Running}" : $"[{key}]  {notice}";
+        var corner = notice is null ? $"Version {Running}" : Pad.InUse ? notice : $"[U]  {notice}";
         if (_corner.Text != corner)
         {
             _corner.Text = corner;
@@ -85,12 +87,7 @@ public partial class UpdatePanel : CanvasLayer
     public override void _UnhandledInput(InputEvent @event)
     {
         if (!Visible) return;
-        if (_page.Open is not null)
-        {
-            if (@event.IsActionPressed("ui_cancel")) _page.Leave();
-            return;
-        }
-        if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.U } or InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.Y }) OpenPage();
+        if (_page.Open is null && (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.U } || Pad.Pressed(@event, JoyButton.Y))) OpenPage();
     }
 
     private string[] Lines()
@@ -104,6 +101,7 @@ public partial class UpdatePanel : CanvasLayer
 
     private void OpenPage()
     {
+        Opened(true);
         var lines = Lines();
         (_told, _drawn) = (string.Join('\n', lines), Updater?.State ?? UpdateState.Idle);
         List<WindowChoice> choices = [];
@@ -133,7 +131,7 @@ public partial class UpdatePanel : CanvasLayer
             case "stop": Updater!.Cancel(); break;
             case "automatic": Automatic = !Automatic; break;
             case "quit": GetTree().Quit(); return;
-            default: return;
+            default: Opened(false); return;
         }
         OpenPage();
     }

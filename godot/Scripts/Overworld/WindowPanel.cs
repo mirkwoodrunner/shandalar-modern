@@ -32,6 +32,8 @@ public partial class WindowPanel : Control
     /// <summary>What is open, or null.</summary>
     public MapWindow? Open { get; private set; }
     public Button? Find(string id) => _buttons.GetValueOrDefault(id);
+    /// <summary>The way out that costs nothing, if there is one.</summary>
+    private Button? Out => new[] { "back", "leave", "stop" }.Select(Find).FirstOrDefault(b => b is { Disabled: false });
 
     public override void _Ready()
     {
@@ -80,6 +82,8 @@ public partial class WindowPanel : Control
             _buttons.TryAdd(choice.Id, button);
         }
 
+        if (Out is { } way) PadBadge.On(way, JoyButton.B);
+
         _scroll.Visible = window.Cards.Length > 0;
         var columns = Math.Clamp(window.Cards.Length, 1, 5);
         var rows = window.Cards.Length == 0 ? 0 : Math.Min(2, (window.Cards.Length + columns - 1) / columns);
@@ -93,6 +97,13 @@ public partial class WindowPanel : Control
         (again ? Next(at!, spot) : _choices.GetChildren().Cast<Button>().FirstOrDefault(b => !b.Disabled))?.GrabFocus();
         // The list only knows how long it is once it has been laid out.
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, again ? scrolled : 0);
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (Open is null || !@event.IsActionPressed("ui_cancel") || Out is not { } way) return;
+        GetViewport().SetInputAsHandled();
+        way.EmitSignal(BaseButton.SignalName.Pressed);
     }
 
     /// <summary>
@@ -111,9 +122,6 @@ public partial class WindowPanel : Control
     {
         foreach (var (label, line) in _lines.GetChildren().Cast<Label>().Zip(lines)) label.Text = line;
     }
-
-    /// <summary>Presses the last button, which is the way out.</summary>
-    public void Leave() => _choices.GetChildren().Cast<Button>().LastOrDefault(b => !b.Disabled)?.EmitSignal(BaseButton.SignalName.Pressed);
 
     /// <summary>Shows a card's face once it has been painted.</summary>
     public void Painted(string card)

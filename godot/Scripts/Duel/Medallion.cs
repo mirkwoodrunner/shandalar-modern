@@ -1,3 +1,4 @@
+using System.Linq;
 using Godot;
 
 namespace ShandalarModern;
@@ -79,6 +80,9 @@ public partial class Medallion : Node3D
         _halo.Scale = Vector3.One * (1 + Mathf.Sin(Time.GetTicksMsec() * 0.005f) * 0.03f);
         _haloLight.SetShaderParameter("tint", new Color(_color, _glow));
     }
+
+    /// <summary>Points around its edge.</summary>
+    public Vector3[] Rim => [.. Enumerable.Range(0, 28).Select(i => Position + new Vector3(Radius * 1.12f, 0, 0).Rotated(Vector3.Up, i * Mathf.Tau / 28))];
 
     public float? Hit(Vector3 origin, Vector3 direction)
     {

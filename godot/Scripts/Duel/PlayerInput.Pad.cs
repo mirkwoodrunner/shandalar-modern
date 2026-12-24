@@ -1,0 +1,134 @@
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+
+namespace ShandalarModern;
+
+/// <summary>
+/// The duel with a gamepad. One spot is chosen at a time, a card or a player, and the D-pad or the left stick
+/// moves on to the next one in that direction on the screen. A does there what a click would.
+/// </summary>
+public partial class PlayerInput
+{
+    private string? _asked;
+    /// <summary>What the gamepad points at: a card, or "p" or "o" for a player.</summary>
+    private string? _spot;
+    private Vector2? _spotAt;
+
+    /// <summary>For the check that plays with a gamepad.</summary>
+    public string? Spot => _spot;
+    public Vector2 WhereIs(string spot) => Players.TryGetValue(spot, out var player) ? Board.Camera.UnprojectPosition(player.GlobalPosition)
+        // A raised card is still one of the row it came from.
+        : Board.Find(spot) is not { } card ? Vector2.Zero
+        : Board.Camera.UnprojectPosition(card.Grip) is var at && card.Zone == Zone.Hand ? at with { Y = GetViewport().GetVisibleRect().Size.Y } : at;
+
+    /// <summary>Everything the gamepad can point at now. Only targets while there is something to target.</summary>
+    public List<string> Spots()
+    {
+        if (_answer is null || Hud.Choosing || Hud.PickingX) return [];
+        if (_aiming is { } aim) return [.. aim.Targets!.Where(t => Players.ContainsKey(t) || Board.Find(t) is not null)];
+        if (_blocker is not null) return [.. _ask.Blocks[_blocker.Iid].Where(a => Board.Find(a) is not null)];
+        var graves = Board.Cards.Where(c => c.Zone == Zone.Graveyard).GroupBy(c => c.Who).Select(g => g.MaxBy(c => c.Order)!);
+        return [.. Board.Cards.Where(c => c.Zone is Zone.Battlefield or Zone.Stack || c is { Zone: Zone.Hand, Who: "p" }).Concat(graves).Select(c => c.Iid)];
+    }
+
+    /// <summary>Whether A does something there.</summary>
+    private bool Useful(string spot) => _aiming is not null || _blocker is not null || (Board.Find(spot) is { } card && GlowOf(card) is not null);
+
+    /// <summary>Lower comes first when the gamepad needs somewhere to start.</summary>
+    private int Rank(string spot)
+    {
+        var card = Board.Find(spot);
+        // What gets a target is more often meant for the other side. The player comes last, so a second press by mistake can't hit them.
+        if (_aiming is not null) return spot == "p" ? 3 : card?.Who == "p" ? 2 : spot == "o" ? 1 : 0;
+        return !Useful(spot) ? card is { Zone: Zone.Hand } ? 2 : 3 : card!.Zone == Zone.Hand || !Board.Blocks.ContainsKey(spot) && _ask.Kind == "block" ? 0 : 1;
+    }
+
+    private void MoveSpot(double delta)
+    {
+        var step = Pad.Step(delta);
+        if (Hud.PickingX)
+        {
+            if (step != Vector2I.Zero) Hud.StepX(step.X - step.Y);
+            return;
+        }
+        var spots = Spots();
+        if (spots.Count == 0) return;
+        if (_spot is null || !spots.Contains(_spot))
+        {
+            var near = _spotAt ?? GetViewport().GetVisibleRect().Size * new Vector2(0.5f, 1);
+            _spot = spots.OrderBy(Rank).ThenBy(s => WhereIs(s).DistanceSquaredTo(near)).First();
+        }
+        else if (step != Vector2I.Zero) _spot = Toward(step, spots) ?? _spot;
+        _spotAt = WhereIs(_spot);
+    }
+
+    /// <summary>The nearest spot in a direction, or null.</summary>
+    private string? Toward(Vector2I way, List<string> spots)
+    {
+        var here = WhereIs(_spot!);
+        var ahead = spots.Where(s => s != _spot).Select(s => (Spot: s, To: WhereIs(s) - here))
+            .Select(s => (s.Spot, Along: s.To.Dot(way), Aside: Mathf.Abs(s.To.Cross(way)))).Where(s => s.Along > 6).ToList();
+        var straight = ahead.Where(s => s.Aside <= s.Along * 1.6f).ToList();
+        // Up and down always reach the next row, however far to the side it is.
+        if (straight.Count == 0 && way.Y != 0) straight = ahead;
+        return straight.Count == 0 ? null : straight.MinBy(s => s.Along + s.Aside * 1.8f).Spot;
+    }
+
+    /// <summary>On to the next card that can be used, the hand first and then the table from left to right.</summary>
+    private void NextUseful(int by)
+    {
+        var useful = Spots().Where(Useful).OrderBy(s => Board.Find(s) is { Zone: Zone.Hand } ? 0 : 1)
+            .ThenByDescending(s => Mathf.Round(WhereIs(s).Y / 60)).ThenBy(s => WhereIs(s).X).ToList();
+        if (useful.Count == 0) return;
+        var at = _spot is null ? -1 : useful.IndexOf(_spot);
+        _spot = useful[at < 0 ? (by > 0 ? 0 : useful.Count - 1) : (at + by + useful.Count) % useful.Count];
+    }
+
+    private void Press(JoyButton button)
+    {
+        switch (button)
+        {
+            case JoyButton.A when Hud.PickingX: Hud.ConfirmX(); break;
+            case JoyButton.B when _aiming is not null || _blocker is not null || Hud.PickingX: Cancel(); break;
+            case JoyButton.LeftShoulder: NextUseful(-1); break;
+            case JoyButton.RightShoulder: NextUseful(1); break;
+            case JoyButton.A when _spot is { } spot && Spots().Contains(spot): Use(spot); break;
+        }
+    }
+
+    private void Use(string spot)
+    {
+        if (_aiming is not null) Commit(_aiming, spot);
+        else if (Board.Find(spot) is not { } card) return;
+        else if (_blocker is not null)
+        {
+            Block(card);
+            _spot = null; // On to the next blocker.
+        }
+        else if (_ask.Kind == "block" && _ask.Blocks.ContainsKey(spot)) PickUp(card);
+        else if (_ask.Kind is "main" or "reply" && Option(card) is { } option) Play(option, card);
+        else if (CanToggle(card)) Toggle(card);
+    }
+
+    /// <summary>Whether the large picture of a card would cover the card itself. A mouse can just move on, but the gamepad always points at something.</summary>
+    private bool OnTheLeft(CardNode card) => Pad.InUse && card.Corners.Min(c => Board.Camera.UnprojectPosition(c).X) < GetViewport().GetVisibleRect().Size.X * 0.27f;
+
+    private void ShowSpot()
+    {
+        var here = Pad.InUse && _spot is not null && Spots().Contains(_spot) ? _spot : null;
+        var corners = here is null ? [] : Board.Find(here)?.Corners ?? Players[here].Rim;
+        Hud.Cursor.Show([.. corners.Select(Board.Camera.UnprojectPosition)]);
+        if (here is null) { Hud.Hint(); return; }
+        var use = !Useful(here) ? "" : _aiming is not null ? "Target" : _ask.Kind switch
+        {
+            "main" or "reply" => Board.Find(here)!.Zone == Zone.Hand ? "Play" : "Use",
+            "block" when _blocker is null => "Block with this",
+            "block" => "Block this",
+            _ => _picked.Contains(here) ? "Put back" : "Pick",
+        };
+        (JoyButton, string)[] keys = Spots().Any(Useful) ? [(JoyButton.LeftShoulder, ""), (JoyButton.RightShoulder, _aiming is null && _blocker is null ? "Next usable" : "Next target")] : [];
+        // Cancelling a block has no button of its own on the screen.
+        Hud.Hint([.. use == "" ? [] : new[] { (JoyButton.A, use) }, .. _blocker is null ? [] : new[] { (JoyButton.B, "Cancel") }, .. keys]);
+    }
+}

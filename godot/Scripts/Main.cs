@@ -14,6 +14,7 @@ namespace ShandalarModern;
 /// -- --walk           go straight to the map (see MapScene)
 /// -- --continue       go on with the saved campaign
 /// -- --duel           go straight to the duel. Any argument of DuelScene does the same
+/// -- --tour           go through the menus and the map with a gamepad (see PadTour). Needs --save
 /// -- --update=check   update the game unattended (see UpdatePanel)
 /// </code>
 /// </summary>
@@ -41,14 +42,17 @@ public partial class Main : Node
             GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Scenes/EngineCheck.tscn");
             return;
         }
+        AddChild(new Pad());
         AddChild(_hud);
         // The checks must never touch the player's own campaign.
         var walk = Argument("walk") is not null;
-        _store = Argument("save") is { Length: > 0 } file ? new(file) : walk ? null : new(ProjectSettings.GlobalizePath("user://campaign.json"));
+        var tour = Argument("tour") is not null;
+        _store = Argument("save") is { Length: > 0 } file ? new(file) : walk || tour ? null : new(ProjectSettings.GlobalizePath("user://campaign.json"));
         if (Argument("continue") is not null && _store is not null) Walk(null);
         else if (walk) Walk(new(Seed(), Argument("color") ?? "R", Argument("difficulty") ?? "APPRENTICE"));
         else if (new[] { "duel", "autoplay", "you", "opponent", "from-turn" }.Any(a => Argument(a) is not null)) Duel();
         else Menu();
+        if (tour) AddChild(new PadTour { Start = _hud, Updates = _updates! });
         if (Argument("update") == "check") AddChild(new UpdateCheck { Panel = _updates! });
     }
 
@@ -67,7 +71,7 @@ public partial class Main : Node
     {
         _open?.QueueFree();
         _open = null;
-        if (_updates is null) AddChild(_updates = new());
+        if (_updates is null) AddChild(_updates = new() { Opened = open => _hud.Locked = open });
         _updates.Show();
         Choice[] first = saved ? [new("continue", "Continue", Color: new("3f6b2f"))] : [];
         Ask(question, [.. first, new("walk", "New campaign", Color: new("3f5a6b")), new("duel", "Duel", Color: new("a4481f"))],
@@ -123,7 +127,7 @@ public partial class Main : Node
     {
         var result = new TaskCompletionSource<DuelResult>();
         var duel = Held.Load<PackedScene>("res://Scenes/Duel.tscn").Instantiate<DuelScene>();
-        (duel.Setup, duel.Finished, duel.Unattended) = (setup, result.SetResult, Argument("walk") is { Length: > 0 });
+        (duel.Setup, duel.Finished, duel.Unattended) = (setup, result.SetResult, Argument("walk") is { Length: > 0 } || Argument("tour") is not null);
         map.Away = true;
         RemoveChild(map);
         AddChild(_open = duel);

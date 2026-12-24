@@ -3,6 +3,13 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-24)
+- **The whole Godot game can be played with a gamepad** -- Duels, the start screen, windows and the map, with the button for
+  each action shown while the gamepad is in use. Before this no button could be pressed with a gamepad, because Godot
+  leaves A and B unassigned. See `docs/GODOT_GAMEPAD.md`.
+  - Also fixed: opening the map's menu during an automatic save could end the visit and show the start screen.
+  - Checks: 5 different duels played entirely by gamepad (`--autoplay=pad`), with every kind of decision among them. The
+    menus and the map by gamepad on 7 lands (`--tour`). A whole duel by mouse (seed 2), `--walk=check` (land 7) and
+    `--engine-check` pass, and 89 C# tests. Not tried on a Steam Deck. No Vitest run, because nothing under `src/` changed.
 - **The Godot game updates itself** -- The start screen shows the version, and offers a newer one from GitHub Releases. It
   downloads only the files that changed, checks them against a signed list, and can go back to the version before. Taken over
   from Golem Factory. See `docs/GODOT_UPDATES.md`.

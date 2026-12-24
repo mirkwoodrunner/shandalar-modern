@@ -38,17 +38,30 @@ public partial class Hud : CanvasLayer
     private Action? _onSecond;
     private readonly PanelContainer _choices = new() { Visible = false };
     private readonly Label _question = Text(30, HorizontalAlignment.Center);
-    private readonly ScrollContainer _scroll = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+    private readonly ScrollContainer _scroll = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
     private readonly HFlowContainer _options = new() { Alignment = FlowContainer.AlignmentMode.Center, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
     private readonly Button _never = Action(19, new("3a3440"));
     private Action? _onNever;
     private Tween? _reveal;
     private Control _mana = null!;
     private string _pool = "";
+    private bool _locked;
+    private readonly PadHints _hints = new();
     private Action<int>? _onX;
     private int _value;
     private int _most;
 
+    /// <summary>What the gamepad points at.</summary>
+    public PadCursor Cursor { get; } = new();
+    /// <summary>Something lies over the list to pick from, so the gamepad and the arrow keys must stay out of it.</summary>
+    public bool Locked
+    {
+        set
+        {
+            _locked = value;
+            _choices.FocusBehaviorRecursive = value ? Control.FocusBehaviorRecursiveEnum.Disabled : Control.FocusBehaviorRecursiveEnum.Inherited;
+        }
+    }
     public bool PickingX => _picker.Visible;
     public int X => _value;
     public bool Choosing => _choices.Visible;
@@ -73,6 +86,8 @@ public partial class Hud : CanvasLayer
         _vignette.Shader.Kept();
         Pin(root, _hurt, 0, 0, 1, 1, 0, 0, 0, 0);
         Pin(root, _preview, 0, 0.5f, 0, 0.5f, 18, -236, 318, 184);
+        Pin(root, Cursor, 0, 0, 1, 1, 0, 0, 0, 0);
+        Pin(root, _hints, 0, 0, 0, 0, 28, 22, 600, 48);
         Pin(root, _phase, 1, 1, 1, 1, -420, -40, -28, -12);
         Pin(root, _prompt, 1, 1, 1, 1, -560, -254, -28, -180);
         Pin(root, _spell, 1, 0, 1, 0, -620, 22, -28, 60);
@@ -84,6 +99,7 @@ public partial class Hud : CanvasLayer
         _prompt.VerticalAlignment = VerticalAlignment.Bottom;
         _main.Pressed += () => _onMain?.Invoke();
         _second.Pressed += () => _onSecond?.Invoke();
+        PadBadge.On(_main, JoyButton.X);
         BuildPicker(root);
         BuildTrigger(root);
         _mana = CardFaces.ManaRow(() => _pool, 15);
@@ -110,6 +126,7 @@ public partial class Hud : CanvasLayer
         less.Pressed += () => StepX(-1);
         more.Pressed += () => StepX(1);
         _castX.CustomMinimumSize = new(280, 54);
+        PadBadge.On(_castX, JoyButton.A);
         _castX.Pressed += () => { _picker.Hide(); _onX?.Invoke(_value); };
         foreach (var c in new Control[] { less, _x, more }) row.AddChild(c);
         column.AddChild(row);
@@ -146,6 +163,7 @@ public partial class Hud : CanvasLayer
         _scroll.AddChild(_options);
         _never.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
         _never.CustomMinimumSize = new(200, 46);
+        _never.FocusMode = Control.FocusModeEnum.All;
         _never.Pressed += () => { var no = _onNever; EndChoice(); no?.Invoke(); };
         foreach (var c in new Control[] { _question, _scroll, _never }) column.AddChild(c);
         _choices.AddChild(column);
@@ -159,6 +177,30 @@ public partial class Hud : CanvasLayer
         _prompt.Text = prompt;
         (_main.Visible, _main.Text, _onMain) = (main is not null, main?.Text ?? "", main?.Do);
         (_second.Visible, _second.Text, _onSecond) = (second is not null, second?.Text ?? "", second?.Do);
+        PadBadge.On(_second, _second.Text == "Cancel" ? JoyButton.B : JoyButton.Y);
+    }
+
+    /// <summary>Says what the gamepad's buttons do that no button on the screen stands for.</summary>
+    public void Hint(params (JoyButton Key, string Text)[] hints) => _hints.Show(hints);
+
+    public override void _Process(double delta)
+    {
+        // Without this the gamepad would have nowhere to start from.
+        if (Visible && Choosing && !_locked && Pad.InUse && GetViewport().GuiGetFocusOwner() is null)
+            _options.GetChildren().Cast<Control>().FirstOrDefault()?.GrabFocus();
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (!Visible || _locked) return;
+        // Nobody should quit the game by going back once too often.
+        var press = Choosing ? (@event.IsActionPressed("ui_cancel") && _never.Visible && _never.Text != "Quit" ? _never : null)
+            : PickingX ? null
+            : new[] { _main, _second }.FirstOrDefault(b => b.Visible && Pad.Pressed(@event, PadBadge.Of(b)!.Key));
+        if (press is null) return;
+        // First, because the press can take this off the screen.
+        GetViewport().SetInputAsHandled();
+        press.EmitSignal(BaseButton.SignalName.Pressed);
     }
 
     public void Clear() => Ask("", null);
@@ -193,17 +235,21 @@ public partial class Hud : CanvasLayer
             button.SetMeta("id", choice.Id);
             button.CustomMinimumSize = cards ? new(168, 252) : new(300, 58);
             button.MouseFilter = Control.MouseFilterEnum.Pass; // So the wheel still scrolls the list.
+            button.FocusMode = Control.FocusModeEnum.All;
             if (choice.Face is { } face)
             {
                 (button.Icon, button.ExpandIcon, button.Text) = (face, true, choice.Copies > 1 ? $"x{choice.Copies}" : "");
                 (button.IconAlignment, button.VerticalIconAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Top);
                 button.MouseEntered += () => Pointed = face;
                 button.MouseExited += () => Pointed = Pointed == face ? null : Pointed;
+                button.FocusEntered += () => Pointed = face;
+                button.FocusExited += () => Pointed = Pointed == face ? null : Pointed;
             }
             button.Pressed += () => { EndChoice(); picked(choice.Id); };
             _options.AddChild(button);
         }
         (_never.Visible, _never.Text, _onNever) = (cancel is not null, cancel?.Text ?? "", cancel?.Do);
+        PadBadge.On(_never, _never.Text == "Quit" ? null : JoyButton.B);
 
         // Wide enough for four cards or three buttons, and clear of the big preview on the left.
         var (columns, wide, tall) = cards ? (4, 182, 266) : (Math.Clamp(choices.Count, 1, 3), 314, 72);
@@ -287,9 +333,17 @@ public partial class Hud : CanvasLayer
         _ => "combat",
     };
 
-    public void Preview(Texture2D? face)
+    /// <param name="right">On the right side of the screen, for a card that it would cover on the left.</param>
+    public void Preview(Texture2D? face, bool right = false)
     {
-        if (face is not null) _preview.Texture = face;
+        if (face is not null)
+        {
+            _preview.Texture = face;
+            _preview.AnchorLeft = _preview.AnchorRight = right ? 1 : 0;
+            (_preview.OffsetLeft, _preview.OffsetRight) = right ? (-318, -18) : (18, 318);
+            // Higher up there, to stay clear of the buttons.
+            (_preview.OffsetTop, _preview.OffsetBottom) = right ? (-326, 94) : (-236, 184);
+        }
         _preview.Modulate = _preview.Modulate with { A = Mathf.MoveToward(_preview.Modulate.A, face is null ? 0 : 1, (float)GetProcessDeltaTime() * 9) };
     }
 
@@ -355,6 +409,8 @@ public partial class Hud : CanvasLayer
         button.AddThemeStyleboxOverride("disabled", Box(color.Darkened(0.45f), new("5d4a2c"), 12, 10));
         var focus = Box(Colors.Transparent, new("fff0c0"), 12, 10);
         (focus.DrawCenter, focus.ShadowSize) = (false, 0);
+        // Wide enough to be found at once on the small screen of a Steam Deck.
+        focus.SetBorderWidthAll(4);
         button.AddThemeStyleboxOverride("focus", focus);
         button.AddThemeColorOverride("font_disabled_color", new("9a8c74"));
         return button;
