@@ -3,6 +3,9 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-23)
+- **Playtest fixes, second round: the map (Godot)** -- A guild hall pays its quest once, Chart the Wilds asks for 60
+  tiles, places carry their names, and a marker shows the way to a delivery, dungeon or castle. Works in older saves.
+  Rules in `docs/SYSTEMS.md` Section 34.6. The web game is unchanged.
 - **Playtest fixes, second round: duels** -- Backfire, Spirit Shackle and Aspect of Wolf work, damage goes to the blocker
   that dies first, the AI stops wasting creatures and burns good creatures, the red decks hold less burn, and the player can block with Wall of Fire right away. The guard
   for protected files now asks, once for each file and prompt. Owner approved the edits to protected files. See

@@ -3617,6 +3617,12 @@ These points differ or were open:
 - Dominion (Arzakon) has no effect, so his window doesn't mention it.
 - Mage's Focus deals the player one more card at the start of a duel, and after each mulligan. The web game
   shows the relic but doesn't use it yet.
+- Each guild hall pays its quest once. After that it has no more quests. A quest that was given up is offered again.
+- Chart the Wilds asks for 60 new tiles. The web game asks for 5, which is one step here.
+- An older save follows the quest rules of the version that opens it. A quest that is already done stays done.
+- The map shows the name of every place the player knows. A marker shows the way to where the player has promised to
+  go, with the distance: the town of a delivery, else the nearest dungeon or castle they know if the quest needs one.
+  If they know none, the task line says so. The guild hall says how far a delivery goes, and which way, beforehand.
 - A delivery that pays a card pays the one the guild hall names before the player accepts. It is drawn when the land
   is made.
 - A delivery that pays a mana link in the web game (Section 26.5) pays a favor here, because the link would only help a

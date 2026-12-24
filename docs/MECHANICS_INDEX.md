@@ -6932,6 +6932,7 @@ Godot only. Rules: `docs/SYSTEMS.md` Section 34.
 | Towns, castles, ruins, dungeons, quests, deck, World Magics | `src/session/campaignPlaces.js` | `src/session/__tests__/campaignPlaces.test.js` |
 | Walkable dungeons | `src/session/dungeon.js`, `walking.js`, pages in `campaignPlaces.js`, `godot/Scripts/Overworld/Cave.cs` | `src/session/__tests__/dungeon.test.js`, `OverworldGameTests.cs` |
 | Saving the campaign | `src/session/campaignSave.js`, `save` and `resume` in `campaign.js`, `godot/Core/Overworld/CampaignFile.cs` | `src/session/__tests__/campaignSave.test.js`, `OverworldGameTests.cs` |
+| Where a quest leads, one payment for each guild hall | `goal`, `refresh` and `guild` in `src/session/campaignPlaces.js`, `Point` in `godot/Scripts/Overworld/MapHud.cs`, names in `Scenery.cs` | `src/session/__tests__/campaignPlaces.test.js`, `-- --walk=check` |
 | Delivery favors (life, freed town, truce) | `src/session/campaignPlaces.js`, `campaignThreats.js` | `src/session/__tests__/campaignPlaces.test.js` |
 | Food, town attacks, henchmen, losing | `src/session/campaignThreats.js` | `src/session/__tests__/campaignPlaces.test.js` |
 | Castle modifiers in the hosted duel | `src/session/duelFlow.js`, `mana.js` | `src/session/__tests__/duelFlow.test.js` |

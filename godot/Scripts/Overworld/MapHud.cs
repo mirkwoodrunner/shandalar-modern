@@ -24,6 +24,9 @@ public partial class MapHud : CanvasLayer
     private readonly HBoxContainer _pages = new() { Alignment = BoxContainer.AlignmentMode.End, MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly VBoxContainer _alerts = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly Dictionary<int, (Label Text, PanelContainer Box)> _attacks = [];
+    private readonly PanelContainer _pointer = new() { Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
+    private readonly Label _pointed = Hud.Text(18, HorizontalAlignment.Center);
+    private readonly Polygon2D _tip = new() { Polygon = [new(20, 0), new(0, -11), new(0, 11)], Color = new("ffd98a"), Visible = false };
     private MenuEntry[] _entries = [];
     private Mage[] _shownMages = [];
 
@@ -40,6 +43,10 @@ public partial class MapHud : CanvasLayer
         root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(root);
         Hud.Pin(root, _dark, 0, 0, 1, 1, 0, 0, 0, 0);
+        _pointer.AddThemeStyleboxOverride("panel", Hud.Box(new("17121ae0"), new("ffd98a"), 8, 8));
+        _pointer.AddChild(_pointed);
+        root.AddChild(_pointer);
+        root.AddChild(_tip);
         Hud.Pin(root, _place, 0, 0, 0, 0, 28, 18, 640, 56);
         Hud.Pin(root, _ground, 0, 0, 0, 0, 28, 56, 640, 82);
         Hud.Pin(root, _hint, 0, 1, 1, 1, 0, -54, 0, -22);
@@ -67,6 +74,36 @@ public partial class MapHud : CanvasLayer
     {
         _place.Text = place?.Name ?? ground;
         _ground.Text = place is null ? "" : place.Kind[0] + place.Kind[1..].ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// Shows the way to a place, or nothing without a name. It stands over the place while that is in sight.
+    /// Otherwise it stays at the edge of the screen, in the direction of the place from the player.
+    /// </summary>
+    /// <param name="spot">Where the place is on the screen, on or off it. Null if it is behind the camera.</param>
+    public void Point(string? name, int tiles, Vector2? spot, Vector2 way)
+    {
+        _pointer.Visible = _tip.Visible = name is not null && tiles > 0;
+        if (!_pointer.Visible) return;
+        _pointed.Text = $"{name}, {tiles} {(tiles == 1 ? "tile" : "tiles")}";
+        _pointer.ResetSize();
+        var half = _pointer.Size / 2;
+        // Clear of what else is on the screen: the state at the top, news and windows at the bottom.
+        var room = new Rect2(28, 128 + _attacks.Count * 72, 0, 0) { End = _pointer.GetViewportRect().Size - new Vector2(28, 96) }.GrowIndividual(-half.X - 26, -half.Y - 26, -half.X - 26, -half.Y - 26);
+        Vector2 at, aim;
+        if (spot is { } seen && room.HasPoint(seen - new Vector2(0, half.Y + 30))) (at, aim) = (seen - new Vector2(0, half.Y + 30), Vector2.Down);
+        else
+        {
+            var middle = room.GetCenter();
+            aim = way.Normalized();
+            // The camera looks down at a slant, so north and south are shorter on the screen.
+            var line = new Vector2(aim.X, aim.Y * 0.8f);
+            var far = Mathf.Min(room.Size.X / 2 / Mathf.Max(Mathf.Abs(line.X), 0.001f), room.Size.Y / 2 / Mathf.Max(Mathf.Abs(line.Y), 0.001f));
+            (at, aim) = (middle + line * far, line.Normalized());
+        }
+        _pointer.Position = at - half;
+        var edge = Mathf.Min((half.X + 4) / Mathf.Max(Mathf.Abs(aim.X), 0.001f), (half.Y + 4) / Mathf.Max(Mathf.Abs(aim.Y), 0.001f));
+        (_tip.Position, _tip.Rotation) = (at + aim * edge, aim.Angle());
     }
 
     /// <summary>The picture goes dark, changes, and comes back.</summary>

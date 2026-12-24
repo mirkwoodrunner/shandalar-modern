@@ -367,6 +367,7 @@ public partial class MapScene : Node3D
         _marker.Visible = to.Goal is not null;
         if (to.Goal is { } goal) _marker.Position = On(goal.X, goal.Y) + new Vector3(0, 0.03f, 0);
         _hud.Where(to.Place, to.Ground);
+        PointTo(to.Target);
         _cave?.Follow(_you.Position);
     }
 
@@ -375,6 +376,16 @@ public partial class MapScene : Node3D
         figure.Position = On(Mathf.Lerp(from.X, to.X, part), Mathf.Lerp(from.Y, to.Y, part));
         figure.Facing = new((float)to.Dx, (float)to.Dy);
         figure.Walking = to.Moving && !_stopped;
+    }
+
+    /// <summary>Marks where the player has promised to go: over the place, or at the edge of the screen on the way there.</summary>
+    private void PointTo(Place? target)
+    {
+        if (target is null || _cave is not null) { _hud.Point(null, 0, default, default); return; }
+        var there = On(target.X + 0.5, target.Y + 0.5);
+        var way = new Vector2(there.X - _you.Position.X, there.Z - _you.Position.Z);
+        var top = there + new Vector3(0, target.Kind == "CASTLE" ? 1.75f : 0.75f, 0);
+        _hud.Point(target.Name, Mathf.RoundToInt(way.Length()), _camera.IsPositionBehind(top) ? null : _camera.UnprojectPosition(top), way);
     }
 
     private void ShowPlaces(int[] opened)
