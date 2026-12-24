@@ -1,0 +1,2 @@
+# The hooks do nothing with Windows line endings.
+.claude/hooks/*.sh text eol=lf

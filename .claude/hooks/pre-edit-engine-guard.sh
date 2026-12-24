@@ -16,16 +16,23 @@
 #   src/data/cards.js
 #   src/hooks/useDuel.js
 #   src/hooks/useDuelController.ts
+#   src/hooks/useOverworldController.js
 
 set -euo pipefail
+
+# Windows may only have "python", and a "python3" that just opens the Store.
+PY=python3
+"$PY" -c '' 2>/dev/null || PY=python
+export PYTHONUTF8=1
 
 # Claude Code passes the tool input as JSON on stdin.
 INPUT=$(cat)
 
 # Extract the file path from the tool input.
-FILE_PATH=$(echo "$INPUT" | python3 -c "
+FILE_PATH=$(echo "$INPUT" | "$PY" -c "
 import sys, json
 data = json.load(sys.stdin)
+data = data.get('tool_input') or data
 # Works for Edit, Write, and Create tool schemas
 print(data.get('path') or data.get('file_path') or data.get('target_file') or '')
 " 2>/dev/null || echo "")
@@ -35,7 +42,7 @@ if [ -z "$FILE_PATH" ]; then
 fi
 
 # Normalise to forward slashes for matching.
-NORM_PATH=$(echo "$FILE_PATH" | tr '\\' '/')
+NORM_PATH=$(echo "$FILE_PATH" | tr '\\' '/' | tr -d '\r')
 
 PROTECTED_PATTERNS=(
   "src/engine/DuelCore.js"
@@ -46,6 +53,7 @@ PROTECTED_PATTERNS=(
   "src/data/cards.js"
   "src/hooks/useDuel.js"
   "src/hooks/useDuelController.ts"
+  "src/hooks/useOverworldController.js"
 )
 
 IS_PROTECTED=0
