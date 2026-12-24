@@ -99,9 +99,9 @@ public partial class PlayerInput : Node
         Glow();
     }
 
-    /// <summary>Offers a list. Copies of the same card are shown once, with a count.</summary>
+    /// <summary>Offers a list. Copies of the same card are shown once, with a count, unless their labels tell them apart.</summary>
     private void Pick(string question, IEnumerable<ChoiceOption> options, Action<string> picked, (string, Action)? cancel = null) =>
-        Hud.Choose(question, options.GroupBy(o => o.Card?.Id ?? o.Id)
+        Hud.Choose(question, options.GroupBy(o => (o.Card?.Id ?? o.Id, o.Card is null ? "" : o.Label))
             .Select(g => new Choice(g.First().Id, g.First().Label, g.First().Card is { } card ? Board.Faces[card.Id].Full : null, g.Count())).ToList(), picked, cancel);
 
     private void AttackWithAll()

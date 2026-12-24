@@ -3438,7 +3438,8 @@ convention has a latent (pre-existing, not introduced here) ordering issue:
 so an AI-controlled player's mana pool is always 0 by the time any
 "pay mana or sacrifice" upkeep check runs in the same transition. This
 already affected Force of Nature and is not fixed here (out of scope --
-logged per CLAUDE.md's protected-file observation rule). The player-facing
+logged per CLAUDE.md's protected-file observation rule; fixed 2026-12-24, see
+FIVE-FIXES-1). The player-facing
 path (via `UPKEEP_CHOICE_HANDLERS`, where mana is tapped in response to the
 prompt) is unaffected and fully functional.
 
@@ -6878,8 +6879,7 @@ Found by playing the Godot duel. Owner approved the edits to `DuelCore.js`, `car
 - **Card data, checked against `scryfall/shandalar-card-pool.json`:** keywords of Moorish Cavalry (trample, not first
   strike), Zephyr Falcon, Nettling Imp, Sedge Troll and Elvish Archers, and the costs of 29 cards.
 
-**Known gaps, not fixed:** Crumble gives no life. Elder Land Wurm lacks defender. Instill Energy has no untap ability.
-Clockwork Avian is a stub.
+**Known gaps then:** Crumble, Elder Land Wurm, Instill Energy and Clockwork Avian. LAST-CARDS-1 below fixed them.
 
 **Tests:** `tests/scenarios/playtest-2026-12-23.test.js`, "found by playing" in
 `src/session/__tests__/duelFlow.test.js`, and the AI wait in `tests/e2e/cleanup-discard.spec.ts`.
@@ -6921,6 +6921,48 @@ That is within chance.
 
 ---
 
+## 289 More Cards in the Hosted Duel -- 2026-12-23
+
+Godot only. 683 of the 744 cards can now be played there, up from 394 (four of them thanks to the upkeep fix below), and they show up in
+shops, rewards and starting decks.
+
+| Mechanic | Code | Tests |
+|---|---|---|
+| What each effect may be aimed at, and when to stop for it | `SPELLS`, `ABILITIES`, `momentOf` in `src/session/cardSupport.js` | `src/session/__tests__/cardSupport.test.js` |
+| Questions before a play: which ability, what to sacrifice, which word, a sphere's mana | `prepareSpell`, `activate` in `src/session/duelFlow.js` | same |
+| Questions from the engine: Transmute Artifact, Aladdin's Lamp, Ring of Ma'ruf, Raging River, damage shields, Channel | `cardChoice` in `duelFlow.js` | same |
+| Upkeep costs | `UPKEEP` in `duelFlow.js` | same |
+| Lands that make more, less or no mana | `landYields` in `src/session/mana.js` | same |
+| Faces for tokens | `deckFaces` in `src/session/duelView.js` | same |
+
+- **Fixed on the way:** a spell aimed at a permanent went to that permanent's ability if it was on the stack. Power Leak
+  asked twice. A creature the engine wouldn't let attack was offered as an attacker.
+- **27 cards stayed out** because the engine didn't play them as printed. AS-PRINTED-1 below fixed those.
+- **Known gaps then:** Fasting, The Abyss, and eight cards that did less than they say. LAST-CARDS-1 below fixed them.
+
+---
+
+## Fix: Upkeep Costs Nobody Could Pay (UPKEEP-COST-1) -- 2026-12-24
+
+Owner approved the edit to `DuelCore.js`. The web game changes too.
+
+- **Before:** mana burns when the upkeep starts, and the cost was taken from the pool right after that. Phantasmal Forces,
+  Stasis, Conversion, Junun Efreet, Dance of Many, Forethought Amulet, Palladia-Mors, Nicol Bolas, Vaevictis Asmadi and
+  Chromium were always sacrificed, and Demonic Hordes always tapped and dealt 3 damage. The first ten also asked their
+  price in the opponent's upkeep.
+- **Now:** the player is asked in their own upkeep and can tap lands first, as for Cosmic Horror. One case in `advPhase`
+  covers all eleven, and `settleUpkeepCost` pays or applies the penalty.
+- **Prompts:** `sacrificeUnlessPaid` and `demonicHordesUpkeep`, in `src/ui/duel/upkeepChoiceRegistry.tsx` for the web and
+  `UPKEEP` in `src/session/duelFlow.js` for Godot.
+- **Left for later:** the AI never paid, and unpaid Demonic Hordes dealt 3 damage. FIVE-FIXES-1 below fixed both.
+- **Known gap (web only):** 15 other upkeep questions have no entry in `upkeepChoiceRegistry.tsx`, Cosmic Horror and
+  Sunken City among them. Nothing shows, and the turn can't go on.
+
+**Tests:** `tests/scenarios/upkeep-cost.test.js`, DH-02 to DH-04 in `phase6.test.js`, `cardSupport.test.js`, and in a
+browser `tests/e2e/upkeep-cost-prompt.spec.ts`. Older tests that expected the bug now refuse the cost instead.
+
+---
+
 ## Real-Time Overworld -- 2026-12-23
 
 Godot only. Rules: `docs/SYSTEMS.md` Section 34.
@@ -6942,3 +6984,132 @@ Godot only. Rules: `docs/SYSTEMS.md` Section 34.
 | Windows over the map | `godot/Scripts/Overworld/WindowPanel.cs` | `-- --walk=check` |
 | Bridge to C# | `godot/Core/Overworld/OverworldGame.cs` | `godot/Core.Tests/OverworldGameTests.cs` |
 | Map on screen, controls | `godot/Scripts/Overworld/` | `-- --walk=check` |
+
+---
+
+## Fix: 27 Cards That Didn't Do What They Say (AS-PRINTED-1) -- 2026-12-24
+
+Owner approved the edits to `DuelCore.js`, `layers.js` and `cards.js`. No enemy deck has any of these cards, so duels are
+as hard as before.
+
+| Card | Before | Now | Code |
+|---|---|---|---|
+| Samite Healer | Gained life | Prevents 1 damage | `cards.js` |
+| Howl from Beyond, Jump | Never wore off | Until end of turn | `cards.js` |
+| Atog, Ashnod's Altar | Sacrificed themselves | Take an artifact or a creature. The Altar's mana skips the stack | `pumpSelf22EOT`, `sacrificeForMana` |
+| Shield Wall | Helped only Walls | All your creatures get +0/+2 | `pumpOwnToughness2EOT` |
+| Uncle Istvan, Lifetap | Did nothing | As printed | `staticDamagePrevented`, `hurtCreature`, `evaluateCondition` |
+| Mightstone, Ivory Guardians | Did nothing | Steps 10a and 12a of the layers | `collectEffects` in `layers.js` |
+| Deathgrip, Lifeforce, Stromgald Cabal | Countered nothing | Counter a spell of their color | `counterSpell`, `counterColorOf` |
+| Bazaar of Baghdad, Jalum Tome | Discarded the newest cards | You choose | `discardChosen` in `DRAW_FOLLOWUPS` |
+| Arena | Nobody fought | The opponent picks a creature, both tap and fight | `fightTargets`, `chooseFighter` |
+| Ashes to Ashes | Took one target | Takes two | `action.tgt2` of `CAST_SPELL` |
+| Desert | Never found an attacker | Strikes at end of combat | `turnState.lastAttackers` |
+| Fork | Copied nothing | Puts a red copy on the stack, with a new target if you like | `forkSpell`, `action.copyTgt` of `RESOLVE_STACK` |
+| Sleight of Mind | Changed the color of the card | Changes a color word | `swapColorWord`, `docs/SYSTEMS.md` Section 18.8 |
+| Mishra's Factory, Jade Statue | Never a real creature, or stayed one | A creature until end of turn, or of combat | `becomeCreature` |
+| Nettling Imp | Forced nobody | The creature attacks, or dies at the end step | `forceAttack`, `destroyIfIdleAtEnd` |
+| Old Man of the Sea | Untapped every turn | You may keep him tapped | `holdsNobody`, `docs/SYSTEMS.md` Section 18.7 |
+| Natural Selection | Changed nothing | You order the cards or shuffle | `askLibraryOrder` |
+| Island Sanctuary, Time Vault | Never asked | Ask first | `drawForTurn`, `timeVaultSkip` |
+
+- **Fixed on the way (Godot):** an extra turn was skipped if the player had pressed "End turn" for the one before it. This
+  hit Time Walk too. Paying a cost now taps plain lands before a Desert or a Mishra's Factory.
+- **Simplifications:** Sleight of Mind can't change a spell, and knows only the color words in protections, damage
+  shields, creature bonuses and counter abilities. The opponent picks for Arena when it resolves. The AI always skips
+  its draw for Island Sanctuary and its turn for Time Vault, and leaves the library alone for Natural Selection.
+- **Left for later:** Gem Bazaar and Elephant Graveyard only made {C}. FIVE-FIXES-1 below gave them their rules.
+
+**Tests:** "as printed" in `src/session/__tests__/cardSupport.test.js` plays each card the way the Godot duel does.
+`tests/scenarios/cards-as-printed.test.js` has the AI's side and the edge cases.
+
+---
+
+## Fix: The AI's Upkeep Costs, and Six Cards (FIVE-FIXES-1) -- 2026-12-24
+
+Owner approved the edits to `DuelCore.js` and `cards.js`. **Duels get harder** against `GREEN_STOMPY`, `BOSS_GREEN` and
+`FIVE_COLOR_BOMB`: their Force of Nature no longer deals 8 damage to the AI every turn.
+
+| Card | Before | Now | Code |
+|---|---|---|---|
+| Force of Nature, Cosmic Horror, Rohgahh, Sunken City, Primordial Ooze and the eleven of UPKEEP-COST-1, for the AI | Never paid | Taps for the cost and pays if it can | `aiPaysUpkeep` |
+| Energy Flux, for the AI | Lost every artifact | Pays for those with a mana value of 2 or more | `aiPaysUpkeep` |
+| Erosion, Power Leak, Farmstead, for the AI | Never paid mana | Pays if two lands stay untapped | `aiPaysUpkeep` |
+| Demonic Hordes | Dealt 3 damage if unpaid | Taps, and costs a land that the opponent chooses | `sacrificeLandOfOpponentsChoice`, `chooseOpponentsLand` |
+| Siren's Call | Forced nobody | Creatures that can attack do | `sirensCall`, through `mustAttack` |
+| Red and Blue Elemental Blast | A countered spell vanished | It goes to its owner's graveyard | `counterSpell` |
+| Gem Bazaar | Made {C} | Makes a random color, and draws a new one after each tap | `randomMana`, `randomColor` |
+| Elephant Graveyard | Made {C} | Regenerates an Elephant too | `regenerateElephant` |
+
+- **Paying:** the AI taps lands first, then artifacts, then creatures, and never sacrifices Black Lotus. Mana Vault, Brass
+  Man and Colossus of Sardia use the same code now.
+- **Which land:** the AI takes one that makes several colors, or else the color the player has the fewest lands for.
+- **Gem Bazaar (Godot):** its text shows the color that comes next. A tap can't be undone, or it would draw again.
+
+**Tests:** `tests/scenarios/ai-upkeep-cost.test.js`, and "as printed" in `cardSupport.test.js`. FN-02, DH-02, DH-04, LAND-P07
+and BOTH-02 expected the old behavior and were updated.
+
+---
+
+## The Last 27 Cards, and 12 That Played Wrongly (LAST-CARDS-1) -- 2026-12-24
+
+Owner approved the edits to `DuelCore.js`, `layers.js` and `cards.js`. 737 of the 744 cards can be played in the Godot
+duel. The other 7 are for ante, and say to leave them out of a game without it. No enemy deck holds any of these cards.
+
+**Cards that had no rules**
+
+| Card | Code in `DuelCore.js` |
+|---|---|
+| Apprentice Wizard, Celestial Prism | `paidMana`, which doesn't use the stack |
+| The five Mana Batteries | `chargeBattery`, `batteryMana`; counters in `counters.CHARGE`, color in `batteryColor` |
+| Dwarven Warriors, Dwarven Demolition Team | `unblockableTargetPowerLE2`, `destroyWall` (both existed) |
+| King Suleiman | `destroyDjinnOrEfreet` |
+| Aswan Jaguar | `buryChosenType`; the type comes from `randomTraits`, out of the opponent's library |
+| Rainbow Knights | `randomTraits` for the protection, `gainFirstStrikeEOT`, `pumpRandomPowerEOT` |
+| Prismatic Dragon | `randomColorSelf`, as an upkeep and as an ability |
+| Goblin Polka Band | `tapRandomCreatures`; `xMana` makes its X all red |
+| Argothian Pixies | `cantBlockedByArtifacts`, `preventDamageFromArtifactCreatures` |
+| Mijae Djinn | `flipForAttackers`, once attackers are final |
+| Ifh-Biff Efreet | `damage1FlyersAndPlayers`; `anyPlayer` lets either player use it |
+| Armageddon Clock | `doomUpkeep`, `removeDoomCounter`, and the draw step |
+| Bottle of Suleiman | `bottleOfSuleiman`, token `djinn_suleiman` |
+| Clockwork Avian | Same as Clockwork Beast |
+| Power Struggle | `exchangeAtRandom`, after the upkeep costs |
+| Cyclone | `cycloneUpkeep`, `settleUpkeepCost` |
+| Necropolis of Azar | `zMove` counts the dead in `counters.HUSK`; `createSpawnOfAzar`, token `spawn_of_azar` |
+| Call from the Grave | `callFromTheGrave` |
+| Deep Water | `deepWater` on the player, read when a land is tapped, cleared at cleanup |
+| Faerie Dragon, Whimsy | `FAERIE_DRAGON_WHIMS`, `WHIMS`, `playWhim`; what happened is kept in `state.whims` |
+
+- **Random effects:** the cards don't say what they can do. The lists (20 for Faerie Dragon, 16 for Whimsy) are those of
+  the 1997 game, from https://www.slightlymagic.net/forum/viewtopic.php?p=216262. No code was taken from there. A
+  whim without a legal target is wasted. The Godot duel says what was played on whom.
+- **Luck** goes through `shuffle`, so the host's seed decides it.
+
+**Cards that played wrongly**
+
+| Card | Before | Now |
+|---|---|---|
+| Fasting | Skipped every draw | Asks the player. The AI still always skips |
+| The Abyss | Went to the graveyard | Stays in play, and the player picks the creature. The AI loses its weakest one |
+| Pirate Ship | Ignored Islands | Needs one on each side |
+| Giant Turtle | Attacked every turn | Rests the turn after (`resting`) |
+| Stone Giant | Its creature survived | It dies at the end of the turn |
+| Crumble | Gave no life | Gives it to the artifact's controller |
+| Twiddle | Only tapped | Untaps what is tapped |
+| Healing Salve | Only gained its caster life | Any player gains it, or damage is prevented |
+| Stream of Life | Only for its caster | For either player |
+| Guardian Angel | Its {1} ability was missing (Godot) | The duel asks when it could help (`angelsOnCall` in `cardSupport.js`) |
+| Elder Land Wurm | Could always attack | Has defender until it blocks |
+| Instill Energy | Never untapped anything | Untaps its creature once each turn (`untapHost`). The AI doesn't use this |
+
+- **Sacrificing for an ability:** the player picks what goes (`sacIid` in `ACTIVATE_ABILITY`). Without a pick, the engine takes
+  the first fitting card as before.
+- **Takklemaggot** and Faerie Dragon share the -0/-1 counter `M0M1`, now read in `layers.js`. A creature that Takklemaggot
+  weakened used to keep the loss after it left play.
+- **Goblin King** had the creature type "Legend".
+- **Godot:** a card's text also shows its counters, chosen type or random protection (`notesOn` in `duelView.js`).
+- **Simplification:** two of The Abyss can be in play at once, because the engine has no "world" rule.
+
+**Tests:** "the last cards to get their rules" in `src/session/__tests__/cardSupport.test.js`, and
+`tests/scenarios/random-effects.test.js`. Tests that expected a card without rules, or the old Fasting, were updated.

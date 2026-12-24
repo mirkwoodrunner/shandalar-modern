@@ -11,7 +11,7 @@
 // upkeep-choice-batch-a9-2.test.js (optional/mandatory choice shapes).
 
 import { describe, it, expect } from 'vitest';
-import { duelReducer, getBF, zMove } from '../../src/engine/DuelCore.js';
+import { duelReducer, getBF, getTou, zMove } from '../../src/engine/DuelCore.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { makeState, makeCreature, makeSpell, makeLand } from '../../src/engine/__tests__/_factory.js';
 
@@ -75,7 +75,7 @@ describe('@engine Scenario: upkeep-aura-and-eachplayer-batch-a9-2 -- aura-tied-t
 
     const s3 = duelReducer({ ...s2, phase: PHASE.UNTAP, active: 'o' }, { type: 'ADVANCE_PHASE' }); // -> UPKEEP (o's, the bear's controller)
     const bearAfter = getBF(s3, 'bear-1');
-    expect(bearAfter.toughness).toBe(1);
+    expect(getTou(bearAfter, s3)).toBe(1);
     expect(bearAfter.counters.M0M1).toBe(1);
   });
 

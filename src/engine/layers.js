@@ -260,8 +260,9 @@ function collectEffects(card, state) {
   const m1m1 = card.counters?.M1M1 ?? 0;
   const p1p0 = card.counters?.P1P0 ?? 0; // Clockwork Beast
   const m0m2 = card.counters?.M0M2 ?? 0; // Spirit Shackle
-  if (p1p1 !== 0 || m1m1 !== 0 || p1p0 !== 0 || m0m2 !== 0) {
-    effects.push({ layer: '7c', power: p1p1 - m1m1 + p1p0, toughness: p1p1 - m1m1 - 2 * m0m2, enterTs: 0 });
+  const m0m1 = card.counters?.M0M1 ?? 0; // Takklemaggot, Faerie Dragon
+  if (p1p1 !== 0 || m1m1 !== 0 || p1p0 !== 0 || m0m2 !== 0 || m0m1 !== 0) {
+    effects.push({ layer: '7c', power: p1p1 - m1m1 + p1p0, toughness: p1p1 - m1m1 - 2 * m0m2 - m0m1, enterTs: 0 });
   }
 
   // 6. textSwap: persistent text-word substitution (Sleight of Mind, Magical Hack).
@@ -300,6 +301,12 @@ function collectEffects(card, state) {
     effects.push({ layer: '7c', power: -1, enterTs: 0 });
   }
 
+  // 10a. Mightstone: "Attacking creatures get +1/+0." Weakstone's opposite. Each one counts.
+  if (isCre(card) && card.attacking) {
+    const mightstones = allBf.filter(h => h.name === 'Mightstone').length;
+    if (mightstones) effects.push({ layer: '7c', power: mightstones, enterTs: 0 });
+  }
+
   // 11. Angelic Voices: "Creatures you control get +1/+1 as long as you control
   //     no nonartifact, nonwhite creatures."
   //     Adapted from Card-Forge/forge (a/angelic_voices.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
@@ -316,6 +323,21 @@ function collectEffects(card, state) {
     const opp = card.controller === 'p' ? 'o' : 'p';
     if (state[opp]?.bf.some(h => h.color === 'W')) {
       effects.push({ layer: '7c', power: 1, toughness: 1, enterTs: 0 });
+    }
+  }
+
+  // 12a. Ivory Guardians: "Creatures named Ivory Guardians get +1/+1 as long as an
+  //      opponent controls a nontoken red permanent." Every copy has this and helps
+  //      them all. Its color word is the one it has protection from, so Sleight of
+  //      Mind changes both.
+  if (isCre(card) && card.name === 'Ivory Guardians') {
+    for (const src of allBf) {
+      if (src.name !== 'Ivory Guardians' || !src.controller) continue;
+      const feared = COLOR_MAP[src.protection?.[0]];
+      const opp = src.controller === 'p' ? 'o' : 'p';
+      if (state[opp]?.bf.some(h => !h.isToken && (h.colorEff ?? h.color ?? '').includes(feared))) {
+        effects.push({ layer: '7c', power: 1, toughness: 1, enterTs: 0 });
+      }
     }
   }
 
@@ -496,9 +518,8 @@ export function computeCharacteristics(card, state) {
   // direct .color / .keywords reads outside computeCharacteristics also see the change.
   const l3 = effects.filter(e => e.layer === 3).sort((a, b) => getTs(a) - getTs(b));
   for (const eff of l3) {
-    if (eff.type === 'color' && color === eff.from) {
-      color = eff.to;
-    }
+    // Sleight of Mind changes words, never the card's own color. DuelCore writes
+    // the new words into the fields that hold them, so there is nothing to do here.
     if (eff.type === 'landtype') {
       keywords = keywords.map(kw => kw === eff.from ? eff.to : kw);
     }

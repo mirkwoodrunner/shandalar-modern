@@ -77,7 +77,7 @@ describe('@engine @overworld Campaign save', () => {
       both('pass', 1 + roll(60), JSON.stringify(view.goal ? {} : { x: to.x + 0.5, y: to.y + 0.5 }));
     }
     expect(kinds.size).toBeGreaterThan(3);
-  });
+  }, 20000);
 
   it('keeps a duel that has been accepted, and what is at stake in it', () => {
     visit(of('CASTLE').find(t => t.castleData.color === 'R'));

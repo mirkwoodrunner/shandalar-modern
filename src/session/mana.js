@@ -5,7 +5,7 @@
 // Unspent mana hurts under the classic rules, so a source that makes two mana
 // is only tapped when both are needed, unless nothing else will do.
 
-import { hasKw, isCre, isLand, parseMana } from '../engine/DuelCore.js';
+import { hasKw, isCre, isLand, parseMana, reflectedColor } from '../engine/DuelCore.js';
 import { KEYWORDS } from '../data/keywords.js';
 
 const COLORS = ['W', 'U', 'B', 'R', 'G', 'C'];
@@ -15,35 +15,57 @@ const sum = pool => Object.values(pool).reduce((a, b) => a + b, 0);
 export const canTap = (card, state) => !card.tapped
   && (!isCre(card) || !card.summoningSick || hasKw(card, KEYWORDS.HASTE.id, state));
 
-const isManaAbility = card => !isLand(card) && Boolean(card.activated?.effect?.startsWith('addMana'));
+export const isManaAbility = card => !isLand(card) && /^(add(Mana|BB)|sacrificeForMana|paidMana)/.test(card.activated?.effect ?? '');
 
 /**
- * Mana the player has to ask for: the source is used up, or stays tapped next
- * turn. Tapping one of these without being told to would be a nasty surprise.
+ * Mana the player has to ask for: it costs mana, life or a permanent, or the source stays
+ * tapped next turn. Tapping one of these without being told to would be a nasty surprise.
  */
 export const isCostlyMana = card => isManaAbility(card)
-  && (card.activated.cost.includes('sac') || /doesn't untap/i.test(card.text ?? ''));
+  && (card.activated.cost.includes('sac') || ['paidMana', 'addManaWithSelfDamage'].includes(card.activated.effect) || /doesn't untap/i.test(card.text ?? ''));
+
+const BASIC_MANA = { Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G' };
+const TRON = ['tower', 'mine', 'plant'];
+
+/** Can this land be tapped for mana? Maze of Ith and Safe Haven, for example, can't. */
+const makesMana = land => Boolean(land.landTypeOverride || land.produces)
+  || !(land.activated || land.activatedAbilities);
+
+/** What one tap of this land makes, as DuelCore adds it up: once for each color it can give. */
+function landYields(land, state) {
+  const { bf } = state.p;
+  const all = [...bf, ...state.o.bf];
+  // Sylvara's Overgrowth doubles what lands give, for both players.
+  const taps = (land.id === 'mishrass_workshop' ? 3 : state.castleMod?.name === 'Overgrowth' ? 2 : 1)
+    + (all.some(c => c.id === 'mana_flare') ? 1 : 0);
+  const extra = [];
+  if (land.enchantments?.some(e => e.mod?.wildGrowth)) extra.push('G');
+  if (land.subtype?.includes('Plains') && bf.some(c => c.id === 'sunglasses_of_urza')) extra.push('R');
+  if (land.subtype?.includes('Mountain') && all.some(c => c.name === 'Gauntlet of Might')) extra.push('R');
+  if (land.tronPiece && TRON.every(piece => bf.some(c => c.tronPiece === piece))) extra.push(...(land.tronPiece === 'tower' ? 'CC' : 'C'));
+  const colors = state.p.deepWater ? ['U'] : land.landTypeOverride ? [BASIC_MANA[land.landTypeOverride]] : (land.produces ?? ['C']);
+  return colors.map(color => [...Array(taps).fill(color), ...extra]);
+}
 
 /** What one tap of this card can make: a list of alternatives, each a list of colors. */
 function yieldsOf(card, state) {
-  // Sylvara's Overgrowth doubles what lands give, for both players.
-  const taps = state.castleMod?.name === 'Overgrowth' ? 2 : 1;
-  if (isLand(card)) return (card.produces ?? ['C']).map(color => Array(taps).fill(color));
+  if (isLand(card)) return landYields(card, state);
   if (card.activated.effect === 'addManaAny') return ['W', 'U', 'B', 'R', 'G'].map(color => [color]);
+  if (card.activated.effect === 'addManaReflected') return [[reflectedColor(state, 'p')]];
   return [[...(card.activated.mana ?? 'C')]];
 }
 
 function sourcesOf(state, exceptIid) {
   return state.p.bf
-    .filter(c => c.iid !== exceptIid && canTap(c, state) && (isLand(c) || (isManaAbility(c) && !isCostlyMana(c))))
-    .map(c => ({ iid: c.iid, kind: isLand(c) ? 'land' : c.activated.effect, creature: isCre(c), yields: yieldsOf(c, state) }))
-    // Creatures have other work to do, and flexible sources are worth keeping.
-    .sort((a, b) => Number(a.creature) - Number(b.creature) || a.yields.length - b.yields.length);
+    .filter(c => c.iid !== exceptIid && canTap(c, state) && ((isLand(c) && makesMana(c)) || (isManaAbility(c) && !isCostlyMana(c))))
+    .map(c => ({ iid: c.iid, kind: isLand(c) ? 'land' : c.activated.effect, creature: isCre(c), useful: Boolean(c.activatedAbilities), yields: yieldsOf(c, state) }))
+    // Creatures have other work to do, and flexible sources are worth keeping. So is a Desert or a Mishra's Factory.
+    .sort((a, b) => a.creature - b.creature || a.yields.length - b.yields.length || a.useful - b.useful);
 }
 
-/** The mana part of an ability's cost. The rest (tapping, sacrificing, counters) is DuelCore's to take. */
+/** The mana part of an ability's cost, X included. The rest (tapping, sacrificing, counters) is DuelCore's to take. */
 export const abilityMana = cost => /^counter/.test(cost)
-  ? '' : cost.replace(/discardLastDrawn|discardRandom|sacArt|sacCre|payLife2|exile|sac|T|,/g, '');
+  ? '' : cost.replace(/discardLastDrawn|discardRandom|sacArt|sacCre|payLife\d|exile|sac|T|,/g, '');
 
 /**
  * Sources to tap for this cost on top of the mana already in the pool, as

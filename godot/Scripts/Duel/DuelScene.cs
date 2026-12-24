@@ -54,7 +54,9 @@ public partial class DuelScene : Node3D
             if (Argument("autoplay") == "mouse") AddChild(_mouse = new() { Hud = _hud, Players = _players });
             if (Setup is not null)
             {
-                await PrepareCards([.. Setup.PlayerDeck!, Setup.Opponent]);
+                // The one card that can bring in others the player owns.
+                var extra = Setup.PlayerDeck!.Contains("ring_of_maruf") ? Setup.BinderIds ?? [] : [];
+                await PrepareCards([.. Setup.PlayerDeck!, .. extra, Setup.Opponent]);
                 await PlayDuel(Setup);
                 return;
             }

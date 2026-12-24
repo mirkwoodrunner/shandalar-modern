@@ -16,7 +16,19 @@ import { SeasonOfTheWitchUpkeepModal } from './SeasonOfTheWitchUpkeepModal';
 import { PsychicAllergyUpkeepModal } from './PsychicAllergyUpkeepModal';
 import { GabrielAngelfireUpkeepModal } from './GabrielAngelfireUpkeepModal';
 import { PayToUntapPrompt } from './PayToUntapPrompt';
-import { isLand, canPay } from '../../engine/DuelCore.js';
+import { abyssTargets, canPay, getBF, isLand } from '../../engine/DuelCore.js';
+
+const unlessPaid = (declineLabel: string) => ({
+  component: PayToUntapPrompt,
+  getProps: (s: any, choice: any, resolveUpkeepChoice: (choice: string) => void) => ({
+    cardName: choice.cardName,
+    question: `Pay for ${choice.cardName}?`,
+    declineLabel,
+    cost: choice.upkeepCost,
+    canPay: canPay(s.p.mana, choice.upkeepCost),
+    onResolve: resolveUpkeepChoice,
+  }),
+});
 
 export const UPKEEP_CHOICE_MODALS: Record<string, {
   component: (props: any) => JSX.Element;
@@ -42,6 +54,28 @@ export const UPKEEP_CHOICE_MODALS: Record<string, {
       cardName: choice.cardName,
       cost: choice.untapCost,
       canPay: canPay(s.p.mana, choice.untapCost),
+      onResolve: resolveUpkeepChoice,
+    }),
+  },
+  sacrificeUnlessPaid: unlessPaid('Sacrifice it'),
+  demonicHordesUpkeep: unlessPaid('Tap it and lose a land'),
+  chooseOpponentsLand: {
+    component: LandPickerUpkeepModal,
+    getProps: (s, choice, resolveUpkeepChoice) => ({
+      title: choice.cardName,
+      description: 'Choose which land your opponent loses.',
+      lands: (s.o.bf as any[]).filter(isLand).map((c: any) => ({
+        iid: c.iid, name: c.name, isIsland: !!c.subtype?.includes('Island'),
+      })),
+      onResolve: resolveUpkeepChoice,
+    }),
+  },
+  abyssUpkeep: {
+    component: LandPickerUpkeepModal,
+    getProps: (s, choice, resolveUpkeepChoice) => ({
+      title: choice.cardName,
+      description: 'Choose a creature to destroy.',
+      lands: abyssTargets(s, getBF(s, choice.iid)).map((c: any) => ({ iid: c.iid, name: c.name, isIsland: false })),
       onResolve: resolveUpkeepChoice,
     }),
   },

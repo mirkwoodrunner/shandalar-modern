@@ -12,17 +12,7 @@
 // turn" via eotBuffs (cleared at CLEANUP) -- same simplification already
 // established for that exact wording on Erhnam Djinn and Xenic Poltergeist.
 //
-// Chromium's sacrificeUnless_WUB upkeep tax copies the exact shape of
-// sacrificeUnless_RGW/UBR/BRG (Palladia-Mors/Nicol Bolas/Vaevictis Asmadi):
-// mana burns to zero at the very start of the same advPhase() call that
-// processes the upkeep tax (see burnMana in advPhase and the documented
-// "still sacrificed even when pre-loaded" tests in
-// legendary-creatures-batch-3.test.js / upkeep-sacrifice-batch-a9.test.js),
-// so paying the tax through the normal UNTAP -> UPKEEP transition is not
-// reachable for any card using this shape, Chromium included. That is
-// existing, protected-file behavior -- out of scope to change here -- so
-// this file documents it rather than asserting an unreachable "kept, mana
-// paid" scenario.
+// Chromium's upkeep cost is covered in tests/scenarios/upkeep-cost.test.js.
 //
 // Styled after tests/scenarios/legendary-creatures-batch-4.test.js: real
 // CARD_DB-backed instances via makeCardInstance, not synthetic fixtures.
@@ -98,25 +88,6 @@ describe('@engine Scenario: legendary-creatures-batch-5-rampage -- Rampage keywo
     const found = s5.p.bf.find(c => c.iid === chromium.iid);
     expect(getPow(found, s5)).toBe(11);
     expect(getTou(found, s5)).toBe(11);
-  });
-});
-
-describe('@engine Scenario: legendary-creatures-batch-5-rampage -- Chromium upkeep tax', () => {
-  it('is sacrificed at upkeep when the {W}{U}{B} cost cannot be paid', () => {
-    const chromium = makeReadyInstance('chromium', 'p');
-    const state = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [chromium] });
-    const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' }); // UNTAP -> UPKEEP
-    expect(s1.p.bf.some(c => c.iid === chromium.iid)).toBe(false);
-    expect(s1.p.gy.some(c => c.iid === chromium.iid)).toBe(true);
-  });
-
-  it('is still sacrificed even when {W}{U}{B} was pre-loaded before the transition (mana burn clears the pool first -- same documented behavior as Palladia-Mors/Nicol Bolas/Vaevictis Asmadi)', () => {
-    const chromium = makeReadyInstance('chromium', 'p');
-    let state = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [chromium] });
-    state = { ...state, p: { ...state.p, mana: { ...state.p.mana, W: 1, U: 1, B: 1 } } };
-    const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' });
-    expect(s1.p.mana).toEqual({ W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 });
-    expect(s1.p.bf.some(c => c.iid === chromium.iid)).toBe(false);
   });
 });
 

@@ -48,7 +48,7 @@ describe('@engine-tier-moderate-1 Scenario: Moderate-tier Forge batch M1 -- acti
     expect(untapped.skipNextUntap).toBe(false);
   });
 
-  it('Bazaar of Baghdad: draws 2, discards 3', () => {
+  it('Bazaar of Baghdad: draws 2, then the player discards 3', () => {
     const bazaar = makeLand('bz-1', { id: 'bazaar_of_baghdad', name: 'Bazaar of Baghdad', activated: { cost: 'T', effect: 'bazaarActivate' } });
     const hand = [makeLand('h1'), makeLand('h2'), makeLand('h3')];
     const lib = [makeLand('l1'), makeLand('l2')];
@@ -56,8 +56,11 @@ describe('@engine-tier-moderate-1 Scenario: Moderate-tier Forge batch M1 -- acti
     const state = { ...base, p: { ...base.p, lib } };
     const s1 = duelReducer(state, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'bz-1' });
     const s2 = duelReducer(s1, { type: 'RESOLVE_STACK' });
-    expect(s2.p.gy).toHaveLength(3);
     expect(s2.p.lib).toHaveLength(0);
+    expect(s2.pendingCleanupDiscard).toMatchObject({ controller: 'p', count: 3 });
+    const s3 = duelReducer(s2, { type: 'RESOLVE_CLEANUP_DISCARD', iids: ['h1', 'h3', 'l1'] });
+    expect(s3.p.hand.map(c => c.iid)).toEqual(['h2', 'l2']);
+    expect(s3.p.gy).toHaveLength(3);
   });
 
   it('Book of Rass: pays 2 mana + 2 life, draws a card', () => {
@@ -203,7 +206,7 @@ describe('@engine-tier-moderate-1 Scenario: Moderate-tier Forge batch M1 -- acti
     expect(s2.o.life).toBe(18);
   });
 
-  it('Jalum Tome: draws a card, then discards a card', () => {
+  it('Jalum Tome: draws a card, then the player discards a card', () => {
     const tome = { iid: 'jt-1', id: 'jalum_tome', name: 'Jalum Tome', type: 'Artifact', controller: 'p', activated: { cost: '2,T', effect: 'drawThenDiscardOwn' } };
     const held = makeLand('h1');
     const lib = [makeLand('l1')];
@@ -211,8 +214,10 @@ describe('@engine-tier-moderate-1 Scenario: Moderate-tier Forge batch M1 -- acti
     const state = { ...base, p: { ...base.p, lib, mana: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 2 } } };
     const s1 = duelReducer(state, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'jt-1' });
     const s2 = duelReducer(s1, { type: 'RESOLVE_STACK' });
-    expect(s2.p.hand).toHaveLength(1);
-    expect(s2.p.gy).toHaveLength(1);
+    expect(s2.pendingCleanupDiscard).toMatchObject({ controller: 'p', count: 1 });
+    const s3 = duelReducer(s2, { type: 'RESOLVE_CLEANUP_DISCARD', iids: ['h1'] });
+    expect(s3.p.hand.map(c => c.iid)).toEqual(['l1']);
+    expect(s3.p.gy).toHaveLength(1);
   });
 
   it('Life Chisel: sacrifices a creature during upkeep, gains life equal to its toughness', () => {

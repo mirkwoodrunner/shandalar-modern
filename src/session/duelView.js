@@ -10,10 +10,32 @@ import { computeCharacteristics } from '../engine/layers.js';
 import { hasKw, isCre, isLand } from '../engine/DuelCore.js';
 import { ARCHETYPES, CARD_DB } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
+import { TOKEN_DB } from '../data/tokens.js';
 import { hostOf } from './cardSupport.js';
 
 const SIDES = ['p', 'o'];
+const COLOR_NAMES = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
 const KEYWORD_IDS = Object.values(KEYWORDS).map(k => k.id);
+
+/** Which tokens each of these cards makes, by card id. */
+const MAKES_TOKEN = {
+  the_hive: 'wasp', serpent_generator: 'snake_poison', boris_devilboon: 'minor_demon', rukh_egg: 'bird_rukh',
+  tetravus: 'tetravite', hazezon_tamar: 'sand_warrior', bottle_of_suleiman: 'djinn_suleiman', necropolis_of_azar: 'spawn_of_azar',
+  whimsy: ['wasp', 'djinn_suleiman'],
+};
+
+/** What the printed text can't say about a permanent: how its luck turned out, and which counters it has. */
+function notesOn(card) {
+  const color = c => COLOR_NAMES[c] ?? 'colorless';
+  // Counters that change strength show there already.
+  const counters = Object.entries(card.counters ?? {}).filter(([kind, n]) => n > 0 && !/\d/.test(kind));
+  return [
+    card.randomMana && !card.landTypeOverride && `(Next: ${color(card.produces?.[0])} mana.)`,
+    card.randomProtection && card.protection && `(Protection from ${color(card.protection[0])}.)`,
+    card.huntsRandomType && `(Chosen type: ${card.chosenType ?? 'none'}.)`,
+    ...counters.map(([kind, n]) => `(${kind[0]}${kind.slice(1).toLowerCase()} counters: ${n}.)`),
+  ].filter(Boolean);
+}
 
 /** A printed * counts as 0 until the engine works it out. */
 const numeric = strength => (Number.isFinite(strength) ? strength : 0);
@@ -23,7 +45,7 @@ function cardView(card, state, onBattlefield = false) {
   const live = onBattlefield && creature ? computeCharacteristics(card, state) : null;
   const view = {
     iid: card.iid,
-    id: card.id,
+    id: card.id ?? card.tokenId,
     name: card.name,
     type: card.type,
     subtype: card.subtype ?? '',
@@ -43,6 +65,7 @@ function cardView(card, state, onBattlefield = false) {
   const fighting = state.phase.startsWith('COMBAT') && state.phase !== 'COMBAT_END';
   return {
     ...view,
+    text: [view.text, ...notesOn(card)].filter(Boolean).join('\n'),
     controller: card.controller,
     tapped: Boolean(card.tapped),
     sick: creature && Boolean(card.summoningSick) && !hasKw(card, KEYWORDS.HASTE.id, state),
@@ -70,10 +93,12 @@ const stackView = (item, state) => ({
   ability: Boolean(item.isAbility),
 });
 
-/** One face for each different card in these decks, so a host can prepare them before the duel. */
+/** One face for each different card in these decks, and for the tokens they make, so a host can prepare them before the duel. */
 export function deckFaces(keys) {
   const ids = new Set(keys.flatMap(key => ARCHETYPES[key]?.deck ?? key));
-  return CARD_DB.filter(c => ids.has(c.id)).map(c => cardView({ ...c, iid: c.id }, null));
+  const tokens = new Set([...ids].flatMap(id => MAKES_TOKEN[id] ?? []));
+  return [...CARD_DB.filter(c => ids.has(c.id)), ...TOKEN_DB.filter(t => tokens.has(t.tokenId)).map(t => ({ ...t, id: t.tokenId }))]
+    .map(c => cardView({ ...c, iid: c.id }, null));
 }
 
 /** Every deck the host can offer, for a player to pick from. */
@@ -140,6 +165,17 @@ const SPELL_DAMAGE = {
   triskelionPing: () => 1,
   orcishArtillery: () => 2,
   pestilence: () => 1,
+  inferno6: () => 6,
+  damage1FlyersAndPlayers: () => 1,
+  damageAttackers1: () => 1,
+  volcanicEruption: item => item.xVal,
+  damage4Any: () => 4,
+  damage2Any: () => 2,
+  pingCombatant2: () => 2,
+  pingCombatant3: () => 3,
+  bansheeDrain: item => Math.floor(item.xVal / 2),
+  psionicEntity: () => 2,
+  ...Object.fromEntries(['damage1AnySelf1', 'cuombajjWitches', 'pingCombatant', 'damage1AttackerOrBlocker', 'damage1Flying'].map(effect => [effect, () => 1])),
 };
 
 /**

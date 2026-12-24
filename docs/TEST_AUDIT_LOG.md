@@ -14,6 +14,25 @@ Cross-referenced from `CLAUDE.md` -- Targeted and audit scripts.
 
 ---
 
+## 2026-12-23 -- `npm run test:audit -- @engine` (285 more cards in the Godot duel)
+
+**Originating change:** branch `claude/godot-card-support-2026-12-23`, `src/session/` and one line in
+`godot/Scripts/Duel/DuelScene.cs`.
+
+`test:audit` drew **`@overworld`**.
+
+**Result:** Vitest half `PASSED` (109 tests). Playwright half `FAILED`, but no test ran:
+`'PLAYWRIGHT_BROWSERS_PATH' is not recognized as an internal or external command`.
+
+**Diagnosis: the script, not the change.** `scripts/run-audit.js` sets the variable the Unix way, which the Windows
+shell doesn't know. A second try with a config for this PC and 6 workers overloaded the dev server and ran out of time,
+so it says nothing either way.
+
+The change can't reach these specs. They test the web app, and a web build with source maps contains no file from
+`src/session/`.
+
+---
+
 ## 2026-09-24 -- `npm run test:audit -- @learn @engine @mobile` (duel board height fix)
 
 **Originating change:** branch `claude/new-session-ba0ulx`, commit `847f2ab`.

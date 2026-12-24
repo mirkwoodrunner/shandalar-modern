@@ -186,7 +186,7 @@ describe('@engine-batch-stubs-3 Scenario: discard centralization Phase 1', () =>
 
   // --- Parity (14) ---------------------------------------------------------
 
-  it('DISC-P01: Bazaar of Baghdad draw-followup discards the 3 most recently drawn/held cards, verbatim dlog', () => {
+  it('DISC-P01: Bazaar of Baghdad draw-followup lets the player choose the 3 cards to discard', () => {
     const bazaar = makeCardInstance('bazaar_of_baghdad', 'p');
     const a = makeSpell('a', { id: 'lightning_bolt', name: 'Card A' });
     const b = makeSpell('b', { id: 'lightning_bolt', name: 'Card B' });
@@ -199,9 +199,11 @@ describe('@engine-batch-stubs-3 Scenario: discard centralization Phase 1', () =>
     const s1 = duelReducer(withLib, { type: 'ACTIVATE_ABILITY', who: 'p', iid: bazaar.iid });
     const s2 = duelReducer(s1, { type: 'RESOLVE_STACK' });
 
-    expect(s2.p.hand.map(x => x.iid)).toEqual(['a', 'b']);
-    expect(s2.p.gy.map(x => x.iid)).toEqual(['e', 'd', 'c']);
-    expect(s2.log.some(l => l.text === 'Bazaar: drew 2, discarded 3.')).toBe(true);
+    expect(s2.p.hand.map(x => x.iid)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(s2.pendingCleanupDiscard).toMatchObject({ controller: 'p', count: 3, sourceName: 'Bazaar of Baghdad' });
+    const s3 = duelReducer(s2, { type: 'RESOLVE_CLEANUP_DISCARD', iids: ['a', 'c', 'e'] });
+    expect(s3.p.hand.map(x => x.iid)).toEqual(['b', 'd']);
+    expect(s3.p.gy).toHaveLength(3);
   });
 
   it('DISC-P02: Jalum Tome draws then discards the drawn card, verbatim dlog', () => {

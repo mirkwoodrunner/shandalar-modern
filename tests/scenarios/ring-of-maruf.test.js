@@ -236,15 +236,15 @@ describe('@engine-card-scenarios-2 Ring of Maruf -- pick mechanics', () => {
   });
 
   it('RM-14: followUps survive the suspension -- a Jalum-Tome-style draw followup still runs after the pick resumes', () => {
-    // drawThenDiscardOwn (Jalum Tome): performDraws(caster, 1, [discardLastDrawn]).
+    // drawThenDiscardOwn (Jalum Tome): performDraws(caster, 1, [discardChosen]).
     const state = chargedState({ lib: 3 });
     const tome = makeRing({ iid: 'tome-1', id: 'jalum_tome', name: 'Jalum Tome', effect: 'drawThenDiscardOwn' });
     const s1 = duelReducer({ ...state, stack: [{ id: 'st-1', card: tome, caster: 'p', targets: [], xVal: 1, isAbility: true }] }, { type: 'RESOLVE_STACK' });
     expect(s1.pendingMarufPicks).toHaveLength(1);
-    expect(s1.pendingMarufPicks[0].followUps).toEqual([{ id: 'discardLastDrawn', sourceName: 'Jalum Tome' }]);
+    expect(s1.pendingMarufPicks[0].followUps).toEqual([{ id: 'discardChosen', count: 1, sourceName: 'Jalum Tome' }]);
     const s2 = duelReducer(s1, { type: 'MARUF_PICK', id: 'lightning_bolt' });
-    // The fetched card satisfied the (single) draw; the followup then discards
-    // the most recently drawn card -- the fetched one -- leaving it in the GY.
+    // The fetched card satisfied the (single) draw; the followup then discards it,
+    // without asking, because it is the only card in hand.
     expect(s2.p.hand).toHaveLength(0);
     expect(s2.p.gy.some(c => c.id === 'lightning_bolt')).toBe(true);
   });
@@ -356,16 +356,8 @@ describe('@engine-card-scenarios-2 Ring of Maruf -- regression and meta', () => 
     expect(s2.pendingMarufPicks).toHaveLength(0);
   });
 
-  // 2026-09-18: the second assertion was `expect(stubs).toContain('blaze_of_glory')`,
-  // a control proving the STUB filter actually selects something. blaze_of_glory
-  // has since been implemented (effect: 'blazeOfGlory'), so the control went
-  // stale. Pinning any single card id here just re-breaks this test the next
-  // time that card is implemented -- assert the filter is non-empty instead,
-  // which is all the control was ever for.
-  it('RM-22: ring_of_maruf is no longer a STUB', () => {
-    const stubs = CARD_DB.filter(c => c.effect === 'STUB').map(c => c.id);
-    expect(stubs).not.toContain('ring_of_maruf');
-    expect(stubs.length).toBeGreaterThan(0);
+  it('RM-22: neither ring_of_maruf nor any other card is a STUB', () => {
+    expect(CARD_DB.filter(c => c.effect === 'STUB').map(c => c.id)).toEqual([]);
     const ring = CARD_DB.find(c => c.id === 'ring_of_maruf');
     expect(ring.activated).toEqual({ cost: '5,T,exile', effect: 'marufCharge' });
   });

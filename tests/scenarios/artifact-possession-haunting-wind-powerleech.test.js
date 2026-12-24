@@ -234,7 +234,7 @@ describe('@engine-card-scenarios-3 Scenario: cross-card / migration regression (
     const state = makeState({ pBf: [factory, watcher], phase: PHASE.MAIN_1 });
     const withMana = { ...state, p: { ...state.p, mana: { ...state.p.mana, C: 1 } } };
     const ns = duelReducer(withMana, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'mishrass_factory-1', abilityId: 'factory_animate' });
-    expect(ns.p.bf.find(c => c.iid === 'mishrass_factory-1').isAnimatedLand).toBe(true);
+    expect(ns.p.bf.find(c => c.iid === 'mishrass_factory-1').typeEff).toContain('Creature');
     expect(fired(ns, 'w1')).toBe(0);
   });
 

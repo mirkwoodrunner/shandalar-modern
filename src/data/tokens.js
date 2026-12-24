@@ -93,4 +93,27 @@ export const TOKEN_DB = [
     color: "BR",
     keywords: [],
   },
+  // Bottle of Suleiman: "create a 5/5 colorless Djinn artifact creature token with flying."
+  {
+    tokenId: "djinn_suleiman",
+    name: "Djinn",
+    type: "Artifact Creature",
+    subtype: "Djinn",
+    power: 5,
+    toughness: 5,
+    color: "",
+    keywords: [KEYWORDS.FLYING.id],
+  },
+  // Necropolis of Azar: "a black creature with a random power and toughness, each no less
+  // than 1 and no greater than 3, that has swampwalk." DuelCore picks the size.
+  {
+    tokenId: "spawn_of_azar",
+    name: "Spawn of Azar",
+    type: "Creature",
+    subtype: "Spawn",
+    power: 1,
+    toughness: 1,
+    color: "B",
+    keywords: [KEYWORDS.SWAMPWALK.id],
+  },
 ];

@@ -214,8 +214,8 @@ describe('@engine @overworld Campaign places', () => {
 
       it('to a castle whose mage still stands', () => {
         run().quest = { ...QUESTS[4], count: 0 };
-        // The player starts in sight of the first of these.
         const [fallen, standing] = of('CASTLE').sort((a, b) => world().opened.has(b) - world().opened.has(a));
+        campaign.world.chart(fallen);
         expect(pass(1).target).toMatchObject({ x: fallen.x, y: fallen.y });
         fallen.castleData.defeated = true;
         expect(pass(1).task).toContain('no castle yet');
@@ -504,7 +504,8 @@ describe('@engine @overworld Campaign places', () => {
 
   it('can show the face of every card it deals', () => {
     const faces = deckFaces(POOL.map(c => c.id));
-    expect(faces).toHaveLength(POOL.length);
+    // The eight more are the tokens some of them make.
+    expect(faces).toHaveLength(POOL.length + 8);
     expect(faces.filter(f => ![f.power, f.toughness, f.basePower, f.baseToughness].every(Number.isInteger))).toEqual([]);
     expect(faces.find(f => f.id === 'gaea_liege').strength).toBe('*/*');
   });

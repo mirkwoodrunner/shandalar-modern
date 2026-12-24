@@ -12,12 +12,7 @@
 // mechanics live entirely in those extra fields, so card data is pulled from the
 // real CARD_DB inside page.evaluate rather than duplicated here.
 //
-// Note: the upkeep-sacrifice-unless-pay mechanic on these three dragons is the
-// same sacrificeUnless_U/_WW shape used by Phantasmal Forces/Stasis/Conversion --
-// mana burns to zero at the same phase-transition boundary the check runs in, so
-// (matching that existing precedent, verified in the Vitest suite for this batch)
-// the cost can never actually be paid through duelReducer. All three cases below
-// therefore observe the sacrifice outcome, not a "paid and survived" outcome.
+// The upkeep cost itself is covered in tests/scenarios/upkeep-cost.test.js.
 
 import { test, expect } from '@playwright/test';
 
@@ -54,7 +49,7 @@ test.describe('@engine Legendary Creatures Batch 3 -- Elder Dragons', () => {
     await page.waitForFunction(() => document.readyState === 'complete', { timeout: 15000 });
   });
 
-  test('LGB3-E01: casting Palladia-Mors resolves onto the battlefield, then reaching its controller\'s next upkeep sacrifices it', async ({ page }) => {
+  test('LGB3-E01: casting Palladia-Mors resolves onto the battlefield, then reaching its controller\'s next upkeep sacrifices it if the cost is refused', async ({ page }) => {
     const state = makeState({});
     const funded = { ...state, p: { ...state.p, mana: { W: 2, U: 0, B: 0, R: 2, G: 2, C: 2 } } };
 
@@ -66,7 +61,7 @@ test.describe('@engine Legendary Creatures Batch 3 -- Elder Dragons', () => {
       const s2 = duelReducer(s1, { type: 'RESOLVE_STACK' });
       const onBf = s2.p.bf.find((c) => c.iid === 'pm-1');
       const untapped = { ...s2, phase: 'UNTAP', active: 'p' };
-      const s3 = duelReducer(untapped, { type: 'ADVANCE_PHASE' }); // UNTAP -> UPKEEP
+      const s3 = duelReducer(duelReducer(untapped, { type: 'ADVANCE_PHASE' }), { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'DECLINE' }); // UNTAP -> UPKEEP
       return {
         onBf: onBf ? { power: onBf.power, toughness: onBf.toughness } : null,
         stillOnBfAfterUpkeep: s3.p.bf.some((c) => c.iid === 'pm-1'),
@@ -79,7 +74,7 @@ test.describe('@engine Legendary Creatures Batch 3 -- Elder Dragons', () => {
     expect(out.inGyAfterUpkeep).toBe(true);
   });
 
-  test('LGB3-E02: casting Nicol Bolas resolves onto the battlefield, then reaching its controller\'s next upkeep sacrifices it', async ({ page }) => {
+  test('LGB3-E02: casting Nicol Bolas resolves onto the battlefield, then reaching its controller\'s next upkeep sacrifices it if the cost is refused', async ({ page }) => {
     const state = makeState({});
     const funded = { ...state, p: { ...state.p, mana: { U: 2, B: 2, R: 2, W: 0, G: 0, C: 2 } } };
 
@@ -91,7 +86,7 @@ test.describe('@engine Legendary Creatures Batch 3 -- Elder Dragons', () => {
       const s2 = duelReducer(s1, { type: 'RESOLVE_STACK' });
       const onBf = s2.p.bf.find((c) => c.iid === 'nb-1');
       const untapped = { ...s2, phase: 'UNTAP', active: 'p' };
-      const s3 = duelReducer(untapped, { type: 'ADVANCE_PHASE' }); // UNTAP -> UPKEEP
+      const s3 = duelReducer(duelReducer(untapped, { type: 'ADVANCE_PHASE' }), { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'DECLINE' }); // UNTAP -> UPKEEP
       return {
         onBf: onBf ? { power: onBf.power, toughness: onBf.toughness } : null,
         stillOnBfAfterUpkeep: s3.p.bf.some((c) => c.iid === 'nb-1'),
@@ -104,7 +99,7 @@ test.describe('@engine Legendary Creatures Batch 3 -- Elder Dragons', () => {
     expect(out.inGyAfterUpkeep).toBe(true);
   });
 
-  test('LGB3-E03: casting Vaevictis Asmadi resolves onto the battlefield, its {R} pump ability works, then reaching its controller\'s next upkeep sacrifices it', async ({ page }) => {
+  test('LGB3-E03: casting Vaevictis Asmadi resolves onto the battlefield, its {R} pump ability works, then reaching its controller\'s next upkeep sacrifices it if the cost is refused', async ({ page }) => {
     const state = makeState({});
     const funded = { ...state, p: { ...state.p, mana: { B: 2, R: 2, G: 2, W: 0, U: 0, C: 2 } } };
 
@@ -121,7 +116,7 @@ test.describe('@engine Legendary Creatures Batch 3 -- Elder Dragons', () => {
       const s3 = duelReducer(refunded, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'va-1', abilityId: 'vaevictis_pump_r' });
       const pumped = s3.p.bf.find((c) => c.iid === 'va-1');
       const untapped = { ...s3, phase: 'UNTAP', active: 'p' };
-      const s4 = duelReducer(untapped, { type: 'ADVANCE_PHASE' }); // UNTAP -> UPKEEP
+      const s4 = duelReducer(duelReducer(untapped, { type: 'ADVANCE_PHASE' }), { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'DECLINE' }); // UNTAP -> UPKEEP
       return {
         onBf: onBf ? { power: onBf.power, toughness: onBf.toughness } : null,
         pumpedEotBuffs: pumped?.eotBuffs,

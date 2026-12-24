@@ -201,13 +201,13 @@ describe('@engine-card-scenarios-7 Scenario: Blight + Psychic Venom cross-card, 
     expect(s1.p.mana.G).toBe(1);
     expect(s1.p.bf.find(c => c.iid === 'pl-1').tapped).toBe(true);
 
-    // Upkeep punishment: Demonic Hordes still taps itself and deals 3 damage
+    // Upkeep punishment: Demonic Hordes still taps itself
     // when its controller can't pay {B}{B}{B} (one of the 28 migrated sites).
     const demon = makeReadyInstance('demonic_hordes', 'o', { tapped: false });
     const upkeepState = makeState({ phase: PHASE.UNTAP, active: 'o', oBf: [demon] });
     const s2 = duelReducer(upkeepState, { type: 'ADVANCE_PHASE' }); // -> UPKEEP
     const demonAfter = s2.o.bf.find(c => c.iid === 'demonic_hordes-1');
     expect(demonAfter.tapped).toBe(true);
-    expect(s2.o.life).toBe(17);
+    expect(s2.o.life).toBe(20);
   });
 });

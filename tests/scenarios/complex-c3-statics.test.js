@@ -58,7 +58,7 @@ describe('@engine-tier-complex-1 Scenario: Complex-tier Forge batch C3 -- static
     expect(hasKw(blackCre, 'FORESTWALK', state)).toBe(false);
   });
 
-  it("Energy Flux: opponent's artifact is sacrificed at their upkeep (mana always burns to 0 at the phase boundary before this check runs, same convention as Force of Nature's auto-decide branch)", () => {
+  it("Energy Flux: opponent's artifact is sacrificed at their upkeep if it has nothing to pay with", () => {
     const flux = { iid: 'ef-1', id: 'energy_flux', name: 'Energy Flux', type: 'Enchantment', controller: 'p' };
     const oArt = makeArt('oa-1', { controller: 'o' });
     const base = makeState({ phase: PHASE.CLEANUP, active: 'p', pBf: [flux], oBf: [oArt] });
