@@ -34,6 +34,9 @@ public partial class Hud : CanvasLayer
     private readonly Label _triggerName = Text(27, HorizontalAlignment.Left);
     private readonly Label _triggerText = Text(20, HorizontalAlignment.Left);
     private ShaderMaterial _vignette = null!;
+    private readonly ColorRect _ribbon = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
+    private readonly ColorRect _finale = new() { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+    private CpuParticles2D? _falling;
     private Action? _onMain;
     private Action? _onSecond;
     private readonly PanelContainer _choices = new() { Visible = false };
@@ -93,6 +96,12 @@ public partial class Hud : CanvasLayer
         Pin(root, _spell, 1, 0, 1, 0, -620, 22, -28, 60);
         Pin(root, _second, 1, 1, 1, 1, -228, -176, -28, -130);
         Pin(root, _main, 1, 1, 1, 1, -268, -118, -28, -44);
+        _finale.Material = new ShaderMaterial { Shader = Held.Load<Shader>("res://Shaders/finale.gdshader") }.Kept();
+        _ribbon.Material = new ShaderMaterial { Shader = Held.Load<Shader>("res://Shaders/ribbon.gdshader") }.Kept();
+        _finale.Material.Set("shader_parameter/amount", 0f);
+        _ribbon.Material.Set("shader_parameter/open", 0f);
+        Pin(root, _finale, 0, 0, 1, 1, 0, 0, 0, 0);
+        Pin(root, _ribbon, 0, 0.5f, 1, 0.5f, 0, -100, 0, 20);
         Pin(root, _banner, 0, 0.5f, 1, 0.5f, 0, -100, 0, 20);
         _banner.Modulate = Colors.Transparent;
         _banner.AddThemeConstantOverride("outline_size", 22);
@@ -298,12 +307,44 @@ public partial class Hud : CanvasLayer
         var tween = _banner.CreateTween();
         tween.TweenProperty(_banner, "modulate", color, 0.16);
         tween.Parallel().TweenProperty(_banner, "scale", Vector2.One, 0.28).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Expo);
+        _ribbon.Material.Set("shader_parameter/tint", color);
+        tween.Parallel().TweenProperty(_ribbon.Material, "shader_parameter/open", 1f, 0.3).From(0f).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Cubic);
         if (stay) return;
         tween.TweenInterval(0.42);
         tween.TweenProperty(_banner, "modulate", new Color(color, 0), 0.25);
+        tween.Parallel().TweenProperty(_ribbon.Material, "shader_parameter/open", 0f, 0.25);
     }
 
-    public void HideBanner() => _banner.Modulate = Colors.Transparent;
+    /// <summary>Behind the last banner: golden rays and gold leaf for a win, or a cold dark with falling ash.</summary>
+    public void Finale(bool won)
+    {
+        var light = _finale.Material;
+        light.Set("shader_parameter/won", won ? 1f : 0f);
+        _finale.Show();
+        _finale.CreateTween().TweenProperty(light, "shader_parameter/amount", 1f, won ? 0.6 : 1.4).From(0f);
+        var size = GetViewport().GetVisibleRect().Size;
+        _falling = new()
+        {
+            Amount = won ? 90 : 60, Lifetime = won ? 4 : 7, Preprocess = won ? 0 : 1, Position = new(size.X / 2, -20),
+            EmissionShape = CpuParticles2D.EmissionShapeEnum.Rectangle, EmissionRectExtents = new(size.X / 2, 10),
+            Direction = Vector2.Down, Spread = 25, Gravity = new(0, won ? 60 : 12), InitialVelocityMin = 40, InitialVelocityMax = won ? 190 : 90,
+            AngularVelocityMin = -220, AngularVelocityMax = 220, AngleMax = 360, ScaleAmountMin = won ? 4 : 2, ScaleAmountMax = won ? 9 : 5,
+            ColorInitialRamp = (won
+                ? new Gradient { Offsets = [0, 0.5f, 1], Colors = [new("fff0b0"), new("e0a83a"), new("a86e1c")] }
+                : new Gradient { Offsets = [0, 1], Colors = [new(0.55f, 0.56f, 0.62f, 0.7f), new(0.25f, 0.25f, 0.3f, 0.6f)] }).Kept(),
+        };
+        _finale.AddChild(_falling);
+    }
+
+    public void HideBanner()
+    {
+        _banner.Modulate = Colors.Transparent;
+        _ribbon.Material.Set("shader_parameter/open", 0f);
+        _finale.Hide();
+        _falling?.QueueFree();
+        _falling = null;
+    }
+
     public void Say(string text) => _spell.Text = text;
 
     /// <summary>Says which ability triggered and what it does. Stays until <see cref="HideTrigger"/>.</summary>

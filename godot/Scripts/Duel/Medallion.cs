@@ -12,8 +12,10 @@ public partial class Medallion : Node3D
     private readonly MeshInstance3D _halo = new();
     private readonly ShaderMaterial _haloLight = new() { Shader = Held.Load<Shader>("res://Shaders/spark.gdshader") };
     private StandardMaterial3D _gem = null!;
+    private MeshInstance3D _stone = null!;
     private Color _color;
     private float _shown;
+    private float _strain;
     private float _glow;
     private float _glowWanted;
 
@@ -28,7 +30,7 @@ public partial class Medallion : Node3D
         var metal = new StandardMaterial3D { AlbedoColor = new("c39447"), Metallic = 0.85f, Roughness = 0.3f }.Kept();
         _gem = new() { AlbedoColor = Color.Darkened(0.45f), Roughness = 0.12f, EmissionEnabled = true, Emission = Color, EmissionEnergyMultiplier = 0.35f };
         AddChild(new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = Radius * 0.84f, OuterRadius = Radius, Material = metal }.Kept(), Position = new(0, 0.05f, 0) });
-        AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = Radius * 0.88f, Height = 0.34f, Material = _gem }.Kept() });
+        AddChild(_stone = new() { Mesh = new SphereMesh { Radius = Radius * 0.88f, Height = 0.34f, Material = _gem }.Kept() });
         _haloLight.SetShaderParameter("billboard", false);
         _haloLight.SetShaderParameter("ring", 1f);
         _halo.Mesh = new QuadMesh { Size = Vector2.One * Radius * 3.1f, Material = _haloLight }.Kept();
@@ -61,8 +63,15 @@ public partial class Medallion : Node3D
             tween.TweenProperty(_gem, "emission_energy_multiplier", 0.35, 0.6);
         }
         Life = life;
-        if (instantly) _shown = life;
+        if (instantly) (_shown, _strain, Visible) = (life, 0, true);
     }
+
+    /// <summary>The gem swells, shakes and turns white-hot, until <see cref="Break"/>.</summary>
+    public void Strain(float seconds) =>
+        CreateTween().TweenMethod(Callable.From((float amount) => _strain = amount), 0f, 1f, seconds).SetEase(Tween.EaseType.In).SetTrans(Tween.TransitionType.Quad);
+
+    /// <summary>Nothing is left of it. The next duel puts it back.</summary>
+    public void Break() => Visible = false;
 
     public void Glow(Color? color)
     {
@@ -75,6 +84,14 @@ public partial class Medallion : Node3D
         // The number counts down instead of jumping.
         _shown = Mathf.MoveToward(_shown, Life, (float)delta * Mathf.Max(12, Mathf.Abs(_shown - Life) * 5));
         _life.Text = Mathf.RoundToInt(_shown).ToString();
+        // With little life left the gem beats like a heart, faster and redder toward the end.
+        var danger = Mathf.Clamp((6 - _shown) / 5, 0, 1);
+        var beat = danger * Mathf.Pow(Mathf.Max(0, Mathf.Sin(Time.GetTicksMsec() * 0.001f * (4 + danger * 5))), 3);
+        var shiver = _strain * 0.05f * new Vector3(Mathf.Sin(Time.GetTicksMsec() * 0.09f), 0, Mathf.Sin(Time.GetTicksMsec() * 0.113f));
+        _stone.Position = shiver;
+        _life.Position = new Vector3(0, 0.3f + _strain * 0.12f, 0.02f) - shiver;
+        _stone.Scale = Vector3.One * (1 + beat * 0.07f + _strain * 0.22f);
+        _gem.Emission = Color.Lerp(new("ff1a08"), danger * 0.55f + beat * 0.45f).Lerp(new("ff9a3c"), _strain) * (1 + beat * 2.2f + _strain * 2.2f);
         _glow = Mathf.MoveToward(_glow, _glowWanted, (float)delta * 6);
         _halo.Visible = _glow > 0;
         _halo.Scale = Vector3.One * (1 + Mathf.Sin(Time.GetTicksMsec() * 0.005f) * 0.03f);

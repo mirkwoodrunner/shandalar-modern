@@ -29,6 +29,7 @@ public partial class DuelScene : Node3D
     private readonly Dictionary<string, Medallion> _players = [];
     private Camera3D _camera = null!;
     private Effects _effects = null!;
+    private Ambience _ambience = null!;
     private TargetArrow _arrow = null!;
     private DuelGame? _game;
     private MouseCheck? _mouse;
@@ -103,7 +104,9 @@ public partial class DuelScene : Node3D
         _hud.Loading("Setting the table");
         _camera = GetNode<Camera3D>("Camera");
         _effects = new() { Camera = _camera };
-        _effects.Use((ShaderMaterial)GetNode<MeshInstance3D>("Table").GetActiveMaterial(0));
+        var table = (ShaderMaterial)GetNode<MeshInstance3D>("Table").GetActiveMaterial(0);
+        _effects.Use(table);
+        AddChild(_ambience = new() { Table = table, NearLamp = GetNode<OmniLight3D>("Ember"), FarLamp = GetNode<OmniLight3D>("Moon") });
         _arrow = new() { Camera = _camera };
         AddChild(_effects);
         AddChild(_arrow);
@@ -139,7 +142,7 @@ public partial class DuelScene : Node3D
     {
         var board = new Board { Faces = CardFaces.Shared, Camera = _camera };
         AddChild(board);
-        var director = new Director { Board = board, Effects = _effects, Hud = _hud, Arrow = _arrow, Players = _players };
+        var director = new Director { Board = board, Effects = _effects, Ambience = _ambience, Hud = _hud, Arrow = _arrow, Players = _players };
         var input = new PlayerInput { Board = board, Hud = _hud, Arrow = _arrow, Players = _players };
         AddChild(director);
         AddChild(input);
@@ -175,6 +178,7 @@ public partial class DuelScene : Node3D
         }
 
         var won = step.View.Winner == "p";
+        _hud.Finale(won);
         _hud.Banner(won ? "Victory" : "Defeat", won ? new("ffce6b") : new("c9cede"), stay: true);
         GD.Print($"{(won ? "Won" : "Lost")} on turn {step.View.Turn}");
         await _effects.Pause(1);

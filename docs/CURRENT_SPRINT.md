@@ -3,6 +3,16 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-24)
+- **Big moments in Godot duels look big** -- Power or damage of 4 or more, X of 4 or more, sweepers and the end of the duel get
+  magic circles, light in the joints of the table, scorch marks and shaking. Everything else stays quiet (the owner's decision).
+  The loser's life total explodes. Each family of creatures arrives in its own way, such as bones for skeletons, grave dirt for
+  zombies, fire for dragons and its own element for an elemental. Humans have nothing (the owner's decision). The table takes on
+  the color of each player's lands. Purely visual, and nothing under `src/` changed.
+  - Serra Angel and Shivan Dragon rise out of their card as 3D models when cast (the owner's wish). She raises her sword and fades
+    away. It shakes its head left and right and breathes fire. The duel waits until they fade, about two seconds.
+  - Checks: C# tests 89 passed. `--engine-check`, a whole duel by mouse and by gamepad (seed 2), `--walk=check` and `--tour`
+    (land 7) pass. 2.4 ms per frame on the owner's PC, 3.3 ms in the slowest second. Not tried on a Steam Deck or in an exported
+    build. The two models were converted by a script, because the Godot editor hung. No Vitest run, because nothing under `src/` changed.
 - **The whole Godot game can be played with a gamepad** -- Duels, the start screen, windows and the map, with the button for
   each action shown while the gamepad is in use. Before this no button could be pressed with a gamepad, because Godot
   leaves A and B unassigned. See `docs/GODOT_GAMEPAD.md`.

@@ -42,6 +42,9 @@ Setup on Windows and the next steps are in `docs/LOCAL_SETUP.md`.
 - Everything must work with the gamepad alone (`Scripts/Pad/`, `docs/GODOT_GAMEPAD.md`). A button that can be reached with the
   D-pad needs `FocusMode.All`. Any other needs a gamepad button of its own, shown with `PadBadge.On`. In duels
   `PlayerInput.Pad.cs` moves between cards, and both ways of playing end in the same methods.
+- Effects in duels are rare on purpose, or they lose their impact. `Director.Big` says from when on something gets the full show.
+  A creature's arrival is one short effect for its family (`Effects.Creatures.cs`), and Humans have none.
+  Serra Angel and Shivan Dragon rise out of their card as models (`Effects.Summons.cs`, the owner's wish). The duel waits until they fade.
 - `generated/` is built from `src/` and git-ignored. Don't edit it.
 
 ## Commands
