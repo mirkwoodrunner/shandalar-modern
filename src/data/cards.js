@@ -1010,14 +1010,14 @@ RED_BURN: {
 name:"Red Burn", color:"R", strategy:"aggro",
 profileId: "KARAG",
 deck:[
-...Array(4).fill("lightning_bolt"), ...Array(4).fill("chain_lightning"), ...Array(3).fill("fireball"), ...Array(2).fill("disintegrate"), ...Array(2).fill("lava_axe"), ...Array(2).fill("earthquake"), ...Array(3).fill("monss_goblin_raiders"), ...Array(2).fill("goblin_balloon_brigade"), ...Array(2).fill("goblin_king"), ...Array(2).fill("hill_giant"), ...Array(2).fill("dragon_whelp"), ...Array(1).fill("shivan_dragon"), ...Array(19).fill("mountain"),
+...Array(2).fill("lightning_bolt"), ...Array(2).fill("chain_lightning"), ...Array(3).fill("fireball"), ...Array(2).fill("disintegrate"), ...Array(2).fill("lava_axe"), ...Array(2).fill("earthquake"), ...Array(3).fill("monss_goblin_raiders"), ...Array(2).fill("goblin_balloon_brigade"), ...Array(2).fill("goblin_king"), ...Array(2).fill("ironclaw_orcs"), ...Array(2).fill("hurloon_minotaur"), ...Array(2).fill("hill_giant"), ...Array(2).fill("dragon_whelp"), ...Array(1).fill("shivan_dragon"), ...Array(19).fill("mountain"),
 ]},
 
 RED_AGGRO: {
 name:"Goblin Horde", color:"R", strategy:"aggro",
 profileId: "KARAG",
 deck:[
-...Array(4).fill("monss_goblin_raiders"), ...Array(4).fill("goblin_hero"), ...Array(3).fill("goblin_balloon_brigade"), ...Array(3).fill("goblin_king"), ...Array(2).fill("ironclaw_orcs"), ...Array(2).fill("orcish_artillery"), ...Array(2).fill("hurloon_minotaur"), ...Array(4).fill("lightning_bolt"), ...Array(4).fill("chain_lightning"), ...Array(2).fill("fireball"), ...Array(2).fill("earthquake"), ...Array(18).fill("mountain"),
+...Array(4).fill("monss_goblin_raiders"), ...Array(4).fill("goblin_hero"), ...Array(3).fill("goblin_balloon_brigade"), ...Array(3).fill("goblin_king"), ...Array(4).fill("ironclaw_orcs"), ...Array(2).fill("orcish_artillery"), ...Array(4).fill("hurloon_minotaur"), ...Array(2).fill("lightning_bolt"), ...Array(2).fill("chain_lightning"), ...Array(2).fill("fireball"), ...Array(2).fill("earthquake"), ...Array(18).fill("mountain"),
 ]},
 
 GREEN_STOMPY: {
@@ -1130,15 +1130,17 @@ BOSS_RED: {
   name: "Inferno Sovereign", color: "R", strategy: "burn-aggro",
   profileId: "KARAG",
   deck: [
-    // Creatures (14)
+    // Creatures (18)
     ...Array(4).fill("goblin_balloon_brigade"),  // goblin_balloon_brigade substitute
     ...Array(4).fill("goblin_king"),
+    ...Array(2).fill("ironclaw_orcs"),
+    ...Array(2).fill("hurloon_minotaur"),
     ...Array(2).fill("hill_giant"),
     ...Array(2).fill("earth_elemental"),
     ...Array(2).fill("shivan_dragon"),
-    // Spells (10)
-    ...Array(4).fill("lightning_bolt"),
-    ...Array(4).fill("chain_lightning"),
+    // Spells (6)
+    ...Array(2).fill("lightning_bolt"),
+    ...Array(2).fill("chain_lightning"),
     ...Array(2).fill("fireball"),
     // Artifacts (2)
     ...Array(1).fill("sol_ring"),
@@ -1146,7 +1148,7 @@ BOSS_RED: {
     // Lands (14)
     ...Array(14).fill("mountain"),
   ],
-  // Total: 4+4+2+2+2 + 4+4+2 + 1+1 + 14 = 40 ?
+  // Total: 4+4+2+2+2+2+2 + 2+2+2 + 1+1 + 14 = 40
 },
 
 BOSS_GREEN: {

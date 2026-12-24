@@ -6903,6 +6903,9 @@ changes too, except for the prompt and the card text.
 - **AI attacks and blocks:** see `docs/SYSTEMS.md` Section 6.5.
 - **AI burn** went at the player's face every time. It now kills good creatures first. See `burnTarget` in `AI.js` and
   `docs/SYSTEMS.md` Section 6.4. In 180 duels against the three red decks, the scripted player won 21 before and 11 after.
+- **Red decks:** `RED_BURN`, `RED_AGGRO` and `BOSS_RED` in `cards.js` hold 2 Lightning Bolt and 2 Chain Lightning instead of
+  4 each, with 2 more Ironclaw Orcs and 2 more Hurloon Minotaurs. In the same 180 duels, losses to burn alone went from
+  40 to 21. The scripted player won 12.
 - **Blocking prompt (Godot):** no more stop between attack and blocks if the player could only pump or regenerate.
   That comes after the blocks. When the stop does appear, its button says "Choose blockers". See `waitsForBlocks` in
   `src/session/cardSupport.js`.

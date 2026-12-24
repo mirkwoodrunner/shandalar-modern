@@ -4,7 +4,7 @@
 
 ## Completed (2026-12-23)
 - **Playtest fixes, second round: duels** -- Backfire, Spirit Shackle and Aspect of Wolf work, damage goes to the blocker
-  that dies first, the AI stops wasting creatures and burns good creatures, and the player can block with Wall of Fire right away. The guard
+  that dies first, the AI stops wasting creatures and burns good creatures, the red decks hold less burn, and the player can block with Wall of Fire right away. The guard
   for protected files now asks, once for each file and prompt. Owner approved the edits to protected files. See
   `docs/MECHANICS_INDEX.md`.
   - Checks: `@engine` Vitest 1666 passed, 2 known failures from Windows line endings, and `AI.sim.test.js` fails at
