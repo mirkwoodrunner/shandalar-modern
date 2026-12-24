@@ -16,6 +16,8 @@ export const ENEMY_PACE = 0.6;
 /** Seconds the enemies stand still when a journey starts or goes on. */
 export const SAFE_START = 1.5;
 export const SIGHT = 2;
+/** Most enemies on the map at the start. The web game's 40 make a campaign take about 70 duels. */
+export const MOST_ENEMIES = 18;
 
 const STAY = 0.3;
 const UNKNOWN_COST = 2;
@@ -104,7 +106,7 @@ export function createOverworld(campaign = {}) {
       const j = Math.floor(random() * (i + 1));
       [free[i], free[j]] = [free[j], free[i]];
     }
-    for (const tile of free.slice(0, Math.min(40, Math.floor(free.length * 0.06)))) {
+    for (const tile of free.slice(0, Math.min(MOST_ENEMIES, Math.floor(free.length * 0.06)))) {
       const far = Math.abs(tile.x - MAP_W / 2) + Math.abs(tile.y - MAP_H / 2);
       const tier = far < 10 ? 1 : far < 20 ? (random() > 0.5 ? 2 : 1) : (random() > 0.7 ? 3 : 2);
       addEnemy(tile, { tier, ...pickMonster(tier, random) });

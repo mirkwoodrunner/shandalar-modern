@@ -3600,7 +3600,8 @@ step rules in Sections 7, 23 and 27. Lives in `src/session/overworld.js`.
 
 ## 34.3 Enemies
 
-- Placed as on the web: at most 40, tier by distance from the middle of the map.
+- Placed as on the web, tier by distance from the middle of the map, but at most 18 at the start instead of 40. With 40,
+  a campaign took about 70 duels, half of them on the road.
 - They move one tile per 0.6 seconds on any terrain, never onto water or a structure.
 - Within two tiles, counted across and down, they walk straight at the player. Otherwise they
   wander tile by tile, with a 30% chance to wait 0.6 seconds instead.

@@ -3,6 +3,13 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-24)
+- **Godot campaigns take fewer duels** -- At most 18 enemies on the map at the start instead of 40. In automatic campaigns that
+  win 60% of their duels, the typical count fell from 68 duels to 54, and 12 of 12 were still won, as before. Those that win
+  45% still take about 74, but won 12 of 12 instead of 7. The win rate is an assumption, so this says nothing about how hard
+  the duels are. See `docs/SYSTEMS.md` Section 34.3.
+  - Also measured: never defending a town wins as often. Attacks at twice the pace lost 3 of 12, so they stay as they are.
+  - Checks: `@engine` Vitest 1972 passed and its 2 known Windows line ending failures, `@overworld` 129 passed, C# tests 107
+    passed. `--engine-check`, `--walk=check` (lands 7 and 9) and `--tour` (land 7) pass.
 - **Godot campaigns can be played for ante** -- A new campaign asks, and "No" is the default. Both stakes lie face up on the
   table, go to the winner in the end, and change the deck and the collection for good. All 7 ante cards work. Jeweled Bird
   needed a fix in `DuelCore.js`, which the owner approved. See `docs/SYSTEMS.md` Section 34.9 and `docs/MECHANICS_INDEX.md`, GODOT-ANTE-1.
