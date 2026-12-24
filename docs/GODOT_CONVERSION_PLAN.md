@@ -244,6 +244,7 @@ seconds) lost the campaign in 22 seconds, so they come far less often. Both stil
 
 ### G5. Everything else (after G6)
 - **Walkable dungeons.** Built 2026-12-23. Rules in `docs/SYSTEMS.md` Section 34.8.
+- **Updates from the start screen.** Built 2026-12-24. See `docs/GODOT_UPDATES.md`.
 - Title, settings. Deck editing and difficulty came with G4.
 
 **Done when** a full campaign can be won in one sitting.

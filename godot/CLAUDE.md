@@ -37,6 +37,8 @@ Setup on Windows and the next steps are in `docs/LOCAL_SETUP.md`.
   shaders load with `Held.Load`, or stay in a static field. Otherwise .NET frees them on its own thread, and the game
   crashes now and then (`Held.cs`).
 - The map and a duel each have their own engine. `Main.Fight` carries the setup in and the result out.
+- The game updates itself from GitHub Releases (`docs/GODOT_UPDATES.md`). Once new files are in place, nothing can be loaded from
+  the pack, so an update only runs on a page the player can't leave. Publishing a release is the owner's decision.
 - `generated/` is built from `src/` and git-ignored. Don't edit it.
 
 ## Commands
@@ -47,6 +49,7 @@ Run from the repo root after `npm install`. `GODOT` is the path to the Godot 4.7
 npm run godot:test                          # C# tests, including the 15 parity games
 npm run godot:bundle                        # rebuild generated/ by hand (the C# build does it when src/ changes)
 npm run godot:export -- windows             # or deck, into godot/build/<target>/
+npm run godot:release -- 0.4.1              # both builds, signed, into godot/build/release/. Publishes nothing
 "$GODOT" --headless --path godot -- --engine-check    # full check inside Godot, exits 0 or 1
 "$GODOT" --headless --path godot --fixed-fps 30 -- --autoplay=mouse --seed=2   # a whole duel by mouse, exits 0 or 1
 "$GODOT" --headless --path godot --fixed-fps 30 -- --walk=check --seed=7       # walk to four places, fight on the way, exits 0 or 1

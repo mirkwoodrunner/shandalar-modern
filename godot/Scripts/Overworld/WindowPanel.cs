@@ -106,6 +106,15 @@ public partial class WindowPanel : Control
         return _choices.GetChildren().Cast<Button>().LastOrDefault(b => !b.Disabled);
     }
 
+    /// <summary>Changes what the lines of the open window say and nothing else, so the buttons can still be pressed.</summary>
+    public void Retell(string[] lines)
+    {
+        foreach (var (label, line) in _lines.GetChildren().Cast<Label>().Zip(lines)) label.Text = line;
+    }
+
+    /// <summary>Presses the last button, which is the way out.</summary>
+    public void Leave() => _choices.GetChildren().Cast<Button>().LastOrDefault(b => !b.Disabled)?.EmitSignal(BaseButton.SignalName.Pressed);
+
     /// <summary>Shows a card's face once it has been painted.</summary>
     public void Painted(string card)
     {

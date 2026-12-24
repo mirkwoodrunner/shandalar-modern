@@ -3,6 +3,12 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-24)
+- **The Godot game updates itself** -- The start screen shows the version, and offers a newer one from GitHub Releases. It
+  downloads only the files that changed, checks them against a signed list, and can go back to the version before. Taken over
+  from Golem Factory. See `docs/GODOT_UPDATES.md`.
+  - Checks: C# tests 89 passed, 34 of them new. An installed Windows build updated itself from a folder of releases through its
+    buttons, passed `--engine-check` in the new version, and went back to exactly the old files. Not tried on a Steam Deck.
+    No Vitest run, because nothing under `src/` changed.
 - **14 cards whose triggers did nothing have their rules** -- Hypnotic Specter, Su-Chi, Erg Raiders, Fungusaur, Whirling
   Dervish, Verduran Enchantress, Mana Crypt, Sea Serpent, Dandan, Unstable Mutation, Thicket Basilisk, Paralyze, Sandals of
   Abdallah and War Barge. Owner approved. See `docs/MECHANICS_INDEX.md`, TRIGGER-CARDS-1.

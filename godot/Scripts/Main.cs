@@ -14,11 +14,13 @@ namespace ShandalarModern;
 /// -- --walk           go straight to the map (see MapScene)
 /// -- --continue       go on with the saved campaign
 /// -- --duel           go straight to the duel. Any argument of DuelScene does the same
+/// -- --update=check   update the game unattended (see UpdatePanel)
 /// </code>
 /// </summary>
 public partial class Main : Node
 {
     private readonly Hud _hud = new();
+    private UpdatePanel? _updates;
     private Node? _open;
     private MapScene? _map;
     private CampaignFile? _store;
@@ -47,6 +49,7 @@ public partial class Main : Node
         else if (walk) Walk(new(Seed(), Argument("color") ?? "R", Argument("difficulty") ?? "APPRENTICE"));
         else if (new[] { "duel", "autoplay", "you", "opponent", "from-turn" }.Any(a => Argument(a) is not null)) Duel();
         else Menu();
+        if (Argument("update") == "check") AddChild(new UpdateCheck { Panel = _updates! });
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)
@@ -64,6 +67,8 @@ public partial class Main : Node
     {
         _open?.QueueFree();
         _open = null;
+        if (_updates is null) AddChild(_updates = new());
+        _updates.Show();
         Choice[] first = saved ? [new("continue", "Continue", Color: new("3f6b2f"))] : [];
         Ask(question, [.. first, new("walk", "New campaign", Color: new("3f5a6b")), new("duel", "Duel", Color: new("a4481f"))],
             id =>
@@ -97,6 +102,7 @@ public partial class Main : Node
     private void Open(Node scene)
     {
         _hud.Hide();
+        _updates?.Hide();
         AddChild(_open = scene);
     }
 
