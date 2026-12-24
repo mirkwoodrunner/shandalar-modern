@@ -361,7 +361,7 @@ describe('@engine @overworld Campaign places', () => {
       choose('fight');
       finish(false, 0);
       expect(tile).toMatchObject({ manaLink: expect.any(String), townData: { conquered: false } });
-      expect(run().you.life).toBe(1);
+      expect(run().you.life).toBe(Math.ceil(run().you.maxLife / 2));
       expect(visit(tile).window.choices[0].id).toBe('reclaim');
       choose('reclaim');
       choose('fight');
@@ -420,7 +420,7 @@ describe('@engine @overworld Campaign places', () => {
       visit(castle('R'));
       choose('challenge');
       choose('fight');
-      expect(finish(false, 0)).toMatchObject({ window: null, you: { life: 1 } });
+      expect(finish(false, 0)).toMatchObject({ window: null, you: { life: 10 } });
       expect(visit(castle('R')).window.kind).toBe('castle');
     });
 

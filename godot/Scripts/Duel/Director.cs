@@ -17,6 +17,9 @@ public partial class Director : Node
     private static readonly Color Holy = new("ffeab0");
 
     private readonly List<string> _paying = [];
+    /// <summary>The triggers the player has read in this duel, by card. Those go by faster.</summary>
+    private readonly HashSet<string> _known = [];
+    private string? _announced;
 
     public required Board Board { get; init; }
     public required Effects Effects { get; init; }
@@ -78,6 +81,8 @@ public partial class Director : Node
         }
         Board.Sync(step.View);
         if (step.View.Stack.Length == 0) Arrow.Visible = false;
+        // While the player thinks about a reply, the card beside the table is enough. The panel would cover a life total.
+        if (step.Waiting is not null || step.View.Stack.Length == 0) Hud.HideTrigger();
         foreach (var (who, life) in new[] { ("p", step.View.You.Life), ("o", step.View.Opponent.Life) }) Players[who].SetLife(life);
         Hud.ShowPhase(step.View.Active, step.View.Phase);
         Hud.ShowMana(step.View.You.Mana);
@@ -166,6 +171,11 @@ public partial class Director : Node
         }
         _paying.Clear();
 
+        if (item.Trigger is not null)
+        {
+            await Announce(item, _known.Add(item.Card.Id) ? Math.Clamp(0.8f + item.Trigger.Length * 0.011f, 1.2f, 2.6f) : 0.9f);
+            return;
+        }
         if (item.Ability) { await Pause(0.24f); return; }
         Hud.Say(item.Who == "o" ? $"Opponent casts {item.Card.Name}{(item.X is { } x ? $" for {x}" : "")}" : "");
         await Pause(0.36f);
@@ -174,11 +184,22 @@ public partial class Director : Node
         await Pause(item.Who == "o" ? 0.75f : 0.16f);
     }
 
+    private async Task Announce(StackItem trigger, float seconds)
+    {
+        _announced = trigger.Id;
+        Hud.ShowTrigger(trigger.Who, trigger.Card.Name, trigger.Trigger!, Board.Faces.Has(trigger.Card.Id) ? Board.Faces[trigger.Card.Id].Full : Board.Faces.Back);
+        await Pause(seconds);
+    }
+
     private async Task Resolve(DuelEvent e)
     {
         var item = e.Item!;
         Arrow.Visible = false;
         Hud.Say("");
+        // With more than one on the stack, say which of them this is.
+        if (item.Trigger is not null && _announced != item.Id) await Announce(item, 0.6f);
+        Hud.HideTrigger();
+        _announced = null;
         if (Board.Find(NodeId(item)) is not { } card) return;
         if (item.Ability)
         {

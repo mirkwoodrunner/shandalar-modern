@@ -460,6 +460,10 @@ const SWEEPERS = new Set([
 ]);
 const threatens = (item, s) => SWEEPERS.has(item.card.effect) || (item.targets ?? []).some(t => t === 'p' || s.p.bf.some(c => c.iid === t));
 
+/** Hypnotic Specter: an instant is better cast than discarded. */
+const costsACard = ({ card, trigger }) => trigger.eventPayload?.who === 'p'
+  && card.triggeredAbilities?.find(a => a.id === trigger.triggerId)?.effect.type === 'discardAtRandom';
+
 /**
  * Guardian Angel's {1} abilities that could save the player, or a creature of theirs, right now.
  * Nothing on the table stands for them, so the flow asks instead of offering them to click.
@@ -497,6 +501,8 @@ export function worthStopping({ card, effect, moments }, s) {
   const now = momentOf(s);
   if (!now || !moments.includes(now)) return false;
   const top = s.stack[s.stack.length - 1];
+  // Triggers come by all the time. Only one that is about to hurt is worth a stop, and none of your own.
+  if (top?.trigger && (now === 'o' || !(threatens(top, s) || costsACard(top)))) return false;
   if (now === 's' && PROTECTS.has(effect) && !threatens(top, s)) return false;
   if (effect === 'chooseDamageShieldSource' || effect === 'novaPentacleRedirect') {
     return now === 's' ? shieldsAgainst(card, top.card) : attackingMe(s, c => shieldsAgainst(card, c));

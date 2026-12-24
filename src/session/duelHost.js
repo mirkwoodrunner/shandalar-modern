@@ -67,7 +67,8 @@ export function createDuelHost() {
       restoreRandom = installSeededRandom(setup.seed);
       setMCTSIterCap(setup.aiIterations ?? DEFAULT_AI_ITERATIONS);
       state = buildDuelState(
-        deck, setup.opponent, ruleset, setup.life, setup.castleMod ?? null,
+        // Every trigger can be seen and answered here. The web duel resolves them at once.
+        deck, setup.opponent, { ...ruleset, triggersOnStack: true }, setup.life, setup.castleMod ?? null,
         setup.ante === true, setup.opponentLife ?? null, setup.binderIds ?? [], setup.handBonus ?? 0,
       );
       return JSON.stringify(state);

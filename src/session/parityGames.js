@@ -19,6 +19,7 @@ export const PARITY_GAMES = Object.keys(ARCHETYPES).map((opponent, i) => ({
  * Advances a hosted duel by one step: the AI acts, then the phase advances.
  * Same driving loop as src/engine/__tests__/AI.sim.test.js. The player side has
  * no AI, so its end-of-turn discard prompt is answered with its last cards.
+ * Nobody answers a trigger, so what is on the stack resolves first.
  * Returns true once the game is over.
  */
 export function parityStep(host) {
@@ -30,7 +31,9 @@ export function parityStep(host) {
     const iids = state[discard.controller].hand.slice(-discard.count).map(c => c.iid);
     host.dispatch(JSON.stringify({ type: 'RESOLVE_CLEANUP_DISCARD', iids }));
   }
-  if (!host.isOver()) host.dispatch(JSON.stringify({ type: 'ADVANCE_PHASE' }));
+  if (host.isOver()) return true;
+  const type = state.stack.length ? 'RESOLVE_STACK' : 'ADVANCE_PHASE';
+  host.dispatch(JSON.stringify({ type }));
   return host.isOver();
 }
 

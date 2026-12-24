@@ -57,13 +57,14 @@ Card-triggered event pipeline within DuelCore. Detects, enqueues, and resolves c
 ```
 Status: ACTIVE
 Data model: mod:{spiritLink:true} on aura card definition (not a keyword grant)
-Trigger site: Inline at three combat damage points in DuelCore.js combat resolution block.
-  - Unblocked attacker hits player: after hurt(ns, defW, ap)
-  - Attacker deals damage to blocker: after lifelink line (same guard conditions)
-  - Blocker deals damage to attacker: after blocker damage application
+Trigger site: spiritLinkGain(state, sourceIid, amount) in DuelCore.js, called from
+  - hurt: any damage to a player
+  - hurtCreature: damage to a creature outside combat
+  - resolveCombat: damage between attacker and blocker
+The aura's controller gains the life, not the creature's.
 Implementation note: Auras live in card.enchantments[] on the host creature, NOT as
-standalone battlefield permanents. emitEvent loop over bf cannot find them. spiritLinkGain(c)
-helper checks enchantments array inline. Does not use triggeredAbilities pipeline.
+standalone battlefield permanents. emitEvent loop over bf cannot find them.
+Does not use triggeredAbilities pipeline.
 ```
 
 #### Sengir Vampire (+1/+1 counter)
@@ -7113,3 +7114,77 @@ duel. The other 7 are for ante, and say to leave them out of a game without it. 
 
 **Tests:** "the last cards to get their rules" in `src/session/__tests__/cardSupport.test.js`, and
 `tests/scenarios/random-effects.test.js`. Tests that expected a card without rules, or the old Fasting, were updated.
+
+## Playtest Fixes: AI Giant Growth and Tranquility, Blocking with Protection, Spirit Link, Defeat -- 2026-12-24
+
+Owner approved the edits to `AI.js` and `DuelCore.js`.
+
+- **AI pump spells** were cast in the main phase on its strongest creature, even one just tapped to pay for the spell. The
+  AI now keeps them until blocks are final (`pumpTarget` in `AI.js`). See `docs/SYSTEMS.md` Section 6.8.
+- **AI sweepers:** Tranquility and Wrath of God were cast whatever was in play. The AI now waits until the player would lose
+  more than it does (`heldInMain`).
+- **Protection and blocking:** a creature couldn't block an attacker it has protection from, such as White Knight against
+  Juzam Djinn. `canBlockDuel` now only looks at the attacker's protection, as `docs/SYSTEMS.md` Section 17.6 says. Combat
+  damage now also respects protection from an aura (Black Ward) and computed colors, and a trampler can't push the
+  prevented damage through to the player. The AI knows that a protected creature survives (`foreseeFight`).
+- **Spirit Link** gave the life to the creature's controller. The aura's controller now gets it, also for trample damage
+  and damage outside combat (`spiritLinkGain`).
+- **Defeat (Godot)** leaves half the maximum life, rounded up, instead of 1 (`finishDuel` in `campaign.js`). The web game still
+  leaves 1.
+
+**Known gap:** Tranquility destroys no auras, because `destroyAllEnchantments` only looks at permanents of their own and
+auras live in `enchantments` on their creature.
+
+**Tests:** `ai-pump-and-sweepers.test.js`, `protection-blocking.test.js` and `spirit-link.test.js` in `tests/scenarios/`.
+Tests in `protection-artifact-ward.test.js`, `type-change-cards.test.js` and `moderate-m2-keywords.test.js` that expected the wrong blocking rule were turned
+around.
+
+## Triggers on the Stack (TRIGGER-STACK-1) -- 2026-12-24
+
+Godot only. Rules: `docs/SYSTEMS.md` Section 17.4.4. Owner asked for it. Edits to `DuelCore.js` and `AI.js`.
+
+| Mechanic | Code | Tests |
+|---|---|---|
+| Putting triggers on the stack, resolving them | `trigger`, `TRIGGER_RUNS`, `stackTriggers`, `processTriggerQueue` in `src/engine/DuelCore.js` | `src/session/__tests__/triggers.test.js` |
+| Upkeep abilities one by one | `upkeepAbilities`, `resolveUpkeep`, `enterPhase` in `DuelCore.js` | same |
+| When to stop for a reply: only if an opponent's trigger threatens the player | `worthStopping` in `src/session/cardSupport.js` | same |
+| What a trigger says | `triggerText` in `src/session/duelView.js` | same |
+| The AI's lookahead plays without the flag | `copyToPlay` in `src/engine/MCTS.js` | same |
+| The panel with the card, its owner and its text | `ShowTrigger` in `godot/Scripts/Duel/Hud.cs`, `Announce` in `Director.cs` | seen in recorded duels |
+
+- **Panel time:** 1.2 to 2.6 seconds the first time a card triggers in a duel, by length of text, then 0.9.
+- **City of Brass** never dealt its damage in the Godot duel. It does now.
+- **AI:** it no longer tries to counter an ability with a counterspell.
+- **Left for later:** 14 cards had a trigger in their text and no rules for it. TRIGGER-CARDS-1 below gave them theirs.
+
+## Fix: 14 Cards Whose Triggers Did Nothing (TRIGGER-CARDS-1) -- 2026-12-24
+
+Owner asked for it. Edits to `DuelCore.js`, `cards.js` and `AI.js`. The web game changes too. **Duels change** against
+`BLACK_REANIMATOR`, `BLACK_CONTROL` and `BOSS_BLACK` (Hypnotic Specter, harder), and against `BLUE_TEMPO` (Dandan) and
+`ARTIFACT_CONTROL` (Su-Chi), both easier.
+
+| Card | Now | Code |
+|---|---|---|
+| Hypnotic Specter | Discards a card at random if its damage gets through. The player can cast an instant first (Godot) | `selfHurtOpponent`, `discardAtRandom`, `costsACard` in `cardSupport.js` |
+| Erg Raiders | 2 damage at your end step if they stayed home | `stayedHome` |
+| Whirling Dervish | Grows, and has protection from black, which it lacked too | `hurtOpponentThisTurn`, `turnState.playersHurt` |
+| Verduran Enchantress | Offers a card for each enchantment you cast. The AI always draws | `controllerCastEnchantment`, `drawCardController` |
+| Fungusaur | A counter each time it is damaged and lives. Damage at the same time counts once | `growFromDamage`, called by `checkDeath` |
+| Su-Chi | Adds {C}{C}{C}{C} when it goes to a graveyard. Unspent, that mana burns | `addManaController` |
+| Mana Crypt | Flips the coin | `flipOrDamageController` |
+| Dandan, Sea Serpent | Need an Island on each side | `attackRequiresDefenderLand`, `sacrificeIfNoIslands` |
+| Unstable Mutation | A -1/-1 counter every upkeep | `auraUpkeep` |
+| Thicket Basilisk | Destroys what it fights | `blocksDestroyFilter`, `blockedByDestroyFilter` |
+| Paralyze | {4} in the upkeep untaps the creature | `auraUpkeep`, `payToUntapSelf` |
+| Sandals of Abdallah, War Barge | The second half of their text | `zMove` |
+
+- **AI:** it no longer plans an attack with a creature that the engine won't let attack (`planAttack`).
+- **Godot:** triggers from combat damage can be answered. The flow offered nothing in that step before.
+- **Determinism:** `emitEvent` numbered triggers from the clock, and the number stayed in the state, so the same seeded duel
+  could end with different fingerprints in Node and Godot. It now counts from 0. The Titania's Song emblem still stores
+  `Date.now()` as its `enterTs`.
+- **Known gap:** Nicol Bolas, Marsh Viper and Pit Scorpion still trigger when their damage is prevented, because they listen
+  to `ON_DAMAGE_DEALT`, which is sent before prevention. Hypnotic Specter listens to `ON_PLAYER_DAMAGED`.
+
+**Tests:** "Cards that had a trigger in their text only" in `src/session/__tests__/triggers.test.js`. TAP-14 in
+`tap-centralization.test.js` counted a line that Paralyze no longer needs.

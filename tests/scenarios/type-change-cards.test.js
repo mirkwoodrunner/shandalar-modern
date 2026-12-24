@@ -181,7 +181,8 @@ describe('@engine-layers-copy-2 Scenario: Deferral Sweep 2 -- type-changing cont
     // matching how it's actually invoked from the engine's zone-change choke points.
     const state = recomputeTypeEffects(state0);
     const bakedSwamp = state.p.bf.find(c => c.iid === 'swamp-1');
-    expect(canBlockDuel(protFromBlack, bakedSwamp, state.p.bf, state)).toBe(false);
+    expect(canBlockDuel(bakedSwamp, protFromBlack, state.p.bf, state)).toBe(false);
+    expect(canBlockDuel(protFromBlack, bakedSwamp, state.o.bf, state)).toBe(true);
   });
 
   it('Stage 3 -- mid-combat revert: destroying Living Lands while the animated Forest is attacking removes it from combat and deals no damage', () => {

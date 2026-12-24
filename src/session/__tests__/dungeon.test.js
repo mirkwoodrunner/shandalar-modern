@@ -148,7 +148,7 @@ describe('@engine @overworld Dungeons', () => {
     choose('fight');
     const view = finish(false, 0);
     expect(view.dungeon).toBeUndefined();
-    expect(view.you.life).toBe(1);
+    expect(view.you.life).toBe(Math.ceil(view.you.maxLife / 2));
     expect(view.place).toMatchObject({ kind: 'DUNGEON' });
     expect(run().cleared).toBe(0);
     enter();

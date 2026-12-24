@@ -34,19 +34,19 @@ function artifactCreature(iid, overrides = {}) {
 // ---------------------------------------------------------------------------
 describe('@engine-combat-3 Scenario: protection from artifact -- canBlockDuel', () => {
   it('PROT-01: artifact creature cannot block a creature with protection from artifact', () => {
-    const attacker = artifactCreature('att-1', { controller: 'o' });
-    const blocker = makeCreature('bl-1', { controller: 'p', enchantments: [wardAura('Artifact Ward', ['artifact'])] });
+    const attacker = makeCreature('att-1', { controller: 'o', enchantments: [wardAura('Artifact Ward', ['artifact'])] });
+    const blocker = artifactCreature('bl-1', { controller: 'p' });
     expect(canBlockDuel(blocker, attacker, [blocker], makeState({ pBf: [blocker], oBf: [attacker] }))).toBe(false);
   });
 
   it('PROT-02: non-artifact creature can still block (color-based protection at this site still works unchanged)', () => {
-    const attacker = makeCreature('att-1', { controller: 'o', color: 'R' });
-    const blocker = makeCreature('bl-1', { controller: 'p', enchantments: [wardAura('Blue Ward', ['U'])] });
+    const attacker = makeCreature('att-1', { controller: 'o', enchantments: [wardAura('Blue Ward', ['U'])] });
+    const blocker = makeCreature('bl-1', { controller: 'p', color: 'R' });
     const state = makeState({ pBf: [blocker], oBf: [attacker] });
     expect(canBlockDuel(blocker, attacker, [blocker], state)).toBe(true);
     // Regression: the pre-existing color-protection check at this site still blocks a matching color.
-    const blueAttacker = makeCreature('att-2', { controller: 'o', color: 'U' });
-    expect(canBlockDuel(blocker, blueAttacker, [blocker], makeState({ pBf: [blocker], oBf: [blueAttacker] }))).toBe(false);
+    const blueBlocker = makeCreature('bl-2', { controller: 'p', color: 'U' });
+    expect(canBlockDuel(blueBlocker, attacker, [blueBlocker], makeState({ pBf: [blueBlocker], oBf: [attacker] }))).toBe(false);
   });
 });
 
@@ -110,23 +110,22 @@ describe('@engine-combat-3 Scenario: protection from artifact -- resolveCombat d
     expect(s1.log[s1.log.length - 1].text).toContain('protection from B');
   });
 
-  it('PROT-07: a creature with both color and artifact protection correctly blocks both kinds of source', () => {
-    const blocker = makeCreature('bl-1', { controller: 'p', enchantments: [wardAura('Black Ward', ['B']), wardAura('Artifact Ward', ['artifact'])] });
-    const blackAttacker = makeCreature('att-1', { controller: 'o', color: 'B' });
-    const artifactAttacker = artifactCreature('att-2', { controller: 'o' });
-    const state1 = makeState({ pBf: [blocker], oBf: [blackAttacker] });
-    const state2 = makeState({ pBf: [blocker], oBf: [artifactAttacker] });
-    expect(canBlockDuel(blocker, blackAttacker, [blocker], state1)).toBe(false);
-    expect(canBlockDuel(blocker, artifactAttacker, [blocker], state2)).toBe(false);
+  it('PROT-07: a creature with both color and artifact protection can be blocked by neither kind', () => {
+    const attacker = makeCreature('att-1', { controller: 'o', enchantments: [wardAura('Black Ward', ['B']), wardAura('Artifact Ward', ['artifact'])] });
+    const blackBlocker = makeCreature('bl-1', { controller: 'p', color: 'B' });
+    const artifactBlocker = artifactCreature('bl-2', { controller: 'p' });
+    const state = makeState({ pBf: [blackBlocker, artifactBlocker], oBf: [attacker] });
+    expect(canBlockDuel(blackBlocker, attacker, state.p.bf, state)).toBe(false);
+    expect(canBlockDuel(artifactBlocker, attacker, state.p.bf, state)).toBe(false);
   });
 
   it('PROT-08: an artifact land (animated into a creature) counts as an artifact source for blocking', () => {
     const artifactLandCreature = makeCreature('alc-1', {
       id: 'animated_artifact_land', name: 'Animated Artifact Land', type: 'Land Creature Artifact', subtype: 'Assembly-Worker',
-      controller: 'o',
+      controller: 'p',
     });
-    const blocker = makeCreature('bl-1', { controller: 'p', enchantments: [wardAura('Artifact Ward', ['artifact'])] });
-    expect(canBlockDuel(blocker, artifactLandCreature, [blocker], makeState({ pBf: [blocker], oBf: [artifactLandCreature] }))).toBe(false);
+    const attacker = makeCreature('att-1', { controller: 'o', enchantments: [wardAura('Artifact Ward', ['artifact'])] });
+    expect(canBlockDuel(artifactLandCreature, attacker, [artifactLandCreature], makeState({ pBf: [artifactLandCreature], oBf: [attacker] }))).toBe(false);
   });
 });
 
@@ -405,13 +404,13 @@ describe('@engine-combat-3 Scenario: protection from artifact -- additional cove
 
   it('PROT-32: DECLARE_BLOCKER dispatch-level integration for an artifact land creature (not just the pure canBlockDuel call)', () => {
     const artifactLandCreature = makeCreature('alc-1', {
-      id: 'animated_artifact_land', name: 'Animated Artifact Land', type: 'Land Creature Artifact', subtype: 'Assembly-Worker', controller: 'o',
+      id: 'animated_artifact_land', name: 'Animated Artifact Land', type: 'Land Creature Artifact', subtype: 'Assembly-Worker', controller: 'p',
     });
-    const blocker = makeCreature('bl-1', { controller: 'p', enchantments: [wardAura('Artifact Ward', ['artifact'])] });
-    const state = { ...makeState({ phase: PHASE.COMBAT_BLOCKERS, active: 'o', oBf: [artifactLandCreature], pBf: [blocker] }), attackers: ['alc-1'] };
+    const attacker = makeCreature('att-1', { controller: 'o', enchantments: [wardAura('Artifact Ward', ['artifact'])] });
+    const state = { ...makeState({ phase: PHASE.COMBAT_BLOCKERS, active: 'o', oBf: [attacker], pBf: [artifactLandCreature] }), attackers: ['att-1'] };
 
-    const s1 = duelReducer(state, { type: 'DECLARE_BLOCKER', attId: 'alc-1', blId: 'bl-1' });
+    const s1 = duelReducer(state, { type: 'DECLARE_BLOCKER', attId: 'att-1', blId: 'alc-1' });
 
-    expect(s1.p.bf.find(c => c.iid === 'bl-1').blocking).toBeFalsy();
+    expect(s1.p.bf.find(c => c.iid === 'alc-1').blocking).toBeFalsy();
   });
 });

@@ -83,6 +83,26 @@ function cardView(card, state, onBattlefield = false) {
 /** A card as the host draws it, wherever it is. */
 export const faceOf = (card, state) => cardView(card, state);
 
+/** How a card's text speaks of each event, to find the ability that triggered. */
+const TRIGGER_WORDS = {
+  ON_UPKEEP_START: /upkeep/, ON_DRAW_STEP: /draw step/, ON_DRAW: /draw a card/, ON_END_STEP: /end step/,
+  ON_COMBAT_BEGIN: /combat/, ON_COMBAT_END: /end of combat/, ON_ATTACKS_DECLARED: /attack/,
+  ON_CREATURE_DIES: /dies|graveyard/, ON_PERMANENT_LEAVES_BF: /graveyard|leaves/,
+  ON_DAMAGE_DEALT: /deals? damage/, ON_PLAYER_DAMAGED: /dealt damage|deals? damage/,
+  ON_SPELL_CAST: /casts?/, ON_TAP: /tapped|taps/, ON_ABILITY_ACTIVATED_NO_TAP: /activate/,
+};
+
+/** What a trigger on the stack does: the part of the card's text that set it off. */
+function triggerText({ card, trigger }) {
+  if (trigger.text) return trigger.text;
+  const abilities = (card.text ?? '').match(/(?:When|Whenever|At the beginning|At end of)\b[^\n]*/g) ?? [];
+  const words = TRIGGER_WORDS[trigger.event];
+  const lines = (card.text ?? '').split('\n');
+  const text = abilities.find(a => words?.test(a)) ?? abilities[0] ?? lines.find(l => words?.test(l)) ?? lines[0];
+  // A token's card has no text.
+  return text.replace(/"$/, '') || `${card.name}'s ability triggers.`;
+}
+
 const stackView = (item, state) => ({
   id: item.id,
   card: cardView(item.card, state),
@@ -91,6 +111,7 @@ const stackView = (item, state) => ({
   targets: (item.targets ?? []).map(id => state.stack.find(i => i.id === id)?.card.iid ?? id),
   x: /X/.test(item.card.cost ?? '') && !item.isAbility ? item.xVal : null,
   ability: Boolean(item.isAbility),
+  trigger: item.trigger ? triggerText(item) : null,
 });
 
 /** One face for each different card in these decks, and for the tokens they make, so a host can prepare them before the duel. */
