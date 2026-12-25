@@ -15,7 +15,7 @@
 //     By the time computeCharacteristics runs, the permanent is already under its current controller.
 //   - Layer 3 (text substitution): implemented -- textSwap field on permanents, applied below.
 
-import { isLand, isCre, isArt } from './DuelCore.js';
+import { hasColor, isLand, isCre, isArt } from './DuelCore.js';
 import KEYWORDS from '../data/keywords.js';
 
 // Map from color name to color char, used for lord target matching.
@@ -150,7 +150,7 @@ function collectEffects(card, state) {
       const t = src.targets?.toLowerCase();
       if (!t) continue;
       const matches = COLOR_TARGETS.has(t)
-        ? card.color === COLOR_MAP[t]
+        ? hasColor(card, COLOR_MAP[t])
         : card.subtype?.toLowerCase().split(' ').some(s => s === t);
       if (!matches) continue;
 
@@ -205,7 +205,7 @@ function collectEffects(card, state) {
     // Aspect of Wolf: half the Forests of the Aura's controller, rounded down for
     // power and up for toughness.
     if (aura.mod.aspectOfWolf) {
-      const forests = (state[aura.controller]?.bf ?? []).filter(l => isLand(l) && l.subtype?.includes('Forest')).length;
+      const forests = (state[aura.controller]?.bf ?? []).filter(l => isLand(l) && subOf(l).includes('Forest')).length;
       effects.push({ layer: '7c', power: Math.floor(forests / 2), toughness: Math.ceil(forests / 2), enterTs: enchTs });
     }
     if (aura.mod.keywords?.length) {
@@ -287,45 +287,44 @@ function collectEffects(card, state) {
   //    same pattern as Holy Ground above (no dedicated permanent-effect layer exists
   //    for "creatures you control" filtered by tapped state).
   //    Adapted from Card-Forge/forge (c/castle.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
-  if (isCre(card) && !card.tapped && state[card.controller]?.bf.some(h => h.name === 'Castle')) {
-    effects.push({ layer: '7c', toughness: 2, enterTs: 0 });
+  // Each one counts, here and below.
+  const named = (bf, name) => (bf ?? []).filter(h => h.name === name).length;
+  const ownBf = state[card.controller]?.bf;
+  if (isCre(card) && !card.tapped) {
+    const castles = named(ownBf, 'Castle');
+    if (castles) effects.push({ layer: '7c', toughness: 2 * castles, enterTs: 0 });
   }
 
   // 9. Fortified Area: "Wall creatures you control get +1/+0 and have banding."
   //    Adapted from Card-Forge/forge (f/fortified_area.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
-  if (isCre(card) && card.subtype?.includes('Wall') && state[card.controller]?.bf.some(h => h.name === 'Fortified Area')) {
-    effects.push({ layer: '7c', power: 1, enterTs: 0 });
+  if (isCre(card) && card.subtype?.includes('Wall') && named(ownBf, 'Fortified Area')) {
+    effects.push({ layer: '7c', power: named(ownBf, 'Fortified Area'), enterTs: 0 });
     effects.push({ layer: 6, addKeywords: [KEYWORDS.BANDING.id], enterTs: 0 });
   }
 
   // 10. Weakstone: "Attacking creatures get -1/-0." Controller-blind, unlike Castle/
   //     Fortified Area above -- applies to any attacking creature on either side.
   //     Adapted from Card-Forge/forge (w/weakstone.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
-  if (isCre(card) && card.attacking && [...(state.p?.bf ?? []), ...(state.o?.bf ?? [])].some(h => h.name === 'Weakstone')) {
-    effects.push({ layer: '7c', power: -1, enterTs: 0 });
-  }
-
-  // 10a. Mightstone: "Attacking creatures get +1/+0." Weakstone's opposite. Each one counts.
+  // 10a. Mightstone: "Attacking creatures get +1/+0." Weakstone's opposite.
   if (isCre(card) && card.attacking) {
-    const mightstones = allBf.filter(h => h.name === 'Mightstone').length;
-    if (mightstones) effects.push({ layer: '7c', power: mightstones, enterTs: 0 });
+    const stones = named(allBf, 'Mightstone') - named(allBf, 'Weakstone');
+    if (stones) effects.push({ layer: '7c', power: stones, enterTs: 0 });
   }
 
   // 11. Angelic Voices: "Creatures you control get +1/+1 as long as you control
   //     no nonartifact, nonwhite creatures."
   //     Adapted from Card-Forge/forge (a/angelic_voices.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
-  if (isCre(card) && card.controller && state[card.controller]?.bf.some(h => h.name === 'Angelic Voices')) {
-    const hasOffColor = state[card.controller].bf.some(x => isCre(x) && x.color !== 'W' && !isArt(x));
-    if (!hasOffColor) effects.push({ layer: '7c', power: 1, toughness: 1, enterTs: 0 });
+  const voices = named(ownBf, 'Angelic Voices');
+  if (isCre(card) && voices && !ownBf.some(x => isCre(x) && !hasColor(x, 'W') && !isArt(x))) {
+    effects.push({ layer: '7c', power: voices, toughness: voices, enterTs: 0 });
   }
 
   // 12. Beasts of Bogardan: "This creature gets +1/+1 as long as an opponent
-  //     controls a nontoken white permanent." No token tracking exists in this
-  //     engine yet, so every permanent is treated as nontoken (SIMPLIFICATION).
+  //     controls a nontoken white permanent."
   //     Adapted from Card-Forge/forge (b/beasts_of_bogardan.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   if (card.name === 'Beasts of Bogardan' && card.controller) {
     const opp = card.controller === 'p' ? 'o' : 'p';
-    if (state[opp]?.bf.some(h => h.color === 'W')) {
+    if (state[opp]?.bf.some(h => !h.isToken && hasColor(h, 'W'))) {
       effects.push({ layer: '7c', power: 1, toughness: 1, enterTs: 0 });
     }
   }
@@ -349,7 +348,7 @@ function collectEffects(card, state) {
       if (src.name !== 'Ivory Guardians' || !src.controller) continue;
       const feared = COLOR_MAP[src.protection?.[0]];
       const opp = src.controller === 'p' ? 'o' : 'p';
-      if (state[opp]?.bf.some(h => !h.isToken && (h.colorEff ?? h.color ?? '').includes(feared))) {
+      if (state[opp]?.bf.some(h => !h.isToken && hasColor(h, feared))) {
         effects.push({ layer: '7c', power: 1, toughness: 1, enterTs: 0 });
       }
     }
@@ -357,8 +356,8 @@ function collectEffects(card, state) {
 
   // 13. Orcish Oriflamme: "Attacking creatures you control get +1/+0."
   //     Adapted from Card-Forge/forge (o/orcish_oriflamme.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
-  if (isCre(card) && card.attacking && card.controller && state[card.controller]?.bf.some(h => h.name === 'Orcish Oriflamme')) {
-    effects.push({ layer: '7c', power: 1, enterTs: 0 });
+  if (isCre(card) && card.attacking && named(ownBf, 'Orcish Oriflamme')) {
+    effects.push({ layer: '7c', power: named(ownBf, 'Orcish Oriflamme'), enterTs: 0 });
   }
 
   // 13a. Rohgahh of Kher Keep: "Creatures you control named Kobolds of Kher
@@ -478,14 +477,12 @@ function collectEffects(card, state) {
   }
 
   // 15b. Jihad: "White creatures get +2/+1 as long as the chosen player
-  //      controls a nontoken permanent of the chosen color." No token tracking
-  //      exists (every permanent treated as nontoken, matching the Beasts of
-  //      Bogardan SIMPLIFICATION above).
+  //      controls a nontoken permanent of the chosen color."
   //      Adapted from Card-Forge/forge (j/jihad.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
-  if (isCre(card) && card.color === 'W') {
+  if (isCre(card) && hasColor(card, 'W')) {
     for (const src of allBf) {
       if (src.name !== 'Jihad' || !src.chosenColor || !src.chosenPlayer) continue;
-      if (state[src.chosenPlayer]?.bf.some(x => x.color === src.chosenColor)) {
+      if (state[src.chosenPlayer]?.bf.some(x => !x.isToken && hasColor(x, src.chosenColor))) {
         effects.push({ layer: '7c', power: 2, toughness: 1, enterTs: src.enterTs ?? 0 });
       }
     }
@@ -493,7 +490,7 @@ function collectEffects(card, state) {
 
   // 16. Hidden Path: "Green creatures have forestwalk."
   //     Adapted from Card-Forge/forge (h/hidden_path.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
-  if (isCre(card) && card.color === 'G' && [...(state.p?.bf ?? []), ...(state.o?.bf ?? [])].some(h => h.name === 'Hidden Path')) {
+  if (isCre(card) && hasColor(card, 'G') && [...(state.p?.bf ?? []), ...(state.o?.bf ?? [])].some(h => h.name === 'Hidden Path')) {
     effects.push({ layer: 6, addKeywords: [KEYWORDS.FORESTWALK.id], enterTs: 0 });
   }
 
@@ -578,6 +575,7 @@ export function computeCharacteristics(card, state) {
   // Layer 6: Ability-adding / ability-removing
   const l6 = effects.filter(e => e.layer === 6).sort((a, b) => getTs(a) - getTs(b));
   let givenAbility = null; // By a lord. recomputeTypeEffects in DuelCore.js puts it on the permanent.
+  let abilitiesLost = false; // So is this, for the activated and triggered abilities, which aren't computed here.
   for (const eff of l6) {
     if (eff.addAbility) givenAbility = eff.addAbility;
     // Titania's Song: "loses all abilities." Wipes keywords/protection
@@ -588,6 +586,7 @@ export function computeCharacteristics(card, state) {
       keywords = [];
       protection = [];
       givenAbility = null;
+      abilitiesLost = true;
     }
     if (eff.addKeywords) {
       for (const kw of eff.addKeywords) {
@@ -641,5 +640,5 @@ export function computeCharacteristics(card, state) {
   // Power floor: minimum 0. Toughness is NOT floored — SBE handles toughness <= 0.
   power = Math.max(0, power);
 
-  return { power, toughness, color, types, subtypes, keywords, protection, landTypeOverride, givenAbility };
+  return { power, toughness, color, types, subtypes, keywords, protection, landTypeOverride, givenAbility, abilitiesLost };
 }

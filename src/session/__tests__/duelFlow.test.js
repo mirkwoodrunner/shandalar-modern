@@ -314,6 +314,47 @@ describe('@engine Duel flow', () => {
     const islands = n => Array.from({ length: n }, (_, i) =>
       makeLand(`i${i}`, { controller: 'p', name: 'Island', subtype: 'Basic Island', produces: ['U'], tapped: false }));
 
+    const their = lands => lands.map(l => ({ ...l, iid: `o_${l.iid}`, controller: 'o' }));
+    const plains = n => mountains(n).map(l => ({ ...l, iid: `p${l.iid}`, name: 'Plains', subtype: 'Basic Plains', produces: ['W'] }));
+
+    it('Chain Lightning: whoever it hits may pay {R}{R} to copy it', () => {
+      position({ p: { hand: [real('chain_lightning')], bf: mountains(1) }, o: { hand: [], bf: [real('grizzly_bears', { controller: 'o' }), ...their(mountains(2))] } });
+      untilAsked();
+      act({ type: 'play', iid: 'chain_lightning', target: 'o' });
+      const { view, waiting } = untilAsked();
+      expect([view.opponent.life, view.you.life, waiting.kind, view.battlefield.filter(c => c.tapped).length]).toEqual([17, 17, 'main', 3]);
+    });
+
+    it('Chain Lightning: the player is asked, and only with the mana for it', () => {
+      const hit = lands => {
+        position({ active: 'o', phase: 'MAIN_1', p: { hand: [], bf: mountains(lands), life: 20 }, o: { life: 20, hand: [real('chain_lightning', { controller: 'o' })], bf: their(mountains(1)) } });
+        return untilAsked();
+      };
+      const { waiting } = hit(2);
+      expect(waiting.options.map(o => o.id)).toEqual(expect.arrayContaining(['NO', 'o', 'p']));
+      act({ type: 'choose', id: 'o' });
+      const { view } = untilAsked();
+      expect([view.opponent.life, view.you.life]).toEqual([17, 17]);
+    });
+
+    it("Hasran Ogress: the opponent pays for it if it can, and otherwise takes the damage", () => {
+      const life = lands => {
+        position({ active: 'o', phase: 'COMBAT_ATTACKERS', turn: 5, attackers: [], blockers: {}, p: { hand: [], bf: [], life: 20 },
+          o: { life: 20, hand: [], bf: [real('hasran_ogress', { controller: 'o' }), ...their(mountains(lands))] } });
+        const { view } = untilAsked();
+        return [view.opponent.life, view.you.life];
+      };
+      expect([life(2), life(1)]).toEqual([[20, 17], [17, 17]]);
+    });
+
+    it('Sunglasses of Urza: Plains pay for red cards, one mana each', () => {
+      position({ p: { hand: [bolt, real('monss_goblin_raiders')], bf: [real('sunglasses_of_urza'), ...plains(1)] }, o: { hand: [], bf: [] } });
+      expect(untilAsked().waiting.playable.map(c => c.iid)).toEqual(['bolt', 'monss_goblin_raiders']);
+      act({ type: 'play', iid: 'bolt', target: 'o' });
+      const { bf, mana } = host.current().p;
+      expect([bf.find(c => c.iid === 'pm0').tapped, Object.values(mana).reduce((a, b) => a + b)]).toEqual([true, 0]);
+    });
+
     it('asks what an upkeep costs, and offers only what the player can do', () => {
       expect(upkeep([real('elder_spawn'), ...islands(1)]).waiting.options.map(o => o.id)).toEqual(['SACRIFICE_ISLAND', 'DECLINE']);
       act({ type: 'choose', id: 'SACRIFICE_ISLAND' });

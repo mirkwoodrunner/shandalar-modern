@@ -1532,12 +1532,9 @@ Sacrifice is a cost (paid before the effect resolves on the stack), not part of 
 
 ## Mechanism
 
-`applyCostTax` appends a plain digit string (`'3'`) to the end of the raw cost string when the tax applies, otherwise returns the input unchanged. This is safe against every existing cost-string consumer without any change to `parseMana`, `canPay`, or `payMana` themselves, because:
+`applyCostTax` adds 3 for each Gloom on the battlefield to the cost's generic part (`"1"` -> `"4"`, `"2,T"` -> `"5,T"`), or puts it at the end of a cost without one (`"W"` -> `"W3"`, `"GG,T"` -> `"GG,T3"`). Without a Gloom, or for a card that isn't white, it returns the input unchanged. No consumer of cost strings needs to know: `parseMana` reads digits anywhere in the string, and the `ACTIVATE_ABILITY` cost-stripping chain (Section 14) never touches them. Up to 2026-12-25 the tax was always put at the end, which made a Circle of Protection's `"1"` into `"13"`.
 
-- `parseMana` accumulates every digit-run found anywhere in the string into `generic` (`p.generic += parseInt(n)`), so a second digit-run appended at the end just adds to the existing generic total (`"W"` -> `"W3"` parses to `{W:1, generic:3}`).
-- The `ACTIVATE_ABILITY` single-ability cost-stripping chain (Section 14) is character-level regex replacement (`.replace(/T/g, "")`, `.replace(/,/g, "")`, etc.), not segment-based splitting -- it never touches digit characters, so an appended digit run survives every step in the chain untouched (`"GG,T"` -> tax -> `"GG,T3"` -> strip -> `"GG3"` -> parses to `{G:2, generic:3}`).
-
-The board-wide `gloomOut` scan (`[...state.p.bf, ...state.o.bf].some(x => x.id === 'gloom')`) runs fresh on every call, matching the existing convention for one-off static-permanent checks elsewhere in this file (e.g. `winterOrbOut`) -- the tax always reflects the current battlefield, never a cached snapshot.
+The battlefield is scanned on every call -- the tax always reflects the current one, never a cached snapshot.
 
 ## Call-site contract
 

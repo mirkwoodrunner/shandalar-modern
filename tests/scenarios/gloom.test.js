@@ -49,9 +49,9 @@ describe('@engine-card-scenarios-5 Scenario: Gloom -- applyCostTax unit tests', 
     expect(applyCostTax('1R', { color: 'R' }, state)).toBe('1R');
   });
 
-  it('GLOOM-02: Gloom present, white spell, requireEnchantment false (default) -- "3" appended', () => {
+  it('GLOOM-02: Gloom present, white spell, requireEnchantment false (default) -- its generic part grows by 3', () => {
     const state = makeState({ pBf: [], oBf: [makeGloom('gloom-1', { controller: 'o' })] });
-    expect(applyCostTax('1W', { color: 'W' }, state)).toBe('1W3');
+    expect(applyCostTax('1W', { color: 'W' }, state)).toBe('4W');
   });
 
   it('GLOOM-03: Gloom present, non-white spell -- unchanged', () => {

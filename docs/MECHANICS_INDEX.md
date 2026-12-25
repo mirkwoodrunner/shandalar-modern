@@ -1543,6 +1543,7 @@ creature_bond
 ### Implementation
 ```
 cards.js:    effect:"enchantCreature", mod:{creatureBond:true}
+DuelCore.js: zMove (since COMBAT-1, before that checkDeath): however the creature dies
 DuelCore.js: checkDeath scans dyingCard.enchantments BEFORE zMove strips them.
              Calls hurt(ns, w, tou, 'Creature Bond') for each creatureBond aura.
              tou read via getTou(dyingCard, ns) at time of death.
@@ -5918,7 +5919,7 @@ src/data/cards.js              -- 5 new card entries appended in a batch block
   `BANDING` keyword per CR 702.22; no card in this pool grants "bands with
   other" separately, so stripping `BANDING` is the complete implementation
   at this engine's granularity).
-- **OBSERVATION, not fixed in this batch** -- while implementing
+- **OBSERVATION, fixed on 2026-12-25 (COMBAT-1)** -- while implementing
   `removeBandingEOT`, found that `layers.js`'s Layer 6 pass filters with
   `e.layer === 6` (number), but both `removeBandingEOT` and the pre-existing
   `removeFlying` case set `layerDef.layer` to the *string* `'6'`, so the
@@ -6242,8 +6243,8 @@ sorcery were targeted).
   mechanism in this engine. Same class of simplification as the
   Erhnam Djinn/Xenic Poltergeist "until your next upkeep" -> "until end of
   turn" precedent.
-- **Nova Pentacle** ("dealt to target creature of an opponent's choice")
-  auto-picks the first creature on the opponent's battlefield -- no
+- **Nova Pentacle** (replaced by a real choice on 2026-12-25, COMBAT-1: "dealt to target creature of an opponent's choice")
+  auto-picked the first creature on the opponent's battlefield -- no
   "opponent chooses a target for my spell" UI exists anywhere in this
   codebase (same convention as `sacArt`/`sacCre`'s no-picker auto-decide).
 
@@ -7317,6 +7318,35 @@ The owner asked for the gaps of DEATH-1 to be fixed, and for others found on the
 - **Web:** the web game doesn't ask for Resurrection's target yet, and still returns the latest creature.
 
 **Tests:** `tests/scenarios/control-and-ownership.test.js`. All 45 fail on the version before. Six older tests that expected the old behavior were updated.
+
+## COMBAT-1: combat, colors, upkeeps and untapping as printed (2026-12-25)
+
+| Was wrong | Now | Where |
+|---|---|---|
+| An attacker whose blocker was removed hit the player | It stays blocked | `isBlocked` |
+| A regenerated creature stayed in combat | It leaves combat | `checkDeath` and the regeneration code |
+| An attacker's damage beyond what killed its blockers was lost, for Spirit Link | The last blocker takes the rest | `resolveCombat` |
+| Trample ignored damage that Gaseous Form and the like prevented | It was assigned, so only the rest goes to the player | `resolveCombat` |
+| A creature with Gaseous Form still hurt the creatures it fought | No combat damage to it or by it | `dealsNone` |
+| Creature Bond needed lethal damage | It triggers however the creature dies | `zMove` |
+| Damage stayed until the controller's next untap step, also through the opponent's turn | It wears off in the cleanup step | `PHASE.CLEANUP` |
+| Lord of the Pit, Juzam Djinn, Serendib Efreet and Ivory Tower did something in every upkeep | In their controller's | `ownUpkeep` |
+| Karma hurt the wrong player, Power Surge counted tapped lands | The player whose upkeep it is. Untapped lands, as in `docs/SYSTEMS.md` Section 20 | `ownUpkeep`, the untap step |
+| Lord of the Pit and Erhnam Djinn chose for the player, Erhnam Djinn with `Math.random` | The player chooses. Forestwalk lasts until the next upkeep, as do Gabriel Angelfire and Xenic Poltergeist | `lordsUpkeep`, `erhnamsUpkeep`, `eotBuffs` with `until` |
+| Howling Mine and Sylvan Library worked in the upkeep, and Sylvan Library was simplified | In the draw step, as printed | `drawForTurn`, `offerSylvan` |
+| Winter Orb, Smoke and Damping Field counted permanents that were already untapped, and took the first | One untaps, and the player chooses it | the untap step, `untapOne` |
+| Cards of several colors counted as one of them or as none | Each color counts | `hasColor` |
+| A Forest under Evil Presence was still a Forest for some cards | Its current type counts | `isLandOf`, `landColors` |
+| Titania's Song left activated and mana abilities. Radjan Spirit and Tolaria took nothing away | They take them away | `abilitiesLost`, `removeFlying`, `removeBandingEOT` |
+| Two of the same enchantment counted once: Castle, Fortified Area, Weakstone, Orcish Oriflamme, Angelic Voices, Mana Flare, Wild Growth, Gauntlet of Might, Manabarbs, Lifeblood, Wanderlust, Feedback, Warp Artifact, Cursed Land, Fastbond | Each counts | `layers.js`, `DuelCore.js` |
+| Gloom turned a cost of {1} into {13} | {4} | `applyCostTax` |
+| Consecrate Land kept the other Auras, Chain Lightning made no copy, Sunglasses of Urza added mana | As printed | `enchantLand`, `offerCopy`, `landColors` |
+
+- **Simplified on purpose:** one Farmstead, Erosion, Power Leak, Curse Artifact or Energy Flux counts per permanent.
+- **Web:** a trigger set off by a spell, such as Living Artifact's, waits there until the next action that processes triggers. In the Godot duel it goes on the stack.
+
+**Tests:** `blocked-and-lost-abilities`, `upkeep-and-draw-step`, `statics-and-auras` and `triggers-and-walls` in `tests/scenarios/` (164). 69 of them fail on the version
+before. The others cover cards that no test had named.
 
 ## CARD-TEXT-1: about 45 cards as printed (2026-12-25)
 

@@ -36,7 +36,7 @@ describe('@engine Scenario: Spirit Link pays whoever cast it', () => {
 
   it('a blocked attacker, and what tramples over', () => {
     const wall = () => makeCreature('wall', { controller: 'p', power: 0, toughness: 2 });
-    expect(lives(attack(beast([link('p')]), wall()))).toEqual([22, 20]);
+    expect(lives(attack(beast([link('p')]), wall()))).toEqual([23, 20]); // all 3 damage, not only what kills it
     expect(lives(attack(beast([link('p')], { keywords: ['TRAMPLE'] }), wall()))).toEqual([22, 20]);
   });
 

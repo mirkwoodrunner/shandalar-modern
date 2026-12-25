@@ -7,7 +7,7 @@
 // the start instead of getting stuck halfway through a duel.
 
 import {
-  colorWordsOf, counterColorOf, getPow, getTou, hasKw, isArt, isCre, isEnch, isInst, isLand, isProtectedFromSource, isSort, isUsedUp, ownAbility,
+  colorWordsOf, counterColorOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isProtectedFromSource, isSort, isUsedUp, ownAbility,
 } from '../engine/DuelCore.js';
 import { PHASE, PHASE_SEQUENCE } from '../engine/phases.js';
 import { KEYWORDS } from '../data/keywords.js';
@@ -21,7 +21,7 @@ const isWall = c => isCre(c) && Boolean(c.subtype?.includes('Wall'));
 const isMine = c => c.controller === 'p';
 const flies = (c, s) => hasKw(c, KEYWORDS.FLYING.id, s);
 const attacks = (c, s) => s.attackers.includes(c.iid);
-const blocks = (c, s) => c.iid in s.blockers;
+const blocks = (c, s) => c.iid in s.blockers && Boolean(c.blocking); // `blockers` keeps those that have left combat.
 const isBlocked = (c, s) => Object.values(s.blockers).includes(c.iid);
 /** Is a fight going on, with the attackers known and the damage still to come? */
 const fighting = s => s.attackers.length > 0 && s.phase.startsWith('COMBAT')
@@ -80,9 +80,9 @@ const TARGETS = {
   tappedCreature: (s, card) => creatures(s, card, c => c.tapped),
   islandwalker: (s, card) => creatures(s, card, (c, now) => hasKw(c, KEYWORDS.ISLANDWALK.id, now)),
   // Terror and Dark Banishing name what they can't touch.
-  killable: (s, card) => creatures(s, card, c => c.color !== 'B' && !(card.restriction === 'nonArtifactNonBlack' && isArt(c))),
-  blackCreature: (s, card) => creatures(s, card, c => c.color === 'B'),
-  blueCreature: (s, card) => creatures(s, card, c => c.color === 'U'),
+  killable: (s, card) => creatures(s, card, c => !hasColor(c, 'B') && !(card.restriction === 'nonArtifactNonBlack' && isArt(c))),
+  blackCreature: (s, card) => creatures(s, card, c => hasColor(c, 'B')),
+  blueCreature: (s, card) => creatures(s, card, c => hasColor(c, 'U')),
   flyer: (s, card) => creatures(s, card, flies),
   walker: (s, card) => creatures(s, card, (c, now) => !c.tapped && !flies(c, now)),
   weakCreature: (s, card) => creatures(s, card, (c, now) => getPow(c, now) <= 2),
@@ -135,7 +135,7 @@ const TARGETS = {
   artifact: (s, card) => permanents(s, card, isArt),
   opponentsArtifact: (s, card) => permanents(s, card, c => isArt(c) && !isMine(c)),
   noncreatureArtifact: (s, card) => permanents(s, card, c => isArt(c) && !isCre(c)),
-  blackPermanent: (s, card) => permanents(s, card, c => c.color === 'B'),
+  blackPermanent: (s, card) => permanents(s, card, c => hasColor(c, 'B')),
   ownPermanent: (s, card) => permanents(s, card, isMine),
   ownedPermanent: (s, card) => permanents(s, card, c => isMine(c) && !c.owner), // Not one taken from the opponent.
   opponentsNontoken: (s, card) => permanents(s, card, c => !isMine(c) && !c.isToken),
@@ -143,10 +143,10 @@ const TARGETS = {
   colorWorded: (s, card) => permanents(s, card, c => colorWordsOf(c).length > 0),
   unenchanted: (s, card) => permanents(s, card, c => !c.enchantments?.length),
   land: (s, card) => permanents(s, card, isLand),
-  dryLand: (s, card) => permanents(s, card, c => isLand(c) && !(c.subtypeEff ?? c.subtype ?? '').includes('Forest')),
+  dryLand: (s, card) => permanents(s, card, c => isLand(c) && !isLandOf(c, 'Forest')),
   tappedLand: (s, card) => permanents(s, card, c => isLand(c) && c.tapped),
-  drySoil: (s, card) => permanents(s, card, c => isLand(c) && !(c.subtypeEff ?? c.subtype ?? '').includes('Swamp')),
-  mountain: (s, card) => permanents(s, card, c => isLand(c) && c.subtype?.includes('Mountain')),
+  drySoil: (s, card) => permanents(s, card, c => isLand(c) && !isLandOf(c, 'Swamp')),
+  mountain: (s, card) => permanents(s, card, c => isLandOf(c, 'Mountain')),
   auraOnLand: aurasOn(isLand),
   auraOnOwnCreature: aurasOn(c => isCre(c) && isMine(c)),
 
@@ -165,8 +165,8 @@ const TARGETS = {
   ownArtifactSpell: s => s.stack.filter(i => i.caster === 'p' && !i.isAbility && isArt(i.card)).map(i => i.card.iid),
   artifactAbility: onStack(i => i.isAbility && isArt(i.card)),
   spellOrPermanent: either(() => true),
-  redThing: either(c => c.color === 'R'),
-  blueThing: either(c => c.color === 'U'),
+  redThing: either(c => hasColor(c, 'R')),
+  blueThing: either(c => hasColor(c, 'U')),
 };
 const STACK_KINDS = new Set(['spell', 'creatureSpell', 'artifactSpell', 'sorcerySpell', 'ownArtifactSpell', 'artifactAbility', 'instantOrSorcery', 'coloredSpell']);
 
@@ -408,7 +408,7 @@ const HOST_ABILITIES = new Set(['pumpHostPP', 'pumpHostPower', 'pumpHostToughnes
 
 /** Could this source's damage be what this shield is for? */
 export const shieldsAgainst = (card, source) => (!card.damageShieldColors && !card.damageShieldTypes)
-  || Boolean(card.damageShieldColors?.includes(source.colorEff ?? source.color))
+  || Boolean(card.damageShieldColors?.some(color => hasColor(source, color)))
   || Boolean(card.damageShieldTypes?.includes('artifact') && isArt(source));
 const sources = (card, s) => [...s.o.bf, ...s.stack.filter(i => i.caster === 'o').map(i => i.card)].filter(c => shieldsAgainst(card, c));
 
@@ -431,7 +431,7 @@ const ONLY_IF = {
   preventDamageFromFlying: (_, s) => attackingMe(s, c => flies(c, s)),
   chooseDamageShieldSource: (card, s) => sources(card, s).length > 0,
   chooseDamageShieldSourceForTarget: (card, s) => sources(card, s).length > 0,
-  novaPentacleRedirect: (card, s) => sources(card, s).length > 0 && s.o.bf.some(isCre),
+  novaPentacleRedirect: (card, s) => sources(card, s).length > 0 && both(s).some(isCre),
   // Cast only before attackers are declared, on the opponent's turn.
   sirensCall: (_, s) => beforeTheyAttack(s) && s.o.bf.some(c => isCre(c) && !c.summoningSick),
   untapAllOwnLands: (_, s) => s.active === 'o' && PHASE_SEQUENCE.indexOf(s.phase) > PHASE_SEQUENCE.indexOf(PHASE.UPKEEP)
@@ -451,7 +451,7 @@ const ONLY_IF = {
   jadeStatue: (card, s) => !isCre(card) && s.phase.startsWith('COMBAT'),
   discardRandomCreature: (_, s) => s.o.hand.length > 0,
   drainPower: (_, s) => s.o.bf.some(c => isLand(c) && !c.tapped),
-  tapAllBlueCreatures: (_, s) => both(s).some(c => isCre(c) && c.color === 'U' && !c.tapped),
+  tapAllBlueCreatures: (_, s) => both(s).some(c => isCre(c) && hasColor(c, 'U') && !c.tapped),
   transmute: (_, s) => s.p.bf.some(isArt),
   marufCharge: (_, s) => s.p.binderIds?.length > 0,
   shuffleGYIntoLibrary: (_, s) => s.p.gy.length > 0,
@@ -575,7 +575,7 @@ export function mostXOf(card, state) {
   }
   if (card.effect === 'volcanicEruption') {
     // It would take the player's own Mountains before the opponent's.
-    const mountains = w => state[w].bf.filter(c => isLand(c) && c.subtype?.includes('Mountain')).length;
+    const mountains = w => state[w].bf.filter(c => isLandOf(c, 'Mountain')).length;
     return mountains('p') ? 1 : mountains('o');
   }
   return Infinity;
@@ -689,7 +689,7 @@ function sideAbility(card, ab, state, sorcerySpeed) {
  */
 export function abilitiesOf(card, state, sorcerySpeed) {
   // Blood Moon and the like take a land's own abilities away.
-  if (card.landTypeOverride) return [];
+  if (card.landTypeOverride || card.abilitiesLost) return [];
   return [mainAbility(card, state), givenAbility(card, state), ...(card.activatedAbilities ?? []).map(ab => sideAbility(card, ab, state, sorcerySpeed))]
     .filter(ability => ability && ability.mostX !== 0)
     .map(ability => ({ ...ability, targets: TARGETS[kindOf(ABILITIES, ability.effect)](state, card) }))

@@ -5,7 +5,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 
 // -- Engine / hooks -------------------------------------------------------------
-import { isLand, isArt, isInst, hasKw, isCre, isProtectedFromSource, applyCostTax } from './engine/DuelCore.js';
+import { isLand, landColors, isArt, isInst, hasKw, isCre, isProtectedFromSource, applyCostTax } from './engine/DuelCore.js';
 import { getCardById } from './data/cards.js';
 import { PHASE } from './engine/phases.js';
 import KEYWORDS from './data/keywords.js';
@@ -366,7 +366,7 @@ export default function DuelScreen({ config, onDuelEnd, scenarioPanel }: DuelScr
       if (isLand(card) && !card.tapped) {
         // Lands with activatedAbilities (e.g. Mishra's Factory) use the ability menu.
         if ((card as any).activatedAbilities) { setAbilityMenu({ card }); return; }
-        if (card.produces && card.produces.length > 1) { setPendingDualLand({ card, colors: card.produces }); return; }
+        if (card.produces && landColors(card, s).length > 1) { setPendingDualLand({ card, colors: landColors(card, s) }); return; }
         tapLand(card.iid, card.produces?.[0] ?? 'C');
         return;
       }

@@ -121,12 +121,15 @@ Each turn is fully deterministic and processed in order:
 <!-- corrected: original listed 7 phases; phases.js PHASE_SEQUENCE defines 12 — combat is split into 5 sub-phases and CLEANUP is a separate final phase -->
 1. Untap Phase (`UNTAP`)
    - untap permanents (if applicable)
+   - Winter Orb, Smoke and Damping Field let one land, creature or artifact untap. The player chooses it
+     (`untapOne` in `UPKEEP_CHOICE_HANDLERS`), the AI takes the best one
 
 2. Upkeep Phase (`UPKEEP`)
    - upkeep-triggered abilities resolved; Power Surge damage applied
 
 3. Draw Phase (`DRAW`)
-   - active player draws 1 card
+   - active player draws 1 card, then one more for each untapped Howling Mine. Sylvan Library asks its controller
+     after that (`drawForTurn` in `DuelCore.js`, cards with `drawStep` in `cards.js`)
 
 4. First Main Phase (`MAIN_1`)
    - player may play cards (via GameActions)
@@ -248,7 +251,12 @@ Combat is resolved entirely by DuelCore:
 
 - Damage is applied simultaneously
 - A creature is destroyed if damage ≥ toughness
-- Excess damage does NOT carry over unless explicitly defined by keyword or effect
+- Excess damage does NOT carry over unless explicitly defined by keyword or effect. An attacker without trample
+  deals all of its damage to its blockers: what kills them, and the rest to the last one. What an effect prevents
+  was still assigned
+- An attacker that was blocked stays blocked, also when its blockers have left combat (`isBlocked`, CR 509.1h). Without
+  trample it then deals no damage. A creature that Ydwen Efreet doesn't block after all is unblocked
+- A creature that regenerates leaves combat (CR 701.19)
 - Unblocked attackers deal damage directly to player
 - An attacker with several blockers kills as many as it can: it deals lethal damage to the one that needs the least,
   then to the next. Between equals, the one with the higher mana value comes first. This goes for both players.
@@ -1189,7 +1197,7 @@ emits `ON_PERMANENT_LEAVES_BF`.
 ### 17.3.8 ON_END_STEP
 
 Emitted at the `next === PHASE.END` block, after the existing beginning-of-end-step
-delayed-effect processing (Rakalite return-to-hand, Xenic Poltergeist revert).
+delayed-effect processing (Rakalite return-to-hand).
 Unscoped, following the same "single event per turn cycle, `activePlayer` payload"
 simplification as `ON_UPKEEP_START` (this engine has one `END` phase per turn, not
 a separate end step per player).
@@ -3288,7 +3296,7 @@ card. `triggeredAbilities: [{ trigger: { event: "ON_CREATURE_DIES", scope:
 "self" }, effect: { type: "queueEndStepToken", tokenId, count } }]` appends
 `{ tokenId, count, controller }` to a new state-level array,
 `state.pendingEndStepTokens: []`. The `PHASE.END` block (already draining
-`returnToHandNextEnd`/`revertAnimateAtEnd` one-offs) drains this array too --
+the `returnToHandNextEnd` one-offs) drains this array too --
 calling `createToken` per entry and clearing the array. Adapted from
 Card-Forge/forge (`r/rukh_egg.txt`), GPL-3.0.
 

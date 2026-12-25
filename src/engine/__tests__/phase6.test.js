@@ -327,11 +327,11 @@ describe('@engine-phases-priority-1 Power Surge', () => {
   });
 
   it('PS-04: snapshot resets each UNTAP; second snapshot overwrites first', () => {
-    // First CLEANUP→UNTAP transition: 2 tapped forests on the NEW active player's BF.
+    // First CLEANUP→UNTAP transition: 2 untapped forests on the NEW active player's BF.
     // Active starts at 'p'; after turn change active becomes 'o'.
     // Power Surge is on both BFs to ensure snapshot is taken regardless of controller.
-    const land1 = makeLandCard('land-o-1', 'Forest', 'o', true);
-    const land2 = makeLandCard('land-o-2', 'Forest', 'o', true);
+    const land1 = makeLandCard('land-o-1', 'Forest', 'o', false);
+    const land2 = makeLandCard('land-o-2', 'Forest', 'o', false);
     const ps = makePowerSurgeCard('ps-1', 'o');
 
     const state1 = buildTestState({
@@ -343,10 +343,10 @@ describe('@engine-phases-priority-1 Power Surge', () => {
     const afterFirst = duelReducer(state1, { type: 'ADVANCE_PHASE' });
 
     // After CLEANUP→UNTAP the snapshot is recalculated for the new active player ('o').
-    // 'o' has 2 tapped lands → snapshot = 2 (overwrites 99).
+    // 'o' has 2 untapped lands → snapshot = 2 (overwrites 99).
     expect(afterFirst.turnState.powerSurgeUntappedCount).toBe(2);
 
-    // Second CLEANUP→UNTAP: only 1 tapped land on 'o' BF.
+    // Second CLEANUP→UNTAP: only 1 untapped land on 'o' BF.
     const land3 = makeLandCard('land-o-3', 'Forest', 'o', true);
     const land4 = makeLandCard('land-o-4', 'Forest', 'o', false);
     const state2 = buildTestState({

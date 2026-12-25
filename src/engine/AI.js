@@ -17,8 +17,8 @@
 import { ARCHETYPES, getCardById } from '../data/cards.js';
 import KEYWORDS from '../data/keywords.js';
 import {
-  isLand, isCre, isInst, isSort, isArt, isEnch, isPerm,
-  getBF, getPow, getTou, canBlockDuel, getEffectiveBlockers,
+  isLand, isLandOf, isCre, isInst, isSort, isArt, isEnch, isPerm,
+  hasColor, getBF, getPow, getTou, canBlockDuel, getEffectiveBlockers, isBlocked,
   parseMana, reflectedColor, hasKw, isProtectedFromSource, isUsedUp,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
@@ -209,7 +209,7 @@ function selectLandToDestroy(state) {
 // --- MANA SIMULATION HELPERS --------------------------------------------------
 // The mana abilities TAP_ART_MANA can pay out.
 const MANA_EFFECTS = new Set(['addMana', 'addManaAny', 'addMana3Any', 'addManaReflected']);
-const isManaSource = c => !isLand(c) && !c.tapped && !(isCre(c) && c.summoningSick) && MANA_EFFECTS.has(c.activated?.effect);
+const isManaSource = c => !isLand(c) && !c.tapped && !c.abilitiesLost && !(isCre(c) && c.summoningSick) && MANA_EFFECTS.has(c.activated?.effect);
 
 // What tapping this source gives. `color` is the one asked for, where there is a choice.
 function manaFrom(card, state, color = 'C') {
@@ -412,6 +412,7 @@ function permanentTargets(card, state) {
 const manaCostOf = card => card.activated.cost.split(',').filter(part => part !== 'T' && part !== 'sac').join('');
 
 function activation(card, targets, state) {
+  if (card.abilitiesLost) return null;
   const { tapActions, affordable } = buildTapActions(state, manaCostOf(card));
   return affordable ? { type: 'ACTIVATE_ABILITY', sourceId: card.iid, targets, _tapActions: tapActions } : null;
 }
@@ -732,9 +733,9 @@ function selectTarget(card, state, profile, xVal = null) {
 
     // Respect card restrictions so the AI never selects an illegal target.
     if (card.restriction === 'nonArtifactNonBlack') {
-      threats = threats.filter(t => t.color !== 'B' && !isArt(t));
+      threats = threats.filter(t => !hasColor(t, 'B') && !isArt(t));
     } else if (card.restriction === 'nonBlack') {
-      threats = threats.filter(t => t.color !== 'B');
+      threats = threats.filter(t => !hasColor(t, 'B'));
     }
 
     // destroyTapped: only tapped creatures are legal targets.
@@ -1228,6 +1229,16 @@ export function chooseDiscardToLibrary(choice, state) {
   return card.cmc <= landCount ? 'library' : 'graveyard';
 }
 
+// chooseCopyTarget: answers Chain Lightning's copyOffer, for an AI that can pay. The mana is worth it: its
+// opponent's best creature that the copy kills, or else its opponent.
+export function chooseCopyTarget(choice, state) {
+  const damage = burnDamage(choice.spell.card);
+  const killable = choice.options.map(o => getBF(state, o.id))
+    .filter(c => c?.controller === 'p' && canTarget(c, choice.spell.card, state) && toughnessLeft(c, state) <= damage);
+  const best = bestBy(killable, c => evaluateCreatureValue(c, state));
+  return state.p.life > damage && best ? best.iid : 'p';
+}
+
 // chooseLegendRuleKeep: answers CR 704.5j's legendRuleChoice. Keeps whichever
 // same-named legendary copy has more invested value -- counters, attached
 // Auras, and damage-adjusted toughness (a copy sitting on marked damage is
@@ -1307,7 +1318,7 @@ function foreseeFight(att, blocker, state, attPower = getPow(att, state)) {
 const totalPower = (creatures, state) => creatures.reduce((sum, c) => sum + getPow(c, state), 0);
 
 const combats = state => (state.attackers || []).map(iid => getBF(state, iid)).filter(Boolean)
-  .map(att => ({ att, blockers: getEffectiveBlockers(state, att.iid) }));
+  .map(att => ({ att, blockers: getEffectiveBlockers(state, att.iid), blocked: isBlocked(state, att.iid) }));
 
 // The AI's creatures that fight in this combat. Allies are the other creatures blocking the same attacker.
 const ownFights = state => combats(state).filter(f => f.blockers.length).flatMap(({ att, blockers }) => (state.active === 'o'
@@ -1382,7 +1393,7 @@ function costTimes(cost, n) {
 function planPump(state) {
   if (state.phase !== PHASE.COMBAT_AFTER_BLOCKERS || state.stack?.length || state.fogActive) return null;
   const fights = ownFights(state);
-  const unblocked = state.active === 'o' ? combats(state).filter(f => !f.blockers.length).map(f => f.att) : [];
+  const unblocked = state.active === 'o' ? combats(state).filter(f => !f.blocked).map(f => f.att) : [];
   const lethal = totalPower(unblocked, state) >= state.p.life;
 
   for (const source of state.o.bf) {
@@ -1428,9 +1439,9 @@ function planTakeOff(state, phase) {
 function berserkTarget(card, state) {
   if (state.phase !== PHASE.COMBAT_AFTER_BLOCKERS || state.stack?.length || state.fogActive) return null;
   const fights = combats(state);
-  const unblockedPower = totalPower(fights.filter(f => !f.blockers.length).map(f => f.att), state);
+  const unblockedPower = totalPower(fights.filter(f => !f.blocked).map(f => f.att), state);
   // It has trample then.
-  const getsThrough = ({ att, blockers }) => (blockers.length
+  const getsThrough = ({ att, blockers, blocked }) => (blocked
     ? unblockedPower + Math.max(0, 2 * getPow(att, state) - blockers.reduce((sum, b) => sum + toughnessLeft(b, state), 0))
     : unblockedPower + getPow(att, state));
   const legal = fights.filter(f => canTarget(f.att, card, state));
@@ -1512,7 +1523,7 @@ const SWEEPING_DAMAGE = {
 };
 const DESTROYED_BY_SWEEP = {
   armageddonDisk: () => true,
-  destroyAllBlack: c => c.color === 'B',
+  destroyAllBlack: c => hasColor(c, 'B'),
 };
 
 // Whether `c` is destroyed when `item` resolves, in a way that regeneration helps against.
@@ -1551,7 +1562,7 @@ function pumpTarget(card, state) {
   if (card.id === 'righteousness' && state.active === 'o') return null;
 
   if (state.active === 'o') {
-    const unblocked = combats(state).filter(f => !f.blockers.length).map(f => f.att);
+    const unblocked = combats(state).filter(f => !f.blocked).map(f => f.att);
     if (totalPower(unblocked, state) >= state.p.life) return null;
     const hitter = unblocked.find(c => canTarget(c, card, state));
     if (hitter && totalPower(unblocked, state) + card.mod.power >= state.p.life) return [hitter.iid];
@@ -1577,7 +1588,7 @@ const leastValuable = (creatures, state) => creatures.reduce((worst, c) => {
 function planAttack(state, profile) {
   // Dandan can only attack a player with an Island. The engine would refuse it, and the sums below would be wrong.
   const candidates = state.o.bf.filter(c => isCre(c) && !c.tapped && !c.summoningSick
-    && (!c.attackRequiresDefenderLand || state.p.bf.some(l => isLand(l) && l.subtype?.includes(c.attackRequiresDefenderLand))));
+    && (!c.attackRequiresDefenderLand || state.p.bf.some(l => isLandOf(l, c.attackRequiresDefenderLand))));
   if (!candidates.length) return passPlan(PHASE.COMBAT_ATTACKERS);
 
   const attackerIds = [];
@@ -1666,7 +1677,7 @@ function planBlock(state, profile) {
   if (lureAttId) {
     const lureAtt = getBF(state, lureAttId);
     for (const bl of available) {
-      if (!alreadyBlocking.has(bl.iid) && canBlockDuel(bl, lureAtt)) {
+      if (!alreadyBlocking.has(bl.iid) && canBlockDuel(bl, lureAtt, state.o.bf, state)) {
         alreadyBlocking.add(bl.iid);
         blockActions.push({ type: 'BLOCK', blockerId: bl.iid, attackerId: lureAttId });
       }
@@ -1685,7 +1696,7 @@ function planBlock(state, profile) {
   if (marblePriestAttId) {
     const mpAtt = getBF(state, marblePriestAttId);
     for (const bl of available) {
-      if (!alreadyBlocking.has(bl.iid) && bl.subtype?.includes('Wall') && canBlockDuel(bl, mpAtt)) {
+      if (!alreadyBlocking.has(bl.iid) && bl.subtype?.includes('Wall') && canBlockDuel(bl, mpAtt, state.o.bf, state)) {
         alreadyBlocking.add(bl.iid);
         blockActions.push({ type: 'BLOCK', blockerId: bl.iid, attackerId: marblePriestAttId });
       }
@@ -1825,9 +1836,9 @@ function planInstantResponse(state, profile) {
 
     if (isCounter) {
       if (!opponentSpellOnStack) continue;
-      if (card.effect === 'counterBlack' && stackTop.card.color !== 'B') continue;
-      if (card.effect === 'counterGreen' && stackTop.card.color !== 'G') continue;
-      if (card.effect === 'counterWhite' && stackTop.card.color !== 'W') continue;
+      if (card.effect === 'counterBlack' && !hasColor(stackTop.card, 'B')) continue;
+      if (card.effect === 'counterGreen' && !hasColor(stackTop.card, 'G')) continue;
+      if (card.effect === 'counterWhite' && !hasColor(stackTop.card, 'W')) continue;
       if (card.effect === 'counterCreature' && !isCre(stackTop.card)) continue;
 
       const spellThreat = stackTop.card.cmc + (isCre(stackTop.card) ? 2 : 0) +
@@ -1835,21 +1846,21 @@ function planInstantResponse(state, profile) {
                           (stackTop.card.effect === 'wrathAll' ? 10 : 0);
       if (spellThreat < 3 && profile.greedySpells < 0.7) continue;
       if (card.effect === 'destroyRedOrCounter') {
-        const redSpell = state.stack.filter(i => i.caster === 'p' && !i.isAbility && i.card?.color === 'R');
+        const redSpell = state.stack.filter(i => i.caster === 'p' && !i.isAbility && hasColor(i.card, 'R'));
         if (redSpell.length) {
           spellTargets = [redSpell[redSpell.length - 1].id];
         } else {
-          const redPerm = state.p.bf.filter(i => i.color === 'R');
+          const redPerm = state.p.bf.filter(i => hasColor(i, 'R'));
           if (!redPerm.length) continue;
           const target = redPerm.reduce((a, b) => scoreThreat(b, state) > scoreThreat(a, state) ? b : a);
           spellTargets = [target.iid];
         }
       } else if (card.effect === 'destroyBlueOrCounter') {
-        const blueSpell = state.stack.filter(i => i.caster === 'p' && !i.isAbility && i.card?.color === 'U');
+        const blueSpell = state.stack.filter(i => i.caster === 'p' && !i.isAbility && hasColor(i.card, 'U'));
         if (blueSpell.length) {
           spellTargets = [blueSpell[blueSpell.length - 1].id];
         } else {
-          const bluePerm = state.p.bf.filter(i => i.color === 'U');
+          const bluePerm = state.p.bf.filter(i => hasColor(i, 'U'));
           if (!bluePerm.length) continue;
           const target = bluePerm.reduce((a, b) => scoreThreat(b, state) > scoreThreat(a, state) ? b : a);
           spellTargets = [target.iid];

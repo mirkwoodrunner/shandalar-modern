@@ -349,7 +349,7 @@ describe('@engine-tier-moderate-1 Scenario: Moderate-tier Forge batch M1 -- acti
     expect(s1.p.bf.find(c => c.iid === 'wt-1').eotBuffs).toEqual([{ keywords: ['FORESTWALK'] }]);
   });
 
-  it('Xenic Poltergeist: target noncreature artifact becomes an artifact creature until end of turn, then reverts', () => {
+  it('Xenic Poltergeist: target noncreature artifact becomes an artifact creature until its controller\'s next upkeep', () => {
     const poltergeist = makeCreature('xp-1', { id: 'xenic_poltergeist', name: 'Xenic Poltergeist', controller: 'p', activated: { cost: 'T', effect: 'animateArtifactUntilEnd' } });
     const art = makeArt('a-1', { controller: 'p', cmc: 3, power: undefined, toughness: undefined });
     const base = makeState({ phase: PHASE.MAIN_1, active: 'p', pBf: [poltergeist, art] });
@@ -359,12 +359,10 @@ describe('@engine-tier-moderate-1 Scenario: Moderate-tier Forge batch M1 -- acti
     expect(animated.type).toContain('Creature');
     expect(animated.power).toBe(3);
     expect(animated.toughness).toBe(3);
-    // Drive to end step: should revert.
-    let s = { ...s2, phase: PHASE.MAIN_1 };
-    for (let i = 0; i < 8 && s.p.bf.find(c => c.iid === 'a-1')?.type?.includes('Creature'); i++) {
-      s = duelReducer(s, { type: 'ADVANCE_PHASE' });
-    }
-    const reverted = s.p.bf.find(c => c.iid === 'a-1');
-    expect(reverted.type).not.toContain('Creature');
+    const upkeepOf = who => {
+      const s = duelReducer({ ...s2, active: who, phase: PHASE.UNTAP }, { type: 'ADVANCE_PHASE' });
+      return s.p.bf.find(c => c.iid === 'a-1').type.includes('Creature');
+    };
+    expect([upkeepOf('o'), upkeepOf('p')]).toEqual([true, false]);
   });
 });

@@ -8,7 +8,7 @@
 // the granted-ability mechanism. See docs/MECHANICS_INDEX.md.
 
 import { describe, it, expect } from 'vitest';
-import { duelReducer } from '../../src/engine/DuelCore.js';
+import { duelReducer, hasKw } from '../../src/engine/DuelCore.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { makeState, makeCreature, makeLand } from '../../src/engine/__tests__/_factory.js';
 import KEYWORDS from '../../src/data/keywords.js';
@@ -204,16 +204,8 @@ describe('@engine Scenario: Tolaria', () => {
     const base = makeState({ phase: PHASE.UPKEEP, active: 'o', pBf: [tolaria], oBf: [bandit] });
     const s1 = duelReducer(base, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'tol-1', tgt: 'bandit-1' });
     const s2 = duelReducer(s1, { type: 'RESOLVE_STACK' });
-    // Asserts the eotBuffs record this case produces -- the same shape the
-    // pre-existing removeFlying case produces. Not asserting hasKw(...,
-    // s2) here: see the "OBSERVATION" comment on removeBandingEOT/removeFlying
-    // in DuelCore.js -- a pre-existing layers.js layer-6 filter mismatch
-    // (numeric 6 vs string '6') silently drops this removeKeywords effect
-    // before it reaches computeCharacteristics, so hasKw would still report
-    // banding as present. That gap predates this batch and layers.js is out
-    // of scope for this prompt.
     const banditAfter = s2.o.bf.find(c => c.iid === 'bandit-1');
-    expect(banditAfter.eotBuffs).toContainEqual({ layerDef: { layer: '6', removeKeywords: [KEYWORDS.BANDING.id] } });
+    expect(hasKw(banditAfter, KEYWORDS.BANDING.id, s2)).toBe(false);
   });
 
   it('banding-removal ability is rejected outside any upkeep step', () => {

@@ -3,6 +3,12 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-25)
+- **Combat, upkeeps and untapping as printed** -- In every mode. Blocked attackers stay blocked, damage wears off at the end of the turn, cards of several colors have
+  each of them, the player chooses what untaps under Winter Orb, and about 40 cards were corrected. See `docs/MECHANICS_INDEX.md`, COMBAT-1. Not in a published version yet.
+  - Checks: `@engine` and `@overworld` Vitest pass except PROT-20 (a known Windows failure), the known random case of `AI.sim`, and a time limit in `campaign.test.js` while the PC was
+    busy (it passes alone). `@learn` and `@premodern` 252 passed and the known time zone failure, `learn:check` 0 errors. C# 129 passed. `--engine-check`, duels by mouse (21) and
+    gamepad (22), `--tour` (9), `--walk=check` (7) and `--ascent=check` (25) pass. Browser: the related spec files. The failures are listed in `docs/TEST_AUDIT_LOG.md`, or come and go on the
+    version before as well (`titanias-song`, `duel-controller` E2E-CAST-03, Conversion in `stub-batch-rd-conv-stasis`). `test:audit` was not run.
 - **About 45 cards as printed** -- In every mode. Costs, sizes, blocking, damage and abilities, the world rule, and Kudzu. See `docs/MECHANICS_INDEX.md`, CARD-TEXT-1.
   Not in a published version yet.
   - Checks: `@engine` and `@overworld` Vitest pass except PROT-20 (a known Windows failure), the known random case of `AI.sim`, and a time limit in `campaign.test.js` while the PC was busy.

@@ -44,6 +44,10 @@ export const isArt    = c => !!(c?.typeEff ?? c?.type)?.includes("Artifact");
 // The Abyss is a "World Enchantment".
 export const isEnch   = c => !!c?.type?.includes("Enchantment");
 export const isPerm   = c => isCre(c) || isArt(c) || isEnch(c) || isLand(c);
+// Whether a card has this color ("B"), perhaps among others: Lady Orca is "BR". Kormus Bell and its like count.
+export const hasColor = (c, color) => (c?.colorEff ?? c?.color ?? "").includes(color);
+// Whether a land has this type ("Swamp"). Evil Presence, Blood Moon and their like count.
+export const isLandOf = (c, type) => isLand(c) && (c.subtypeEff ?? c.subtype ?? "").includes(type);
 // isLegendary: CR 205.4a -- Legendary is a supertype, printed as a prefix on
 // the type line ("Legendary Creature", "Legendary Artifact", ...). Same
 // typeEff-first fallback as isCre/isLand above so a future type-changing
@@ -211,20 +215,20 @@ return p;
 }
 
 // Gloom: "White spells cost {3} more to cast. Activated abilities of white
-// enchantments cost {3} more to activate." Appending a plain digit string to
-// the end of a raw cost string is safe against parseMana's digit-run
-// accumulation and the activated-ability cost-stripping regex chain -- see
+// enchantments cost {3} more to activate." The tax goes into the cost's generic
+// part, or to the end of a cost that has none -- see
 // docs/ENGINE_CONTRACT_SPEC.md for the full argument. Scans the battlefield
 // fresh on every call (no caching) so the tax always reflects current board
 // state. targetCard is the card being cast (spells) or the permanent whose
 // ability is being activated (abilities) -- never Gloom itself.
 export function applyCostTax(costStr, targetCard, state, requireEnchantment = false) {
 if (!costStr) return costStr;
-const gloomOut = [...state.p.bf, ...state.o.bf].some(x => x.id === 'gloom');
-if (!gloomOut) return costStr;
-if (targetCard.color !== 'W') return costStr;
+const glooms = [...state.p.bf, ...state.o.bf].filter(x => x.id === 'gloom').length;
+if (!glooms) return costStr;
+if (!hasColor(targetCard, 'W')) return costStr;
 if (requireEnchantment && !isEnch(targetCard)) return costStr;
-return costStr + '3';
+const tax = 3 * glooms;
+return /\d/.test(costStr) ? costStr.replace(/\d+/, n => String(Number(n) + tax)) : costStr + tax;
 }
 
 // --- STATE QUERIES ------------------------------------------------------------
@@ -275,7 +279,7 @@ export function canBlockDuel(bl, at, defBf, state = null) {
 if (bl.tapped) return false;
 // Ydwen Efreet: lost the coin flip this combat -- can't block again this turn.
 if (bl.cantBlockThisTurn) return false;
-if (hasKw(at, KEYWORDS.FLYING.id) && !hasKw(bl, KEYWORDS.FLYING.id) && !hasKw(bl, KEYWORDS.REACH.id)) return false;
+if (hasKw(at, KEYWORDS.FLYING.id, state) && !hasKw(bl, KEYWORDS.FLYING.id, state) && !hasKw(bl, KEYWORDS.REACH.id, state)) return false;
 // Support both string ("B") and array (["black"]) protection formats (S17.6)
 const PROT_MAP = { black:'B', white:'W', blue:'U', red:'R', green:'G', colorless:'C' };
 // Read protection through computeCharacteristics when state is available so that
@@ -286,24 +290,23 @@ const atProt = state ? computeCharacteristics(at, state).protection
 // Read color through computeCharacteristics when state is available so Layer-5
 // color-setting effects (Kormus Bell: animated Swamps are black) are correctly
 // enforced by protection/Fear, not just the printed .color. See docs/SYSTEMS.md S18.9.
-const blColor = state ? computeCharacteristics(bl, state).color : bl.color;
+const blColor = (state ? computeCharacteristics(bl, state).color : bl.color) ?? "";
 // Only the attacker's protection matters. A creature with protection from black may block a black one.
-if (atProt.some(q => (PROT_MAP[q] || q) === blColor || (q === 'artifact' && isArt(bl)))) return false;
+if (atProt.some(q => blColor.includes(PROT_MAP[q] || q) || (q === 'artifact' && isArt(bl)))) return false;
 // Invisibility: can only be blocked by Walls.
 const atInvisible = at.enchantments?.some(e => e.mod?.invisibility);
 if (atInvisible && !bl.subtype?.includes('Wall')) return false;
-if (hasKw(at, KEYWORDS.FEAR.id) && blColor !== "B" && !isArt(bl)) return false;
+if (hasKw(at, KEYWORDS.FEAR.id, state) && !blColor.includes("B") && !isArt(bl)) return false;
 // Unblockable EOT grant (e.g. Tawnos's Wand).
 if (at.eotBuffs?.some(b => b.unblockable)) return false;
 // Seeker: "Enchanted creature can't be blocked except by artifact creatures
 // and/or white creatures."
 // Adapted from Card-Forge/forge (s/seeker.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
-if (at.enchantments?.some(e => e.mod?.blockRestrictionArtifactOrWhite) && bl.color !== "W" && !isArt(bl)) return false;
+if (at.enchantments?.some(e => e.mod?.blockRestrictionArtifactOrWhite) && !blColor.includes("W") && !isArt(bl)) return false;
 // LANDWALK: unblockable if defending player controls a land of the attacker's walk type.
 // defBf is the defending player's battlefield (optional -- skipped if not provided).
 if (hasKw(at, KEYWORDS.LANDWALK.id, state) && at.landwalkType && defBf) {
-  const landSub = at.landwalkType.toLowerCase();
-  if (defBf.some(c => isLand(c) && c.subtype?.toLowerCase().includes(landSub))) return false;
+  if (defBf.some(c => isLandOf(c, at.landwalkType))) return false;
 }
 // Livonya Silone: "legendary landwalk" -- unblockable if defending player
 // controls a legendary land (supertype match, not a land subtype match like
@@ -313,11 +316,11 @@ if (at.landwalkLegendary && defBf && defBf.some(c => isLand(c) && isLegendary(c)
 // Specific landwalk keywords (including those granted via lord effects through hasKw lord layer)
 if (defBf) {
   const SPECIFIC_WALKS = [
-    [KEYWORDS.MOUNTAINWALK.id, 'mountain'],
-    [KEYWORDS.FORESTWALK.id,   'forest'],
-    [KEYWORDS.ISLANDWALK.id,   'island'],
-    [KEYWORDS.SWAMPWALK.id,    'swamp'],
-    [KEYWORDS.PLAINSWALK.id,   'plains'],
+    [KEYWORDS.MOUNTAINWALK.id, 'Mountain'],
+    [KEYWORDS.FORESTWALK.id,   'Forest'],
+    [KEYWORDS.ISLANDWALK.id,   'Island'],
+    [KEYWORDS.SWAMPWALK.id,    'Swamp'],
+    [KEYWORDS.PLAINSWALK.id,   'Plains'],
   ];
   // Gosta Dirk / Lord Magnus / Ur-Drago: "Creatures with X-walk can be
   // blocked as though they didn't have X-walk" -- a global nullification,
@@ -327,8 +330,8 @@ if (defBf) {
     ? new Set([...(state.p.bf || []), ...(state.o.bf || [])].flatMap(c => c.nullifiesLandwalk || []))
     : new Set();
   for (const [kw, sub] of SPECIFIC_WALKS) {
-    if (nullifiedTypes.has(sub)) continue;
-    if (hasKw(at, kw, state) && defBf.some(c => isLand(c) && c.subtype?.toLowerCase().includes(sub))) return false;
+    if (nullifiedTypes.has(sub.toLowerCase())) continue;
+    if (hasKw(at, kw, state) && defBf.some(c => isLandOf(c, sub))) return false;
   }
 }
 // Amrou Kithkin / Bog Rats / Elder Spawn: attacker-side "can't be blocked by
@@ -339,7 +342,7 @@ if (defBf) {
 if (at.mod?.cantBlockedByPower !== undefined && getPow(bl, state) >= at.mod.cantBlockedByPower) return false;
 if (at.mod?.cantBlockedByWalls && bl.subtype?.includes('Wall')) return false;
 if (at.mod?.cantBlockedByArtifacts && isArt(bl)) return false; // Argothian Pixies
-if (at.mod?.cantBlockedByColor && blColor === at.mod.cantBlockedByColor) return false;
+if (at.mod?.cantBlockedByColor && blColor.includes(at.mod.cantBlockedByColor)) return false;
 if (at.mod?.cantBeBlocked) return false; // Phantom Warrior
 // Elven Riders: "can't be blocked except by Walls and/or creatures with flying."
 if (at.mod?.blockedOnlyByWallsAndFlyers && !bl.subtype?.includes('Wall') && !hasKw(bl, KEYWORDS.FLYING.id, state)) return false;
@@ -387,7 +390,7 @@ function damageShieldMatches(card, candidate) {
   const colors = card.damageShieldColors;
   const types = card.damageShieldTypes;
   if (!colors && !types) return true;
-  if (colors && colors.includes(candidate.colorEff ?? candidate.color)) return true;
+  if (colors?.some(color => hasColor(candidate, color))) return true;
   if (types && types.includes(inferSourceType(candidate))) return true;
   return false;
 }
@@ -485,8 +488,8 @@ export function isProtectedFromSource(target, sourceCard, state) {
   const prot = computeCharacteristics(target, state).protection;
   if (prot.some(q => q === 'artifact' && isArt(sourceCard))) return true;
   const PROT_MAP = { black:'B', white:'W', blue:'U', red:'R', green:'G', colorless:'C' };
-  const srcColor = state ? computeCharacteristics(sourceCard, state).color : sourceCard.color;
-  return prot.some(q => (PROT_MAP[q] || q) === srcColor);
+  const srcColor = (state ? computeCharacteristics(sourceCard, state).color : sourceCard.color) ?? "";
+  return prot.some(q => srcColor.includes(PROT_MAP[q] || q));
 }
 
 // Creature-side damage shields (Jade Monolith / Personal Incarnation): mirrors
@@ -966,19 +969,7 @@ const DRAW_FOLLOWUPS = {
     return ns;
   },
 
-  sylvanPutBackTwo(ns, who) {
-    // Sylvan Library o-branch: draw 2 for AI opponent, optionally put back.
-    if (ns[who].hand.length >= 2) {
-      const put = ns[who].hand.slice(-2);
-      ns = { ...ns, [who]: { ...ns[who], hand: ns[who].hand.slice(0, -2), lib: [...put, ...ns[who].lib] } };
-    }
-    return ns;
-  },
-
-  dlogText(ns, who, fu) {
-    // Generic dlog-only followup (e.g., Sylvan Library player branch).
-    return dlog(ns, fu.text, fu.type || "effect");
-  },
+  sylvanReturn,
 };
 
 function runDrawFollowUps(ns, who, followUps) {
@@ -1050,10 +1041,10 @@ export function drawD(s, who, n = 1) {
 
 // What effects have left on a permanent. None of these fields is printed on a card.
 const FORGOTTEN_ON_LEAVING = [
-  "bandId", "berserked", "blocksAllAttackers", "canAttackDespiteDefender", "cantAttackTurn", "cantBlockThisTurn", "cantPreventOrRedirectDamage",
+  "abilitiesLost", "bandId", "berserked", "blocksAllAttackers", "canAttackDespiteDefender", "cantAttackTurn", "cantBlockThisTurn", "cantPreventOrRedirectDamage",
   "cantRegenerateThisTurn", "damageSeen", "damageShield", "destroyAtNextEnd", "destroyIfIdleAtEnd", "ebonyHorsed", "exileOnDeathThisTurn", "forestWhile",
   "hasDamagedPlayers", "lockedByIid", "mustAttack", "paralyzed", "preventAllDamageByThisTurn", "preventAllDamageToThisTurn", "preventCombatDamageDealt",
-  "regenerating", "returnToHandNextEnd", "revertAnimateAtEnd", "skipNextUntap", "untapStepsSkipRemaining",
+  "animatedFrom", "regenerating", "returnToHandNextEnd", "skipNextUntap", "untapStepsSkipRemaining",
 ];
 
 export function zMove(s, iid, fw, tw, tz, opts = {}) {
@@ -1152,7 +1143,7 @@ if (!opts.suppressLeaveEvent) {
   delete a.owner;
   delete a.controlGrant;
   // It's a new object if it comes back (CR 400.7), so nothing that happened to it counts any more.
-  if (a.revertAnimateAtEnd) a = { ...a, ...a.revertAnimateAtEnd };
+  if (a.animatedFrom) { const { until: _, ...before } = a.animatedFrom; a = { ...a, ...before }; }
   for (const field of FORGOTTEN_ON_LEAVING) delete a[field];
   if (a.copyValues) a ={ ...withoutPrinted(a), ...printedOf(a) };
 }
@@ -1180,12 +1171,18 @@ if (fromZone === 'bf' && tz !== 'bf' && !opts.suppressLeaveEvent) {
     moved = { ...moved, turnState: { ...moved.turnState, creaturesDiedThisTurn: [...(moved.turnState.creaturesDiedThisTurn || []), iid] } };
     // Necropolis of Azar: "Whenever a non-black creature is put into any graveyard from play,
     // put a husk counter on Necropolis of Azar."
-    if (!(card.colorEff ?? card.color ?? "").includes("B")) {
+    if (!hasColor(card, "B")) {
       for (const w of ["p", "o"]) {
         for (const c of moved[w].bf.filter(x => x.id === "necropolis_of_azar")) {
           moved = trigger(moved, { card: c, controller: w, run: 'addCounter' }, { iid: c.iid, kind: "HUSK" });
         }
       }
+    }
+    // Creature Bond: "When enchanted creature dies, this Aura deals damage equal to that creature's toughness to the
+    // creature's controller." Its toughness is what it was on the battlefield.
+    for (const aura of (card.enchantments ?? []).filter(e => e.mod?.creatureBond)) {
+      const tou = getTou(card, s);
+      if (tou > 0) moved = triggerDamage(moved, auraCard(aura), aura.controller ?? fw, fw, tou);
     }
     // Sandals of Abdallah: "When that creature dies this turn, destroy this artifact."
     for (const { sandalsIid } of (card.eotBuffs ?? []).filter(b => b.sandalsIid)) {
@@ -1318,6 +1315,7 @@ export function recomputeTypeEffects(state) {
       next.subtypeEff = computedSubtypeStr !== baseSubtypeStr ? computedSubtypeStr : undefined;
       next.colorEff = ch.color !== (c.color ?? "") ? ch.color : undefined;
       next.landTypeOverride = ch.landTypeOverride || undefined;
+      if (ch.abilitiesLost || c.abilitiesLost) next.abilitiesLost = ch.abilitiesLost || undefined; // Titania's Song
       giveAbility(next, ch.givenAbility);
       // CR 506.4-adjacent: a permanent that stops being a creature is removed from
       // combat. Follows the same pattern as the ebonyHorse case (clear attacking/
@@ -1351,8 +1349,13 @@ function regenerateNow(state, c) {
   const w = c.controller;
   let ns = tapPermanent(state, w, c.iid);
   ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(x =>
-    x.iid === c.iid ? { ...x, damage: 0, regenerating: false, ...(x.damageSeen && { damageSeen: undefined }) } : x
+    x.iid === c.iid ? { ...x, damage: 0, regenerating: false, ...(x.damageSeen && { damageSeen: undefined }), attacking: false, blocking: null, bandId: null } : x
   )}};
+  // It is removed from combat (CR 701.19a). What it was blocking stays blocked, so `blockers` keeps it.
+  if (ns.attackers.includes(c.iid) || c.blocking) {
+    ns = { ...ns, attackers: ns.attackers.filter(iid => iid !== c.iid),
+      turnState: { ...ns.turnState, foughtIids: [...(ns.turnState.foughtIids ?? []), c.iid] } };
+  }
   return dlog(ns, `${c.name} regenerates.`, "effect");
 }
 
@@ -1420,15 +1423,6 @@ while (changed) {
         ns = regenerateNow(ns, c);
         changed = true;
         continue;
-      }
-      const dyingCard = c;
-      // Creature Bond: scan enchantments BEFORE zMove strips them.
-      const tou = getTou(dyingCard, ns);
-      for (const aura of (dyingCard.enchantments ?? [])) {
-        if (aura.mod?.creatureBond && tou > 0) {
-          ns = hurt(ns, w, tou, 'Creature Bond', { sourceIid: aura.iid, sourceType: 'enchantment' });
-          ns = dlog(ns, `Creature Bond deals ${tou} damage to ${w}.`, 'damage');
-        }
       }
       // Disintegrate exile override: if exileNextDeath is set, exile instead of GY.
       // Whippoorwill: exileOnDeathThisTurn is the same override, scoped to a
@@ -1767,16 +1761,24 @@ function randomTraits(card, state, who) {
   return {};
 }
 
+const LAND_TYPE_MANA = { Plains: "W", Island: "U", Swamp: "B", Mountain: "R", Forest: "G" };
+// The colors of mana that this land can make for its controller, the usual one first.
+export function landColors(land, state) {
+  const { deepWater, bf } = state[land.controller];
+  // Deep Water: "it produces {U} instead of any other type."
+  // Blood Moon / Evil Presence: a land whose subtype was fully replaced by a basic
+  // land type (landTypeOverride) taps for ONLY that type's mana, whatever this land
+  // normally produces. See docs/SYSTEMS.md S18.9.
+  const colors = deepWater ? ["U"] : land.landTypeOverride ? [LAND_TYPE_MANA[land.landTypeOverride]] : land.produces ?? ["C"];
+  // Sunglasses of Urza: "You may spend white mana as though it were red mana." The choice is made as the land is tapped.
+  return colors.includes("W") && !colors.includes("R") && bf.some(x => x.id === "sunglasses_of_urza") ? [...colors, "R"] : colors;
+}
+
 export function applyOvergrowthTap(s, who, iid, mana) {
 const c = s[who].bf.find(x => x.iid === iid);
 if (!c || c.tapped || !isLand(c)) return s;
-// Blood Moon / Evil Presence: a land whose subtype was fully replaced by a basic
-// land type (landTypeOverride) taps for ONLY that type's mana, overriding whatever
-// color the caller requested and whatever this land normally produces.
-// See docs/SYSTEMS.md S18.9.
-const LAND_TYPE_MANA = { Plains: "W", Island: "U", Swamp: "B", Mountain: "R", Forest: "G" };
-// Deep Water: "it produces {U} instead of any other type."
-const m = s[who].deepWater ? "U" : c.landTypeOverride ? LAND_TYPE_MANA[c.landTypeOverride] : ((!c.randomMana && mana) || c.produces?.[0] || "C");
+const colors = landColors({ ...c, controller: who }, s);
+const m = colors.includes(mana) || (mana && !c.randomMana && !c.landTypeOverride && !s[who].deepWater) ? mana : colors[0] ?? "C";
 // Mishra's Workshop: {T}: Add {C}{C}{C}.
 // Adapted from Card-Forge/forge (m/mishras_workshop.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 // SIMPLIFICATION: the "spend this mana only to cast artifact spells" restriction
@@ -1796,23 +1798,15 @@ if (c.randomMana && !c.landTypeOverride) {
     [who]: { ...ns[who], bf: ns[who].bf.map(x => x.iid === iid ? { ...x, produces: randomColor() } : x) } };
 }
 const allBF_tap = [...ns.p.bf, ...ns.o.bf];
-if (allBF_tap.some(x => x.id === "mana_flare")) {
-ns = { ...ns, [who]: { ...ns[who], mana: { ...ns[who].mana, [m]: (ns[who].mana[m] || 0) + 1 } } };
-ns = dlog(ns, `Mana Flare: ${who} gets +1${m}.`, "mana");
-}
-const manabarbsCard = allBF_tap.find(x => x.id === "manabarbs");
-if (manabarbsCard) {
-ns = triggerDamage(ns, manabarbsCard, manabarbsCard.controller, who, 1);
-}
+// Each of these cards counts, however many there are.
+const addMana = (color, name) => {
+  ns = { ...ns, [who]: { ...ns[who], mana: { ...ns[who].mana, [color]: (ns[who].mana[color] || 0) + 1 } } };
+  ns = dlog(ns, `${name}: ${who} gets +1${color}.`, "mana");
+};
+for (const _ of allBF_tap.filter(x => x.id === "mana_flare")) addMana(m, "Mana Flare");
+for (const barbs of allBF_tap.filter(x => x.id === "manabarbs")) ns = triggerDamage(ns, barbs, barbs.controller, who, 1);
 // Wild Growth: enchanted land produces +1G when tapped
-if (c.enchantments?.some(e => e.mod?.wildGrowth)) {
-ns = { ...ns, [who]: { ...ns[who], mana: { ...ns[who].mana, G: (ns[who].mana.G || 0) + 1 }}};
-ns = dlog(ns, `Wild Growth: ${who} gets +1G.`, "mana");
-}
-if (ns[who].bf.some(x => x.id === "sunglasses_of_urza") && c.subtype?.includes("Plains")) {
-ns = { ...ns, [who]: { ...ns[who], mana: { ...ns[who].mana, R: (ns[who].mana.R || 0) + 1 } } };
-ns = dlog(ns, `Sunglasses of Urza: ${who} gets +1R.`, "mana");
-}
+for (const _ of (c.enchantments ?? []).filter(e => e.mod?.wildGrowth)) addMana("G", "Wild Growth");
 // Tron bonus: if this is a Tron piece and all three are in play, add extra colorless.
 if (c.tronPiece) {
 const ownerBf = ns[who].bf;
@@ -1828,19 +1822,13 @@ if (hasTower && hasMine && hasPlant) {
 // Gauntlet of Might: "Whenever a Mountain is tapped for mana, its controller
 // adds an additional {R}." Adapted from Card-Forge/forge (g/gauntlet_of_might.txt),
 // GPL-3.0. See THIRD_PARTY_NOTICES.md.
-if (isLand(c) && c.subtype?.includes("Mountain") && [...ns.p.bf, ...ns.o.bf].some(x => x.name === "Gauntlet of Might")) {
-  ns = { ...ns, [who]: { ...ns[who], mana: { ...ns[who].mana, R: (ns[who].mana.R || 0) + 1 } } };
-  ns = dlog(ns, `Gauntlet of Might: ${who} gets +1R.`, "mana");
-}
+if (isLandOf(c, "Mountain")) for (const _ of allBF_tap.filter(x => x.name === "Gauntlet of Might")) addMana("R", "Gauntlet of Might");
 // Lifeblood: "Whenever a Mountain an opponent controls becomes tapped, you
 // gain 1 life." Adapted from Card-Forge/forge (l/lifeblood.txt), GPL-3.0.
 // See THIRD_PARTY_NOTICES.md.
-if (isLand(c) && c.subtype?.includes("Mountain")) {
+if (isLandOf(c, "Mountain")) {
   const oppOfTapper = who === "p" ? "o" : "p";
-  const lifebloodCard = ns[oppOfTapper].bf.find(x => x.name === "Lifeblood");
-  if (lifebloodCard) {
-    ns = triggerDamage(ns, lifebloodCard, oppOfTapper, oppOfTapper, -1);
-  }
+  for (const lifeblood of ns[oppOfTapper].bf.filter(x => x.name === "Lifeblood")) ns = triggerDamage(ns, lifeblood, oppOfTapper, oppOfTapper, -1);
 }
 return ns;
 }
@@ -2225,9 +2213,10 @@ case "rasputinPreventDamage1Self": {
 case "damage3": {
 if (tgt === "p" || tgt === "o") ns = hurt(ns, tgt, 3, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
 else if (tgtC) ns = hurtCreature(ns, tgtC.iid, 3, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
+if (card.copyFor && (tgtC || tgt === "p" || tgt === "o")) ns = offerCopy(ns, item, tgtC?.controller ?? tgt);
 break;
 }
-case "damage5":    { const t5 = tgt === "p" || tgt === "o" ? tgt : opp; ns = hurt(ns, t5, 5, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) }); break; }
+case "damage5":   { const t5 = tgt === "p" || tgt === "o" ? tgt : opp; ns = hurt(ns, t5, 5, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) }); break; }
 // Fireball / Pyrotechnics. SIMPLIFICATION: one target, not divided among several.
 case "damageX": {
 const metaX = { sourceIid: card.iid, sourceType: inferSourceType(card) };
@@ -2370,8 +2359,8 @@ case "destroy": {
 if (tgtC) {
 const r = card.restriction;
 let ok = true;
-if (r === "nonArtifactNonBlack" && (tgtC.color === "B" || isArt(tgtC))) ok = false;
-if (r === "nonBlack" && tgtC.color === "B") ok = false;
+if (r === "nonArtifactNonBlack" && (hasColor(tgtC, "B") || isArt(tgtC))) ok = false;
+if (r === "nonBlack" && hasColor(tgtC, "B")) ok = false;
 if (ok) ns = destroyPermanent(ns, tgtC, card);
 }
 break;
@@ -2423,19 +2412,19 @@ case "cyclopeanTombMireCounter": {
   break;
 }
 case "destroyBlack": {
-if (tgtC && tgtC.color === "B") ns = destroyPermanent(ns, tgtC, card);
+if (tgtC && hasColor(tgtC, "B")) ns = destroyPermanent(ns, tgtC, card);
 break;
 }
 case "destroyBlueOrCounter": {
 const permTarget = tgt ? (ns.p.bf.find(c => c.iid === tgt) || ns.o.bf.find(c => c.iid === tgt)) : null;
 if (permTarget) {
-  if (permTarget.color !== "U") { ns = dlog(ns, `${card.name} fizzles -- target is not blue.`, "effect"); break; }
+  if (!hasColor(permTarget, "U")) { ns = dlog(ns, `${card.name} fizzles -- target is not blue.`, "effect"); break; }
   ns = destroyPermanent(ns, permTarget, card);
   break;
 }
 const stackTarget = findStackTarget(ns.stack, tgt, item.id);
 if (!stackTarget) { ns = dlog(ns, `${card.name} fizzles -- no valid target.`, "effect"); break; }
-if (stackTarget.card?.color !== "U") { ns = dlog(ns, `${card.name} fizzles -- target spell is not blue.`, "effect"); break; }
+if (!hasColor(stackTarget.card, "U")) { ns = dlog(ns, `${card.name} fizzles -- target spell is not blue.`, "effect"); break; }
 ns = counterSpell(ns, stackTarget);
 ns = dlog(ns, `${card.name} counters ${stackTarget.card.name}.`, "effect");
 break;
@@ -2443,13 +2432,13 @@ break;
 case "destroyRedOrCounter": {
 const permTarget = tgt ? (ns.p.bf.find(c => c.iid === tgt) || ns.o.bf.find(c => c.iid === tgt)) : null;
 if (permTarget) {
-  if (permTarget.color !== "R") { ns = dlog(ns, `${card.name} fizzles -- target is not red.`, "effect"); break; }
+  if (!hasColor(permTarget, "R")) { ns = dlog(ns, `${card.name} fizzles -- target is not red.`, "effect"); break; }
   ns = destroyPermanent(ns, permTarget, card);
   break;
 }
 const stackTarget = findStackTarget(ns.stack, tgt, item.id);
 if (!stackTarget) { ns = dlog(ns, `${card.name} fizzles -- no valid target.`, "effect"); break; }
-if (stackTarget.card?.color !== "R") { ns = dlog(ns, `${card.name} fizzles -- target spell is not red.`, "effect"); break; }
+if (!hasColor(stackTarget.card, "R")) { ns = dlog(ns, `${card.name} fizzles -- target spell is not red.`, "effect"); break; }
 ns = counterSpell(ns, stackTarget);
 ns = dlog(ns, `${card.name} counters ${stackTarget.card.name}.`, "effect");
 break;
@@ -2470,12 +2459,12 @@ ns = dlog(ns, `${card.name} destroys all enchantments.`, "effect");
 break;
 }
 case "destroyIslands": {
-for (const w of ["p","o"]) for (const c of [...ns[w].bf].filter(c => isLand(c) && c.subtype?.includes("Island"))) ns = destroyLand(ns, c.iid);
+for (const w of ["p","o"]) for (const c of [...ns[w].bf].filter(c => isLandOf(c, "Island"))) ns = destroyLand(ns, c.iid);
 ns = dlog(ns, `${card.name} destroys all Islands.`, "effect");
 break;
 }
 case "destroyPlains": {
-for (const w of ["p","o"]) for (const c of [...ns[w].bf].filter(c => isLand(c) && c.subtype?.includes("Plains"))) ns = destroyLand(ns, c.iid);
+for (const w of ["p","o"]) for (const c of [...ns[w].bf].filter(c => isLandOf(c, "Plains"))) ns = destroyLand(ns, c.iid);
 ns = dlog(ns, `${card.name} destroys all Plains.`, "effect");
 break;
 }
@@ -2726,12 +2715,12 @@ break;
 }
 case "hurricane": {
 for (const w of ["p","o"]) ns = hurt(ns, w, xVal, "Hurricane", { sourceIid: card.iid, sourceType: inferSourceType(card) });
-ns = hurtCreatures(ns, [...ns.p.bf, ...ns.o.bf].filter(c => isCre(c) && hasKw(c, KEYWORDS.FLYING.id)), xVal, card);
+ns = hurtCreatures(ns, [...ns.p.bf, ...ns.o.bf].filter(c => isCre(c) && hasKw(c, KEYWORDS.FLYING.id, ns)), xVal, card);
 break;
 }
 case "earthquake": {
 for (const w of ["p","o"]) ns = hurt(ns, w, xVal, "Earthquake", { sourceIid: card.iid, sourceType: inferSourceType(card) });
-ns = hurtCreatures(ns, [...ns.p.bf, ...ns.o.bf].filter(c => isCre(c) && !hasKw(c, KEYWORDS.FLYING.id)), xVal, card);
+ns = hurtCreatures(ns, [...ns.p.bf, ...ns.o.bf].filter(c => isCre(c) && !hasKw(c, KEYWORDS.FLYING.id, ns)), xVal, card);
 break;
 }
 case "armageddonDisk": {
@@ -2867,6 +2856,12 @@ if (tgtC && isLand(tgtC)) {
       c.iid === tgtC.iid ? { ...c, enchantments: [...(c.enchantments || []), auraRecord] } : c
     )}};
     ns = dlog(ns, `${card.name} enchants ${tgtC.name}.`, "effect");
+    // Consecrate Land: the Auras that were there can't stay (CR 704.5m).
+    if (card.mod.noOtherAuras) {
+      for (const aura of [...ns.p.bf, ...ns.o.bf].filter(c => c.enchantedLandIid === tgtC.iid || tgtC.enchantments?.some(e => e.iid === c.iid))) {
+        ns = dlog(zMove(ns, aura.iid, aura.controller, aura.controller, "gy"), `${aura.name} falls off ${tgtC.name}.`, "effect");
+      }
+    }
     return ns;
   } else {
     // Kudzu-style: card goes on caster's bf and tracks its host via enchantedLandIid.
@@ -3216,7 +3211,7 @@ break;
 case "debuffNonwhiteEOT": {
 for (const w of ['p', 'o']) {
   ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c =>
-    isCre(c) && c.color !== 'W'
+    isCre(c) && !hasColor(c, 'W')
       ? { ...c, eotBuffs: [...(c.eotBuffs || []), { power: -1, toughness: -1 }] }
       : c
   ) } };
@@ -3248,7 +3243,7 @@ break;
 }
 case "jovialEvil": {
 const victim = tgt === 'p' || tgt === 'o' ? tgt : opp;
-const whiteCount = ns[victim].bf.filter(c => isCre(c) && c.color === 'W').length;
+const whiteCount = ns[victim].bf.filter(c => isCre(c) && hasColor(c, 'W')).length;
 const dmg = whiteCount * 2;
 if (dmg > 0) ns = hurt(ns, victim, dmg, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
 ns = dlog(ns, `${card.name}: deals ${dmg} damage to ${victim} (${whiteCount} white creatures x 2).`, 'effect');
@@ -3256,7 +3251,7 @@ break;
 }
 case "destroyAllBlack": {
 for (const w of ['p', 'o']) {
-  const blacks = [...ns[w].bf.filter(c => isCre(c) && c.color === 'B')];
+  const blacks = [...ns[w].bf.filter(c => isCre(c) && hasColor(c, 'B'))];
   for (const c of blacks) ns = destroyPermanent(ns, c, card, null);
 }
 ns = dlog(ns, `${card.name}: all black creatures destroyed.`, 'effect');
@@ -3280,7 +3275,7 @@ break;
 }
 case "destroyForests": {
 for (const w of ['p', 'o']) {
-  const forests = [...ns[w].bf.filter(c => isLand(c) && c.subtype?.toLowerCase().includes('forest'))];
+  const forests = [...ns[w].bf.filter(c => isLandOf(c, 'Forest'))];
   for (const f of forests) ns = destroyLand(ns, f.iid);
 }
 ns = dlog(ns, `${card.name}: all Forests destroyed.`, 'effect');
@@ -3288,15 +3283,14 @@ break;
 }
 case "typhoon": {
 const oppSide = caster === 'p' ? 'o' : 'p';
-const islandCount = ns[oppSide].bf.filter(c => isLand(c) && c.subtype?.toLowerCase().includes('island')).length;
+const islandCount = ns[oppSide].bf.filter(c => isLandOf(c, 'Island')).length;
 if (islandCount > 0) ns = hurt(ns, oppSide, islandCount, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
 ns = dlog(ns, `${card.name}: ${islandCount} damage to ${oppSide} (${islandCount} islands).`, 'effect');
 break;
 }
 case "bloodLust": {
 if (tgtC) {
-  const curTou = (tgtC.toughness || 0) + (tgtC.counters?.P1P1 || 0) - (tgtC.counters?.M1M1 || 0);
-  const touDelta = curTou <= 5 ? -(curTou - 1) : -4;
+  const touDelta = -Math.min(4, getTou(tgtC, ns) - 1);
   ns = { ...ns, [tgtC.controller]: { ...ns[tgtC.controller], bf: ns[tgtC.controller].bf.map(c =>
     c.iid === tgtC.iid
       ? { ...c, eotBuffs: [...(c.eotBuffs || []), { power: 4, toughness: touDelta }] }
@@ -3349,19 +3343,11 @@ if (self && !hasKw(self, KEYWORDS.FIRST_STRIKE.id)) {
 }
 break;
 }
-// OBSERVATION (found while implementing the A9 Upkeep-Restricted
-// Activated-Ability batch's removeBandingEOT, which mirrors this case's
-// shape; not fixed here since layers.js is protected and out of scope):
-// layerDef.layer is set to the STRING '6' below, but layers.js's layer-6
-// pass filters with `e.layer === 6` (number), so this removeKeywords effect
-// never matches and is silently dropped by computeCharacteristics. No test
-// currently asserts this case's only consumer (Radjan Spirit) actually loses
-// flying.
 case "removeFlying": {
 if (tgtC && hasKw(tgtC, KEYWORDS.FLYING.id, ns)) {
   ns = { ...ns, [tgtC.controller]: { ...ns[tgtC.controller], bf: ns[tgtC.controller].bf.map(c =>
     c.iid === tgtC.iid
-      ? { ...c, eotBuffs: [...(c.eotBuffs || []), { layerDef: { layer: '6', removeKeywords: [KEYWORDS.FLYING.id] } }] }
+      ? { ...c, eotBuffs: [...(c.eotBuffs || []), { enterTs: Number.MAX_SAFE_INTEGER, layerDef: { layer: 6, removeKeywords: [KEYWORDS.FLYING.id] } }] }
       : c
   ) } };
   ns = dlog(ns, `${tgtC.name} loses flying until end of turn.`, 'effect');
@@ -3369,7 +3355,7 @@ if (tgtC && hasKw(tgtC, KEYWORDS.FLYING.id, ns)) {
 break;
 }
 case "destroyBlueCreature": {
-if (tgtC && isCre(tgtC) && tgtC.color === 'U') {
+if (tgtC && isCre(tgtC) && hasColor(tgtC, 'U')) {
   ns = destroyPermanent(ns, tgtC, card);
 }
 break;
@@ -4179,20 +4165,11 @@ case "exchangeLifeTotals": {
 // combined BANDING keyword per CR 702.22; "bands with other" has no separate
 // representation and no card in this pool grants it, so stripping BANDING
 // is the correct and complete implementation at this engine's granularity).
-// OBSERVATION (not fixed here -- layers.js is protected and out of scope for
-// this prompt): layers.js's layer-6 pass filters with `e.layer === 6`
-// (number), but this eotBuffs shape (copied verbatim from the pre-existing
-// removeFlying case) sets `layerDef.layer` to the STRING '6', so the pushed
-// removeKeywords effect never matches that filter and is silently dropped by
-// computeCharacteristics. This appears to be a pre-existing latent bug already
-// affecting removeFlying's only consumer (Radjan Spirit, src/data/cards.js),
-// which likewise has no test asserting the keyword is actually gone
-// afterward. Flagging per CLAUDE.md rather than touching layers.js.
 case "removeBandingEOT": {
   if (tgtC && hasKw(tgtC, KEYWORDS.BANDING.id, ns)) {
     ns = { ...ns, [tgtC.controller]: { ...ns[tgtC.controller], bf: ns[tgtC.controller].bf.map(c =>
       c.iid === tgtC.iid
-        ? { ...c, eotBuffs: [...(c.eotBuffs || []), { layerDef: { layer: '6', removeKeywords: [KEYWORDS.BANDING.id] } }] }
+        ? { ...c, eotBuffs: [...(c.eotBuffs || []), { enterTs: Number.MAX_SAFE_INTEGER, layerDef: { layer: 6, removeKeywords: [KEYWORDS.BANDING.id] } }] }
         : c
     ) } };
     ns = dlog(ns, `${tgtC.name} loses banding until end of turn.`, 'effect');
@@ -4472,7 +4449,7 @@ case "pumpWhileTapped": {
 }
 case "destroyBlackCreature": {
   // Adapted from Card-Forge/forge (e/exorcist.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
-  if (tgtC && isCre(tgtC) && tgtC.color === "B") ns = destroyPermanent(ns, tgtC, card);
+  if (tgtC && isCre(tgtC) && hasColor(tgtC, "B")) ns = destroyPermanent(ns, tgtC, card);
   break;
 }
 case "shuffleGYIntoLibrary": {
@@ -4592,7 +4569,7 @@ case "untapAllOwnLands": {
 case "tapAllBlueCreatures": {
   // Adapted from Card-Forge/forge (r/riptide.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   for (const w of ['p', 'o']) {
-    const blueCreatures = ns[w].bf.filter(c => isCre(c) && c.color === 'U');
+    const blueCreatures = ns[w].bf.filter(c => isCre(c) && hasColor(c, 'U'));
     for (const c of blueCreatures) ns = tapPermanent(ns, w, c.iid);
   }
   ns = dlog(ns, `${card.name}: all blue creatures tapped.`, "effect");
@@ -4727,7 +4704,7 @@ case "cantRegenTarget": {
 case "damageByWhiteCardsInHand": {
   // Adapted from Card-Forge/forge (i/inquisition.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   const revWho2 = tgt === 'p' || tgt === 'o' ? tgt : opp;
-  const whiteCount = ns[revWho2].hand.filter(c => c.color === 'W').length;
+  const whiteCount = ns[revWho2].hand.filter(c => hasColor(c, 'W')).length;
   const names2 = ns[revWho2].hand.map(c => c.name).join(', ') || '(empty hand)';
   ns = dlog(ns, `${card.name}: ${revWho2} reveals hand (${names2}).`, "effect");
   if (whiteCount > 0) ns = hurt(ns, revWho2, whiteCount, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
@@ -4829,18 +4806,17 @@ case "tapXCreatures": {
 }
 case "animateArtifactUntilEnd": {
   // Adapted from Card-Forge/forge (x/xenic_poltergeist.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
-  // SIMPLIFICATION: "until your next upkeep" approximated as "until the end of
-  // this turn" -- no delayed-duration infrastructure spans an opponent's turn
-  // boundary. layers.js's type-changing layer isn't consulted by isCre/checkDeath/
+  // "Until your next upkeep": see the start of PHASE.UPKEEP. layers.js's
+  // type-changing layer isn't consulted by isCre/checkDeath/
   // combat eligibility (those read card.type directly), so the change must be a
   // direct, revertible field mutation rather than a layer-4 effect.
   if (tgtC && isArt(tgtC) && !isCre(tgtC)) {
     const amt2 = tgtC.cmc || 0;
     ns = { ...ns, [tgtC.controller]: { ...ns[tgtC.controller], bf: ns[tgtC.controller].bf.map(c => c.iid === tgtC.iid
       ? { ...c, type: c.type.includes('Creature') ? c.type : `${c.type} Creature`, power: amt2, toughness: amt2,
-          revertAnimateAtEnd: { type: c.type, power: c.power, toughness: c.toughness } }
+          animatedFrom: { until: caster, type: c.type, power: c.power, toughness: c.toughness } }
       : c) } };
-    ns = dlog(ns, `${card.name}: ${tgtC.name} becomes a ${amt2}/${amt2} artifact creature until end of turn.`, "effect");
+    ns = dlog(ns, `${card.name}: ${tgtC.name} becomes a ${amt2}/${amt2} artifact creature until ${caster}'s next upkeep.`, "effect");
   } else {
     ns = dlog(ns, `${card.name} fizzles -- target is not a noncreature artifact.`, "effect");
   }
@@ -5266,14 +5242,14 @@ case "glyphOfDestructionPumpPreventDestroy": {
 // to you this turn, that damage is dealt to target creature of an
 // opponent's choice instead." SIMPLIFICATION: no "opponent chooses a target
 // for my spell" UI exists anywhere in this codebase, so the redirect
-// destination is auto-selected deterministically (first creature on the
-// opponent's battlefield), matching the existing convention of
-// auto-deciding choices with no dedicated picker (e.g. sacArt/sacCre).
+// destination is what an opponent would pick: the caster's biggest creature, or
+// their own smallest one if the caster has none.
 case "novaPentacleRedirect": {
-  const oppSide = caster === 'p' ? 'o' : 'p';
-  const oppCreatures = ns[oppSide].bf.filter(isCre);
-  if (!oppCreatures.length) { ns = dlog(ns, `${card.name} fizzles -- opponent controls no creature.`, "effect"); break; }
-  ns = resolveDamageShieldChoice(ns, card, caster, null, oppCreatures[0].iid);
+  const size = c => getPow(c, ns) + getTou(c, ns);
+  const bySize = w => ns[w].bf.filter(c => isCre(c) && !isProtectedFromSource(c, card, ns)).sort((a, b) => size(b) - size(a));
+  const victim = bySize(caster)[0] ?? bySize(opp).at(-1);
+  if (!victim) { ns = dlog(ns, `${card.name} fizzles -- there is no creature.`, "effect"); break; }
+  ns = resolveDamageShieldChoice(ns, card, caster, null, victim.iid);
   break;
 }
 // Telekinesis: "Tap target creature. Prevent all combat damage that would
@@ -5349,7 +5325,7 @@ case "winterBlastTapX": {
   for (const cid of toTap) {
     const owner = ns.p.bf.some(c => c.iid === cid) ? 'p' : 'o';
     const c = ns[owner].bf.find(x => x.iid === cid);
-    if (c && hasKw(c, KEYWORDS.FLYING.id)) {
+    if (c && hasKw(c, KEYWORDS.FLYING.id, ns)) {
       let wbRemaining;
       ({ state: ns, remainingAmt: wbRemaining } = consumeCreatureDamageShields(ns, cid, 2, { sourceIid: card.iid, sourceType: inferSourceType(card) }));
       ns = { ...ns, [owner]: { ...ns[owner], bf: ns[owner].bf.map(x => x.iid === cid ? { ...x, ...dmgWithShield(x, wbRemaining) } : x) } };
@@ -5383,7 +5359,7 @@ case "bansheeDrain": {
 // damage, rounded up, to you, where X is the number of Mountains you control."
 // No planeswalkers in this engine -- target is always the opponent player.
 case "eternalFlameDrain": {
-  const mountains = ns[caster].bf.filter(c => isLand(c) && c.subtype?.includes("Mountain")).length;
+  const mountains = ns[caster].bf.filter(c => isLandOf(c, "Mountain")).length;
   ns = hurt(ns, opp, mountains, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
   ns = hurt(ns, caster, Math.ceil(mountains / 2), card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
   break;
@@ -5391,7 +5367,7 @@ case "eternalFlameDrain": {
 // Martyr's Cry: "Exile all white creatures. For each creature exiled this way,
 // its controller draws a card."
 case "martyrsCry": {
-  const whites = [...ns.p.bf, ...ns.o.bf].filter(c => isCre(c) && c.color === "W");
+  const whites = [...ns.p.bf, ...ns.o.bf].filter(c => isCre(c) && hasColor(c, "W"));
   for (const c of whites) {
     const owner = ns.p.bf.some(x => x.iid === c.iid) ? 'p' : 'o';
     ns = zMove(ns, c.iid, owner, owner, "exile");
@@ -5405,8 +5381,8 @@ case "martyrsCry": {
 // into a graveyard this way." SIMPLIFICATION: no multi-target picker UI for X
 // targets (same convention as tapXCreatures/untapXLands above).
 case "volcanicEruption": {
-  const explicitMtn = (targets || []).filter(id => { const c = getBF(ns, id); return c && isLand(c) && c.subtype?.includes("Mountain"); });
-  const pool = [...ns.p.bf, ...ns.o.bf].filter(c => isLand(c) && c.subtype?.includes("Mountain") && !explicitMtn.includes(c.iid));
+  const explicitMtn = (targets || []).filter(id => { const c = getBF(ns, id); return c && isLandOf(c, "Mountain"); });
+  const pool = [...ns.p.bf, ...ns.o.bf].filter(c => isLandOf(c, "Mountain") && !explicitMtn.includes(c.iid));
   const autoMtn = pool.slice(0, Math.max(0, xVal - explicitMtn.length)).map(c => c.iid);
   const toDestroy = [...explicitMtn, ...autoMtn].slice(0, xVal);
   let destroyedCount = 0;
@@ -5480,7 +5456,7 @@ case "mindBomb": {
 // Forcefield: "{1}: The next time an unblocked creature of your choice would
 // deal combat damage to you this turn, prevent all but 1 of that damage."
 case "forcefieldShield": {
-  const isUnblocked = tgtC && tgtC.attacking && getEffectiveBlockers(ns, tgtC.iid).length === 0;
+  const isUnblocked = tgtC && tgtC.attacking && !isBlocked(ns, tgtC.iid);
   if (isUnblocked) {
     ns = { ...ns, [caster]: { ...ns[caster], combatDamageShield: { sourceIid: tgtC.iid, allowThrough: 1, cardName: card.name } } };
     ns = dlog(ns, `${card.name}: shields against ${tgtC.name} (all but 1 damage prevented).`, "effect");
@@ -5654,7 +5630,7 @@ case "phantasmalTerrainEnchant": {
 case "moldDemonETB": {
   const pArr = { ...card, controller: caster, tapped: kismetTaps(ns, card, caster), summoningSick: !hasKw(card, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, counters: {} };
   if (!getBF(ns, card.iid)) ns = { ...ns, skipEtbPush: true, [caster]: { ...ns[caster], bf: [...ns[caster].bf, pArr] } };
-  const swamps = ns[caster].bf.filter(c => isLand(c) && c.subtype?.includes("Swamp") && c.iid !== pArr.iid);
+  const swamps = ns[caster].bf.filter(c => isLandOf(c, "Swamp") && c.iid !== pArr.iid);
   if (swamps.length >= 2) {
     for (const sw of swamps.slice(0, 2)) ns = zMove(ns, sw.iid, caster, caster, "gy");
     ns = dlog(ns, `${card.name}: sacrifices two Swamps to remain on the battlefield.`, "effect");
@@ -5943,6 +5919,13 @@ export function getEffectiveBlockers(ns, attId) {
   return [...ns.p.bf, ...ns.o.bf].filter(c => getBlockerRecipients(ns, c).includes(attId));
 }
 
+// Whether this attacker is blocked. It stays so when everything that blocked it has left combat (CR 509.1h).
+// `blockers` still has those, except a Ydwen Efreet that lost its coin flip: what it blocked becomes unblocked.
+export function isBlocked(ns, attId) {
+  const band = getBandMemberIds(ns, attId);
+  return Object.values(ns.blockers ?? {}).some(iid => band.includes(iid)) || getEffectiveBlockers(ns, attId).length > 0;
+}
+
 // Small helper: all permutations of a short array. Band/blocker-side recipient
 // counts in this card pool are tiny (2-3), so a plain permutation list is
 // simpler and safer than a generic reorder-UI widget.
@@ -6122,7 +6105,7 @@ if (!ns.attackers.length) return ns;
 
 if (ns.fogActive) {
 ns = dlog(ns, "Fog prevents all combat damage!", "effect");
-ns = { ...ns, turnState: { ...ns.turnState, foughtIids: [...ns.attackers, ...Object.keys(ns.blockers)], lastAttackers: ns.attackers }, attackers:[], blockers:{}, fogActive:false };
+ns = { ...ns, turnState: { ...ns.turnState, foughtIids: [...(ns.turnState.foughtIids ?? []), ...ns.attackers, ...Object.keys(ns.blockers)], lastAttackers: ns.attackers }, attackers:[], blockers:{}, fogActive:false };
 for (const w of ["p","o"]) ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => ({ ...c, attacking:false, blocking:null })) } };
 return ns;
 }
@@ -6140,8 +6123,8 @@ if (bandingChoice) return createPendingChoice(ns, bandingChoice);
 // creatures involved at all).
 const anyFirstStrike = ns.attackers.some(attId => {
   const att = getBF(ns, attId);
-  if (att && hasKw(att, KEYWORDS.FIRST_STRIKE.id)) return true;
-  return getEffectiveBlockers(ns, attId).some(bl => hasKw(bl, KEYWORDS.FIRST_STRIKE.id));
+  if (att && hasKw(att, KEYWORDS.FIRST_STRIKE.id, ns)) return true;
+  return getEffectiveBlockers(ns, attId).some(bl => hasKw(bl, KEYWORDS.FIRST_STRIKE.id, ns));
 });
 if (anyFirstStrike) ns = dlog(ns, "First strike damage.", "combat");
 
@@ -6161,13 +6144,15 @@ const isGaseous = c => c.enchantments?.some(e => e.mod?.gaseousForm);
 //     it, read from the aura's enchantments[].mod entry (same convention as
 //     Brainwash's mod.cantAttackUnlessPay).
 //   - Uncle Istvan: creatures can't damage the recipient at all.
+//   - Gaseous Form: no combat damage to the creature or by it.
+const dealsNone = c => isGaseous(c) || c.preventCombatDamageDealt || !!c.enchantments?.some(e => e.mod?.preventCombatDamageBySelf);
 const staticDamagePrevented = (recipient, source) =>
+  isGaseous(recipient) || dealsNone(source) ||
   !!recipient.preventDamageFromCreatures ||
   (!!(recipient.preventDamageFromArtifactCreatures || recipient.preventDamageFromArtifacts) && isArt(source)) || // Argothian Pixies and Treefolk
   (!!recipient.preventDamageFromEnchanted && (source.enchantments?.length > 0)) ||
   (!!recipient.preventDamageFromBlocked && recipient.blocking === source.iid) ||
-  (!!recipient.preventDamageFromWalls && source.subtype?.includes('Wall')) ||
-  !!source.enchantments?.some(e => e.mod?.preventCombatDamageBySelf);
+  (!!recipient.preventDamageFromWalls && source.subtype?.includes('Wall'));
 const fsBlockerShares = computeBandBlockerShares(ns);
 
 // First-strike pass: only combatants with FIRST_STRIKE deal their damage here.
@@ -6180,14 +6165,14 @@ if (!att || !isCre(att)) continue;
 const ap = getPow(att, ns);
 const actrl = att.controller;
 const defW = actrl === "p" ? "o" : "p";
-const hasLifelink = hasKw(att, KEYWORDS.LIFELINK.id) || (ns.castleMod?.name === "Death's Embrace" && actrl === "o");
+const hasLifelink = hasKw(att, KEYWORDS.LIFELINK.id, ns) || (ns.castleMod?.name === "Death's Embrace" && actrl === "o");
 const rawBlockers = getEffectiveBlockers(ns, attId);
 const blockers = orderBlockersForDamage(ns, attId, rawBlockers);
-const attGaseous = isGaseous(att);
-const attFS = hasKw(att, KEYWORDS.FIRST_STRIKE.id);
+const tramples = hasKw(att, KEYWORDS.TRAMPLE.id, ns);
+const attFS = hasKw(att, KEYWORDS.FIRST_STRIKE.id, ns);
 
-if (!blockers.length) {
-  if (!attGaseous && !att.preventCombatDamageDealt && attFS) {
+if (!isBlocked(ns, attId)) {
+  if (!dealsNone(att) && attFS) {
     ns = hurt(ns, defW, ap, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true, unblocked: true });
     if (hasLifelink) ns = hurt(ns, actrl, -ap, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
     // Merchant Ship: "Whenever this creature attacks and isn't blocked, you gain 2 life."
@@ -6197,7 +6182,6 @@ if (!blockers.length) {
 } else {
   let rem = ap;
   for (const bl of blockers) {
-    const blGaseous = isGaseous(bl);
     const bp = getPow(bl, ns);
     // CR 702.22k: if bl is blocking 2+ band members (via 702.22h propagation),
     // its power is divided among them instead of dealt in full to each --
@@ -6206,32 +6190,30 @@ if (!blockers.length) {
     const bandRecipients = getBlockerRecipients(ns, bl);
     const bpForAtt = bandRecipients.length > 1 ? (fsBlockerShares[`${bl.iid}|${attId}`] ?? 0) : bp;
     const bt = getTou(bl, ns);
-    const dbl = Math.min(rem, bt - bl.damage);
-    const blFS = hasKw(bl, KEYWORDS.FIRST_STRIKE.id);
+    // All of its damage goes somewhere: what is left over to the last blocker, or to the player if it tramples.
+    const dbl = !tramples && bl === blockers.at(-1) ? rem : Math.min(rem, bt - bl.damage);
+    const blFS = hasKw(bl, KEYWORDS.FIRST_STRIKE.id, ns);
 
     // S17.6.3: protection enforced inline, no trigger queue
     const blockerProtectsFromAtt = isProtectedFromSource(bl, att, ns);
     const attackerProtectsFromBl = isProtectedFromSource(att, bl, ns);
 
-    // Gaseous Form: attacker is gaseous -> blocker deals 0 to it; blocker is gaseous -> attacker deals 0 to it
-    // Sewers of Estark: bl.preventCombatDamageDealt / att.preventCombatDamageDealt stop that
-    // specific creature from dealing (source-side), independent of the gaseous receiver checks.
     let toAtt = 0;
     let toBl = 0;
-    if (!attackerProtectsFromBl && !attGaseous && !bl.preventCombatDamageDealt && !staticDamagePrevented(att, bl) && blFS) {
+    if (!attackerProtectsFromBl && !staticDamagePrevented(att, bl) && blFS) {
       ({ state: ns, dealt: toAtt } = strike(ns, bl, att, bpForAtt));
     }
-    if (!blockerProtectsFromAtt && !blGaseous && !att.preventCombatDamageDealt && !staticDamagePrevented(bl, att) && attFS) {
+    if (!blockerProtectsFromAtt && !staticDamagePrevented(bl, att) && attFS) {
       ({ state: ns, dealt: toBl } = strike(ns, att, bl, dbl));
     }
-    // Damage that protection prevents was still assigned, so it can't trample over.
-    if (!blGaseous && !att.preventCombatDamageDealt && !staticDamagePrevented(bl, att) && attFS) rem = Math.max(0, rem - dbl);
+    // Damage that something prevents was still assigned, so it can't trample over.
+    if (attFS) rem = Math.max(0, rem - dbl);
     if (hasLifelink && toBl > 0) ns = hurt(ns, actrl, -toBl, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
     ns = spiritLinkGain(ns, att.iid, toBl);
     ns = spiritLinkGain(ns, bl.iid, toAtt);
-    if (hasKw(att, KEYWORDS.DEATHTOUCH.id) && ns.ruleset.deathtouch && toBl > 0) ns = { ...ns, [defW]: { ...ns[defW], bf: ns[defW].bf.map(c => c.iid === bl.iid ? { ...c, damage: Math.max(c.toughness, c.damage+1) } : c) } };
+    if (hasKw(att, KEYWORDS.DEATHTOUCH.id, ns) && ns.ruleset.deathtouch && toBl > 0) ns = { ...ns, [defW]: { ...ns[defW], bf: ns[defW].bf.map(c => c.iid === bl.iid ? { ...c, damage: Math.max(c.toughness, c.damage+1) } : c) } };
   }
-  if (hasKw(att, KEYWORDS.TRAMPLE.id) && rem > 0 && !attGaseous && !att.preventCombatDamageDealt && attFS) ns = hurt(ns, defW, rem, `${att.name} (trample)`, { sourceIid: att.iid, sourceType: 'creature', combat: true, unblocked: false });
+  if (tramples && rem > 0 && !dealsNone(att) && attFS) ns = hurt(ns, defW, rem, `${att.name} (trample)`, { sourceIid: att.iid, sourceType: 'creature', combat: true, unblocked: false });
 }
 
 }
@@ -6252,14 +6234,14 @@ if (!att || !isCre(att)) continue;
 const ap = getPow(att, ns);
 const actrl = att.controller;
 const defW = actrl === "p" ? "o" : "p";
-const hasLifelink = hasKw(att, KEYWORDS.LIFELINK.id) || (ns.castleMod?.name === "Death's Embrace" && actrl === "o");
+const hasLifelink = hasKw(att, KEYWORDS.LIFELINK.id, ns) || (ns.castleMod?.name === "Death's Embrace" && actrl === "o");
 const rawBlockers2 = getEffectiveBlockers(ns, attId);
 const blockers = orderBlockersForDamage(ns, attId, rawBlockers2);
-const attGaseous = isGaseous(att);
-const attFS = hasKw(att, KEYWORDS.FIRST_STRIKE.id);
+const tramples = hasKw(att, KEYWORDS.TRAMPLE.id, ns);
+const attFS = hasKw(att, KEYWORDS.FIRST_STRIKE.id, ns);
 
-if (!blockers.length) {
-  if (!attGaseous && !att.preventCombatDamageDealt && !attFS) {
+if (!isBlocked(ns, attId)) {
+  if (!dealsNone(att) && !attFS) {
     ns = hurt(ns, defW, ap, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true, unblocked: true });
     if (hasLifelink) ns = hurt(ns, actrl, -ap, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
     // Merchant Ship: "Whenever this creature attacks and isn't blocked, you gain 2 life."
@@ -6269,43 +6251,40 @@ if (!blockers.length) {
 } else {
   let rem = ap;
   for (const bl of blockers) {
-    const blGaseous = isGaseous(bl);
     const bp = getPow(bl, ns);
     const bandRecipients = getBlockerRecipients(ns, bl);
     const bpForAtt = bandRecipients.length > 1 ? (regBlockerShares[`${bl.iid}|${attId}`] ?? 0) : bp;
     const bt = getTou(bl, ns);
-    const dbl = Math.min(rem, bt - bl.damage);
-    const blFS = hasKw(bl, KEYWORDS.FIRST_STRIKE.id);
+    // All of its damage goes somewhere: what is left over to the last blocker, or to the player if it tramples.
+    const dbl = !tramples && bl === blockers.at(-1) ? rem : Math.min(rem, bt - bl.damage);
+    const blFS = hasKw(bl, KEYWORDS.FIRST_STRIKE.id, ns);
 
     // S17.6.3: protection enforced inline, no trigger queue
     const blockerProtectsFromAtt = isProtectedFromSource(bl, att, ns);
     const attackerProtectsFromBl = isProtectedFromSource(att, bl, ns);
 
-    // Gaseous Form: attacker is gaseous -> blocker deals 0 to it; blocker is gaseous -> attacker deals 0 to it
-    // Sewers of Estark: bl.preventCombatDamageDealt / att.preventCombatDamageDealt stop that
-    // specific creature from dealing (source-side), independent of the gaseous receiver checks.
     let toAtt = 0;
     let toBl = 0;
-    if (!attackerProtectsFromBl && !attGaseous && !bl.preventCombatDamageDealt && !staticDamagePrevented(att, bl) && !blFS) {
+    if (!attackerProtectsFromBl && !staticDamagePrevented(att, bl) && !blFS) {
       ({ state: ns, dealt: toAtt } = strike(ns, bl, att, bpForAtt));
     }
-    if (!blockerProtectsFromAtt && !blGaseous && !att.preventCombatDamageDealt && !staticDamagePrevented(bl, att) && !attFS) {
+    if (!blockerProtectsFromAtt && !staticDamagePrevented(bl, att) && !attFS) {
       ({ state: ns, dealt: toBl } = strike(ns, att, bl, dbl));
     }
-    if (!blGaseous && !att.preventCombatDamageDealt && !staticDamagePrevented(bl, att) && !attFS) rem = Math.max(0, rem - dbl);
+    if (!attFS) rem = Math.max(0, rem - dbl);
     if (hasLifelink && toBl > 0) ns = hurt(ns, actrl, -toBl, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
     ns = spiritLinkGain(ns, att.iid, toBl);
     ns = spiritLinkGain(ns, bl.iid, toAtt);
-    if (hasKw(att, KEYWORDS.DEATHTOUCH.id) && ns.ruleset.deathtouch && toBl > 0) ns = { ...ns, [defW]: { ...ns[defW], bf: ns[defW].bf.map(c => c.iid === bl.iid ? { ...c, damage: Math.max(c.toughness, c.damage+1) } : c) } };
+    if (hasKw(att, KEYWORDS.DEATHTOUCH.id, ns) && ns.ruleset.deathtouch && toBl > 0) ns = { ...ns, [defW]: { ...ns[defW], bf: ns[defW].bf.map(c => c.iid === bl.iid ? { ...c, damage: Math.max(c.toughness, c.damage+1) } : c) } };
   }
-  if (hasKw(att, KEYWORDS.TRAMPLE.id) && rem > 0 && !attGaseous && !att.preventCombatDamageDealt && !attFS) ns = hurt(ns, defW, rem, `${att.name} (trample)`, { sourceIid: att.iid, sourceType: 'creature', combat: true, unblocked: false });
+  if (tramples && rem > 0 && !dealsNone(att) && !attFS) ns = hurt(ns, defW, rem, `${att.name} (trample)`, { sourceIid: att.iid, sourceType: 'creature', combat: true, unblocked: false });
 }
 
 }
 
 ns = checkDeath(ns);
 // The end of combat still has to know who fought (Clockwork Beast) and who attacked (Desert).
-ns = { ...ns, turnState: { ...ns.turnState, foughtIids: [...ns.attackers, ...Object.keys(ns.blockers)], lastAttackers: ns.attackers }, attackers:[], blockers:{} };
+ns = { ...ns, turnState: { ...ns.turnState, foughtIids: [...(ns.turnState.foughtIids ?? []), ...ns.attackers, ...Object.keys(ns.blockers)], lastAttackers: ns.attackers }, attackers:[], blockers:{} };
 for (const w of ["p","o"]) ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => ({ ...c, attacking:false, blocking:null })) } };
 return ns;
 }
@@ -6349,14 +6328,56 @@ const holdsNobody = (state, c) => c.activated?.effect === "oldManSteal"
 
 // The draw of the draw step, or Island Sanctuary's protection instead of it.
 function drawForTurn(state, who, skip) {
-  if (skip) {
-    const ns = { ...state, [who]: { ...state[who], islandSanctuaryProtected: true } };
-    return dlog(ns, `${who} skips their draw (Island Sanctuary) -- protected until their next turn.`, "effect");
+  let ns = skip
+    ? dlog({ ...state, [who]: { ...state[who], islandSanctuaryProtected: true } }, `${who} skips their draw (Island Sanctuary) -- protected until their next turn.`, "effect")
+    : drawD(state, who);
+  // Howling Mine: "At the beginning of each player's draw step, if this artifact is untapped, that player draws an additional card."
+  for (const mine of [...ns.p.bf, ...ns.o.bf].filter(c => c.drawStep === "howlingMine" && !c.tapped && !c.abilitiesLost)) {
+    ns = drawD(dlog(ns, `${mine.name}: ${who} draws an additional card.`, "draw"), who);
   }
-  const ns = drawD(state, who);
+  ns = offerSylvan(ns, who, state[who].hand.map(c => c.iid), ns[who].bf.filter(c => c.drawStep === "sylvanLibrary").length);
   // SBE: check deck-out
   const drawWin = checkWinConditions(ns);
   return drawWin && !ns.over ? { ...ns, over: { winner: drawWin.winner, reason: drawWin.reason } } : ns;
+}
+
+// Sylvan Library: "At the beginning of your draw step, you may draw two additional cards. If you do, choose two cards
+// in your hand drawn this turn. For each of those cards, pay 4 life or put the card on top of your library."
+// `before` is the hand before this draw step, so cards drawn earlier in the turn don't count (SIMPLIFICATION).
+// `left` libraries are still to come. The AI always draws, and never pays.
+function offerSylvan(state, who, before, left) {
+  if (!left || state.over) return state;
+  if (who === "o") return performDraws(state, who, 2, [{ id: "sylvanReturn", before, left: left - 1, toReturn: 2 }]);
+  return createPendingChoice(state, {
+    kind: 'sylvanDraw', controller: who, before, left: left - 1, sourceCardId: state[who].bf.find(c => c.drawStep === "sylvanLibrary")?.iid,
+    prompt: 'Sylvan Library: draw two more cards?',
+    options: [{ id: 'DRAW', label: 'Draw two. Then put two back, or pay 4 life for each' }, { id: 'NO', label: 'No' }],
+  });
+}
+
+function sylvanReturn(state, who, { before, left, toReturn }) {
+  const drawn = state[who].hand.filter(c => !before.includes(c.iid));
+  if (!toReturn || !drawn.length || state.over) return offerSylvan(state, who, before, left);
+  if (who === "o") {
+    // It keeps a land while it is short of them, and otherwise the biggest spell that it can cast soon.
+    const lands = state.o.bf.filter(isLand).length;
+    const worth = c => (isLand(c) ? (lands < 4 ? 20 : 0) : c.cmc <= lands + 1 ? 5 + c.cmc : 1);
+    const back = [...drawn].sort((a, b) => worth(a) - worth(b))[0];
+    return sylvanReturn(putOnLibrary(state, who, back), who, { before, left, toReturn: toReturn - 1 });
+  }
+  return createPendingChoice(state, {
+    kind: 'sylvanReturn', controller: who, before, left, toReturn,
+    prompt: `Sylvan Library: put a card back (${toReturn} to go)`,
+    options: [
+      ...drawn.map(c => ({ id: c.iid, label: c.name })),
+      ...(state[who].life >= 4 ? [{ id: 'PAY', label: 'Pay 4 life instead' }] : []),
+    ],
+  });
+}
+
+function putOnLibrary(state, who, card) {
+  const ns = { ...state, [who]: { ...state[who], hand: state[who].hand.filter(c => c.iid !== card.iid), lib: [card, ...state[who].lib] } };
+  return dlog(ns, `${who} puts a card on top of their library.`, "effect");
 }
 
 function recolorAtRandom(state, iid) {
@@ -6366,6 +6387,28 @@ function recolorAtRandom(state, iid) {
   const w = card.controller;
   const ns = recomputeTypeEffects({ ...state, [w]: { ...state[w], bf: state[w].bf.map(c => c.iid === iid ? { ...c, color } : c) } });
   return dlog(ns, `${card.name} becomes ${COLOR_WORDS[color]}.`, "effect");
+}
+
+const weakestOf = (s, creatures) => creatures.reduce((a, b) => (getPow(b, s) + getTou(b, s) < getPow(a, s) + getTou(a, s) ? b : a));
+
+// Lord of the Pit: what its controller, whose upkeep it is, can sacrifice to it.
+export const pitVictims = (s, lordIid) => s[s.active].bf.filter(c => isCre(c) && c.iid !== lordIid);
+
+function pitDevours(state, creature) {
+  const w = state.active;
+  const ns = { ...state, turnState: { ...state.turnState, sacrificedIids: [...(state.turnState.sacrificedIids || []), creature.iid] } };
+  return dlog(zMove(ns, creature.iid, w, w, "gy"), `Lord of the Pit devours ${creature.name}.`, "death");
+}
+
+// Erhnam Djinn: "target non-Wall creature an opponent controls gains forestwalk until your next upkeep."
+export const erhnamTargets = (s, djinn) => s[s.active === "p" ? "o" : "p"].bf
+  .filter(c => isCre(c) && !c.subtype?.includes("Wall") && !isProtectedFromSource(c, djinn, s));
+
+function grantForestwalk(state, creature, who) {
+  const w = creature.controller;
+  const ns = { ...state, [w]: { ...state[w], bf: state[w].bf.map(c => c.iid === creature.iid
+    ? { ...c, eotBuffs: [...(c.eotBuffs || []), { keywords: [KEYWORDS.FORESTWALK.id], until: who }] } : c) } };
+  return dlog(ns, `Erhnam Djinn grants forestwalk to ${creature.name}.`, "effect");
 }
 
 function skipDrawToFast(state, who) {
@@ -6514,7 +6557,7 @@ if (next === PHASE.COMBAT_ATTACKERS) {
         [activeWho]: {
           ...ns[activeWho],
           bf: ns[activeWho].bf.map(x => x.iid === c.iid
-            ? { ...x, tapped: !hasKw(x, KEYWORDS.VIGILANCE.id), attacking: true, mustAttack: true }
+            ? { ...x, tapped: !hasKw(x, KEYWORDS.VIGILANCE.id, ns), attacking: true, mustAttack: true }
             : x
           ),
         },
@@ -6560,10 +6603,10 @@ if (s.phase === PHASE.COMBAT_BLOCKERS) {
   }
   for (const attId of (s.attackers || [])) {
     const att = getBF(ns, attId);
-    if (att?.onUnblocked === 'grow' && !getEffectiveBlockers(ns, attId).length) {
+    if (att?.onUnblocked === 'grow' && !isBlocked(ns, attId)) {
       ns = trigger(ns, { card: att, controller: att.controller, run: 'grow' }, { iid: attId, buff: { power: 2, scope: 'combat' }, message: `${att.name} gets +2/+0 until end of combat.` });
     }
-    if (!att || !hasKw(att, KEYWORDS.RAMPAGE.id)) continue;
+    if (!att || !hasKw(att, KEYWORDS.RAMPAGE.id, ns)) continue;
     const blockerCount = Object.values(s.blockers).filter(a => a === attId).length;
     if (blockerCount < 2) continue;
     const rampageN = (att.eotBuffs || []).find(b => typeof b.rampageBonus === 'number')?.rampageBonus ?? att.rampage ?? 0;
@@ -6670,9 +6713,6 @@ if (next === PHASE.END) {
       if (!ns.turnState.attackedThisCombat?.includes(c.iid)) continue;
       ns = trigger(ns, { card: c, controller: w, run: 'berserkEnds', text: "Berserk destroys it, because it attacked this turn." }, { iid: c.iid });
     }
-    ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => c.revertAnimateAtEnd
-      ? { ...c, type: c.revertAnimateAtEnd.type, power: c.revertAnimateAtEnd.power, toughness: c.revertAnimateAtEnd.toughness, revertAnimateAtEnd: undefined }
-      : c) } };
   }
   // Rukh Egg: "create a 4/4 red Bird creature token with flying at the
   // beginning of the next end step." Rukh Egg itself is already dead by the
@@ -6742,12 +6782,11 @@ if (ns[ns.active].islandSanctuaryProtected) {
 }
 {
 const allBF_s = [...ns.p.bf, ...ns.o.bf];
-// Power Surge: snapshot tapped land count before untapping (SYSTEMS.md S20, Option A)
+// Power Surge: snapshot untapped land count before untapping (SYSTEMS.md S20, Option A)
 const powerSurgeOnField = ns[ns.active].bf.some(c => c.name === "Power Surge") ||
                           ns[ns.active === "p" ? "o" : "p"].bf.some(c => c.name === "Power Surge");
 if (powerSurgeOnField) {
-  const tappedLandCount = ns[ns.active].bf.filter(c => isLand(c) && c.tapped).length;
-  ns = { ...ns, turnState: { ...ns.turnState, powerSurgeUntappedCount: tappedLandCount } };
+  ns = { ...ns, turnState: { ...ns.turnState, powerSurgeUntappedCount: ns[ns.active].bf.filter(c => isLand(c) && !c.tapped).length } };
 }
 const meekstoneOut = allBF_s.some(x => x.id === "meekstone");
 const winterOrbOut = allBF_s.some(x => x.id === "winter_orb" && !x.tapped);
@@ -6765,8 +6804,6 @@ const magneticMountainOut = allBF_s.some(x => x.id === "magnetic_mountain");
 // are conflated into a single step in this engine (existing untap-step
 // simplification, not new here), so skipping the map skips all three at once.
 const stasisOut = allBF_s.some(x => x.id === "stasis");
-let artifactsUntapped = 0;
-let landsUntapped = 0, cresUntapped = 0;
 // Ashnod's Battle Gear / Tawnos's Weaponry: "You may choose not to untap this
 // during your untap step." Only relevant while tapped with an active
 // while-tapped bonus in play (whileTappedPump) -- no reason to skip untapping
@@ -6790,8 +6827,9 @@ const optionalUntapTargets = ns[ns.active].bf.filter(c => c.optionalUntap && c.t
 // id === 'tawnos_coffin' with exiledCreatureIid set; inert for every other
 // permanent.
 const preUntapCoffins = ns[ns.active].bf.filter(c => c.id === 'tawnos_coffin' && c.tapped && c.exiledCreatureIid);
+const tappedBefore = ns[ns.active].bf.filter(c => c.tapped).map(c => c.iid);
 ns = { ...ns, [ns.active]: { ...ns[ns.active], bf: ns[ns.active].bf.map(c => {
-const base = { ...c, summoningSick:false, damage:0 };
+const base = { ...c, summoningSick:false };
 // Island Fish Jasconius / Leviathan / Time Vault / Mana Vault / Basalt Monolith: "doesn't untap during your
 // untap step" -- only untaps via an explicit pay-cost action (payToUntapSelf
 // upkeep case, or Time Vault's extra-turn ability), never automatically here.
@@ -6803,23 +6841,16 @@ const base = { ...c, summoningSick:false, damage:0 };
 // on the Aura record itself, not the creature -- see the Cocoon ETB block in
 // the "enchantCreature" case above).
 if (c.doesNotUntapNormally || (c.counters?.SLEEP || 0) > 0 || c.enchantments?.some(e => e.name === "Cocoon" && (e.counters?.PUPA || 0) > 0)) return base;
-if (isLand(c)) {
-if (winterOrbOut && landsUntapped >= 1) return base;
-landsUntapped++;
-return { ...base, tapped:false };
-}
 if (isCre(c)) {
 // Barl's Cage: skip this creature's untap once, then clear the flag.
 if (c.skipNextUntap) return { ...base, skipNextUntap: false };
 // Telekinesis: doesn't untap during its controller's next two untap steps.
 if (c.untapStepsSkipRemaining > 0) return { ...base, untapStepsSkipRemaining: c.untapStepsSkipRemaining - 1 };
 if (meekstoneOut && getPow(c, ns) >= 3) return base;
-if (smokeOut && cresUntapped >= 1) return base;
-if (magneticMountainOut && c.color === "U") return base;
+if (magneticMountainOut && hasColor(c, "U")) return base;
 // Paralyze: doesn't untap here, only when its controller pays {4} in the upkeep (auraUpkeep)
 if (c.paralyzed || c.enchantments?.some(e => e.mod?.paralyzed)) return base;
 if (c.optionalUntap && c.optionalUntapAlways && !holdsNobody(ns, c)) return base; // stays tapped; choice queued below
-cresUntapped++;
 return { ...base, tapped:false };
 }
 if (c.optionalUntap && c.tapped && (c.whileTappedPump || c.optionalUntapAlways)) return base; // stays tapped; choice queued below
@@ -6829,12 +6860,25 @@ if (c.lockedByIid) {
   const locker = [...ns.p.bf, ...ns.o.bf].find(x => x.iid === c.lockedByIid);
   if (locker && locker.tapped) return base;
 }
-if (isArt(c)) {
-  if (dampingFieldOut && artifactsUntapped >= 1) return base;
-  artifactsUntapped++;
-}
 return { ...base, tapped:false };
 }) } };
+// Winter Orb, Smoke and Damping Field: no more than one land, creature or artifact untaps. The player chooses which,
+// if that makes a difference. The AI takes its strongest creature, and otherwise what cost the most.
+const untapLimits = [winterOrbOut && ["Winter Orb", isLand], smokeOut && ["Smoke", isCre], dampingFieldOut && ["Damping Field", isArt]].filter(Boolean);
+const wasTapped = new Set(tappedBefore);
+for (const [cardName, limited] of untapLimits) {
+  const w = ns.active;
+  const freed = ns[w].bf.filter(c => limited(c) && !c.tapped && wasTapped.has(c.iid));
+  if (freed.length < 2) continue;
+  const looksOf = c => [c.name, c.enchantments?.length ? c.iid : '', isCre(c) ? c.iid : ''].join();
+  const choices = freed.filter((c, i) => freed.findIndex(x => looksOf(x) === looksOf(c)) === i);
+  const worth = c => (isCre(c) ? getPow(c, ns) + getTou(c, ns) : c.cmc ?? 0);
+  const asks = w === "p" && choices.length > 1;
+  const best = asks ? null : choices.reduce((a, b) => (worth(b) > worth(a) ? b : a)).iid;
+  const stays = new Set(freed.map(c => c.iid).filter(iid => iid !== best));
+  ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => (wasTapped.has(c.iid) ? { ...c, tapped: c.tapped || stays.has(c.iid) } : c)) } };
+  if (asks) ns = queueUpkeepChoice(ns, { cardName, handlerKey: "untapOne", iids: choices.map(c => c.iid) });
+}
 // Tawnos's Coffin: insertion point 1 of 2 -- if the automatic pass above
 // untapped a coffin that has an exiled creature on file, return it now. See
 // docs/ENGINE_CONTRACT_SPEC.md -- Tawnos's Coffin Exile/Return.
@@ -6859,6 +6903,15 @@ if (ns.active === 'p') {
 }
 
 if (next === PHASE.UPKEEP) {
+// "Until your next upkeep" is over.
+const lapses = b => b.until === ns.active;
+for (const w of ["p", "o"]) {
+  ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => {
+    const { until, ...before } = c.animatedFrom ?? {}; // Xenic Poltergeist
+    const back = until === ns.active ? { ...c, ...before, animatedFrom: undefined } : c;
+    return back.eotBuffs?.some(lapses) ? { ...back, eotBuffs: back.eotBuffs.filter(b => !lapses(b)) } : back;
+  }) } };
+}
 if (!ns.dungeonMod || ns.dungeonMod !== 'SILENCE') {
   ns = emitEvent(ns, { type: 'ON_UPKEEP_START', payload: { activePlayer: ns.active } });
   ns = processTriggerQueue(ns);
@@ -6960,8 +7013,8 @@ if (w === ns.active && isLand(c) && farmsteadAura) {
 // Adapted from Card-Forge/forge (f/feedback.txt, w/wanderlust.txt,
 // w/warp_artifact.txt, c/cursed_land.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 if (w === ns.active) {
-  const curseAura = c.enchantments?.find(e => ["Feedback", "Wanderlust", "Warp Artifact", "Cursed Land"].includes(e.name));
-  if (curseAura) ns = hurt(ns, w, 1, curseAura.name, { sourceIid: curseAura.iid, sourceType: 'enchantment' });
+  const curses = (c.enchantments ?? []).filter(e => ["Feedback", "Wanderlust", "Warp Artifact", "Cursed Land"].includes(e.name));
+  for (const curseAura of curses) ns = hurt(ns, w, 1, curseAura.name, { sourceIid: curseAura.iid, sourceType: 'enchantment' });
 }
 // Unstable Mutation: "At the beginning of the upkeep of enchanted creature's
 // controller, put a -1/-1 counter on that creature."
@@ -7143,21 +7196,17 @@ if (c.name === "Mana Vortex") {
 }
 // Gabriel Angelfire: "At the beginning of your upkeep, choose flying, first
 // strike, trample, or rampage 3. Gabriel Angelfire gains that ability until
-// your next upkeep." SIMPLIFICATION: "until your next upkeep" approximated
-// as "until end of turn" via eotBuffs (cleared at CLEANUP) -- same
-// convention already established for this exact wording on Erhnam Djinn and
-// Xenic Poltergeist elsewhere in this file. No manual removal of a prior
-// grant is needed: eotBuffs are wiped for both players every CLEANUP, which
-// always happens before this creature's own next upkeep can occur.
+// your next upkeep." An eotBuffs entry with `until` (see CLEANUP) lapses as
+// that upkeep begins, before this choice is made again.
 // AI ('o') auto-picks rampage 3 (no UI needed for the opponent); human ('p')
 // gets the upkeep-choice modal via gabrielAngelfireUpkeep below.
 if (c.name === "Gabriel Angelfire") {
   if (w === "o") {
     ns = { ...ns, o: { ...ns.o, bf: ns.o.bf.map(x => x.iid === c.iid
-      ? { ...x, eotBuffs: [...(x.eotBuffs || []), { keywords: [KEYWORDS.RAMPAGE.id], rampageBonus: 3 }] }
+      ? { ...x, eotBuffs: [...(x.eotBuffs || []), { keywords: [KEYWORDS.RAMPAGE.id], rampageBonus: 3, until: w }] }
       : x
     ) } };
-    ns = dlog(ns, "Gabriel Angelfire gains rampage 3 until end of turn.", "effect");
+    ns = dlog(ns, "Gabriel Angelfire gains rampage 3 until its controller's next upkeep.", "effect");
   } else {
     ns = queueUpkeepChoice(ns, { cardName: "Gabriel Angelfire", handlerKey: "gabrielAngelfireUpkeep", iid: c.iid });
   }
@@ -7198,7 +7247,7 @@ if (c.name === "Worms of the Earth" && ns.active === "p") {
 if (c.name === "Psychic Allergy" && c.chosenColor) {
   const paOpp = w === "p" ? "o" : "p";
   if (ns.active === paOpp) {
-    const paCount = ns[paOpp].bf.filter(x => !x.isToken && x.color === c.chosenColor).length;
+    const paCount = ns[paOpp].bf.filter(x => !x.isToken && hasColor(x, c.chosenColor)).length;
     if (paCount > 0) ns = hurt(ns, paOpp, paCount, "Psychic Allergy", { sourceIid: c.iid, sourceType: inferSourceType(c) });
   }
 }
@@ -7237,7 +7286,7 @@ if (w === ns.active && w === 'p' && c.id === "shapeshifter") {
 // X-target spells).
 // Adapted from Card-Forge/forge (m/magnetic_mountain.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 if (w === ns.active && w === 'p' && c.id === "magnetic_mountain") {
-  const eligible = ns.p.bf.filter(x => isCre(x) && x.tapped && x.color === "U");
+  const eligible = ns.p.bf.filter(x => isCre(x) && x.tapped && hasColor(x, "U"));
   if (eligible.length > 0) {
     ns = queueUpkeepChoice(ns, { cardName: c.name, handlerKey: "magneticMountainPrompt", iid: c.iid });
   }
@@ -7261,8 +7310,8 @@ if (w === ns.active && w === 'p' && c.id === "tetravus") {
     ns = queueUpkeepChoice(ns, { cardName: c.name, handlerKey: "tetravusExileTokensPrompt", iid: c.iid });
   }
 }
-switch (c.upkeep) {
-case "selfDamage1": ns = hurt(ns, w, 1, c.name, { sourceIid: c.iid, sourceType: inferSourceType(c) }); break;
+switch (c.abilitiesLost ? undefined : c.upkeep) {
+case "selfDamage1": if (w === ns.active) ns = hurt(ns, w, 1, c.name, { sourceIid: c.iid, sourceType: inferSourceType(c) }); break;
 // Rasputin Dreamweaver: "At the beginning of your upkeep, if Rasputin
 // Dreamweaver started the turn untapped, put a dream counter on it." Read
 // live at upkeep time rather than a true start-of-turn snapshot -- Rasputin
@@ -7297,8 +7346,11 @@ if (w === "o") {
 break;
 }
 case "lordsUpkeep": {
-const others = ns[w].bf.filter(x => isCre(x) && x.iid !== c.iid);
-if (others.length) { ns = { ...ns, turnState: { ...ns.turnState, sacrificedIids: [...(ns.turnState.sacrificedIids || []), others[0].iid] } }; ns = zMove(ns, others[0].iid, w, w, "gy"); ns = dlog(ns, `Lord of the Pit devours ${others[0].name}.`, "death"); }
+// The player chooses. The AI gives up its smallest creature.
+if (w !== ns.active) break;
+const others = pitVictims(ns, c.iid);
+if (w === "p" && others.length > 1) ns = queueUpkeepChoice(ns, { cardName: c.name, handlerKey: "lordsUpkeep", iid: c.iid });
+else if (others.length) ns = pitDevours(ns, weakestOf(ns, others));
 else ns = hurt(ns, w, 7, "Lord of the Pit", { sourceIid: c.iid, sourceType: inferSourceType(c) });
 break;
 }
@@ -7366,11 +7418,11 @@ if (w !== ns.active) break;
 if (w === "o") {
   const sdLands = ns.o.bf.filter(isLand);
   if (!sdLands.length) break; // sacrificeIfNoLands loop handles this creature separately
-  const sdNonIsland = sdLands.find(l => !l.subtype?.includes("Island"));
+  const sdNonIsland = sdLands.find(l => !isLandOf(l, "Island"));
   const sdChosen = sdNonIsland || sdLands[0];
   ns = zMove(ns, sdChosen.iid, w, w, "gy");
   ns = dlog(ns, `${c.name}: opponent sacrifices ${sdChosen.name}.`, "effect");
-  if (sdChosen.subtype?.includes("Island")) {
+  if (isLandOf(sdChosen, "Island")) {
     ns = hurt(ns, "o", 3, c.name, { sourceIid: c.iid, sourceType: inferSourceType(c) });
   }
 } else {
@@ -7419,15 +7471,10 @@ const rackDmg = Math.max(0, 3 - ns[rackOpp].hand.length);
 if (rackDmg > 0) ns = hurt(ns, rackOpp, rackDmg, c.name, { sourceIid: c.iid, sourceType: inferSourceType(c) });
 break;
 }
-case "howlingMine": for (const dw of ["p","o"]) ns = drawD(ns, dw, 1); ns = dlog(ns, "Howling Mine: each player draws a card.", "draw"); break;
-case "ivoryTower": { const gain = Math.max(0, ns[w].hand.length - 4); if (gain > 0) ns = hurt(ns, w, -gain, "Ivory Tower", { sourceIid: c.iid, sourceType: inferSourceType(c) }); break; }
-case "sylvanLibrary": {
-ns = performDraws(ns, w, 2, w === "o" ? [{ id: "sylvanPutBackTwo" }] : [{ id: "dlogText", text: "Sylvan Library: drew 2 extra cards.", type: "draw" }]);
-break;
-}
-case "karmaUpkeep": {
-const kSwamps = ns[w].bf.filter(x => isLand(x) && x.subtype?.includes("Swamp")).length;
-if (kSwamps > 0) ns = hurt(ns, w, kSwamps, "Karma", { sourceIid: c.iid, sourceType: inferSourceType(c) });
+case "ivoryTower": { if (w !== ns.active) break; const gain = Math.max(0, ns[w].hand.length - 4); if (gain > 0) ns = hurt(ns, w, -gain, "Ivory Tower", { sourceIid: c.iid, sourceType: inferSourceType(c) }); break; }
+case "karmaUpkeep": { // each player's upkeep, whoever controls Karma
+const kSwamps = ns[ns.active].bf.filter(x => isLandOf(x, "Swamp")).length;
+if (kSwamps > 0) ns = hurt(ns, ns.active, kSwamps, "Karma", { sourceIid: c.iid, sourceType: inferSourceType(c) });
 break;
 }
 case "landTax": {
@@ -7445,27 +7492,20 @@ case "landTax": {
   break;
 }
 case "erhnamsUpkeep": {
+  // The player chooses. The AI helps the creature that does it the least harm.
   if (w !== ns.active) break;
-  const erOpp = w === "p" ? "o" : "p";
-  const erTargets = ns[erOpp].bf.filter(isCre);
-  if (erTargets.length) {
-    const chosen = erTargets[Math.floor(Math.random() * erTargets.length)];
-    const kws = [...(chosen.keywords || [])];
-    if (!kws.includes(KEYWORDS.FORESTWALK.id)) kws.push(KEYWORDS.FORESTWALK.id);
-    ns = { ...ns, [erOpp]: { ...ns[erOpp], bf: ns[erOpp].bf.map(x =>
-      x.iid === chosen.iid ? { ...x, keywords: kws } : x
-    ) } };
-    ns = dlog(ns, `Erhnam Djinn grants forestwalk to ${chosen.name}.`, "effect");
-  }
+  const erTargets = erhnamTargets(ns, c);
+  if (w === "p" && erTargets.length > 1) ns = queueUpkeepChoice(ns, { cardName: c.name, handlerKey: "erhnamsUpkeep", iid: c.iid });
+  else if (erTargets.length) ns = grantForestwalk(ns, weakestOf(ns, erTargets), w);
   break;
 }
 case "powerSurgeUpkeep": {
   const dmg = ns.turnState.powerSurgeUntappedCount ?? 0;
   if (dmg > 0) {
     ns = hurt(ns, ns.active, dmg, "Power Surge", { sourceIid: c.iid, sourceType: inferSourceType(c) });
-    ns = dlog(ns, `Power Surge: ${ns.active} takes ${dmg} damage (${dmg} land(s) did not untap).`, "damage");
+    ns = dlog(ns, `Power Surge: ${ns.active} takes ${dmg} damage (${dmg} untapped land(s) as the turn began).`, "damage");
   } else {
-    ns = dlog(ns, "Power Surge: no damage (all lands untapped).", "effect");
+    ns = dlog(ns, "Power Surge: no damage (no untapped lands as the turn began).", "effect");
   }
   break;
 }
@@ -7523,7 +7563,7 @@ case "kudzuStyleArtifactOrphanCheck": {
 case "elderSpawnUpkeep": {
   if (w !== ns.active) break;
   if (w === "o") {
-    const islands = ns.o.bf.filter(x => isLand(x) && x.subtype?.includes("Island"));
+    const islands = ns.o.bf.filter(x => isLandOf(x, "Island"));
     if (islands.length) {
       ns = zMove(ns, islands[0].iid, w, w, "gy");
       ns = dlog(ns, `${c.name}: opponent sacrifices an Island.`, "effect");
@@ -7634,7 +7674,7 @@ case "payToUntapSelf": {
 case "sacIslandsToUntapSelf": {
   if (w !== ns.active || !c.tapped) break;
   if (w === "o") {
-    const islands = ns.o.bf.filter(x => isLand(x) && x.subtype?.includes("Island"));
+    const islands = ns.o.bf.filter(x => isLandOf(x, "Island"));
     if (islands.length >= 2) {
       for (const isl of islands.slice(0, 2)) ns = zMove(ns, isl.iid, w, w, "gy");
       ns = { ...ns, o: { ...ns.o, bf: ns.o.bf.map(x => x.iid === c.iid ? { ...x, tapped: false } : x) } };
@@ -7739,7 +7779,7 @@ case "primordialOozeUpkeep": {
 // "leave the creature tapped" as the failure consequence.
 case "psychicAllergyUpkeep": {
   if (w !== ns.active) break;
-  const paIslands = ns[w].bf.filter(x => isLand(x) && x.subtype?.includes("Island"));
+  const paIslands = ns[w].bf.filter(x => isLandOf(x, "Island"));
   if (w === "o") {
     if (paIslands.length >= 2) {
       for (const isl of paIslands.slice(0, 2)) ns = zMove(ns, isl.iid, w, w, "gy");
@@ -7815,7 +7855,7 @@ return ns;
 // Upkeep damage and the like that happens even if its source is gone by the time it resolves,
 // by card.upkeep or by name. Everything else needs its permanent in play.
 const OUTLIVES_SOURCE = new Set([
-  "selfDamage1", "blackVise", "rackUpkeep", "howlingMine", "ivoryTower", "sylvanLibrary", "karmaUpkeep", "landTax",
+  "selfDamage1", "blackVise", "rackUpkeep", "ivoryTower", "karmaUpkeep", "landTax",
   "erhnamsUpkeep", "powerSurgeUpkeep", "theFallenUpkeep", "lordsUpkeep", "takklemaggotPingerUpkeep",
   "Copper Tablet", "Storm World", "The Abyss", "Feedback", "Wanderlust", "Warp Artifact", "Cursed Land",
 ]);
@@ -7981,10 +8021,12 @@ ns = discardCard(ns, ac, disc.iid, { cause: 'gameRule' });
 const overBy = ns.p.hand.length - effectiveMax;
 if (overBy > 0) ns = { ...ns, pendingCleanupDiscard: { controller: 'p', count: overBy } };
 }
-// Expire all EOT buffs on all permanents. SYSTEMS.md S3.1
+// All damage wears off, on both sides, as all EOT buffs expire (CR 514.2). SYSTEMS.md S3.1
 const changedBack = changesType(ns);
 for (const w of ["p","o"]) {
-ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => c.eotBuffs?.length ? { ...c, eotBuffs: [] } : c) } };
+// Those with `until` last until that player's next upkeep (Erhnam Djinn, Gabriel Angelfire).
+ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => c.damage || c.eotBuffs?.length
+  ? { ...c, damage: 0, ...(c.eotBuffs && { eotBuffs: c.eotBuffs.filter(b => b.until) }) } : c) } };
 }
 if (changedBack) ns = recomputeTypeEffects(ns); // Mishra's Factory
 // Emblems: endOfTurn-duration emblems expire at cleanup (Titania's Song's
@@ -8102,7 +8144,7 @@ for (const w of ["p","o"]) {
 // l/leviathan.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 for (const w of ["p","o"]) {
   for (const c of [...ns[w].bf].filter(x => x.sacrificeIfNoIslands)) {
-    if (!ns[w].bf.some(x => isLand(x) && x.subtype?.includes("Island"))) {
+    if (!ns[w].bf.some(x => isLandOf(x, "Island"))) {
       ns = trigger(ns, { card: c, controller: w, run: 'sacrifice', text: "When you control no Islands, sacrifice this creature." },
         { iid: c.iid, message: `${c.name}: sacrificed (controls no Islands).` });
     }
@@ -8130,7 +8172,7 @@ for (const w of ["p","o"]) {
 // Adapted from Card-Forge/forge (j/jihad.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 for (const w of ["p","o"]) {
   for (const j of [...ns[w].bf].filter(x => x.id === "jihad" && x.chosenColor && x.chosenPlayer)) {
-    if (!ns[j.chosenPlayer].bf.some(x => x.color === j.chosenColor)) {
+    if (!ns[j.chosenPlayer].bf.some(x => hasColor(x, j.chosenColor))) {
       ns = zMove(ns, j.iid, w, w, "gy");
       ns = dlog(ns, "Jihad: sacrificed (chosen player controls no permanent of the chosen color).", "effect");
     }
@@ -8302,7 +8344,7 @@ function emitEvent(state, event) {
 
   for (const who of allPlayers) {
     for (const card of state[who].bf) {
-      if (!card.triggeredAbilities) continue;
+      if (!card.triggeredAbilities || card.abilitiesLost) continue;
       for (const ability of card.triggeredAbilities) {
         if (ability.trigger.event !== event.type) continue;
         if (ability.trigger.scope === 'self' && card.iid !== dyingCardId) continue;
@@ -8321,7 +8363,7 @@ function emitEvent(state, event) {
 
   // Self-scoped death triggers on the dying card itself -- it's already off
   // the battlefield, so the loop above never sees it.
-  if (dyingCard?.triggeredAbilities) {
+  if (dyingCard?.triggeredAbilities && !dyingCard.abilitiesLost) {
     for (const ability of dyingCard.triggeredAbilities) {
       if (ability.trigger.event !== event.type) continue;
       if (ability.trigger.scope !== 'self') continue;
@@ -8842,7 +8884,7 @@ function resolveTriggeredEffect(state, sourceCard, effect, payload) {
     // Adapted from Card-Forge/forge (s/spiritual_sanctuary.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
     case 'gainLifeIfControlsPlains': {
       const who = payload.activePlayer;
-      if (!who || !state[who].bf.some(c => isLand(c) && c.subtype?.includes('Plains'))) return state;
+      if (!who || !state[who].bf.some(c => isLandOf(c, 'Plains'))) return state;
       return hurt(state, who, -1, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: inferSourceType(sourceCard) });
     }
     // El-Hajjâj: "Whenever this creature deals damage, you gain that much life."
@@ -9214,6 +9256,27 @@ function createPendingChoice(state, { sourceCardId, controller, options, kind = 
       ...extra,
     },
   };
+}
+
+// Chain Lightning: `who` may pay `card.copyFor` for a copy of the spell that just resolved, with a target of their
+// choice. The answer says both: 'NO', or the copy's target. It isn't asked without two sources of mana.
+function offerCopy(state, item, who) {
+  const mana = Object.values(state[who].mana).reduce((sum, n) => sum + n, 0) + state[who].bf.filter(c => !c.tapped && (isLand(c) || c.activated?.effect?.startsWith('addMana'))).length;
+  if (state.over || mana < item.card.copyFor.length) return state;
+  const foe = who === 'p' ? 'o' : 'p';
+  const effect = { type: 'payGenericForCopy', cost: item.card.copyFor };
+  const copied = { ...item.card, controller: who };
+  const targets = [
+    { id: foe, label: 'Your opponent' },
+    ...[...state[foe].bf, ...state[who].bf].filter(c => isCre(c) && !isProtectedFromSource(c, copied, state))
+      .map(c => ({ id: c.iid, label: `${c.name}${c.controller === who ? ' (yours)' : ''}` })),
+    { id: who, label: 'You' },
+  ];
+  return createPendingChoice(state, {
+    kind: 'copyOffer', controller: who, sourceCardId: item.card.iid, spell: item,
+    prompt: `Pay ${item.card.copyFor} to copy ${item.card.name}? Choose the copy's target`,
+    options: [{ id: 'NO', label: "Don't copy it" }, ...targets.map(t => ({ ...t, effect }))],
+  });
 }
 
 // Natural Selection: asks which of the looked-at cards goes on top, then which goes
@@ -9589,6 +9652,30 @@ const UPKEEP_CHOICE_HANDLERS = {
       return chosen ? abyssDestroys(s, chosen) : s;
     },
   },
+  // Winter Orb, Smoke and Damping Field: action.choice is the one permanent that untaps.
+  untapOne: {
+    resolve(s, { iids }, action) {
+      const card = getBF(s, iids.includes(action.choice) ? action.choice : iids[0]);
+      return card ? UPKEEP_CHOICE_HANDLERS.optionalUntap.resolve(s, { iid: card.iid, cardName: card.name }, { choice: "UNTAP" }) : s;
+    },
+  },
+  // Lord of the Pit: action.choice is the creature.
+  lordsUpkeep: {
+    resolve(s, choice, action) {
+      const victims = pitVictims(s, choice.iid);
+      const chosen = victims.find(c => c.iid === action.choice) ?? victims[0];
+      return chosen ? pitDevours(s, chosen) : s;
+    },
+  },
+  // Erhnam Djinn: action.choice is the creature.
+  erhnamsUpkeep: {
+    resolve(s, choice, action) {
+      const djinn = getBF(s, choice.iid);
+      const targets = djinn ? erhnamTargets(s, djinn) : [];
+      const chosen = targets.find(c => c.iid === action.choice) ?? targets[0];
+      return chosen ? grantForestwalk(s, chosen, s.active) : s;
+    },
+  },
   // The AI's Demonic Hordes: action.choice is the land that the player takes from it.
   chooseOpponentsLand: {
     resolve(s, choice, action) {
@@ -9614,7 +9701,7 @@ const UPKEEP_CHOICE_HANDLERS = {
     resolve(s, choice, action) {
       if (action.choice !== "PAY") return s;
       const owner = s.p.bf.some(c => c.iid === choice.iid) ? 'p' : 'o';
-      const islands = s[owner].bf.filter(x => isLand(x) && x.subtype?.includes("Island"));
+      const islands = s[owner].bf.filter(x => isLandOf(x, "Island"));
       if (islands.length < 2) return s;
       let ns = s;
       for (const isl of islands.slice(0, 2)) ns = zMove(ns, isl.iid, owner, owner, "gy");
@@ -9676,7 +9763,7 @@ const UPKEEP_CHOICE_HANDLERS = {
     resolve(s, choice, action) {
       const owner = s.p.bf.some(c => c.iid === choice.iid) ? 'p' : 'o';
       if (action.choice === "SACRIFICE_ISLAND") {
-        const islands = s[owner].bf.filter(x => isLand(x) && x.subtype?.includes("Island"));
+        const islands = s[owner].bf.filter(x => isLandOf(x, "Island"));
         if (!islands.length) return s;
         return zMove(s, islands[0].iid, owner, owner, "gy");
       }
@@ -9708,7 +9795,7 @@ const UPKEEP_CHOICE_HANDLERS = {
       const owner = s.p.bf.some(c => c.iid === choice.iid) ? 'p' : 'o';
       const land = getBF(s, action.choice);
       if (!land || !isLand(land)) return s;
-      const wasIsland = land.subtype?.includes("Island");
+      const wasIsland = isLandOf(land, "Island");
       let ns = zMove(s, land.iid, owner, owner, "gy");
       ns = dlog(ns, `${choice.cardName}: sacrifices ${land.name}.`, "effect");
       if (wasIsland) {
@@ -9759,10 +9846,10 @@ const UPKEEP_CHOICE_HANDLERS = {
       const grant = grants[action.choice];
       if (!grant) return s;
       let ns = { ...s, [owner]: { ...s[owner], bf: s[owner].bf.map(c =>
-        c.iid === self.iid ? { ...c, eotBuffs: [...(c.eotBuffs || []), grant] } : c
+        c.iid === self.iid ? { ...c, eotBuffs: [...(c.eotBuffs || []), { ...grant, until: owner }] } : c
       ) } };
       const label = { flying: 'flying', first_strike: 'first strike', trample: 'trample', rampage_3: 'rampage 3' }[action.choice];
-      return dlog(ns, `Gabriel Angelfire gains ${label} until end of turn.`, "effect");
+      return dlog(ns, `Gabriel Angelfire gains ${label} until its controller's next upkeep.`, "effect");
     },
   },
   // Magnetic Mountain: computes the eligible/affordable count at resolve time
@@ -9772,7 +9859,7 @@ const UPKEEP_CHOICE_HANDLERS = {
   // Adapted from Card-Forge/forge (m/magnetic_mountain.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   magneticMountainPrompt: {
     resolve(s, choice) {
-      const eligible = s.p.bf.filter(x => isCre(x) && x.tapped && x.color === "U");
+      const eligible = s.p.bf.filter(x => isCre(x) && x.tapped && hasColor(x, "U"));
       const maxAffordable = Math.floor(Object.values(s.p.mana).reduce((a, b) => a + b, 0) / 4);
       const max = Math.min(eligible.length, maxAffordable);
       if (max <= 0) return s;
@@ -9877,7 +9964,7 @@ const UPKEEP_CHOICE_HANDLERS = {
     resolve(s, choice, action) {
       const owner = s.p.bf.some(c => c.iid === choice.iid) ? 'p' : 'o';
       if (action.choice === "SACRIFICE_ISLANDS") {
-        const islands = s[owner].bf.filter(x => isLand(x) && x.subtype?.includes("Island"));
+        const islands = s[owner].bf.filter(x => isLandOf(x, "Island"));
         if (islands.length < 2) return s;
         let ns = s;
         for (const isl of islands.slice(0, 2)) ns = zMove(ns, isl.iid, owner, owner, "gy");
@@ -9958,7 +10045,7 @@ const NUMBER_CHOICE_HANDLERS = {
   magneticMountainUntap: (s, choice, n) => {
     if (n <= 0) return s;
     const who = choice.controller;
-    const eligible = s[who].bf.filter(x => isCre(x) && x.tapped && x.color === "U").slice(0, n);
+    const eligible = s[who].bf.filter(x => isCre(x) && x.tapped && hasColor(x, "U")).slice(0, n);
     if (!canPay(s[who].mana, String(n * 4))) return s;
     let ns = { ...s, [who]: { ...s[who], mana: payMana(s[who].mana, String(n * 4)) } };
     const ids = eligible.map(x => x.iid);
@@ -10229,7 +10316,7 @@ pendingUpkeepChoice: null,
 // UPKEEP_CHOICE_RESOLVE shifts the next entry (if any) off this queue.
 pendingUpkeepChoiceQueue: [],
 // Rukh Egg: "create a token at the beginning of the next end step." Drained
-// in the PHASE.END block alongside returnToHandNextEnd/revertAnimateAtEnd.
+// in the PHASE.END block alongside returnToHandNextEnd.
 pendingEndStepTokens: [],
 // Hazezon Tamar: "create X Sand Warrior tokens at the beginning of your next
 // upkeep." Same delayed-token shape as pendingEndStepTokens above, but keyed
@@ -10317,7 +10404,7 @@ case "TAP_ART_MANA": {
   if (DECLARE_ONLY_PHASES.has(s.phase)) return dlog(s, "Cannot tap mana during declare phase.", "rule");
   const w = action.who;
   const c = s[w].bf.find(x => x.iid === action.iid);
-  if (!c || c.tapped || !c.activated?.effect?.startsWith("addMana")) return s;
+  if (!c || c.tapped || c.abilitiesLost || !c.activated?.effect?.startsWith("addMana")) return s;
   let ns = s;
   if (action.who === 'p' && ns.manaTapSnapshot === null && (ns.stack?.length ?? 0) === 0) {
     ns = {
@@ -10395,8 +10482,8 @@ case "UNDO_ADDITIONAL_COST": {
 case "PLAY_LAND": {
   const w = action.who;
   const c = s[w].hand.find(x => x.iid === action.iid);
-  const fastbondCard = s[w].bf.find(x => x.id === "fastbond");
-  const fastbondActive = !!fastbondCard;
+  const fastbonds = s[w].bf.filter(x => x.id === "fastbond");
+  const fastbondActive = fastbonds.length > 0;
   if (s.stack?.length > 0) return dlog(s, 'Cannot play a land while spells are on the stack.', 'rule');
   // Worms of the Earth: "Players can't play lands." (The other half of its
   // text -- "Lands can't enter the battlefield" -- is covered by the
@@ -10413,7 +10500,7 @@ case "PLAY_LAND": {
   const lArr = { ...c, controller: w, tapped: kismetTaps(s, c, w), summoningSick: !hasKw(c, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, counters: {},
     ...randomTraits(c, s, w) };
   s = { ...s, [w]: { ...s[w], hand: s[w].hand.filter(x => x.iid !== action.iid), bf: [...s[w].bf, lArr] }, landsPlayed: s.landsPlayed + 1 };
-  if (fastbondActive && prevLandsPlayed >= 1) {
+  if (prevLandsPlayed >= 1) for (const fastbondCard of fastbonds) {
     s = hurt(s, w, 1, "Fastbond", { sourceIid: fastbondCard.iid, sourceType: inferSourceType(fastbondCard) });
     s = dlog(s, `Fastbond: ${w} takes 1 damage for playing an extra land.`, "damage");
   }
@@ -10462,16 +10549,16 @@ case "CAST_SPELL": {
   }
   // BEB/REB legality: must have a red/blue spell on stack OR a red/blue permanent on bf.
   if (c.effect === 'destroyRedOrCounter') {
-    const hasRedSpell = s.stack.some(i => i.card?.color === 'R');
-    const hasRedPerm = s.p.bf.some(i => i.color === 'R') || s.o.bf.some(i => i.color === 'R');
+    const hasRedSpell = s.stack.some(i => hasColor(i.card, 'R'));
+    const hasRedPerm = [...s.p.bf, ...s.o.bf].some(i => hasColor(i, 'R'));
     if (!hasRedSpell && !hasRedPerm) {
       console.warn(`[DuelCore] CAST_SPELL blocked: Blue Elemental Blast requires a red target`);
       return s;
     }
   }
   if (c.effect === 'destroyBlueOrCounter') {
-    const hasBlueSpell = s.stack.some(i => i.card?.color === 'U');
-    const hasBluePerm = s.p.bf.some(i => i.color === 'U') || s.o.bf.some(i => i.color === 'U');
+    const hasBlueSpell = s.stack.some(i => hasColor(i.card, 'U'));
+    const hasBluePerm = [...s.p.bf, ...s.o.bf].some(i => hasColor(i, 'U'));
     if (!hasBlueSpell && !hasBluePerm) {
       console.warn(`[DuelCore] CAST_SPELL blocked: Red Elemental Blast requires a blue target`);
       return s;
@@ -10634,7 +10721,7 @@ case "CAST_SPELL": {
     const triggers = [];
     for (const who of ['p', 'o']) {
       for (const perm of castState[who].bf) {
-        if (SPHERE_COLOR_MAP[perm.id] === castColor) {
+        if (castColor.includes(SPHERE_COLOR_MAP[perm.id])) {
           const totalMana = Object.values(castState[who].mana).reduce((acc, v) => acc + v, 0);
           if (totalMana >= 1) {
             triggers.push({ sphereCardId: perm.id, sphereCardName: perm.name, controller: who });
@@ -10766,8 +10853,7 @@ case "DECLARE_ATTACKER": {
   // Adapted from Card-Forge/forge (g/goblin_rock_sled.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   if (c.attackRequiresDefenderLand) {
     const defSide = side === 'p' ? 'o' : 'p';
-    const subLower = c.attackRequiresDefenderLand.toLowerCase();
-    if (!s[defSide].bf.some(l => isLand(l) && l.subtype?.toLowerCase().includes(subLower))) {
+    if (!s[defSide].bf.some(l => isLandOf(l, c.attackRequiresDefenderLand))) {
       return dlog(s, `${c.name} can't attack -- defending player doesn't control a ${c.attackRequiresDefenderLand}.`, 'rule');
     }
   }
@@ -10776,7 +10862,7 @@ case "DECLARE_ATTACKER": {
   // Adapted from Card-Forge/forge (l/leviathan.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   if (c.attackCostSacLands && !s.attackers.includes(action.iid)) {
     const { count, subtype } = c.attackCostSacLands;
-    const matching = s[side].bf.filter(l => isLand(l) && l.subtype?.includes(subtype));
+    const matching = s[side].bf.filter(l => isLandOf(l, subtype));
     if (matching.length < count) {
       return dlog(s, `${c.name} can't attack -- you don't control ${count} ${subtype}s to sacrifice.`, 'rule');
     }
@@ -10800,7 +10886,7 @@ case "DECLARE_ATTACKER": {
   // it had joined this combat is left behind too. Declaring one clears the band
   // it was in on an earlier turn, which nothing else does.
   const bandIdReset = att || c.bandId ? { bandId: null } : {};
-  let ns3 = { ...s, attackers: atts, turnState: { ...s.turnState, attackedThisCombat: atc }, [side]: { ...s[side], bf: s[side].bf.map(x => x.iid === action.iid ? { ...x, attacking: !att, tapped: !att && !hasKw(x, KEYWORDS.VIGILANCE.id), ...(x.restsAfterAttacking && { attackedThisTurn: !att }), ...goblinRockSledFlag,...bandIdReset } : x) } };
+  let ns3 = { ...s, attackers: atts, turnState: { ...s.turnState, attackedThisCombat: atc }, [side]: { ...s[side], bf: s[side].bf.map(x => x.iid === action.iid ? { ...x, attacking: !att, tapped: !att && !hasKw(x, KEYWORDS.VIGILANCE.id, s),...(x.restsAfterAttacking && { attackedThisTurn: !att }), ...goblinRockSledFlag,...bandIdReset } : x) } };
   if (!att && c.sacrificeAtEndOfCombat) {
     ns3 = { ...ns3, turnState: { ...ns3.turnState, endOfCombatSacrifice: [...(ns3.turnState.endOfCombatSacrifice || []), c.iid] } };
   }
@@ -10846,7 +10932,7 @@ case "DECLARE_BLOCKER": {
     const prot = computeCharacteristics(att, s).protection;
     const PROT_COLOR_MAP = { black:'B', white:'W', blue:'U', red:'R', green:'G', colorless:'C' };
     for (const quality of prot) {
-      const matches = quality === 'artifact' ? isArt(bl) : bl.color === (PROT_COLOR_MAP[quality] || quality);
+      const matches = quality === 'artifact' ? isArt(bl) : hasColor(bl, PROT_COLOR_MAP[quality] || quality);
       if (matches) {
         return dlog(s, `${bl.name} cannot block ${att.name} (protection from ${quality}).`, 'rule');
       }
@@ -10882,7 +10968,7 @@ case "DECLARE_BLOCKER": {
     if (filter === 'any') return true;
     if (filter === 'nonWall') return !card.subtype?.includes('Wall');
     if (filter === 'wall') return !!card.subtype?.includes('Wall');
-    if (filter === 'greenOrWhite') return card.color === 'G' || card.color === 'W';
+    if (filter === 'greenOrWhite') return hasColor(card, 'G') || hasColor(card, 'W');
     return false;
   };
   const notAlreadyBlocking = ns2.blockers[action.blId] !== action.attId;
@@ -11040,6 +11126,7 @@ case "ACTIVATE_ABILITY": {
   if (card.landTypeOverride) {
     return dlog(s, `${card.name}'s abilities are lost -- it's just a ${card.landTypeOverride} now.`, 'rule');
   }
+  if (card.abilitiesLost) return dlog(s, `${card.name} has lost its abilities.`, 'rule');
   // X-cost activated abilities (e.g. Candelabra of Tawnos: "{X}, {T}: ..."), same
   // xVal source CAST_SPELL uses for X spells.
   const xValPaid = action.xVal ?? s.xVal ?? 1;
@@ -12083,9 +12170,35 @@ case "RESOLVE_CHOICE": {
     return dlog({ ...ns, [who]: { ...ns[who], lib: [...ordered, ...lib.slice(looked)] } }, `${cardName}: the cards go back on top.`, 'effect');
   }
 
+  // Chain Lightning. See offerCopy.
+  if (choice.kind === 'copyOffer') {
+    const { controller: who, spell, options } = choice;
+    const ns = { ...s, pendingChoice: null };
+    const cost = options.find(o => o.id === action.optionId)?.effect?.cost;
+    if (!cost || !canPay(ns[who].mana, cost)) return ns;
+    const copy = { ...spell, id: makeId(), card: { ...spell.card, iid: makeId(), controller: who }, caster: who, isCopy: true, targets: [action.optionId] };
+    return dlog({
+      ...ns, [who]: { ...ns[who], mana: payMana(ns[who].mana, cost) }, stack: [...ns.stack, copy], priorityWindow: true, priorityPasser: null,
+    }, `${who} pays ${cost} and copies ${spell.card.name}.`, 'effect');
+  }
+
   // Island Sanctuary
   if (choice.kind === 'islandSanctuaryDraw') {
     return drawForTurn({ ...s, pendingChoice: null }, choice.controller, action.optionId === 'SKIP');
+  }
+
+  if (choice.kind === 'sylvanDraw') {
+    const { controller: who, before, left } = choice;
+    const ns = { ...s, pendingChoice: null };
+    return action.optionId === 'DRAW' ? performDraws(ns, who, 2, [{ id: 'sylvanReturn', before, left, toReturn: 2 }]) : ns;
+  }
+
+  if (choice.kind === 'sylvanReturn') {
+    const { controller: who, toReturn, options } = choice;
+    const ns = { ...s, pendingChoice: null };
+    const card = ns[who].hand.find(c => c.iid === action.optionId);
+    if (!options.some(o => o.id === action.optionId)) return s;
+    return sylvanReturn(card ? putOnLibrary(ns, who, card) : loseLife(ns, who, 4, 'Sylvan Library'), who, { ...choice, toReturn: toReturn - 1 });
   }
 
   if (choice.kind === 'fastingDraw') {

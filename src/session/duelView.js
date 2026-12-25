@@ -74,7 +74,7 @@ function cardView(card, state, onBattlefield = false) {
     damage: card.damage ?? 0,
     regenerating: Boolean(card.regenerating),
     attacking: fighting && state.attackers.includes(card.iid),
-    blocking: fighting ? (state.blockers[card.iid] ?? null) : null,
+    blocking: fighting && card.blocking ? (state.blockers[card.iid] ?? null) : null,
     band: fighting && state.attackers.includes(card.iid) ? (card.bandId ?? null) : null,
     attachedTo: hostOf(card, state)?.iid ?? null,
     keywords: creature ? KEYWORD_IDS.filter(id => hasKw(card, id, state)) : [],

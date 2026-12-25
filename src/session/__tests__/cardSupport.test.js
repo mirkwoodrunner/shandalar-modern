@@ -53,6 +53,8 @@ function start({ p = {}, o = {}, ...rest } = {}) {
   return untilAsked();
 }
 const now = () => host.current();
+/** Who was dealt how much. */
+const damageIn = events => events.filter(e => e.type === 'hit').map(e => [e.target, e.amount]);
 const inPlay = iid => [...now().p.bf, ...now().o.bf].find(c => c.iid === iid);
 const offer = (asked, iid) => asked.playable.find(o => o.iid === iid);
 const labels = asked => asked.options.map(o => o.label);
@@ -788,8 +790,8 @@ describe('@engine Card support', () => {
     it('Uncle Istvan: takes nothing from creatures', () => {
       start({ active: 'o', phase: 'COMBAT_BLOCKERS', attackers: ['hill_giant'], p: { bf: ['uncle_istvan'] }, o: { bf: [card('hill_giant', 'o', { tapped: true })] } });
       act({ type: 'block', blocks: { uncle_istvan: 'hill_giant' } });
-      untilAsked();
-      expect([Boolean(inPlay('uncle_istvan')), inPlay('hill_giant').damage]).toEqual([true, 1]);
+      expect(damageIn(untilAsked().events)).toEqual([['hill_giant', 1]]);
+      expect(Boolean(inPlay('uncle_istvan'))).toBe(true);
     });
 
     describe('the last cards to get their rules', () => {
@@ -1034,8 +1036,8 @@ describe('@engine Card support', () => {
         made = {};
         start({ active: 'o', phase: 'COMBAT_BLOCKERS', attackers: ['obsianus_golem'], p: { bf: ['argothian_pixies'] }, o: { bf: [card('obsianus_golem', 'o', { tapped: true })] } });
         act({ type: 'block', blocks: { argothian_pixies: 'obsianus_golem' } });
-        untilAsked();
-        expect([Boolean(inPlay('argothian_pixies')), inPlay('obsianus_golem').damage]).toEqual([true, 2]);
+        expect(damageIn(untilAsked().events)).toEqual([['obsianus_golem', 2]]);
+        expect(Boolean(inPlay('argothian_pixies'))).toBe(true);
       });
 
       it.each([[true, 14, 1], [false, 20, 0]])('Mijae Djinn: flips a coin to attack (%s)', (won, left, attackers) => {
