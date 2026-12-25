@@ -44,6 +44,15 @@ const size = (s, iid) => { const c = [...s.o.bf, ...s.p.bf].find(x => x.iid === 
 const strike = s => duelReducer({ ...s, priorityWindow: false }, { type: 'ADVANCE_PHASE' });
 
 describe('@engine Scenario: the AI taps creatures for their ability', () => {
+  it('Clockwork Beast is wound up again in the upkeep, once that is worth a turn', () => {
+    const wound = (left, mana, phase = PHASE.UPKEEP) => {
+      const s = playOut(board({ phase, oBf: [real('clockwork_beast', 'o', { counters: { P1P0: left } }), ...lands('U', mana)] }));
+      const [beast, ...rest] = s.o.bf;
+      return [beast.counters.P1P0, beast.tapped, rest.filter(l => l.tapped).length];
+    };
+    expect([wound(2, 6), wound(1, 4), wound(5, 6), wound(2, 2)]).toEqual([[7, true, 5], [5, true, 4], [5, false, 0], [2, false, 0]]);
+  });
+
   it('Royal Assassin destroys the best tapped creature, before its damage', () => {
     const s = theirTurn({ phase: PHASE.COMBAT_AFTER_ATTACKERS, oBf: [real('royal_assassin')],
       pBf: [yours(2, 2, 'small', { tapped: true }), yours(5, 5, 'big', { tapped: true }), yours(9, 9, 'home')] });

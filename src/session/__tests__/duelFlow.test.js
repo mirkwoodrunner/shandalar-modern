@@ -355,6 +355,22 @@ describe('@engine Duel flow', () => {
       expect([bf.find(c => c.iid === 'pm0').tapped, Object.values(mana).reduce((a, b) => a + b)]).toEqual([true, 0]);
     });
 
+    it('the opponent winds up a Clockwork Beast in its upkeep', () => {
+      untilAsked();
+      position({ phase: 'END', active: 'p', p: { bf: [], hand: [] }, o: { hand: [], bf: [real('clockwork_beast', { controller: 'o', counters: { P1P0: 1 } }), ...their(mountains(6))] } });
+      untilAsked();
+      expect(host.current().o.bf[0].counters.P1P0).toBe(7);
+    });
+
+    it('Drain Life: only black mana pays for X', () => {
+      const swamps = Array.from({ length: 3 }, (_, i) => real('swamp', { iid: `sw${i}` }));
+      position({ p: { hand: [real('drain_life')], bf: [...swamps, ...plains(4)] }, o: { hand: [], bf: [] } });
+      expect(untilAsked().waiting.playable.find(c => c.iid === 'drain_life').maxX).toBe(2);
+      act({ type: 'play', iid: 'drain_life', target: 'o', x: 2 });
+      untilAsked();
+      expect([host.current().o.life, host.current().p.bf.filter(c => c.tapped).map(c => c.iid)]).toEqual([18, ['sw0', 'sw1', 'sw2', 'pm0']]);
+    });
+
     it('asks what an upkeep costs, and offers only what the player can do', () => {
       expect(upkeep([real('elder_spawn'), ...islands(1)]).waiting.options.map(o => o.id)).toEqual(['SACRIFICE_ISLAND', 'DECLINE']);
       act({ type: 'choose', id: 'SACRIFICE_ISLAND' });

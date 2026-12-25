@@ -7342,11 +7342,13 @@ The owner asked for the gaps of DEATH-1 to be fixed, and for others found on the
 | Gloom turned a cost of {1} into {13} | {4} | `applyCostTax` |
 | Consecrate Land kept the other Auras, Chain Lightning made no copy, Sunglasses of Urza added mana | As printed | `enchantLand`, `offerCopy`, `landColors` |
 
+- **X from black mana only:** Drain Life and Consume Spirit take only black mana for X from everybody (`xManaOf`). Before, only the AI kept to it.
+- **AI:** winds up a Clockwork Beast in its upkeep when it can put back at least 3 counters (`planUpkeep`).
 - **Simplified on purpose:** one Farmstead, Erosion, Power Leak, Curse Artifact or Energy Flux counts per permanent.
 - **Web:** a trigger set off by a spell, such as Living Artifact's, waits there until the next action that processes triggers. In the Godot duel it goes on the stack.
 
 **Tests:** `blocked-and-lost-abilities`, `upkeep-and-draw-step`, `statics-and-auras` and `triggers-and-walls` in `tests/scenarios/` (164). 69 of them fail on the version
-before. The others cover cards that no test had named.
+before. The others, and the 35 in `plain-abilities`, cover cards that no test had named.
 
 ## CARD-TEXT-1: about 45 cards as printed (2026-12-25)
 

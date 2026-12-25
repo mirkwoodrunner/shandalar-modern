@@ -18,7 +18,7 @@ import AI, {
   aiDecide, buildTapActions, chooseBandingDamageOrder, chooseCopyTarget, chooseGYCardReturn, chooseLegendRuleKeep, chooseRiverDivide,
 } from '../engine/AI.js';
 import {
-  abyssTargets, applyCostTax, canBlockDuel, canPay, colorWordsOf, erhnamTargets, getBF, hasColor, hasKw, isArt, isCre, isInst, isLand, isLandOf, pitVictims,
+  abyssTargets, applyCostTax, canBlockDuel, canPay, colorWordsOf, erhnamTargets, getBF, hasColor, hasKw, isArt, isCre, isInst, isLand, isLandOf, pitVictims, xManaOf,
 } from '../engine/DuelCore.js';
 import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { CARD_DB } from '../data/cards.js';
@@ -244,7 +244,7 @@ export function createDuelFlow(host) {
     return x;
   }
 
-  /** A cost and its X, as planPayment takes them. Goblin Polka Band's X is all red mana. */
+  /** A cost and its X, as planPayment takes them. Goblin Polka Band's X is all red mana, Drain Life's all black. */
   const withX = (cost, x, xMana) => (xMana ? [cost.replace('X', '') + xMana.repeat(x), 0] : [cost, x]);
 
   const manaValue = iid => (state().stack.find(i => i.card.iid === iid)?.card ?? getBF(state(), iid))?.cmc ?? 0;
@@ -255,7 +255,7 @@ export function createDuelFlow(host) {
     if (targets?.length === 0 || !affords(cost)) return null;
     let maxX = null;
     if (hasX(card)) {
-      maxX = mostX(cost, mostXOf(card, s));
+      maxX = mostX(cost, mostXOf(card, s), null, xManaOf(card));
       if (maxX < 1) return null;
     }
     if (X_IS_MANA_VALUE.has(card.id)) {
@@ -883,7 +883,8 @@ export function createDuelFlow(host) {
     if (card.effect === 'ashesToAshes' && !known.tgt2) {
       return pick(`${card.name}: exile which other creature?`, spellTargets(card, state()).filter(id => id !== target).map(targetOption), tgt2 => ({ tgt2 }));
     }
-    const spheres = mostX(cost, x + spheresFor(card).length) - x;
+    const [full, rest] = withX(cost, x, xManaOf(card));
+    const spheres = mostX(full, rest + spheresFor(card).length) - rest;
     if (spheres > 0 && known.spheres == null) {
       const paid = spheres === 1 ? 'Pay 1 more and gain 1 life' : `Pay ${spheres} more and gain ${spheres} life`;
       return pick(`${card.name} sets off your ${spheresFor(card)[0].name}`, [option('pay', paid), option('no', 'Just cast it')], id => ({ spheres: id === 'pay' ? spheres : 0 }));
@@ -893,7 +894,8 @@ export function createDuelFlow(host) {
 
   function cast(card, target, x, cost, { spheres = 0, ...extra }) {
     const tgt = aimedAt(target, card.effect, false);
-    pay(cost, x + spheres);
+    const [full, rest] = withX(cost, x, xManaOf(card));
+    pay(full, rest + spheres);
     sphereMana = spheres;
     apply({ type: 'CAST_SPELL', who: 'p', iid: card.iid, tgt, ...(hasX(card) && { xVal: x }), ...extra });
     // Paying can kill, with Manabarbs in play.

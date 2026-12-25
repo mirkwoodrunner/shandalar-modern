@@ -180,6 +180,9 @@ p.generic += parseInt(n);
 return p;
 }
 
+/** The only color that pays for this card's X, if there is one: Drain Life, "Spend only black mana on X." */
+export const xManaOf = card => (/only black mana on X/i.test(card.text ?? '') ? 'B' : undefined);
+
 /**
  * The color Fellwar Stone makes for this player.
  * SIMPLIFICATION: no color-choice UI wired for reflected mana; deterministic
@@ -10629,6 +10632,9 @@ case "CAST_SPELL": {
     xSpend = Math.max(0, Math.min(action.xVal ?? pool, pool - fixed));
   }
   if (!canPay(s[w].mana, taxedCastCost, xSpend)) return s;
+  const onlyX = xManaOf(c);
+  const castCost = onlyX ? taxedCastCost + onlyX.repeat(xSpend) : taxedCastCost;
+  if (!canPay(s[w].mana, castCost)) return dlog(s, `${c.name}: only black mana can pay for X.`, "rule");
   if (w === "p" && s.castleMod?.name === "Tidal Lock" && (s.spellsThisTurn || 0) >= 1) return dlog(s, "Tidal Lock: only one spell per turn.", "effect");
   // Additional cost to cast (Sacrifice): paid atomically as part of this same
   // CAST_SPELL transaction, before mana payment. See ENGINE_CONTRACT_SPEC.md.
@@ -10666,8 +10672,8 @@ case "CAST_SPELL": {
     additionalCostPaid = { type: 'sacrificeLand', card: { ...sacCard } };
   }
   s = { ...s, manaTapSnapshot: null };
-  let manaAfterPay = payMana(s[w].mana, taxedCastCost);
-  if (xSpend > 0) {
+  let manaAfterPay = payMana(s[w].mana, castCost);
+  if (xSpend > 0 && !onlyX) {
     let remaining = xSpend;
     const xmp = { ...manaAfterPay };
     for (const col of ['W','U','B','R','G','C']) {

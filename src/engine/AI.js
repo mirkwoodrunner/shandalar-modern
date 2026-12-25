@@ -19,7 +19,7 @@ import KEYWORDS from '../data/keywords.js';
 import {
   isLand, isLandOf, isCre, isInst, isSort, isArt, isEnch, isPerm,
   hasColor, getBF, getPow, getTou, canBlockDuel, getEffectiveBlockers, isBlocked,
-  parseMana, reflectedColor, hasKw, isProtectedFromSource, isUsedUp,
+  parseMana, reflectedColor, xManaOf, hasKw, isProtectedFromSource, isUsedUp,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
 import { getBestMove } from './MCTS.js';
@@ -629,9 +629,8 @@ export function selectPlayableCards(state, phase) {
       const { generic, ...colors } = parseMana(card.cost.replace(/X/gi, ''));
       const baseManaNeeded = Object.values(colors).reduce((s, v) => s + v, generic);
       const letters = Object.entries(colors).map(([color, n]) => color.repeat(n)).join('');
-      // Drain Life: "Spend only black mana on X."
-      const costWith = /only black mana on X/i.test(card.text)
-        ? x => `${generic}${letters}${'B'.repeat(x)}` : x => `${generic + x}${letters}`;
+      const xMana = xManaOf(card);
+      const costWith = xMana ? x => `${generic}${letters}${xMana.repeat(x)}` : x => `${generic + x}${letters}`;
       xVal = totalManaCeiling - baseManaNeeded;
       while (xVal > 0 && !buildTapActions(state, costWith(xVal)).affordable) xVal--;
       if (xVal < 1) continue;
@@ -958,9 +957,17 @@ function passPlan(phase) {
   return { phase, actions: [{ type: 'PASS_PRIORITY' }] };
 }
 
+// Winding up a Clockwork Beast taps it and takes the turn's mana, so it has to be worth it.
+const WORTH_REWINDING = 3;
+
 function planUpkeep(state, profile) {
-  // Check for activated abilities with upkeep relevance.
-  // For now, safe fallback ? upkeep triggers resolve automatically via DuelCore.
+  for (const beast of state.stack?.length ? [] : state.o.bf.filter(c => c.activated?.effect === 'rewindSelf' && !c.abilitiesLost && isReady(c, state))) {
+    const missing = beast.etbCounters.P1P0 - (beast.counters?.P1P0 || 0);
+    for (let x = missing; x >= WORTH_REWINDING; x--) {
+      const { tapActions, affordable } = buildTapActions(state, String(x));
+      if (affordable) return { phase: PHASE.UPKEEP, actions: [{ type: 'ACTIVATE_ABILITY', sourceId: beast.iid, xVal: x, targets: [], _tapActions: tapActions }] };
+    }
+  }
   return passPlan(PHASE.UPKEEP);
 }
 
@@ -2111,7 +2118,7 @@ export function aiDecide(state) {
       case 'ACTIVATE_ABILITY': {
         dcActions.push(...(action._tapActions ?? []));
         dcActions.push({ type: 'ACTIVATE_ABILITY', who: 'o', iid: action.sourceId, tgt: action.targets?.[0] || null,
-          ...(action.abilityId && { abilityId: action.abilityId }) });
+          ...(action.abilityId && { abilityId: action.abilityId }), ...(action.xVal && { xVal: action.xVal }) });
         break;
       }
 
