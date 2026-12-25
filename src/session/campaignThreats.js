@@ -60,6 +60,7 @@ export function createThreats(campaign) {
     tile.manaLink = color;
     tile.townData.conquered = conquered;
     campaign.run.links[color]++;
+    campaign.run.seized++;
     changed(tile);
     say(`${MAGE_NAMES[color]} ${conquered ? 'conquers' : 'holds'} ${tile.townData.name}.`, 'bad');
   }

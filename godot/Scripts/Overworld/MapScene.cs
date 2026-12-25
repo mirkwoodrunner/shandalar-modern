@@ -62,6 +62,9 @@ public partial class MapScene : Node3D
     /// <summary>Where the campaign is kept, if it is.</summary>
     public CampaignFile? Store { get; set; }
 
+    /// <summary>What outlives this campaign, if it is kept.</summary>
+    public CampaignRecords? Records { get; set; }
+
     /// <summary>Called when the saved campaign can't be continued.</summary>
     public Action? Refused { get; set; }
 
@@ -117,6 +120,7 @@ public partial class MapScene : Node3D
                 else Refused?.Invoke();
                 return;
             }
+            Remember(_map.View);
             _land.Build(_map);
             AddChild(_land);
             _scenery.Build(_land, _map);
@@ -133,6 +137,8 @@ public partial class MapScene : Node3D
             _land.Reveal(_map.View.Opened, atOnce: true);
             ShowPlaces(_map.View.Opened);
             Settle(_map.View);
+            // The back of the cards, which stands in for every face that isn't painted yet.
+            await CardFaces.Shared.PrepareAsync(_home, [], _closing.Token);
             _stopped = false;
             _hud.Hint(Pad.InUse || OS.HasFeature("steamdeck") ? "Walk with the left stick, zoom with the right one" : "Walk with WASD, the arrow keys, the left stick or a click");
             _hud.Show(_map.View);
@@ -256,6 +262,7 @@ public partial class MapScene : Node3D
             _hud.Show(view);
             // The player can open the menu at any moment, also during the save. That stops time too, but asks nothing.
             var asks = view.Window is not null || view.Duel is not null || view.Over is not null;
+            Remember(view);
             if (asks) _hud.CloseMenu();
             _stopped = asks || _hud.MenuOpen;
             if (!first || asks || view.Time - _savedAt > SaveEvery) await Save();
@@ -272,6 +279,13 @@ public partial class MapScene : Node3D
             PaintWindow();
             view = await _game!.ChooseAsync(await answer.Task);
         }
+    }
+
+    /// <summary>Keeps the relics and the score for later campaigns.</summary>
+    private void Remember(MapView view)
+    {
+        try { Records?.Note(view); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { GD.PrintErr(e); }
     }
 
     /// <summary>

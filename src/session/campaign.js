@@ -7,8 +7,9 @@
 // result, and that is all the two know about each other.
 //
 // Whatever needs the player is a page: a function that returns a window, as
-// { kind, title, lines, cards, choices }. Each card and choice has an id and
-// what picking it does. The host only sees the data, draws it, and sends back
+// { kind, title, lines, cards, rows, choices }. Each card and choice has an id and
+// what picking it does, except cards that are only there to be looked at (fixed).
+// Rows are { text, note, tone }, a list to read. The host only sees the data, draws it, and sends back
 // an id. Time stands still while a page is open.
 //
 // The campaign can be saved at any moment, so its state is all data. The open page
@@ -18,15 +19,16 @@
 // Cards the hosted duel can't play yet (cardSupport.js) never turn up here.
 
 import { COLORS, MAGE_NAMES } from '../engine/MapGenerator.js';
-import { ARCHETYPES } from '../data/cards.js';
+import { ARCHETYPES, POWERED_NINE_IDS } from '../data/cards.js';
 import DIFFICULTIES, { ARTIFACT_RARITY_MAP, RARITY_WEIGHTS, generateStartingDeck } from '../data/difficulties.js';
 import { createOverworld } from './overworld.js';
 import { CARDS, poolFor } from './cardPool.js';
 import { createDungeon } from './dungeon.js';
-import { createPlaces } from './campaignPlaces.js';
+import { RELICS, createPlaces } from './campaignPlaces.js';
 import { createThreats } from './campaignThreats.js';
 import { readSave, writeSave } from './campaignSave.js';
 import { unsupportedCards } from './cardSupport.js';
+import { stakesOf } from './duelHost.js';
 import { createSeededRandom, installSeededRandom } from './seededRandom.js';
 
 const START_GOLD = { W: 40, U: 50, B: 35, R: 40, G: 30 };
@@ -37,6 +39,12 @@ const FLAVOR = {
   combo: 'Assembles arcane power for a devastating strike.',
   bomb: 'Commands overwhelming magical force.',
 };
+
+/** How many entries the chronicle keeps. */
+const CHRONICLE = 200;
+
+/** A number with a comma between thousands. */
+const points = n => String(n).replace(/\B(?=(\d{3})+$)/g, ',');
 
 /** What to say about a quest that leads somewhere, while the player knows no such place. */
 const NOWHERE = {
@@ -52,7 +60,12 @@ export function createCampaign() {
 
   const roll = n => Math.floor(run.random() * n);
   const pick = list => list[roll(list.length)];
-  const say = (text, tone = 'info') => run.news.push({ text, tone });
+  /** Writes something down in the chronicle without telling the player now. */
+  const note = (text, tone = 'info') => {
+    run.chronicle.push({ time: world.current().time + run.below, text, tone });
+    if (run.chronicle.length > CHRONICLE) run.chronicle.shift();
+  };
+  const say = (text, tone = 'info') => { run.news.push({ text, tone }); note(text, tone); };
   const has = magic => run.magics.includes(magic);
   const owns = relic => run.relics.includes(relic);
 
@@ -146,11 +159,29 @@ export function createCampaign() {
     show('over', title, line);
   }
 
+  /** What the campaign is worth, in the web game's points: [what for, how many]. */
+  function merits() {
+    const { over: end, defeated, saved, cleared, seized } = run;
+    const cards = [...run.deck, ...run.binder];
+    const power = cards.filter(id => POWERED_NINE_IDS.includes(id)).length;
+    return [
+      ...(end === 'won' ? [['Shandalar freed', 1000]] : []),
+      [`Mages defeated: ${defeated.length}`, defeated.length * 50],
+      [`Dungeons cleared: ${cleared}`, cleared * 10],
+      [`Towns saved: ${saved}`, saved * 5],
+      [`Cards owned: ${cards.length}`, cards.length * 2],
+      ...(power ? [[`Of the Power Nine: ${power}`, power * 100]] : []),
+      ...(seized ? [[`Towns lost to mages: ${seized}`, seized * -25]] : []),
+    ];
+  }
+  const score = () => Math.max(0, merits().reduce((sum, [, worth]) => sum + worth, 0));
+
   function over(title, line) {
-    const { defeated, saved, cleared, deck, binder } = run;
+    const [total, { best }] = [score(), run];
     return {
       kind: 'over', title,
-      lines: [line, `Mages defeated ${defeated.length} of 5. Towns saved ${saved}. Dungeons cleared ${cleared}. Cards owned ${deck.length + binder.length}.`],
+      lines: [line, ...(best ? [total > best ? `Your best score so far. It was ${points(best)}.` : `Your best score is ${points(best)}.`] : [])],
+      rows: [...merits().map(([text, worth]) => ({ text, note: points(worth) })), { text: 'Score', note: points(total), tone: 'good' }],
       choices: [{ id: 'leave', label: 'Leave Shandalar', do: close }],
     };
   }
@@ -166,14 +197,18 @@ export function createCampaign() {
    */
   function challenge(foe, outcome, flee = null) {
     const { deck, tier } = foe;
-    show('encounter', {
+    const met = {
       ...foe,
       life: foe.life ?? campaign.life(tier),
       price: flee ? Math.max(5, tier * 15 + roll(10)) : 0,
       flavor: foe.flavor ?? FLAVOR[ARCHETYPES[deck].strategy] ?? 'A dangerous adversary.',
       color: foe.color ?? ARCHETYPES[deck].color[0],
       ante: run.ante && foe.ante !== false,
-    }, outcome, flee);
+    };
+    // The duel is settled now, so that both stakes can be seen before it is accepted.
+    met.seed = roll(2 ** 31);
+    if (met.ante) met.stakes = stakesOf(duelWith(met));
+    show('encounter', met, outcome, flee);
   }
 
   function encounter(foe, outcome, flee) {
@@ -189,6 +224,8 @@ export function createCampaign() {
         ...(run.ante && !foe.ante ? [`Nothing is at stake here.${deckFor(foe).length < run.deck.length ? ' Your ante cards stay out of your deck.' : ''}`] : []),
         ...(flee ? [] : ["There is no way out of this one."]),
       ],
+      cards: [['yours', 'Your stake'], ['theirs', 'Their stake']].filter(([side]) => foe.stakes?.[side])
+        .map(([side, label]) => ({ id: side, card: foe.stakes[side], label, fixed: true })),
       choices: [
         { id: 'fight', label: 'Fight', tone: 'fight', do: () => fight(foe, outcome) },
         ...(flee ? [
@@ -210,14 +247,19 @@ export function createCampaign() {
   /** Ante cards say themselves that they leave the deck when nobody plays for ante. */
   const deckFor = foe => run.deck.filter(id => foe.ante || !CARDS.get(id).anteOnly);
 
+  /** The setup of the duel with them. */
+  const duelWith = foe => ({
+    // An encounter in an older save has no seed yet.
+    seed: foe.seed ?? roll(2 ** 31), opponent: foe.deck, opponentLife: foe.life,
+    playerDeck: deckFor(foe), life: foe.ownLife ?? run.you.life, binderIds: [...run.binder], castleMod: foe.mod,
+    handBonus: owns('focus') ? 1 : 0, ante: Boolean(foe.ante),
+  });
+
   function fight(foe, outcome) {
     close();
+    note(`You fight ${foe.name}.`);
     run.outcome = outcome;
-    run.duel = {
-      seed: roll(2 ** 31), opponent: foe.deck, opponentLife: foe.life,
-      playerDeck: deckFor(foe), life: foe.ownLife ?? run.you.life, binderIds: [...run.binder], castleMod: foe.mod,
-      handBonus: owns('focus') ? 1 : 0, ante: Boolean(foe.ante),
-    };
+    run.duel = duelWith(foe);
   }
 
   function meet(enemy) {
@@ -265,7 +307,14 @@ export function createCampaign() {
     if (gone.length) say(`Lost for good: ${names(gone)}.`, 'bad');
   }
 
-  const pages = { over, encounter, reward, ...places.pages };
+  /** Everything the player was told on the way, the newest first. */
+  const chronicle = () => ({
+    kind: 'chronicle', title: 'Chronicle', lines: [],
+    rows: run.chronicle.map(({ time, text, tone }) => ({ text, tone, note: `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}` })).reverse(),
+    choices: [{ id: 'leave', label: 'Done', tone: 'leave', do: close }],
+  });
+
+  const pages = { over, encounter, reward, chronicle, ...places.pages };
   /** Each gets whether the player won, and then its arguments. */
   const outcomes = { road, ...places.outcomes };
 
@@ -289,7 +338,7 @@ export function createCampaign() {
       threshold: campaign.threshold(),
       attacks: dungeon ? [] : threats.view(),
       menu: run.page || duel || over ? [] : places.menu(),
-      news, found, window: open(), duel, over,
+      news, found, window: open(), duel, over, relics: run.relics, score: over ? score() : null,
     });
   }
 
@@ -301,21 +350,28 @@ export function createCampaign() {
     current: () => run,
     world,
 
-    /** Starts a journey: { seed, color, difficulty, ante }. Returns the map and the first view. */
+    /**
+     * Starts a journey: { seed, color, difficulty, ante, relics, best }. relics are ids from earlier campaigns,
+     * and best is the best score so far. Returns the map and the first view.
+     */
     start(setupJson) {
-      const { seed, color = 'R', difficulty = 'APPRENTICE', ante = false } = JSON.parse(setupJson);
+      const { seed, color = 'R', difficulty = 'APPRENTICE', ante = false, relics = [], best = 0 } = JSON.parse(setupJson);
       if (!START_GOLD[color] || !DIFFICULTIES[difficulty]) throw new Error(`Unknown start: ${color}, ${difficulty}`);
       const life = DIFFICULTIES[difficulty].startingLife;
       run = {
         random: createSeededRandom(seed ^ 0x1b873593), difficulty, ante: ante === true,
         you: { color, life, maxLife: life, gold: START_GOLD[color], gems: 0, redAmulets: 0 },
         deck: [], binder: [], magics: [], relics: [], quest: null, delivery: null,
-        defeated: [], saved: 0, cleared: 0, links: { W: 0, U: 0, B: 0, R: 0, G: 0 },
+        defeated: [], saved: 0, cleared: 0, seized: 0, best, chronicle: [], links: { W: 0, U: 0, B: 0, R: 0, G: 0 },
         page: null, duel: null, outcome: null, over: null, dungeon: null, below: 0, news: [], found: [],
       };
       world.start(seed);
       places.settle();
       threats.begin();
+      note('You enter Shandalar.');
+      const known = Object.keys(RELICS).filter(id => relics.includes(id));
+      known.forEach(places.take);
+      if (known.length) note(`You bring ${known.map(id => RELICS[id].name).join(', ')}.`);
       run.deck = startingDeck(color, difficulty, seed);
       return journey();
     },
@@ -334,6 +390,9 @@ export function createCampaign() {
       run.below ??= 0;
       // Nor were those from before ante played for it.
       run.ante ??= false;
+      // Nor did they count this. The towns the mages hold now are the least it can be.
+      run.seized ??= Object.values(run.links).reduce((sum, n) => sum + n, 0);
+      run.chronicle ??= [];
       campaign.dungeon.resume();
       return journey();
     },
@@ -363,7 +422,7 @@ export function createCampaign() {
     /** Answers the open page with the id of a choice or a card. */
     choose(id) {
       const page = open();
-      const offered = [...(page?.choices ?? []), ...(page?.cards ?? [])].find(c => c.id === id && !c.off);
+      const offered = [...(page?.choices ?? []), ...(page?.cards ?? [])].find(c => c.id === id && !c.off && !c.fixed);
       if (!offered) throw new Error(`Nothing called ${id} can be chosen now.`);
       offered.do();
       return result();

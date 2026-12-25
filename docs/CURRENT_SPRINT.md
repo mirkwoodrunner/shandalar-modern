@@ -3,6 +3,17 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-24)
+- **The Godot campaign has a chronicle, a score, relics that carry over, stakes to see before a duel, and search when selling** --
+  Rules in `docs/SYSTEMS.md`, Sections 34.5, 34.7 and 34.9. Saves from before still open, and their relics count for later campaigns.
+  - `campaign.js` draws a duel's seed when it is offered, and `stakesOf` in `duelHost.js` works out the stakes from it.
+    `CampaignRecords.cs` keeps relics and the best score. Windows can have rows to read, and cards that are only to be looked at.
+  - Fixed on the way: after moving or selling a card far down a long list, the list jumped and the chosen card was off the
+    screen. Cards were purple for a moment when a campaign continued with a window open.
+  - Checks: `@engine` Vitest 1987 passed, the 2 known Windows line ending failures, and `AI.sim.test.js` failing at random
+    (2 of 3 repeats passed). `@overworld` 138 passed. `@learn` and `@premodern` 252 passed, and the known time zone failure. C#
+    tests 117 passed, 5 of them new. `--engine-check`, duels by mouse and gamepad (seed 2), `--walk=check` (lands 3, 7, and 9 with
+    ante, and selling 60 cards one by one) and `--tour` (land 7, bringing relics) pass. `test:audit` and the browser specs
+    were not run. Not tried on a Steam Deck.
 - **The Godot deck window can be searched, filtered and sorted** -- By any words from a card's name, type or rules text, by one
   or more colors, by cost, name or type, and by deck, collection or both. The web game searches names only and shows cards of
   several colors under none. Here they are under each of theirs, and lands under the colors of their mana. A gamepad gets

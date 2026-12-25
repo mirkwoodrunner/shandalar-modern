@@ -80,7 +80,8 @@ describe('@engine @overworld Campaign places', () => {
     it('buys only cards outside the deck, one at a time', () => {
       visit(town());
       run().binder = ['lightning_bolt', 'lightning_bolt'];
-      expect(choose('sell').window.cards).toEqual([expect.objectContaining({ id: 'lightning_bolt', copies: 2 })]);
+      expect(choose('sell').window.cards).toEqual([expect.objectContaining({
+        id: 'lightning_bolt', copies: 2, about: expect.objectContaining({ name: 'Lightning Bolt', colors: 'R', kind: 'instant', cost: 1 }) })]);
       expect(choose('lightning_bolt').you).toMatchObject({ gold: 40 + sellPrice(CARDS.get('lightning_bolt')), binder: 1 });
       expect(run().binder).toEqual(['lightning_bolt']);
     });

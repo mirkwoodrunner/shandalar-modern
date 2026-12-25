@@ -144,7 +144,7 @@ export function createPlaces(campaign, threats) {
     kind: 'sell', title: 'Sell cards',
     lines: [run().binder.length ? `You have ${you().gold} gold. Only cards outside your deck are for sale.` : 'Every card you own is in your deck.'],
     cards: stacks(run().binder).map(({ card, copies }) => ({
-      id: card.id, card: card.id, copies, label: `${sellPrice(card)} gold`,
+      id: card.id, card: card.id, copies, label: `${sellPrice(card)} gold`, about: aboutOf(card),
       do() {
         run().binder = without(run().binder, card.id);
         you().gold += sellPrice(card);
@@ -288,6 +288,12 @@ export function createPlaces(campaign, threats) {
     };
   };
 
+  /** The player gets a relic they don't have yet. */
+  function take(relic) {
+    run().relics.push(relic);
+    if (relic === 'amulet') { you().maxLife += 5; you().life += 5; }
+  }
+
   // -- What the duels change -----------------------------------------------------
 
   const outcomes = {
@@ -323,10 +329,10 @@ export function createPlaces(campaign, threats) {
       changed(tile);
       progress('mages_defeated');
       const relic = relicOf(color);
-      run().relics.push(relic);
-      if (relic === 'amulet') { you().maxLife += 5; you().life += 5; }
+      const known = owns(relic);
+      if (!known) take(relic);
       if (color === 'R') you().redAmulets += 3;
-      show('victory', color);
+      show('victory', color, known);
     },
     arzakon(won) {
       if (won) campaign.finish(true, 'Shandalar is free', 'Arzakon is defeated.');
@@ -372,12 +378,12 @@ export function createPlaces(campaign, threats) {
       ['siege', tile]);
   }
 
-  const victory = color => {
+  const victory = (color, known) => {
     const relic = RELICS[relicOf(color)];
     return {
       kind: 'victory', title: `${MAGE_NAMES[color]} is defeated`, color,
       lines: [
-        `You take ${relic.name}. ${relic.desc}`,
+        known ? `You already carry ${relic.name}.` : `You take ${relic.name}. ${relic.desc}`,
         ...(color === 'R' ? ['You find 3 red amulets.'] : []),
         campaign.alive().length ? `${campaign.alive().length} mages remain.` : 'All five mages are gone. Arzakon himself is coming.',
       ],
@@ -578,6 +584,7 @@ export function createPlaces(campaign, threats) {
   return {
     arrive,
     find,
+    take,
     pages: { town, shop, market, sell, gems, sage, guild, conquered, castle, victory, arzakon, ruin, dungeon, chest, stairs, deck, magic },
     outcomes,
 
@@ -620,13 +627,15 @@ export function createPlaces(campaign, threats) {
     /** Pages the player can open at any time. */
     menu() {
       // The web game has no way to the deck from a dungeon, and World Magics work on the land.
-      if (run().dungeon) return [];
+      const chronicle = { id: 'chronicle', label: 'Chronicle', do: () => show('chronicle') };
+      if (run().dungeon) return [chronicle];
       const here = world.placeHere();
       const page = here && pageOf(here);
       return [
         ...(page ? [{ id: 'place', label: world.placeOn(here).name, do: () => arrive(here) }] : []),
         { id: 'deck', label: 'Deck', do: () => show('deck') },
         ...(run().magics.length || run().relics.length ? [{ id: 'magic', label: 'Magic', do: () => show('magic') }] : []),
+        chronicle,
         ...(campaign.alive().length ? [] : [{ id: 'arzakon', label: 'Face Arzakon', do: () => show('arzakon') }]),
       ];
     },

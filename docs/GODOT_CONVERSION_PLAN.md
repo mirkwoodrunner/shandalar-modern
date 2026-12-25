@@ -267,11 +267,7 @@ seconds) lost the campaign in 22 seconds, so they come far less often. Both stil
 
 | Only in the web game | In Godot |
 |---|---|
-| Chronicle of the journey | News fades after about 8 seconds |
-| Relics carry over to the next campaign | Each campaign starts without |
-| Score with points at the end | Totals without points |
 | Switching ante and food off during a campaign, and three rulesets | Ante is chosen at the start, food is always on, and the rules are Classic |
-| The two stakes in the window before a duel | They are shown when the duel starts |
 | A name for the player, sandbox, Learn Mode, phone layout | None of these |
 
 ## 6. Out of scope

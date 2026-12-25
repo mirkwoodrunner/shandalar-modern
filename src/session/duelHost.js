@@ -30,6 +30,29 @@ export function fingerprint(text) {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
+/** The opening state of this duel. Every shuffle comes from Math.random, so install the setup's seed first. */
+function openingOf(setup) {
+  if (!ARCHETYPES[setup.opponent]) throw new Error(`Unknown opponent: ${setup.opponent}`);
+  const deck = setup.playerDeck ?? ARCHETYPES[setup.playerArchetype]?.deck;
+  if (!deck) throw new Error(`Unknown player deck: ${setup.playerArchetype}`);
+  const ruleset = RULESETS[setup.ruleset ?? 'CLASSIC'];
+  if (!ruleset) throw new Error(`Unknown ruleset: ${setup.ruleset}`);
+  return buildDuelState(
+    // Every trigger can be seen and answered here. The web duel resolves them at once.
+    deck, setup.opponent, { ...ruleset, triggersOnStack: true }, setup.life, setup.castleMod ?? null,
+    setup.ante === true, setup.opponentLife ?? null, setup.binderIds ?? [], setup.handBonus ?? 0,
+  );
+}
+
+/** The card each side will stake in this duel, before it is played: { yours, theirs }, as card ids. */
+export function stakesOf(setup) {
+  const restore = installSeededRandom(setup.seed);
+  try {
+    const { anteP, anteO } = openingOf(setup);
+    return { yours: anteP?.id ?? null, theirs: anteO?.id ?? null };
+  } finally { restore(); }
+}
+
 export function createDuelHost() {
   let state = null;
   let restoreRandom = null;
@@ -57,20 +80,10 @@ export function createDuelHost() {
     start(setupJson) {
       const setup = JSON.parse(setupJson);
       if (!Number.isInteger(setup.seed)) throw new Error('Duel setup needs an integer seed.');
-      if (!ARCHETYPES[setup.opponent]) throw new Error(`Unknown opponent: ${setup.opponent}`);
-      const deck = setup.playerDeck ?? ARCHETYPES[setup.playerArchetype]?.deck;
-      if (!deck) throw new Error(`Unknown player deck: ${setup.playerArchetype}`);
-      const ruleset = RULESETS[setup.ruleset ?? 'CLASSIC'];
-      if (!ruleset) throw new Error(`Unknown ruleset: ${setup.ruleset}`);
-
       this.end();
       restoreRandom = installSeededRandom(setup.seed);
       setMCTSIterCap(setup.aiIterations ?? DEFAULT_AI_ITERATIONS);
-      state = buildDuelState(
-        // Every trigger can be seen and answered here. The web duel resolves them at once.
-        deck, setup.opponent, { ...ruleset, triggersOnStack: true }, setup.life, setup.castleMod ?? null,
-        setup.ante === true, setup.opponentLife ?? null, setup.binderIds ?? [], setup.handBonus ?? 0,
-      );
+      state = openingOf(setup);
       return JSON.stringify(state);
     },
 

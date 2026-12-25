@@ -3635,6 +3635,14 @@ on past 20 minutes (12 lands).
 - Life above the maximum, gained in a duel, is kept. A lost duel leaves half the maximum life, rounded up.
   On the web it leaves 1.
 - A duel can be given up at any time. It counts as lost, and a stake goes to the opponent.
+- Relics outlive a campaign, as on the web: each one counts for later campaigns from the moment it is taken, also if that
+  campaign is lost. A new campaign asks whether they come along. They then work in full from the start, and beating the
+  mage who holds one gives no second. On the web they always come along, and a carried Amulet of Life gives no life.
+- The end of a campaign, won or lost, shows a score with the web game's points: 1,000 for beating Arzakon, 50 for each
+  mage, 10 for each dungeon cleared, 5 for each town saved, 2 for each card owned, 100 more for each of the Power Nine
+  (`POWERED_NINE_IDS`), and 25 less for each time a mage took a town. It is never below 0. The best score is kept.
+- The chronicle keeps the last 200 things the player was told, and each duel they went into, with the time on the road
+  and in dungeons. It can be read anywhere, also in a dungeon.
 
 ## 34.6 Towns, castles and other places
 
@@ -3669,6 +3677,7 @@ These points differ or were open:
 
 ## 34.7 Saving
 
+- Relics and the best score are kept in a file of their own, `records.json`. If it is missing or damaged, they start over.
 - There is one saved campaign, as `docs/DECISIONS.md` (Persistence Model) asks. A new campaign replaces it, after a
   warning. Winning or losing the campaign removes it.
 - The game saves by itself: when a window opens or is answered, when a duel starts or ends, every 10 seconds of
@@ -3709,6 +3718,7 @@ points differ or were open:
 - These duels are never for ante: liberating a town (Section 25.4), the guardian of a ruin, and Arzakon. The window
   before the duel says whether something is at stake.
 - Every duel in a dungeon is for ante.
+- The window before the duel shows both stakes. They are the ones the duel is played for. On the web they are only examples.
 - In a duel without ante, the ante cards in the deck stay out of it, as their text says.
 - A staked card that is no longer in the deck is taken from the collection.
 - With ante, the ante cards can turn up in the starting deck, as rewards and in shops.

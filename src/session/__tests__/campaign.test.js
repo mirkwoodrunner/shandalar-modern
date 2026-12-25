@@ -132,6 +132,84 @@ describe('@engine @overworld Campaign', () => {
     });
   });
 
+  describe('the chronicle', () => {
+    const open = () => JSON.parse(campaign.open('chronicle')).window;
+
+    it('keeps what the player was told, the newest first, and when', () => {
+      expect(start(7).view.menu.map(m => m.id)).toContain('chronicle');
+      meet();
+      choose('fight');
+      world().time = 61.5;
+      finish(true);
+      choose('card');
+      const { rows } = open();
+      expect(rows.at(-1)).toEqual({ text: 'You enter Shandalar.', note: '0:00', tone: 'info' });
+      expect(rows.at(-2).text).toBe('You fight Hill Giant.');
+      expect(rows.at(-3)).toMatchObject({ text: expect.stringMatching(/^Victory\./), note: '1:01', tone: 'good' });
+      expect(rows[0].text).toMatch(/joins your collection/);
+      expect(choose('leave').window).toBeNull();
+    });
+
+    it('does not grow forever', () => {
+      start(7);
+      const { chronicle } = campaign.current();
+      while (chronicle.length < 200) chronicle.push({ time: 0, text: 'x', tone: 'info' });
+      meet();
+      choose('withdraw');
+      const { rows } = open();
+      expect(rows).toHaveLength(200);
+      expect(rows[0].text).toBe('You withdraw.');
+    });
+  });
+
+  describe('relics from earlier campaigns', () => {
+    it('work from the start, and unknown ones are left out', () => {
+      const { view } = start(7, { relics: ['ward', 'amulet', 'amulet', 'no_such_relic'] });
+      expect(view).toMatchObject({ relics: ['amulet', 'ward'], threshold: 5, you: { life: 25, maxLife: 25 } });
+      expect(view.menu.map(m => m.id)).toContain('magic');
+      expect(start(7).view).toMatchObject({ relics: [], threshold: 3, you: { maxLife: 20 } });
+    });
+
+    it('are not taken twice', () => {
+      start(7, { relics: ['amulet'] });
+      campaign.world.jump(tiles().find(t => t.castleData?.color === 'B'));
+      Object.assign(world(), { enemies: [], visited: null });
+      pass(1);
+      choose('challenge');
+      choose('fight');
+      const view = finish(true, 12);
+      expect(view.window.lines[0]).toBe('You already carry Amulet of Life.');
+      expect(view).toMatchObject({ relics: ['amulet'], you: { life: 12, maxLife: 25 } });
+    });
+  });
+
+  describe('the score', () => {
+    /** Beats Arzakon with this much done. */
+    function end(setup, done) {
+      start(7, setup);
+      Object.assign(campaign.current(), { deck: ['mountain'], binder: ['lightning_bolt'], ...done });
+      campaign.current().page = ['encounter', { deck: 'RED_BURN', name: 'Arzakon', life: 1 }, ['arzakon'], null];
+      choose('fight');
+      return finish(true);
+    }
+
+    it('counts as in the web game', () => {
+      const view = end({}, { defeated: ['W', 'U', 'B', 'R', 'G'], cleared: 2, saved: 3, seized: 4, binder: ['black_lotus'] });
+      expect(view.score).toBe(1000 + 250 + 20 + 15 + 4 + 100 - 100);
+      expect(view.window.rows.map(r => `${r.text} ${r.note}`)).toEqual([
+        'Shandalar freed 1,000', 'Mages defeated: 5 250', 'Dungeons cleared: 2 20', 'Towns saved: 3 15', 'Cards owned: 2 4',
+        'Of the Power Nine: 1 100', 'Towns lost to mages: 4 -100', 'Score 1,289']);
+      expect(view.window.lines).toEqual(['Arzakon is defeated.']);
+    });
+
+    it('is never below zero, and says how it compares', () => {
+      expect(end({ best: 1003 }, { seized: 0 }).window.lines[1]).toBe('Your best score so far. It was 1,003.');
+      expect(end({ best: 2000 }, {}).window.lines[1]).toBe('Your best score is 2,000.');
+      expect(end({}, { seized: 90 }).score).toBe(0);
+      expect(start(7).view.score).toBeNull();
+    });
+  });
+
   it('changes nothing when a duel breaks down', () => {
     start(7);
     meet();

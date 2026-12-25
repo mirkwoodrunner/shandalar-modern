@@ -34,6 +34,7 @@ Steam, choose the Gamepad template.
 | R1 | World Magics and relics |
 | Y | Go to the nearest attack |
 | Menu button | The menu |
+| View button | The chronicle. Up and down scroll it, and the same button closes it |
 
 ## In the deck window
 
@@ -44,6 +45,8 @@ Steam, choose the Gamepad template.
 | X | Sort by cost, name or type |
 | L1, R1 | Show the deck, the collection or both |
 | B | Close the window |
+
+The window where you sell cards has the same search, without L1 and R1.
 
 ## In menus and windows
 

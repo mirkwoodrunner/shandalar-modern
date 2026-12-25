@@ -62,6 +62,10 @@ public sealed record MapView
     public DungeonView? Dungeon { get; init; }
     /// <summary>won or lost, once the campaign has ended.</summary>
     public string? Over { get; init; }
+    /// <summary>The ids of the relics the player carries.</summary>
+    public string[] Relics { get; init; } = [];
+    /// <summary>What the campaign was worth, once it has ended.</summary>
+    public int? Score { get; init; }
 }
 
 /// <param name="Id">Different for each dungeon, and for the same one after leaving it.</param>
@@ -95,6 +99,8 @@ public sealed record MapWindow
     public string? Color { get; init; }
     public string[] Lines { get; init; } = [];
     public WindowCard[] Cards { get; init; } = [];
+    /// <summary>A list to read, which can be long.</summary>
+    public WindowRow[] Rows { get; init; } = [];
     public WindowChoice[] Choices { get; init; } = [];
 }
 
@@ -102,13 +108,18 @@ public sealed record MapWindow
 /// <param name="Off">Shown, but not to be had right now.</param>
 /// <param name="Group">Cards of one group follow each other, under this heading.</param>
 /// <param name="About">Set in a window whose cards can be searched and sorted.</param>
-public sealed record WindowCard(string Id, string Card, string? Label = null, bool Off = false, int Copies = 1, string? Group = null, CardAbout? About = null);
+/// <param name="Fixed">Only there to be looked at. It is no answer.</param>
+public sealed record WindowCard(string Id, string Card, string? Label = null, bool Off = false, int Copies = 1, string? Group = null, CardAbout? About = null, bool Fixed = false);
+
+/// <param name="Note">A few words at the end of the line.</param>
+/// <param name="Tone">good, bad, info, or null.</param>
+public sealed record WindowRow(string Text, string Note = "", string? Tone = null);
 
 /// <param name="Colors">Letters from WUBRG, or C for none.</param>
 /// <param name="Kind">creature, artifact, enchantment, instant, sorcery or land.</param>
 /// <param name="Text">Its type and what it does.</param>
-/// <param name="Pile">deck or collection.</param>
-public sealed record CardAbout(string Name, string Colors, string Kind, int Cost, string Text, string Pile);
+/// <param name="Pile">deck or collection, or null in a window with only one of them.</param>
+public sealed record CardAbout(string Name, string Colors, string Kind, int Cost, string Text, string? Pile = null);
 
 /// <param name="Tone">fight, leave, or null.</param>
 public sealed record WindowChoice(string Id, string Label, bool Off = false, string? Tone = null);
@@ -151,7 +162,9 @@ public sealed record WalkInput
 /// <param name="Color">The player's magic: W, U, B, R or G.</param>
 /// <param name="Difficulty">APPRENTICE, MAGICIAN, SORCERER or WIZARD.</param>
 /// <param name="Ante">Duels are played for cards.</param>
-public sealed record JourneySetup(int Seed, string Color = "R", string Difficulty = "APPRENTICE", bool Ante = false);
+/// <param name="Relics">The ids of relics from earlier campaigns that come along.</param>
+/// <param name="Best">The best score so far, for the end to compare with.</param>
+public sealed record JourneySetup(int Seed, string Color = "R", string Difficulty = "APPRENTICE", bool Ante = false, string[]? Relics = null, int Best = 0);
 
 /// <summary>One journey, run by <c>src/session/campaign.js</c>.</summary>
 public sealed class OverworldGame(string bundle, Action<string, string>? log = null) : IDisposable

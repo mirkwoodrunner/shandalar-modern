@@ -52,6 +52,14 @@ public partial class PadTour : Node
             await Press(JoyButton.B);
             await Pick("APPRENTICE");
             await Pick("ante");
+            if (Main.Argument("save") is { Length: > 0 } own && System.IO.File.Exists(own + ".records"))
+            {
+                await Until(() => Start.FindChoice("bring") is not null, "It does not ask about the relics");
+                await Picture("relics");
+                await Press(JoyButton.B);
+                await Pick("ante");
+                await Pick("bring");
+            }
             await Until(() => Map?.Button("Menu") is { } menu && menu.IsVisibleInTree() && Map.Places.Count > 0, "The map did not open");
             await Seconds(1);
             await Picture("map");
@@ -81,6 +89,12 @@ public partial class PadTour : Node
             await SearchDeck();
             await Press(JoyButton.B);
             await Until(() => Map.Window.Open is null, "B did not close the deck");
+
+            await Press(JoyButton.Back);
+            await Until(() => Map.Window.Open?.Kind == "chronicle", "The View button did not open the chronicle");
+            await Picture("chronicle");
+            await Press(JoyButton.Back);
+            await Until(() => Map.Window.Open is null, "The View button did not close the chronicle");
 
             await Press(JoyButton.B);
             Check(Map.Button("Save and leave") is not { } hidden || !hidden.IsVisibleInTree(), "B opened the menu");

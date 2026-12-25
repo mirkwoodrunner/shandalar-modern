@@ -1,7 +1,7 @@
 // scripts/godot-bundle.mjs
 // Builds the JavaScript the Godot game runs, plus the results it must reproduce:
 //   godot/generated/engine.bundle.js   rules engine, AI and card data in one file
-//   godot/generated/start.json         the difficulties, for the title screen, which runs before any engine
+//   godot/generated/start.json         the difficulties and relics, for the title screen, which runs before any engine
 //   godot/generated/parity.json        final fingerprints of the parity games, from Node
 // All are generated and git-ignored. The Godot build runs this when src/ changes.
 
@@ -10,6 +10,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { DIFFICULTIES } from '../src/data/difficulties.js';
+import { RELICS } from '../src/session/campaignPlaces.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const out = `${root}godot/generated`;
@@ -29,7 +30,8 @@ await build({
 });
 
 const difficulties = Object.values(DIFFICULTIES).map(({ id, name, description, startingLife }) => ({ id, name, description, life: startingLife }));
-writeFileSync(`${out}/start.json`, `${JSON.stringify({ difficulties }, null, 2)}\n`);
+const relics = Object.entries(RELICS).map(([id, { name }]) => ({ id, name }));
+writeFileSync(`${out}/start.json`, `${JSON.stringify({ difficulties, relics }, null, 2)}\n`);
 
 // Run the bundle itself, not the sources, so Node and Godot execute the same file.
 const context = vm.createContext({ console: { log() {}, info() {}, warn() {}, error() {} } });

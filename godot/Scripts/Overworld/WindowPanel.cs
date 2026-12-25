@@ -13,6 +13,7 @@ namespace ShandalarModern;
 public partial class WindowPanel : Control
 {
     private static readonly Vector2 CardSize = new(150, 246);
+    private const float ScrollSpeed = 1100;
 
     private readonly ColorRect _shade = new() { Color = new(0.03f, 0.02f, 0.04f, 0.55f), MouseFilter = MouseFilterEnum.Stop };
     private readonly PanelContainer _box = new();
@@ -29,6 +30,9 @@ public partial class WindowPanel : Control
     private Action<string>? _picked;
     private MapWindow? _last;
     private string? _answer;
+    private double _at;
+    private int _settling, _place;
+    private Control? _start;
 
     /// <summary>What is open, or null.</summary>
     public MapWindow? Open { get; private set; }
@@ -39,6 +43,8 @@ public partial class WindowPanel : Control
     public IEnumerable<string> Shown => _faces.Select(f => f.Card.Card);
     /// <summary>The player searched, so other cards are on show.</summary>
     public event Action? Searched;
+    /// <summary>How far down the list is.</summary>
+    public int Down => _scroll.ScrollVertical;
     /// <summary>The way out that costs nothing, if there is one.</summary>
     private Button? Out => new[] { "back", "leave", "stop" }.Select(Find).FirstOrDefault(b => b is { Disabled: false });
 
@@ -82,6 +88,7 @@ public partial class WindowPanel : Control
 
         foreach (var line in window.Lines) _lines.AddChild(Line(line));
         _bar.Visible = window.Cards.Any(c => c.About is not null);
+        _bar.Piled = window.Cards.Any(c => c.About?.Pile is not null);
         if (!again) _bar.Reset();
         Fill();
         foreach (var choice in window.Choices)
@@ -94,19 +101,19 @@ public partial class WindowPanel : Control
 
         if (Out is { } way) PadBadge.On(way, JoyButton.B);
 
-        _scroll.Visible = window.Cards.Length > 0;
+        _scroll.Visible = window.Cards.Length + window.Rows.Length > 0;
         var columns = Math.Clamp(window.Cards.Length, 1, 5);
         var rows = window.Cards.Length == 0 ? 0 : Math.Min(2, (window.Cards.Length + columns - 1) / columns);
         var wide = Math.Max(740, columns * (CardSize.X + 12) + 90);
         // The cards leave room for the big one on the left.
         var shift = window.Cards.Length > 0 ? 150 : 0;
         var buttonRows = Mathf.CeilToInt(window.Choices.Length * 222f / (wide - 60));
-        var tall = Math.Min(760, 140 + window.Lines.Length * 30 + (_bar.Visible ? 60 : 0) + rows * (CardSize.Y + 12) + buttonRows * 66);
+        var tall = Math.Min(760, 140 + window.Lines.Length * 30 + (_bar.Visible ? 60 : 0) + rows * (CardSize.Y + 12) + window.Rows.Length * 34 + buttonRows * 66);
         (_box.OffsetLeft, _box.OffsetRight, _box.OffsetTop, _box.OffsetBottom) = (-wide / 2 + shift, wide / 2 + shift, -tall / 2, tall / 2);
         Show();
         (again ? Next(at!, spot) : _choices.GetChildren().Cast<Button>().FirstOrDefault(b => !b.Disabled))?.GrabFocus();
-        // The list only knows how long it is once it has been laid out.
-        _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, again ? scrolled : 0);
+        // The list only knows how long it is once it has been laid out, which takes a few frames.
+        (_place, _settling, _start) = (again ? scrolled : 0, 4, GetViewport().GuiGetFocusOwner());
     }
 
     /// <summary>The focus goes to the first card, or to the way out if there is none.</summary>
@@ -116,6 +123,22 @@ public partial class WindowPanel : Control
     {
         // While the letters are open, B only closes those.
         if (Open is not null && Out is { } way && PadBadge.Of(way) is null != _bar.Typing) PadBadge.On(way, _bar.Typing ? null : JoyButton.B);
+        // The player is quicker, so the list follows them from here on.
+        if (_settling > 0 && GetViewport().GuiGetFocusOwner() != _start) _settling = 0;
+        if (_settling > 0)
+        {
+            _scroll.ScrollVertical = _place;
+            // What has the focus may have moved to another row.
+            if (--_settling == 0 && _start is not null && _cards.IsAncestorOf(_start)) _scroll.EnsureControlVisible(_start);
+        }
+        if (Open is not { Rows.Length: > 0 }) return;
+        // There is nothing to choose between beside a list, so the directions scroll it. The wheel and the bar do too.
+        var keys = (Input.IsActionPressed("ui_down") ? 1 : 0) - (Input.IsActionPressed("ui_up") ? 1 : 0);
+        var push = Pad.Push.Y != 0 ? Pad.Push.Y : keys;
+        if (push == 0) { _at = _scroll.ScrollVertical; return; }
+        var bar = _scroll.GetVScrollBar();
+        _at = Math.Clamp(_at + push * ScrollSpeed * delta, 0, Math.Max(0, bar.MaxValue - bar.Page));
+        _scroll.ScrollVertical = (int)_at;
     }
 
     /// <summary>Lays out the cards, those the player searches for if they do.</summary>
@@ -133,6 +156,7 @@ public partial class WindowPanel : Control
             foreach (var card in group) flow.AddChild(Card(card));
             _cards.AddChild(flow);
         }
+        foreach (var row in Open!.Rows) _cards.AddChild(Row(row));
         if (cards.Length == 0 && _bar.Visible) _cards.AddChild(Line(_bar.Search.Narrows ? "No card fits." : "No cards here."));
     }
 
@@ -143,7 +167,9 @@ public partial class WindowPanel : Control
             GetViewport().SetInputAsHandled();
             return;
         }
-        if (Open is null || !@event.IsActionPressed("ui_cancel") || Out is not { } way) return;
+        // The button that opens the chronicle closes it too.
+        var away = @event.IsActionPressed("ui_cancel") || (Open?.Kind == "chronicle" && Pad.Pressed(@event, JoyButton.Back));
+        if (Open is null || !away || Out is not { } way) return;
         GetViewport().SetInputAsHandled();
         way.EmitSignal(BaseButton.SignalName.Pressed);
     }
@@ -173,7 +199,7 @@ public partial class WindowPanel : Control
 
     private Button Card(WindowCard card)
     {
-        var button = Pick(card.Id, card.Off, new("241d29"));
+        var button = Pick(card.Id, card.Off, new("241d29"), card.Fixed);
         button.CustomMinimumSize = CardSize;
         button.MouseFilter = MouseFilterEnum.Pass; // So the wheel still scrolls the list.
         button.AddThemeFontSizeOverride("font_size", 17);
@@ -199,17 +225,18 @@ public partial class WindowPanel : Control
     {
         var painted = CardFaces.Shared.Has(card.Card);
         button.Icon = painted ? CardFaces.Shared[card.Card].Full : CardFaces.Shared.Back;
-        var label = card.Label ?? (painted ? "" : card.About?.Name);
+        var label = painted || card.About is null ? card.Label : $"{card.About.Name}\n{card.Label}".TrimEnd();
         button.Text = card.Copies > 1 ? $"{card.Copies} x  {label}".TrimEnd() : label ?? "";
         button.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
     }
 
-    private Button Pick(string id, bool off, Color color)
+    /// <param name="still">It can be looked at, but not picked.</param>
+    private Button Pick(string id, bool off, Color color, bool still = false)
     {
         var button = Hud.Action(20, color);
         button.Disabled = off;
         button.FocusMode = off ? FocusModeEnum.None : FocusModeEnum.All;
-        button.Pressed += () =>
+        if (!still) button.Pressed += () =>
         {
             // One answer for each window, however fast somebody clicks.
             (Open, _answer) = (null, id);
@@ -219,6 +246,22 @@ public partial class WindowPanel : Control
             _picked!(id);
         };
         return button;
+    }
+
+    private static HBoxContainer Row(WindowRow row)
+    {
+        var line = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        line.AddThemeConstantOverride("separation", 18);
+        line.Modulate = row.Tone switch { "good" => new("ffd98a"), "bad" => new("ff9a80"), _ => Colors.White };
+        var text = Line(row.Text);
+        (text.HorizontalAlignment, text.SizeFlagsHorizontal) = (HorizontalAlignment.Left, SizeFlags.ExpandFill);
+        var note = Line(row.Note);
+        note.SizeFlagsVertical = SizeFlags.ShrinkBegin;
+        (note.AutowrapMode, note.HorizontalAlignment, note.VerticalAlignment) = (TextServer.AutowrapMode.Off, HorizontalAlignment.Right, VerticalAlignment.Top);
+        line.AddChild(text);
+        line.AddChild(note);
+        line.AddChild(new Control { CustomMinimumSize = new(6, 0), MouseFilter = MouseFilterEnum.Ignore });
+        return line;
     }
 
     private static Label Line(string text)

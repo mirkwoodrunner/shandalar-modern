@@ -175,7 +175,7 @@ public partial class MapHud : CanvasLayer
         }
     }
 
-    private static JoyButton? KeyOf(string page) => page switch { "place" => JoyButton.A, "deck" => JoyButton.X, "magic" => JoyButton.RightShoulder, _ => null };
+    private static JoyButton? KeyOf(string page) => page switch { "place" => JoyButton.A, "deck" => JoyButton.X, "magic" => JoyButton.RightShoulder, "chronicle" => JoyButton.Back, _ => null };
 
     /// <summary>The page this press opens, or null.</summary>
     public string? PageFor(InputEvent @event) => _entries.FirstOrDefault(e => KeyOf(e.Id) is { } key && Pad.Pressed(@event, key))?.Id;

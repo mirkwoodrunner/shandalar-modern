@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -26,6 +27,7 @@ public partial class Main : Node
     private Node? _open;
     private MapScene? _map;
     private CampaignFile? _store;
+    private CampaignRecords? _records;
 
     /// <summary>The value of an argument, empty if it has none, or null if it was not given.</summary>
     public static string? Argument(string name)
@@ -50,6 +52,7 @@ public partial class Main : Node
         var walk = Argument("walk") is not null;
         var tour = Argument("tour") is not null;
         _store = Argument("save") is { Length: > 0 } file ? new(file) : walk || tour ? null : new(ProjectSettings.GlobalizePath("user://campaign.json"));
+        _records = Argument("save") is { Length: > 0 } own ? new(own + ".records") : walk || tour ? null : new(ProjectSettings.GlobalizePath("user://records.json"));
         if (Argument("continue") is not null && _store is not null) Walk(null);
         else if (walk) Walk(new(Seed(), Argument("color") ?? "R", Argument("difficulty") ?? "APPRENTICE", Argument("ante") is not null));
         else if (new[] { "duel", "autoplay", "you", "opponent", "from-turn" }.Any(a => Argument(a) is not null)) Duel();
@@ -77,7 +80,7 @@ public partial class Main : Node
         var saved = exists ? _store!.Look() : null;
         _title.Open(saved?.Defeated ?? []);
         TitleChoice[] first = exists && trouble.Length == 0 ? [new("continue", "Continue", saved is null ? "" : Describe(saved))] : [];
-        _title.Ask(trouble, "", [.. first, new("walk", "New campaign"), new("duel", "Duel"), new("settings", "Settings"), new("quit", "Quit")], id =>
+        _title.Ask(trouble, "", [.. first, new("walk", "New campaign", _records is { Best: > 0 and var best } ? $"Best score {best.ToString("N0", CultureInfo.InvariantCulture)}" : ""), new("duel", "Duel"), new("settings", "Settings"), new("quit", "Quit")], id =>
         {
             switch (id)
             {
@@ -118,9 +121,10 @@ public partial class Main : Node
     ];
 
     private sealed record Difficulty(string Id, string Name, string Description, int Life);
-    private sealed record StartData(Difficulty[] Difficulties);
-    private static readonly Difficulty[] Difficulties =
-        JsonSerializer.Deserialize<StartData>(EngineFiles.Read("start.json"), JsonSerializerOptions.Web)!.Difficulties;
+    private sealed record Relic(string Id, string Name);
+    private sealed record StartData(Difficulty[] Difficulties, Relic[] Relics);
+    private static readonly StartData Start = JsonSerializer.Deserialize<StartData>(EngineFiles.Read("start.json"), JsonSerializerOptions.Web)!;
+    private static Difficulty[] Difficulties => Start.Difficulties;
 
     private void NewJourney() => _title.Ask("Choose your magic", "Five mages vie for dominion, and Arzakon waits beyond the barrier.",
         [.. Magics.Select(m => new TitleChoice(m.Color, m.Name, m.Motto, m.Color))],
@@ -135,7 +139,21 @@ public partial class Main : Node
             new("safe", "No", "Your cards are yours, whoever wins."),
             new("ante", "Yes", "Each side stakes a card, and the winner keeps both."),
         ],
-        id => Walk(new(Seed(), color, difficulty, id == "ante")), () => AskDifficulty(color), color);
+        id => AskRelics(color, difficulty, id == "ante"), () => AskDifficulty(color), color);
+
+    /// <summary>Asks whether the relics of earlier campaigns come along, if there are any.</summary>
+    private void AskRelics(string color, string difficulty, bool ante)
+    {
+        void Go(string[] relics) => Walk(new(Seed(), color, difficulty, ante, relics, _records?.Best ?? 0));
+        var known = Start.Relics.Where(r => _records?.Relics.Contains(r.Id) == true).ToArray();
+        if (known.Length == 0) { Go([]); return; }
+        _title.Ask("Bring your relics?", $"You took these from the mages you defeated: {string.Join(", ", known.Select(r => r.Name))}.",
+            [
+                new("bring", "Yes", "They work from the first step on."),
+                new("leave", "No", "Start with nothing. You keep them for another time."),
+            ],
+            id => Go(id == "bring" ? [.. known.Select(r => r.Id)] : []), () => AskAnte(color, difficulty), color);
+    }
 
     private void Open(Node scene)
     {
@@ -148,7 +166,7 @@ public partial class Main : Node
     private void Walk(JourneySetup? setup)
     {
         var map = Held.Load<PackedScene>("res://Scenes/Overworld.tscn").Instantiate<MapScene>();
-        (map.Setup, map.Store, map.Left, map.Fight) = (setup, _store, Menu, duel => Fight(map, duel));
+        (map.Setup, map.Store, map.Records, map.Left, map.Fight) = (setup, _store, _records, Menu, duel => Fight(map, duel));
         map.Refused = () => Menu("This version can't open your saved campaign");
         Open(_map = map);
     }

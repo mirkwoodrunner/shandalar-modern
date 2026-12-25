@@ -41,6 +41,7 @@ public partial class WalkCheck : Node
             await Keys();
             if (Map.View.Dungeon is not null) await Dungeon(); // The keys can lead into one next door.
             await Deck();
+            await Chronicle();
             var visited = new HashSet<string>();
             for (var i = 0; i < 4; i++)
             {
@@ -121,13 +122,14 @@ public partial class WalkCheck : Node
         // Two frames, because the buttons have no place on the screen before they are laid out.
         for (var i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         await Picture();
-        var open = window.Choices.Concat(window.Cards.Select(c => new WindowChoice(c.Id, "", c.Off))).Where(c => !c.Off).Select(c => c.Id).ToList();
+        var open = window.Choices.Concat(window.Cards.Select(c => new WindowChoice(c.Id, "", c.Off || c.Fixed))).Where(c => !c.Off).Select(c => c.Id).ToList();
         var pick = Wanted(window, open).FirstOrDefault(open.Contains) ?? open[0];
         _done.Add($"{window.Title} {pick}");
         if (pick == "fight") _fights++;
         GD.Print($"{window.Title}, {pick}. {string.Join(" ", window.Lines)}");
         // A card can be further down the list.
         var button = Map.Window.Find(pick)!;
+        for (var i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         button.GrabFocus();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         Click(button.GetGlobalRect().GetCenter());
@@ -151,6 +153,20 @@ public partial class WalkCheck : Node
         "reward" => ["card"],
         _ => ["back", "leave"],
     };
+
+    /// <summary>Opens the chronicle with its button and closes it.</summary>
+    private async Task Chronicle()
+    {
+        while (Map.Button("Chronicle") is null) await Seconds(0.1);
+        Click(Map.Button("Chronicle")!.GetGlobalRect().GetCenter());
+        for (var since = Time.GetTicksMsec(); Map.Window.Open is null;)
+        {
+            if (Time.GetTicksMsec() - since > 10_000) throw new InvalidOperationException("The chronicle did not open");
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+        if (Map.Window.Open is not { Kind: "chronicle", Rows: [.., { Text: "You enter Shandalar." }] }) throw new InvalidOperationException("The chronicle does not start at the beginning");
+        await Answer(Map.Window.Open);
+    }
 
     /// <summary>Opens the deck with its button, takes a card out, and puts it back in.</summary>
     private async Task Deck()

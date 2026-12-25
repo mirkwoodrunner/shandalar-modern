@@ -43,6 +43,26 @@ describe('@engine @overworld A campaign for ante', () => {
     expect(choose('fight').duel.ante).toBe(true);
   });
 
+  it('shows both stakes before the duel, and they are the ones it is played for', () => {
+    for (const seed of [7, 8, 9]) {
+      start({ seed, relics: seed === 8 ? ['focus'] : [] });
+      const { cards } = meet().window;
+      expect(cards).toEqual([
+        { id: 'yours', card: expect.any(String), label: 'Your stake', fixed: true },
+        { id: 'theirs', card: expect.any(String), label: 'Their stake', fixed: true },
+      ]);
+      expect(() => choose('yours')).toThrow('can be chosen');
+      const resumed = createCampaign();
+      expect(JSON.parse(resumed.resume(campaign.save())).view.window.cards).toEqual(cards);
+      const host = createDuelHost();
+      const { anteP, anteO } = JSON.parse(host.start(JSON.stringify(choose('fight').duel)));
+      host.end();
+      expect([anteP.id, anteO.id]).toEqual(cards.map(c => c.card));
+    }
+    start({ ante: false });
+    expect(meet().window.cards).toEqual([]);
+  });
+
   it('gives the winner what the other side staked', () => {
     start();
     fight();

@@ -33,6 +33,8 @@ public partial class CardBar : VBoxContainer
     public Button? Find(string text) => _letters.GetChildren().Concat([_order, _pile]).Cast<Button>().FirstOrDefault(b => b.IsVisibleInTree() && b.Text == text)
         ?? (text.Length == 1 ? _colors.GetValueOrDefault(text[0]) : null);
     public LineEdit Field => _text;
+    /// <summary>There is a deck and a collection to choose between.</summary>
+    public bool Piled { set => _pile.Visible = value; }
 
     public override void _Ready()
     {
@@ -90,8 +92,8 @@ public partial class CardBar : VBoxContainer
         if (Typing && @event.IsActionPressed("ui_cancel")) StopTyping();
         else if (Pad.Pressed(@event, JoyButton.Y)) { if (Typing) StopTyping(); else Type(); }
         else if (Pad.Pressed(@event, JoyButton.X)) NextOrder();
-        else if (Pad.Pressed(@event, JoyButton.RightShoulder)) NextPile(1);
-        else if (Pad.Pressed(@event, JoyButton.LeftShoulder)) NextPile(-1);
+        else if (_pile.Visible && Pad.Pressed(@event, JoyButton.RightShoulder)) NextPile(1);
+        else if (_pile.Visible && Pad.Pressed(@event, JoyButton.LeftShoulder)) NextPile(-1);
         else return false;
         return true;
     }
