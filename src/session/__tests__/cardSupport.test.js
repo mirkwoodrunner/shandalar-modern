@@ -959,6 +959,39 @@ describe('@engine Card support', () => {
         expect(now().o.life).toBe(18);
       });
 
+      it('Zombie Master: other Zombies regenerate, and say so', () => {
+        start({ p: { bf: ['scathe_zombies', ...lands('swamp', 4)], hand: ['zombie_master'] } });
+        const asked = play('zombie_master');
+        expect(offer(asked, 'zombie_master')).toBeUndefined();
+        expect(text(asked.view, 'scathe_zombies')).toBe('({B}: Regenerate this permanent.)');
+        play('scathe_zombies');
+        expect([inPlay('scathe_zombies').regenerating, now().p.bf.filter(c => c.tapped).length]).toEqual([true, 4]);
+      });
+
+      it('Zombie Master: a Zombie with another ability has a choice', () => {
+        start({ p: { bf: ['boris_devilboon', ...lands('swamp', 6), ...lands('mountain', 1)], hand: ['zombie_master'] } });
+        play('zombie_master');
+        expect(labels(play('boris_devilboon'))).toEqual([
+          '2BR, T: Create a 1/1 black and red Demon creature token named Minor Demon.', 'B: Regenerate this permanent', 'Never mind',
+        ]);
+        choose('1');
+        expect([inPlay('boris_devilboon').regenerating, inPlay('boris_devilboon').tapped]).toEqual([true, false]);
+      });
+
+      it('Life Matrix can still go on a Zombie that only has an ability from Zombie Master', () => {
+        const given = { cost: 'B', effect: 'regenerate', description: '{B}: Regenerate this permanent', fromLord: true };
+        const asked = upkeep({ p: { bf: ['life_matrix', 'zombie_master', card('scathe_zombies', 'p', { activated: given }), 'walking_dead', ...lands('swamp', 6)] }, o: {} });
+        expect(offer(asked, 'life_matrix').targets.sort()).toEqual(['scathe_zombies', 'zombie_master']);
+        play('life_matrix', { target: 'scathe_zombies' });
+        expect(labels(play('scathe_zombies'))).toEqual(['Remove a matrix counter: Regenerate this creature', 'B: Regenerate this permanent', 'Never mind']);
+      });
+
+      it('Lord of Atlantis and Sedge Troll: the size on show counts their text', () => {
+        const { view } = start({ p: { bf: ['lord_of_atlantis', 'merfolk_of_the_pearl_trident', 'sedge_troll', 'swamp'] } });
+        const shown = id => { const c = view.battlefield.find(x => x.iid === id); return [c.power, c.toughness]; };
+        expect(['lord_of_atlantis', 'merfolk_of_the_pearl_trident', 'sedge_troll'].map(shown)).toEqual([[2, 2], [2, 2], [3, 3]]);
+      });
+
       it('Goblin Polka Band: taps X creatures at random, for red mana', () => {
         const asked = start({ p: { bf: ['goblin_polka_band', ...lands('plains', 2), ...lands('mountain', 3)] }, o: { bf: ['hill_giant', 'goblin_king'] } });
         expect(offer(asked, 'goblin_polka_band').maxX).toBe(3);

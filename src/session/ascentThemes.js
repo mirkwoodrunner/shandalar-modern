@@ -1,8 +1,8 @@
 // src/session/ascentThemes.js
 // What a deck of the Ascent can be built around: three themes for each color. docs/SYSTEMS.md, Section 35.6.
 //
-// Only cards whose text the engine carries out. Lord of Atlantis and Zombie Master don't strengthen
-// anyone there, so merfolk and zombies have no theme of their own. Nor has discard: all its cards are rare.
+// Only cards whose text the engine carries out. Lord of Atlantis and Zombie Master didn't when these were
+// picked, so merfolk and zombies have no theme of their own. Nor has discard: all its cards are rare.
 
 export const THEMES = {
   W: {

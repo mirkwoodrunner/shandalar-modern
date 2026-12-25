@@ -1092,6 +1092,7 @@ if (a.printedWords) {
   const { printedWords, ...rest } = a;
   a = { ...rest, ...printedWords };
 }
+giveAbility(a, null);
 }
 // CR 111.7: a token that leaves the battlefield ceases to exist -- do not
 // place it into the destination zone. zMove is the single choke point for
@@ -1174,6 +1175,21 @@ function withoutAuraCard(state, iid) {
   return { ...state, p: drop(state.p), o: drop(state.o) };
 }
 
+// The ability a permanent has without the help of a lord.
+export const ownAbility = c => (c.activated?.fromLord ? undefined : c.activated);
+
+// Zombie Master: puts the ability a lord gives on this permanent, or takes the last one
+// away. It is the permanent's `activated` if it has none of its own, and else its
+// `lordAbilityGiven`. A second copy of the same ability would add nothing. Changes `c`.
+const LORD_ABILITY_ID = "fromLord";
+function giveAbility(c, given) {
+  if (c.activated?.fromLord) delete c.activated;
+  delete c.lordAbilityGiven;
+  if (!given) return;
+  if (!c.activated) c.activated = { ...given, fromLord: true };
+  else if (c.activated.effect !== given.effect || c.activated.cost !== given.cost) c.lordAbilityGiven = { ...given, id: LORD_ABILITY_ID };
+}
+
 // --- LAYER 4 TYPE-EFFECT BAKING -----------------------------------------------
 // Bakes the Layer 3/4 (and Layer-5 color, where a type effect also sets it) result
 // of computeCharacteristics onto each battlefield permanent as typeEff/subtypeEff/
@@ -1197,6 +1213,7 @@ export function recomputeTypeEffects(state) {
       next.subtypeEff = computedSubtypeStr !== baseSubtypeStr ? computedSubtypeStr : undefined;
       next.colorEff = ch.color !== (c.color ?? "") ? ch.color : undefined;
       next.landTypeOverride = ch.landTypeOverride || undefined;
+      giveAbility(next, ch.givenAbility);
       // CR 506.4-adjacent: a permanent that stops being a creature is removed from
       // combat. Follows the same pattern as the ebonyHorse case (clear attacking/
       // blocking, splice from state.attackers) for a creature leaving combat alive --
@@ -1259,6 +1276,23 @@ function growFromDamage(state, before) {
   return ns;
 }
 
+// Whether state-based actions put this permanent into the graveyard.
+function isDying(c, state) {
+  if (!isCre(c)) return false;
+  const tou = getTou(c, state);
+  return tou <= 0 ||                                                               // SBE S5.4: indestructible does not save it
+    (c.damage >= tou && !hasKw(c, KEYWORDS.INDESTRUCTIBLE.id, state)); // SBE S5.5
+}
+
+// A creature can also lose toughness without being dealt damage: a lord leaves, or the Forest that
+// Kird Ape needs. Nothing calls checkDeath for that, so the reducer looks after every action, when
+// somebody could get priority again (CR 704.3). While a choice is open, an effect is still resolving.
+function buryShrunken(state, action) {
+  if (state.over || action.type === 'LOAD_STATE' || NO_PRIORITY_AFTER.has(action.type)) return state;
+  if (state.pendingChoice || state.pendingTriggerTarget) return state;
+  return [...state.p.bf, ...state.o.bf].some(c => isDying(c, state)) ? checkDeath(state) : state;
+}
+
 export function checkDeath(s) {
 let ns = s;
 // SBE loop: keep checking until no new deaths. Covers -X/-X dropping toughness to 0.
@@ -1266,12 +1300,7 @@ let changed = true;
 while (changed) {
   changed = false;
   for (const w of ["p","o"]) {
-    const dead = ns[w].bf.filter(c =>
-      isCre(c) && (
-        getTou(c, ns) <= 0 ||                           // SBE S5.4 — toughness <= 0 (indestructible does not save)
-        (c.damage >= getTou(c, ns) && getTou(c, ns) > 0 && !hasKw(c, KEYWORDS.INDESTRUCTIBLE.id, ns)) // SBE S5.5
-      )
-    );
+    const dead = ns[w].bf.filter(c => isDying(c, ns));
     for (const c of dead) {
       // Regenerate: tap, clear damage, remove flag — creature survives.
       // Hurr Jackal: cantRegenerateThisTurn prevents the shield from saving it.
@@ -1813,6 +1842,9 @@ function applyPermanentCopy(state, sourceCardIid, targetCard, opts = {}) {
     activated: staticDef.activated, upkeep: staticDef.upkeep, mod: staticDef.mod,
     doesNotUntapNormally: staticDef.doesNotUntapNormally, untapCost: staticDef.untapCost,
     activatedAbilities: staticDef.activatedAbilities,
+    // What a lord needs besides `effect` and `mod`.
+    targets: staticDef.targets, lordKeywords: staticDef.lordKeywords, lordAbility: staticDef.lordAbility,
+    lordControllerOnly: staticDef.lordControllerOnly, anthemNamed: staticDef.anthemNamed,
   };
   for (const who of ['p', 'o']) {
     if (state[who].bf.some(c => c.iid === sourceCardIid)) {
@@ -2575,8 +2607,9 @@ if (tgtC && card.mod) {
   // Regeneration Aura: grant {G}: Regenerate activated ability to the host creature.
   if (card.mod.regenerationAura) {
     ns = { ...ns, [tgtC.controller]: { ...ns[tgtC.controller], bf: ns[tgtC.controller].bf.map(c =>
-      c.iid === tgtC.iid ? { ...c, activated: c.activated || { cost: 'G', effect: 'regenerate', fromAura: card.iid } } : c
+      c.iid === tgtC.iid ? { ...c, activated: ownAbility(c) || { cost: 'G', effect: 'regenerate', fromAura: card.iid } } : c
     )}};
+    ns = recomputeTypeEffects(ns); // What Zombie Master gives moves over.
   }
   // Earthbind: if host has flying at attach time, deal 2 damage and gain "loses flying".
   if (card.mod.earthbind && hasKw(tgtC, KEYWORDS.FLYING.id, ns)) {
@@ -3907,9 +3940,10 @@ case "grantMatrixCounterRegen": {
   if (tgtC) {
     ns = { ...ns, [tgtC.controller]: { ...ns[tgtC.controller], bf: ns[tgtC.controller].bf.map(c =>
       c.iid === tgtC.iid
-        ? { ...c, counters: { ...c.counters, MATRIX: (c.counters?.MATRIX || 0) + 1 }, activated: c.activated || { cost: "counter", effect: "matrixRegen" } }
+        ? { ...c, counters: { ...c.counters, MATRIX: (c.counters?.MATRIX || 0) + 1 }, activated: ownAbility(c) || { cost: "counter", effect: "matrixRegen" } }
         : c
     ) } };
+    ns = recomputeTypeEffects(ns); // What Zombie Master gives moves over.
     ns = dlog(ns, `${card.name} puts a matrix counter on ${tgtC.name}.`, "effect");
   }
   break;
@@ -8870,7 +8904,8 @@ function resolveTriggeredEffect(state, sourceCard, effect, payload) {
       const tgtC = payload?.tgtC;
       if (!tgtC || !isCre(tgtC)) return dlog(state, `${sourceCard.name} fizzles -- no legal creature target.`, 'effect');
       const { state: ns, copied } = applyPermanentCopy(state, sourceCard.iid, tgtC, { colorOverride: VESUVAN_DOPPELGANGER_COLOR });
-      return dlog(ns, `${sourceCard.name} becomes a copy of ${copied.name}.`, 'effect');
+      // As or no longer as Zombie Master, it changes what other permanents can do.
+      return dlog(recomputeTypeEffects(ns), `${sourceCard.name} becomes a copy of ${copied.name}.`, 'effect');
     }
     // Battering Ram: "at the beginning of combat on your turn, this creature
     // gains banding until end of combat." Stored as a scope:'combat' eotBuff
@@ -10112,7 +10147,7 @@ const DECLARE_ONLY_PHASES = new Set([
 // This is the ONLY place GameState mutations are valid.
 
 export function duelReducer(state, action) {
-  const ns = reduceAction(state, action);
+  const ns = buryShrunken(reduceAction(state, action), action);
   if (!stacksTriggers(ns) || NO_PRIORITY_AFTER.has(action.type)) return ns;
   // An ability that resolved without the stack was for mana.
   if (action.type === 'ACTIVATE_ABILITY' && ns.stack.length <= state.stack.length) return ns;
@@ -10878,8 +10913,11 @@ case "ACTIVATE_ABILITY": {
   // xVal source CAST_SPELL uses for X spells.
   const xValPaid = action.xVal ?? s.xVal ?? 1;
 
+  // What a lord gives to a permanent that has another ability of its own is paid for like a main ability.
+  const given = abilityId && abilityId === card.lordAbilityGiven?.id ? card.lordAbilityGiven : null;
+
   // Handle cards with activatedAbilities array (e.g. Mishra's Factory).
-  if (card.activatedAbilities && abilityId) {
+  if (card.activatedAbilities && abilityId && !given) {
     const ab = card.activatedAbilities.find(a => a.id === abilityId);
     if (!ab) return s;
 
@@ -11077,8 +11115,8 @@ case "ACTIVATE_ABILITY": {
     return s;
   }
 
-  if (!card.activated) return s;
-  const act = card.activated;
+  const act = given ?? card.activated;
+  if (!act) return s;
   // Birds of Paradise: tap the bird, set pendingBop flag, UI shows BopColorPicker.
   if (act.effect === "addManaAny" && !action.chosenColor) {
     if (card.tapped) return dlog(s, `${card.name} is already tapped.`, "info");

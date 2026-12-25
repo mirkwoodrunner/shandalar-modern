@@ -261,6 +261,10 @@ Combat is resolved entirely by DuelCore:
 - All combat steps are atomic within DuelCore
 - No external system may interrupt resolution
 - AI decisions occur before execution only
+- A creature whose damage reaches its toughness, or whose toughness is 0 or less, dies after the action that caused it,
+  also if it lost toughness without being dealt damage: a lord left, or a Forest was destroyed (`buryShrunken` in
+  `DuelCore.js`). Not after actions for mana and declaring attackers or blockers, and not while a choice or a trigger's
+  target is open (CR 704.3)
 
 ---
 
@@ -1990,6 +1994,21 @@ No new state fields. Lords are identified by `effect: "lordEffect"` or legacy
 Lords may grant keywords via `lordKeywords: string[]` on the card data.
 `hasKw()` reads this layer last, after `enchantments[]` and `eotBuffs[]`.
 
+## Ability Grants
+A lord may give an activated ability with `lordAbility: { cost, effect, description }` (Zombie Master).
+`computeCharacteristics` returns it as `givenAbility`, and `recomputeTypeEffects` puts it on the permanent
+whenever something enters or leaves the battlefield:
+- as `activated`, marked `fromLord`, if the permanent has no `activated` of its own
+- else as `lordAbilityGiven`, which `ACTIVATE_ABILITY` uses when `abilityId` is its `id`
+- not at all if the permanent's own ability has the same cost and effect
+
+It goes when the lord goes, and with a card that leaves the battlefield. `ownAbility(card)` is what the
+permanent has without a lord.
+- SIMPLIFICATION: only one ability can be given at a time, because only one card gives any.
+- SIMPLIFICATION: the web game doesn't offer `lordAbilityGiven`, so Boris Devilboon and Scavenging Ghoul keep only
+  their own ability there.
+- The AI never regenerates, so its Zombies only gain swampwalk.
+
 ## Landwalk Evaluation
 All landwalk checks in `canBlockDuel` use specific keyword IDs (MOUNTAINWALK, FORESTWALK, etc.)
 with `land.subtype?.toLowerCase().includes(type)` matching to correctly handle dual lands.
@@ -2199,7 +2218,8 @@ now shared by Copy Artifact and Vesuvan Doppelganger:
 
 - It looks up the target's static record in `CARD_DB` by `id` and builds a `copied` object
   from printed values only: name, cost, cmc, color, type, subtype, power, toughness, text,
-  keywords, effect, rarity, id, layerDef, activated, upkeep, mod. Live battlefield state
+  keywords, effect, rarity, id, layerDef, activated, upkeep, mod, and what makes a lord (targets,
+  lordKeywords, lordAbility, lordControllerOnly, anthemNamed). Live battlefield state
   (counters, auras/enchantments[], eotBuffs, damage, tapped, etc.) is never in `copied`, so
   it is never copied.
 - `typeSuffix` appends a type to the copied type string if not already present (Copy

@@ -97,8 +97,8 @@ describe('@engine Scenario: Hell\'s Caretaker', () => {
     // creatures -- three eligible options total.
     const caretaker = makeCaretaker('hc-1');
     const fodder = makeCreature('fodder-1', { controller: 'p' });
-    const bear = { iid: 'gy-bear', id: 'grizzly_bears', name: 'Grizzly Bears', type: 'Creature' };
-    const wurm = { iid: 'gy-wurm', id: 'craw_wurm', name: 'Craw Wurm', type: 'Creature' };
+    const bear = { iid: 'gy-bear', id: 'grizzly_bears', name: 'Grizzly Bears', type: 'Creature', power: 2, toughness: 2 };
+    const wurm = { iid: 'gy-wurm', id: 'craw_wurm', name: 'Craw Wurm', type: 'Creature', power: 6, toughness: 4 };
     const base = makeState({ phase: PHASE.UPKEEP, active: 'p', pBf: [caretaker, fodder] });
     const funded = { ...base, p: { ...base.p, gy: [bear, wurm] } };
     const s1 = duelReducer(funded, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'hc-1' });
@@ -131,7 +131,7 @@ describe('@engine Scenario: Hell\'s Caretaker', () => {
   it('cannot target itself even when it was the sacrificed creature', () => {
     const caretaker = makeCaretaker('hc-1');
     const caretakerGY = { iid: 'hc-1', id: 'hells_caretaker', name: "Hell's Caretaker", type: 'Creature' };
-    const bear = { iid: 'gy-bear', id: 'grizzly_bears', name: 'Grizzly Bears', type: 'Creature' };
+    const bear = { iid: 'gy-bear', id: 'grizzly_bears', name: 'Grizzly Bears', type: 'Creature', power: 2, toughness: 2 };
     // Only Hell's Caretaker itself is on the battlefield, so its own sacCre
     // cost must sacrifice itself. Its graveyard already has another creature
     // available, proving the ability still excludes its own iid regardless.

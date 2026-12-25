@@ -27,12 +27,14 @@ const MAKES_TOKEN = {
 /** What the printed text can't say about a permanent: how its luck turned out, and which counters it has. */
 function notesOn(card) {
   const color = c => COLOR_NAMES[c] ?? 'colorless';
+  const given = card.lordAbilityGiven ?? (card.activated?.fromLord && card.activated);
   // Counters that change strength show there already.
   const counters = Object.entries(card.counters ?? {}).filter(([kind, n]) => n > 0 && !/\d/.test(kind));
   return [
     card.randomMana && !card.landTypeOverride && `(Next: ${color(card.produces?.[0])} mana.)`,
     card.randomProtection && card.protection && `(Protection from ${color(card.protection[0])}.)`,
     card.huntsRandomType && `(Chosen type: ${card.chosenType ?? 'none'}.)`,
+    given && `(${given.description}.)`,
     ...counters.map(([kind, n]) => `(${kind[0]}${kind.slice(1).toLowerCase()} counters: ${n}.)`),
   ].filter(Boolean);
 }

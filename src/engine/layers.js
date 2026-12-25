@@ -171,6 +171,10 @@ function collectEffects(card, state) {
           enterTs: src.enterTs ?? 0,
         });
       }
+      // Zombie Master: "Other Zombies have '{B}: Regenerate this permanent.'"
+      if (src.lordAbility) {
+        effects.push({ layer: 6, addAbility: src.lordAbility, enterTs: src.enterTs ?? 0 });
+      }
     }
 
     // Guardian Beast: while untapped, grants INDESTRUCTIBLE to noncreature artifacts
@@ -324,6 +328,11 @@ function collectEffects(card, state) {
     if (state[opp]?.bf.some(h => h.color === 'W')) {
       effects.push({ layer: '7c', power: 1, toughness: 1, enterTs: 0 });
     }
+  }
+
+  // Sedge Troll: "This creature gets +1/+1 as long as you control a Swamp."
+  if (card.name === 'Sedge Troll' && state[card.controller]?.bf.some(x => isLand(x) && subOf(x).includes('Swamp'))) {
+    effects.push({ layer: '7c', power: 1, toughness: 1, enterTs: 0 });
   }
 
   // 12a. Ivory Guardians: "Creatures named Ivory Guardians get +1/+1 as long as an
@@ -558,7 +567,9 @@ export function computeCharacteristics(card, state) {
 
   // Layer 6: Ability-adding / ability-removing
   const l6 = effects.filter(e => e.layer === 6).sort((a, b) => getTs(a) - getTs(b));
+  let givenAbility = null; // By a lord. recomputeTypeEffects in DuelCore.js puts it on the permanent.
   for (const eff of l6) {
+    if (eff.addAbility) givenAbility = eff.addAbility;
     // Titania's Song: "loses all abilities." Wipes keywords/protection
     // accumulated so far in this sorted timestamp pass; any Layer 6 effect
     // with a LATER timestamp still applies afterward (correct CR 613
@@ -566,6 +577,7 @@ export function computeCharacteristics(card, state) {
     if (eff.wipeAbilities) {
       keywords = [];
       protection = [];
+      givenAbility = null;
     }
     if (eff.addKeywords) {
       for (const kw of eff.addKeywords) {
@@ -619,5 +631,5 @@ export function computeCharacteristics(card, state) {
   // Power floor: minimum 0. Toughness is NOT floored — SBE handles toughness <= 0.
   power = Math.max(0, power);
 
-  return { power, toughness, color, types, subtypes, keywords, protection, landTypeOverride };
+  return { power, toughness, color, types, subtypes, keywords, protection, landTypeOverride, givenAbility };
 }

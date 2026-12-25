@@ -7210,3 +7210,39 @@ Godot only. Rules: `docs/SYSTEMS.md` Sections 26 and 34.9. Owner approved the fi
 
 **Tests:** `src/session/__tests__/ante.test.js`, `tests/scenarios/ante-cards.test.js`, and duels with 28 ante cards in the deck in
 `godot/Core.Tests/DuelGameTests.cs`.
+
+---
+
+## LORDS-1: Lord of Atlantis, Zombie Master and Sedge Troll (2026-12-25)
+
+Their static abilities were in their text only. The owner approved the changes to the protected files.
+
+| Card | Now | Where |
+|---|---|---|
+| Lord of Atlantis | Other Merfolk get +1/+1 and islandwalk | `lordEffect` in `cards.js` |
+| Zombie Master | Other Zombies get swampwalk and "{B}: Regenerate" | `lordEffect` with `lordAbility` in `cards.js`, `givenAbility` in `layers.js`, `giveAbility` and `ACTIVATE_ABILITY` in `DuelCore.js` |
+| Sedge Troll | +1/+1 with a Swamp of its controller's, also a dual land or a land that became one | `collectEffects` in `layers.js` |
+
+- **Godot:** a Zombie shows the ability it was given below its text, and one with another ability asks which to use
+  (`givenAbility` in `cardSupport.js`, `notesOn` in `duelView.js`).
+- **Gaps found on the way:** closed the same day, see LORDS-2.
+
+**Tests:** `tests/scenarios/lords-and-sedge-troll.test.js`, and four in `src/session/__tests__/cardSupport.test.js`.
+
+## LORDS-2: shrinking creatures, copied lords, Drowned and Diabolic Machine (2026-12-25)
+
+All three are older than LORDS-1, which is how they were found. The owner approved the changes to the protected files.
+
+| Was wrong | Now | Where |
+|---|---|---|
+| A wounded creature that lost toughness without new damage lived until the next check for deaths | It dies after the action that shrank it. A Vesuvan Doppelganger that copies nothing, 0/0, too | `buryShrunken`, called by `duelReducer` |
+| Vesuvan Doppelganger and Dance of Many as a copy of a lord helped nobody | The copy is a lord, also Rohgahh of Kher Keep. One that becomes something else stops at once | `applyPermanentCopy`, `vesuvanRecopy` |
+| Drowned and Diabolic Machine had their regeneration in their text only | {B} and {3}: Regenerate | `activated` in `cards.js` |
+
+- **Cost:** the check takes about 0.05 ms per action with 10 permanents on each side, less than half of one `recomputeTypeEffects`.
+- **Known gaps, older, not changed:** Kird Ape is 1/2 without a Forest instead of 1/1, because `forestBonusTou` in `layers.js`
+  adds 1 where it should add nothing. `applyPermanentCopy` still leaves out other fields, such as `protection`, so a copy
+  of White Knight has no protection from black.
+
+**Tests:** `tests/scenarios/shrinking-creatures-and-copied-lords.test.js`. Boards in four older test files held creatures that
+should have been dead, and now have realistic sizes.

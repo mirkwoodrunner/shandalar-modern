@@ -3,6 +3,20 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-25)
+- **Shrinking creatures die at once, copies of lords are lords, and Drowned and Diabolic Machine regenerate** -- In every mode. Owner
+  approved the changes to `cards.js` and `DuelCore.js`. Not in a published version yet. See `docs/MECHANICS_INDEX.md`, LORDS-2, also for what is still open.
+  - Checks: `@engine` and `@overworld` Vitest 2135 passed, 16 of them new, and the 2 known Windows line ending failures. `@learn` and
+    `@premodern` 252 passed and the known time zone failure, `learn:check` 0 errors. C# tests 129 passed. `--engine-check`, duels by
+    mouse (seed 2) and gamepad (seed 3), `--walk=check` (land 7) and `--ascent=check` (seed 21, black) pass. In the browser,
+    `copy-and-modal-choice`, `combat-blockers-priority` and `first-strike-combat` pass, and `layer-engine` and
+    `batch1a-desert-landwalk` have the 10 failures they also have on `main`. `test:audit` was not run.
+  - The campaign test "the same journey" takes 1.3 s of its 5 s, and can run out of time when the PC is busy.
+- **Lord of Atlantis, Zombie Master and Sedge Troll do what their text says** -- In every mode. Owner approved the changes to
+  `cards.js`, `layers.js` and `DuelCore.js`. Not in a published version yet. See `docs/MECHANICS_INDEX.md`, LORDS-1.
+  - Checks: `@engine` and `@overworld` Vitest 2119 passed, 24 of them new, and the 2 known Windows line ending failures. `@learn` and
+    `@premodern` 252 passed and the known time zone failure. C# tests 129 passed. `--engine-check`, duels by mouse (seed 2) and gamepad
+    (seed 3), `--walk=check` (land 7) and `--ascent=check` (seed 21, black) pass. `layer-engine` and `batch1a-desert-landwalk` in the
+    browser: the same 10 failures as on `main`, 8 passed. `test:audit` was not run.
 - **Version 0.4.2 of the Godot game** -- Everything since 0.4.1: the deck window's search, the chronicle, score and lasting
   relics, names, rulesets and the sandbox, battlefields by land, and the Ascent. Checked before publishing: a copy of 0.4.1
   updated itself to 0.4.2 with every file right, and then passed `--engine-check`, `--tour`, `--walk=check`, `--ascent=check`
@@ -14,8 +28,7 @@
   every duel, 14 relics and 8 stronger ones from the mages, 6 scrolls, 14 events, three themes for each color, a wish before setting out, shops, camps and chests, and 20 ascension levels that open one by one for each color. Rules in `docs/SYSTEMS.md`, Section 35.
   - Tuned with simulated runs: a simple player that wins 44% against the AI with equal decks completes about 1 run in 6
     without a level (3 of 18), and usually gets to act 2 to 4. On levels 10 and 20, almost half of its runs end in act 1. Not yet played by a person from start to end.
-  - **Found, not fixed (protected files):** Lord of Atlantis, Zombie Master and Sedge Troll don't do what their text says. Other Merfolk
-    and Zombies get nothing, and the Troll stays 2/2 with a Swamp. The themes leave them out.
+  - Lord of Atlantis, Zombie Master and Sedge Troll didn't do what their text says, so the themes leave them out. Fixed on 2026-12-25, see above.
 - **Battlefields by land (Godot)** -- A duel is fought on the land it started on, in the mage's hall, or in a dungeon. Section 34.10.
 - **What only the web game had (Godot)** -- A name, ante, food and rulesets that can be changed during a campaign, and the
   sandbox. Sections 34.5 and 34.11. Learn Mode and the phone layout stay on the web. The letters on the screen only show while a

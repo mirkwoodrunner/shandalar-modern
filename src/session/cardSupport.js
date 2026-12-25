@@ -7,7 +7,7 @@
 // the start instead of getting stuck halfway through a duel.
 
 import {
-  colorWordsOf, counterColorOf, getPow, getTou, hasKw, isArt, isCre, isEnch, isInst, isLand, isProtectedFromSource, isSort,
+  colorWordsOf, counterColorOf, getPow, getTou, hasKw, isArt, isCre, isEnch, isInst, isLand, isProtectedFromSource, isSort, ownAbility,
 } from '../engine/DuelCore.js';
 import { PHASE, PHASE_SEQUENCE } from '../engine/phases.js';
 import { KEYWORDS } from '../data/keywords.js';
@@ -89,7 +89,7 @@ const TARGETS = {
   artifactCreature: (s, card) => creatures(s, card, isArt),
   nonartifactCreature: (s, card) => creatures(s, card, c => !isArt(c)),
   // Life Matrix gives its ability only to a creature that has none of its own in this engine.
-  creatureWithoutAbility: (s, card) => creatures(s, card, c => !c.activated),
+  creatureWithoutAbility: (s, card) => creatures(s, card, c => !ownAbility(c)),
   landwalker: (s, card) => creatures(s, card, c => landwalksOf(c).length > 0),
   wall: (s, card) => creatures(s, card, isWall),
   elephant: (s, card) => creatures(s, card, c => Boolean((c.subtypeEff ?? c.subtype)?.includes('Elephant'))),
@@ -598,6 +598,13 @@ export function sacrificesFor(card, state, target) {
   return (others.length ? others : able).sort((a, b) => (a.iid === card.iid) - (b.iid === card.iid));
 }
 
+/** What to call an ability where the player has to choose between several. */
+function labelOf(card, act) {
+  // An Aura or a lord may have given these two, so the card's own text doesn't have them.
+  const given = { regenerate: `${act.cost}: Regenerate this creature`, matrixRegen: 'Remove a matrix counter: Regenerate this creature' }[act.effect];
+  return (act.description ?? given ?? card.text?.split('\n').find(line => line.includes(': ')) ?? card.name).replace(/[{}]/g, '');
+}
+
 /** The main ability of this permanent, or null if it can't be used now. */
 function mainAbility(card, state) {
   const act = card.activated;
@@ -623,7 +630,15 @@ function mainAbility(card, state) {
     effect: act.effect, cost: abilityMana(act.cost), self: act.effect === 'regenerate', mana, mostX, xMana: act.xMana,
     // Your upkeep is the only chance for these.
     moments: momentsOf(ABILITIES, act.effect) + (act.myUpkeepOnly ? 'y' : ''),
+    label: labelOf(card, act),
   };
+}
+
+/** What Zombie Master gives to a Zombie that has another ability of its own. */
+function givenAbility(card, state) {
+  const given = card.lordAbilityGiven;
+  const ability = given && mainAbility({ ...card, activated: given }, state);
+  return ability ? { ...ability, abilityId: given.id } : null;
 }
 
 /** One of several abilities a card has besides its main one, or null if it can't be used now. */
@@ -657,7 +672,7 @@ function sideAbility(card, ab, state, sorcerySpeed) {
 export function abilitiesOf(card, state, sorcerySpeed) {
   // Blood Moon and the like take a land's own abilities away.
   if (card.landTypeOverride) return [];
-  return [mainAbility(card, state), ...(card.activatedAbilities ?? []).map(ab => sideAbility(card, ab, state, sorcerySpeed))]
+  return [mainAbility(card, state), givenAbility(card, state), ...(card.activatedAbilities ?? []).map(ab => sideAbility(card, ab, state, sorcerySpeed))]
     .filter(ability => ability && ability.mostX !== 0)
     .map(ability => ({ ...ability, targets: TARGETS[kindOf(ABILITIES, ability.effect)](state, card) }))
     .filter(({ targets }) => targets?.length !== 0);
