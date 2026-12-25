@@ -108,14 +108,14 @@ public partial class PadTour : Node
             await Picture("deck");
             await SearchDeck();
             await Press(JoyButton.B);
-            await Until(() => Map.Window.Open is null, "B did not close the deck");
+            await Until(() => Map.Choosing, "B did not close the deck");
 
             await Press(JoyButton.Back);
             await Until(() => Map.Window.Open?.Kind == "chronicle", "The View button did not open the chronicle");
             Check(Map.Window.Open!.Title.Contains("Tala"), "The chronicle does not know the name");
             await Picture("chronicle");
             await Press(JoyButton.Back);
-            await Until(() => Map.Window.Open is null, "The View button did not close the chronicle");
+            await Until(() => Map.Choosing, "The View button did not close the chronicle");
 
             await Press(JoyButton.B);
             Check(Map.Button("Save and leave") is not { } hidden || !hidden.IsVisibleInTree(), "B opened the menu");
@@ -135,7 +135,7 @@ public partial class PadTour : Node
             }
             await Picture("rules-changed");
             await Press(JoyButton.B);
-            await Until(() => Map.Window.Open is null, "B did not close the rules");
+            await Until(() => Map.Choosing, "B did not close the rules");
             await Press(JoyButton.Start);
             await Until(() => Map.Button("Save and leave")?.IsVisibleInTree() == true, "Start did not open the menu again");
             await PadCheck.FocusOn(this, Map.Button("Settings")!);
@@ -343,6 +343,7 @@ public partial class PadTour : Node
             await Seconds(0.3);
             await Until(() => Map is not null, "The duel did not end", 60);
             await Seconds(0.3);
+            await Until(() => Map!.Choosing || Map.Window.Open is not null, "The map stands still");
         }
     }
 

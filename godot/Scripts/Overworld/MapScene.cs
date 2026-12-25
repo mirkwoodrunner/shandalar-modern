@@ -78,6 +78,8 @@ public partial class MapScene : Node3D, IJourney
     public bool Away { get; set; }
 
     public WindowPanel Window => _hud.Window;
+    /// <summary>The player can walk and open pages.</summary>
+    public bool Choosing => !_stopped;
 
     /// <summary>The newest moment of the journey.</summary>
     public MapView View => _views[^1];

@@ -2,6 +2,13 @@
 
 ## Focus (priority order)
 
+## Completed (2026-12-25)
+- **Version 0.4.2 of the Godot game** -- Everything since 0.4.1: the deck window's search, the chronicle, score and lasting
+  relics, names, rulesets and the sandbox, battlefields by land, and the Ascent. Checked before publishing: a copy of 0.4.1
+  updated itself to 0.4.2 with every file right, and then passed `--engine-check`, `--tour`, `--walk=check`, `--ascent=check`
+  (without a level and on level 20) and duels by mouse and gamepad.
+  - `--tour` and `--ascent=check` could fail without pictures, because they did not wait for the engine's answer. Fixed. The game was right.
+
 ## Completed (2026-12-24)
 - **Ascent, a first attempt at a mode along paths (Godot)** -- Five acts, a mage at the end of each, cards to choose from after
   every duel, 14 relics and 8 stronger ones from the mages, 6 scrolls, 14 events, three themes for each color, a wish before setting out, shops, camps and chests, and 20 ascension levels that open one by one for each color. Rules in `docs/SYSTEMS.md`, Section 35.

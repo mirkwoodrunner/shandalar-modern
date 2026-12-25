@@ -25,12 +25,12 @@ public partial class AscentCheck : Node
 
     private async Task Until(Func<bool> done, string trouble, int seconds = 20)
     {
-        for (var i = 0; i < seconds * 10; i++)
+        // In real time. Without pictures the game's own time runs far ahead of the engine's answers.
+        for (var since = Time.GetTicksMsec(); !done();)
         {
-            if (done()) return;
+            Check(Time.GetTicksMsec() - since < (ulong)seconds * 1000, trouble);
             await Seconds(0.1);
         }
-        throw new InvalidOperationException(trouble);
     }
 
     private async Task Picture(string name)
