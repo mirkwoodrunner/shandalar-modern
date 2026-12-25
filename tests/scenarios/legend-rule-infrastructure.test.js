@@ -131,7 +131,7 @@ describe('@engine Scenario: legend rule infrastructure (CR 704.5j)', () => {
   it('LEGEND-10: a control-change effect (controlCreature) triggers the legend rule when the stolen permanent duplicates one the new controller already has', () => {
     const already = makeCreature('leg-mine', { name: 'Test Legend', type: 'Legendary Creature', controller: 'p' });
     const target = makeCreature('leg-theirs', { name: 'Test Legend', type: 'Legendary Creature', controller: 'o' });
-    const spell = makeSpell('spell-1', { name: 'Test Control Spell', effect: 'controlCreature', controller: 'p' });
+    const spell = makeSpell('spell-1', { name: 'Test Control Spell', type: 'Enchantment', subtype: 'Aura', effect: 'controlCreature', controller: 'p' });
     let state = makeState({ pBf: [already], oBf: [target] });
     state = { ...state, stack: [makeStackItem(spell, 'p', ['leg-theirs'])] };
 

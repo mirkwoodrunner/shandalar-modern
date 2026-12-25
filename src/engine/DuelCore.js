@@ -150,7 +150,7 @@ for (let i = 0; i < count; i++) {
   const token = makeTokenInstance(tokenId, controller);
   if (!token) continue;
   const ts = (ns.layerClock ?? 0) + 1;
-  const inst = { ...token, ...(change && { ...change, copyValues: change }), enterTs: ts, sourceIid: sourceIid ?? undefined };
+  const inst = { ...token, ...(change && { ...change, copyValues: change }), tapped: kismetTaps(ns, token, controller), enterTs: ts, sourceIid: sourceIid ?? undefined };
   ns = { ...ns, layerClock: ts, [controller]: { ...ns[controller], bf: [...ns[controller].bf, inst] } };
 }
 return checkLegendRule(recomputeTypeEffects(ns));
@@ -756,7 +756,7 @@ if (amt > 0 && meta?.sourceIid) {
       const prevented = Math.floor(amt / 2);
       const remainder = amt - prevented;
       const ns1 = dlog(ns0, `${shield.shieldSourceName || 'Prevention effect'} prevents ${prevented} damage to ${who}${src ? ` from ${src}` : ''}.`, 'effect');
-      return hurt(ns1, who, remainder, src, null);
+      return hurt(ns1, who, remainder, src, meta); // The shield is used up, so it can't match again.
     }
     // Nova Pentacle: redirect to a CREATURE instead of a player.
     if (shield.mode === 'redirectToCreature') {
@@ -850,6 +850,8 @@ if (amt > 0) {
   // actually applied to a player, after all shields/redirects/floor logic.
   // Adapted from Card-Forge/forge (l/living_artifact.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   ns = emitEvent(ns, { type: 'ON_PLAYER_DAMAGED', payload: { who, amount: amt, sourceIid: meta?.sourceIid, sourceType: meta?.sourceType } });
+  // The same from the side of what dealt it. Damage to a creature comes from resolveCombat.
+  if (meta?.sourceIid) ns = emitEvent(ns, { type: 'ON_DAMAGE_DEALT', payload: { sourceId: meta.sourceIid, targetId: who, amount: amt, combat: !!meta.combat } });
 }
 else if (amt < 0) ns = dlog(ns, `${who} gains ${-amt} life.`, "heal");
 if (who === "p" && amt > 0) ns = { ...ns, peakDamage: Math.max(ns.peakDamage || 0, amt) };
@@ -886,6 +888,14 @@ if (amt > 0 && !ns.over && !meta?.isLifeLoss) {
   ns = spiritLinkGain(ns, meta?.sourceIid, amt);
 }
 return ns;
+}
+
+// Losing life isn't damage: nothing prevents or redirects it, and nothing that waits for damage happens.
+function loseLife(s, who, amt, src) {
+  if (amt <= 0) return s;
+  const life = s[who].life - amt;
+  const ns = dlog({ ...s, [who]: { ...s[who], life, lifeAnim: "damage" } }, `${who} loses ${amt} life (${src}).`, "damage");
+  return life <= 0 && !ns.over && !ns[who].lichActive ? { ...ns, over: { winner: who === "p" ? "o" : "p", reason: `${who} reached 0 life` } } : ns;
 }
 
 // Spirit Link: "Whenever enchanted creature deals damage, you gain that much life."
@@ -1039,6 +1049,9 @@ break;
 }
 if (!card) return s;
 
+// A card that someone else controls goes to its owner's graveyard, hand, exile or library (CR 400.3).
+if (fromZone === "bf" && tz !== "bf" && !opts.suppressLeaveEvent && card.owner) tw = card.owner;
+
 // The other way round: an Aura that leaves the battlefield stops affecting its host.
 const freedHost = fromZone === "bf" && tz !== "bf"
   ? [...ns.p.bf, ...ns.o.bf].find(c => c.enchantments?.some(e => e.iid === iid)) : null;
@@ -1081,7 +1094,8 @@ if (tz === "bf") {
 // Assign a monotonic enter-timestamp for layer ordering (CR 613.7d).
 const ts = (ns.layerClock ?? 0) + 1;
 ns = { ...ns, layerClock: ts };
-a = { ...a, tapped: false, summoningSick: !hasKw(card, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, eotBuffs: [], enchantments: [], enterTs: ts,
+a = { ...a, tapped: !!card.entersTapped || kismetTaps(ns, card, tw), summoningSick: !hasKw(card, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, eotBuffs: [], enchantments: [], enterTs: ts,
+  ...(fw !== tw && { owner: fw }),
   // Its own counters come with it from any zone, as when Animate Dead returns a Clockwork Beast.
   ...(card.etbCounters && fromZone !== "bf" && { counters: { ...card.etbCounters } }),
   ...(fromZone !== "bf" && randomTraits(card, ns, tw)) };
@@ -1101,6 +1115,8 @@ if (a.printedWords) {
 // So does a Primal Clay or Shapeshifter that had taken a form, unless it's phased out.
 if (!opts.suppressLeaveEvent) {
   delete a.chosenNumber;
+  delete a.owner;
+  delete a.controlGrant;
   if (a.copyValues) a = { ...withoutPrinted(a), ...printedOf(a) };
 }
 giveAbility(a, null);
@@ -1149,7 +1165,12 @@ if (fromZone === 'bf' && tz !== 'bf' && !opts.suppressLeaveEvent) {
     moved = trigger(moved, { card, controller: fw, run: 'destroy', targets: [c.iid], text: `When this artifact leaves the battlefield this turn, destroy ${c.name}. It can't be regenerated.` },
       { iid: c.iid, source: card, message: `${card.name} leaves and takes ${c.name} with it.` });
   }
-  moved = emitEvent(moved, { type: 'ON_PERMANENT_LEAVES_BF', payload: {
+  // Animate Dead: "When this Aura leaves the battlefield, that creature's controller sacrifices it."
+  if (freedHost?.enchantments.some(e => e.iid === iid && e.mod?.raisedHost)) {
+    moved = trigger(moved, { card, controller: fw, run: 'sacrifice', text: `When this Aura leaves the battlefield, ${freedHost.name}'s controller sacrifices it.` },
+      { iid: freedHost.iid, message: `${freedHost.name} is sacrificed, because ${card.name} is gone.` });
+  }
+  moved = emitEvent(moved, { type: 'ON_PERMANENT_LEAVES_BF', leaver: card, payload: {
     cardIid: iid,
     previousController: fw,
     wasLand: isLand(card),
@@ -1159,7 +1180,7 @@ if (fromZone === 'bf' && tz !== 'bf' && !opts.suppressLeaveEvent) {
   } });
   // A creature dies, whether by damage, by a spell or as a sacrifice. blockingId and blockedByIds are for Abu Ja'far.
   if (isCre(card) && tz === 'gy') {
-    moved = emitEvent(moved, { type: 'ON_CREATURE_DIES', payload: {
+    moved = emitEvent(moved, { type: 'ON_CREATURE_DIES', leaver: card, payload: {
       cardId: iid,
       previousController: fw,
       blockingId: card.blocking || null,
@@ -1197,6 +1218,29 @@ function addCounters(state, iid, kind, n) {
 function withoutAuraCard(state, iid) {
   const drop = side => ({ ...side, bf: side.bf.filter(c => c.iid !== iid) });
   return { ...state, p: drop(state.p), o: drop(state.o) };
+}
+
+// Attaches an Aura that isn't a plain modifier (enchantCreature does those) to a permanent. RESOLVE_STACK
+// puts the Aura's own card onto the battlefield.
+function attachAura(state, hostIid, card, controller, mod) {
+  const w = getBF(state, hostIid).controller;
+  const record = { iid: card.iid, name: card.name, mod, controller, cardData: { ...card }, enterTs: state.layerClock ?? 0 };
+  return { ...state, [w]: { ...state[w], bf: state[w].bf.map(c => (c.iid === hostIid ? { ...c, enchantments: [...(c.enchantments ?? []), record] } : c)) } };
+}
+
+// An Aura spell with nothing to go on goes to the graveyard instead of the battlefield (CR 608.2b, 303.4).
+function auraWithoutHost(state, card, controller, message = null) {
+  const ns = { ...state, skipEtbPush: true, [controller]: { ...state[controller], gy: [...state[controller].gy, { ...card }] } };
+  return message ? dlog(ns, message, "effect") : ns;
+}
+
+// Destroys one Aura on a permanent, given its record.
+function destroyAura(state, host, aura) {
+  if (getBF(state, aura.iid)) return zMove(state, aura.iid, aura.controller, aura.controller, "gy");
+  const owner = aura.controller || host.controller;
+  const ns = { ...state, [host.controller]: { ...state[host.controller], bf: state[host.controller].bf.map(c =>
+    c.iid === host.iid ? { ...c, enchantments: c.enchantments.filter(e => e.iid !== aura.iid) } : c) } };
+  return { ...ns, [owner]: { ...ns[owner], gy: [...ns[owner].gy, { ...aura.cardData }] } };
 }
 
 // The ability a permanent has without the help of a lord.
@@ -1364,61 +1408,50 @@ ns = checkLegendRule(ns);
 return ns;
 }
 
-// Moves a conditionally-controlled permanent back to its original controller.
-// Called when a controlGrant condition is no longer satisfied.
-function revertControlGrant(state, stolenIid) {
-  const stolen = getBF(state, stolenIid);
-  if (!stolen || !stolen.controlGrant) return state;
-  const { grantorController } = stolen.controlGrant;
-  const currentCtrl = stolen.controller;
-  const { controlGrant: _cg, tapped: _t, summoningSick: _ss, attacking: _atk, blocking: _bl, ...rest } = stolen;
-  const reverted = { ...rest, controller: grantorController, tapped: false, summoningSick: false, attacking: false, blocking: null };
-  let ns = { ...state, [currentCtrl]: { ...state[currentCtrl], bf: state[currentCtrl].bf.filter(c => c.iid !== stolenIid) } };
-  ns = { ...ns, [grantorController]: { ...ns[grantorController], bf: [...ns[grantorController].bf, reverted] } };
-  return dlog(ns, `${reverted.name} reverts to ${grantorController} (control grant ended).`, 'effect');
+// Layer 2: `to` takes control of a permanent. It stays as it is otherwise, with its damage, counters and Auras, and
+// tapped if it was. It leaves combat and has summoning sickness (CR 506.4, 302.6). `owner` is only there while
+// somebody else has control. With a grant, control goes back when the condition no longer holds. `under` is the
+// grant that this one covers, as when Control Magic goes on a creature that Old Man of the Sea holds.
+function changeControl(state, iid, to, grant = null) {
+  const card = getBF(state, iid);
+  if (!card || card.controller === to) return state;
+  const from = card.controller;
+  const { owner = from, controlGrant, ...rest } = card;
+  const taken = { ...rest, controller: to, summoningSick: true, attacking: false, blocking: null, bandId: null, ...(owner !== to && { owner }),
+    ...(grant && { controlGrant: { ...grant, grantorController: from, ...(controlGrant && { under: controlGrant }) } }) };
+  return {
+    ...state, attackers: state.attackers.filter(id => id !== iid),
+    [from]: { ...state[from], bf: state[from].bf.filter(c => c.iid !== iid) },
+    [to]: { ...state[to], bf: [...state[to].bf, taken] },
+  };
 }
 
-// Evaluates all active controlGrant conditions and reverts any that are no longer satisfied.
+// Gives a permanent back when its controlGrant ends.
+function revertControlGrant(state, iid) {
+  const { grantorController: to, under } = getBF(state, iid).controlGrant;
+  let ns = changeControl(state, iid, to);
+  if (under) ns = { ...ns, [to]: { ...ns[to], bf: ns[to].bf.map(c => (c.iid === iid ? { ...c, controlGrant: under } : c)) } };
+  return dlog(ns, `${getBF(ns, iid).name} reverts to ${to} (control grant ended).`, 'effect');
+}
+
+// Does what gave control of this card still hold it?
+const CONTROL_CONDITIONS = {
+  // Aladdin: "for as long as you control Aladdin". Control Magic and Steal Artifact: as long as they are there.
+  whileGrantorControlled: (card, grantor) => grantor.controller === card.controller,
+  // Old Man of the Sea: as long as he stays tapped and is no weaker than what he took.
+  whileTappedAndPowerLte: (card, grantor, state) => grantor.tapped && getPow(card, state) <= getPow(grantor, state),
+  // Rubinia Soulsinger: "for as long as you control Rubinia and Rubinia remains tapped."
+  whileGrantorControlledAndTapped: (card, grantor) => grantor.controller === card.controller && grantor.tapped,
+};
+
+// Gives back every permanent whose controlGrant has ended.
 // Called after checkDeath so that Aladdin leaving the battlefield is already processed.
 function checkControlGrants(state) {
-  let ns = state;
-  const allBf = [...ns.p.bf, ...ns.o.bf];
-  for (const card of allBf) {
-    if (!card.controlGrant) continue;
-    const grant = card.controlGrant;
-
-    if (grant.condition === 'whileGrantorControlled') {
-      // Revert if the grantor is no longer on either player's battlefield.
-      const grantorOnBf = ns.p.bf.some(c => c.iid === grant.grantorIid) ||
-                          ns.o.bf.some(c => c.iid === grant.grantorIid);
-      if (!grantorOnBf) {
-        ns = revertControlGrant(ns, card.iid);
-      }
-    } else if (grant.condition === 'whileTappedAndPowerLte') {
-      // Old Man of the Sea: reverts if he left, untapped, or is now weaker than what he took.
-      const grantor = getBF(ns, grant.grantorIid);
-      if (!grantor || !grantor.tapped || getPow(card, ns) > getPow(grantor, ns)) {
-        ns = revertControlGrant(ns, card.iid);
-      }
-    } else if (grant.condition === 'whileGrantorControlledAndTapped') {
-      // Rubinia Soulsinger: reverts if the grantor left the battlefield, is no
-      // longer under the stolen creature's current controller (i.e. "you" lost
-      // control of Rubinia), or is no longer tapped. No power-comparison leg
-      // (unlike Old Man of the Sea's whileTappedAndPowerLte) -- Rubinia has no
-      // power ceiling on what it can steal.
-      // Note: grant.grantorController (like Aladdin/Old Man's) always names the
-      // ORIGINAL controller to revert the stolen creature back to -- shared by
-      // revertControlGrant() below regardless of condition -- so "does the
-      // caster still control Rubinia" is instead derived from card.controller
-      // (the stolen creature's CURRENT controller, i.e. the caster).
-      const grantor = getBF(ns, grant.grantorIid);
-      const grantorStillUnderCasterControl = grantor && ns[card.controller]?.bf.some(c => c.iid === grant.grantorIid);
-      if (!grantorStillUnderCasterControl || !grantor.tapped) {
-        ns = revertControlGrant(ns, card.iid);
-      }
-    }
-  }
-  return ns;
+  const freed = [...state.p.bf, ...state.o.bf].find(({ controlGrant: grant, ...card }) => {
+    const grantor = grant && getBF(state, grant.grantorIid);
+    return grant && !(grantor && CONTROL_CONDITIONS[grant.condition](card, grantor, state));
+  });
+  return freed ? checkControlGrants(revertControlGrant(state, freed.iid)) : state;
 }
 
 // Builds a human-readable disambiguation label for a legendRuleChoice option.
@@ -1966,13 +1999,8 @@ function askWhatToCopy(state, card) {
 }
 
 // Dance of Many's token-side "when the token leaves the battlefield,
-// sacrifice Dance of Many" trigger. Attached to the token itself for
-// symmetry with the enchantment-side ability below, but see
-// danceOfManySacrificeSource's comment: tokens vanish on leaving the
-// battlefield (CR 111.7) rather than landing in gy/exile, so
-// findLeftBattlefieldCard can never locate this token afterward and this
-// scope:'self' trigger is not reachable in practice -- the actual detection
-// is the dance_of_many orphan-check in the PHASE.UPKEEP block instead.
+// sacrifice Dance of Many" trigger. The token is gone by then (CR 111.7), so
+// the trigger carries it along as its leaver (see emitEvent).
 const DANCE_OF_MANY_TOKEN_LEAVES_ABILITY = {
   id: 'dance_of_many_token_leaves',
   trigger: { event: 'ON_PERMANENT_LEAVES_BF', scope: 'self' },
@@ -2069,7 +2097,7 @@ function openPandorasBox(state) {
     if (!flipCoin()) continue;
     const copy = makeCardInstance(id, w);
     const enterTs = (ns.layerClock ?? 0) + 1;
-    const token = { ...copy, isToken: true, enterTs, counters: { ...copy.etbCounters }, summoningSick: !hasKw(copy, KEYWORDS.HASTE.id), ...randomTraits(copy, ns, w) };
+    const token = { ...copy, isToken: true, enterTs, tapped: !!copy.entersTapped || kismetTaps(ns, copy, w), counters: { ...copy.etbCounters }, summoningSick: !hasKw(copy, KEYWORDS.HASTE.id), ...randomTraits(copy, ns, w) };
     ns = dlog({ ...ns, layerClock: enterTs, [w]: { ...ns[w], bf: [...ns[w].bf, token] } }, `Pandora's Box: ${w} gets a ${copy.name}.`, "effect");
   }
   return checkLegendRule(recomputeTypeEffects(ns));
@@ -2605,26 +2633,33 @@ const chosen = allGY.find(c => c.iid === tgt);
 // No target at all, or one that isn't a graveyard card, means the caster was
 // never asked (the AI, and the web UI's battlefield targeting). Those still get
 // the automatic pick below. A chosen card that has since left its graveyard doesn't.
-if (tgt && !chosen && !tgtC && tgt !== "p" && tgt !== "o") {
-ns = dlog(ns, `${card.name} fizzles -- its target is gone.`, "effect");
+const gone = tgt && !chosen && !tgtC && tgt !== "p" && tgt !== "o";
+if (gone || !allGY.length) {
+ns = auraWithoutHost(ns, card, caster, `${card.name} fizzles -- its target is gone.`);
 break;
 }
-if (allGY.length) {
 const oppCres = ns[opp].gy.filter(isCre);
 const target = chosen ?? (oppCres.length ? oppCres[oppCres.length - 1] : allGY[allGY.length - 1]);
 const fromWho = ns[opp].gy.find(c => c.iid === target.iid) ? opp : caster;
-ns = zMove(ns, target.iid, fromWho, caster, "bf");
 ns = dlog(ns, `${card.name} returns ${target.name} under ${caster}'s control.`, "effect");
+ns = zMove(ns, target.iid, fromWho, caster, "bf");
+const raised = getBF(ns, target.iid);
+// "Enchanted creature gets -1/-0." A Mold Demon may be gone already, and nothing can enchant a creature with
+// protection from black: the Aura falls off, and the creature is sacrificed.
+if (raised && !isProtectedFromSource(raised, card, ns)) {
+ns = attachAura(ns, raised.iid, card, caster, { power: -1, raisedHost: true });
+} else {
+if (raised) ns = zMove(dlog(ns, `${card.name} can't enchant ${raised.name}, which is sacrificed.`, "effect"), raised.iid, caster, caster, "gy");
+ns = auraWithoutHost(ns, card, caster);
 }
 break;
 }
+// Resurrection. The AI doesn't choose, and gets the latest one.
 case "reanimateOwn": {
-const myCreatures = ns[caster].gy.filter(isCre);
-if (myCreatures.length) { const top = myCreatures[myCreatures.length - 1]; ns = zMove(ns, top.iid, caster, caster, "bf"); ns = dlog(ns, `${card.name} returns ${top.name}.`, "effect"); }
-break;
-}
-case "controlCreature": {
-if (tgtC) { ns = zMove(ns, tgtC.iid, tgtC.controller, caster, "bf"); ns = dlog(ns, `${card.name} takes control of ${tgtC.name}.`, "effect"); }
+const chosen = tgt ? ns[caster].gy.find(c => c.iid === tgt && isCre(c)) : ns[caster].gy.findLast(isCre);
+ns = chosen
+? zMove(dlog(ns, `${card.name} returns ${chosen.name}.`, "effect"), chosen.iid, caster, caster, "bf")
+: dlog(ns, `${card.name} fizzles -- its target is gone.`, "effect");
 break;
 }
 case "hurricane": {
@@ -3411,12 +3446,7 @@ if (tgtC && tgtC.enchantedLandIid) {
     if (landIdx >= 0) {
       const land = ns[side].bf[landIdx];
       const aura = land.enchantments.find(e => e.iid === tgt);
-      const auraOwner = aura.controller || side;
-      ns = { ...ns, [side]: { ...ns[side], bf: ns[side].bf.map((l, i) =>
-        i === landIdx ? { ...l, enchantments: l.enchantments.filter(e => e.iid !== tgt) } : l
-      ) } };
-      ns = withoutAuraCard(ns, tgt);
-      ns = { ...ns, [auraOwner]: { ...ns[auraOwner], gy: [...ns[auraOwner].gy, { ...aura.cardData }] } };
+      ns = destroyAura(ns, land, aura);
       ns = dlog(ns, `${card.name} destroys ${aura.name}.`, "effect");
       found = true;
       break;
@@ -3652,12 +3682,12 @@ case "channel": {
   ns = dlog(ns, `${card.name}: ${caster} may pay life for colorless mana this turn.`, "effect");
   break;
 }
-case "stealCreature": {
+// Control Magic and Steal Artifact: "You control enchanted creature (artifact)."
+case "stealCreature":
+case "controlCreature": {
   if (tgtC) {
-    const origCtrl = tgtC.controller;
-    ns = { ...ns, [origCtrl]: { ...ns[origCtrl], bf: ns[origCtrl].bf.filter(c => c.iid !== tgtC.iid) }};
-    const stolen = { ...tgtC, controller: caster, summoningSick: true, tapped: false, attacking: false, blocking: null };
-    ns = { ...ns, [caster]: { ...ns[caster], bf: [...ns[caster].bf, stolen] }};
+    ns = attachAura(ns, tgtC.iid, card, caster, { givesControl: true });
+    ns = changeControl(ns, tgtC.iid, caster, { grantorIid: card.iid, condition: 'whileGrantorControlled' });
     ns = dlog(ns, `${card.name} takes control of ${tgtC.name}.`, "effect");
   }
   break;
@@ -3710,7 +3740,8 @@ case "danceOfManyCopy": {
     linkedTokenIid: tokenIid,
     triggeredAbilities: [DANCE_OF_MANY_ITSELF_LEAVES_ABILITY],
   };
-  ns = { ...ns, [caster]: { ...ns[caster], bf: [...ns[caster].bf, newToken, domPerm] } };
+  // skipEtbPush: if the token goes at once (a Mold Demon without Swamps), Dance of Many has been sacrificed by then.
+  ns = { ...ns, skipEtbPush: true, [caster]: { ...ns[caster], bf: [...ns[caster].bf, newToken, domPerm] } };
   ns = enterEffect(dlog(ns, `${card.name} creates a token copy of ${tgtC.name}.`, "effect"), newToken);
   break;
 }
@@ -3747,11 +3778,7 @@ case "aladdinsSteal": {
     break;
   }
   if (!tgtC || !isArt(tgtC)) break;
-  const alOrigCtrl = tgtC.controller;
-  ns = { ...ns, [alOrigCtrl]: { ...ns[alOrigCtrl], bf: ns[alOrigCtrl].bf.filter(c => c.iid !== tgtC.iid) } };
-  const alStolen = { ...tgtC, controller: caster, summoningSick: true, tapped: false, attacking: false, blocking: null,
-    controlGrant: { grantorIid: card.iid, grantorController: alOrigCtrl, condition: 'whileGrantorControlled' } };
-  ns = { ...ns, [caster]: { ...ns[caster], bf: [...ns[caster].bf, alStolen] } };
+  ns = changeControl(ns, tgtC.iid, caster, { grantorIid: card.iid, condition: 'whileGrantorControlled' });
   ns = dlog(ns, `${card.name} takes control of ${tgtC.name}.`, 'effect');
   break;
 }
@@ -3766,27 +3793,16 @@ case "oldManSteal": {
     ns = dlog(ns, `${card.name}: ${tgtC.name} has too much power — fizzles.`, 'effect');
     break;
   }
-  const omOrigCtrl = tgtC.controller;
-  ns = { ...ns, [omOrigCtrl]: { ...ns[omOrigCtrl], bf: ns[omOrigCtrl].bf.filter(c => c.iid !== tgtC.iid) } };
-  const omStolen = { ...tgtC, controller: caster, summoningSick: true, attacking: false, blocking: null,
-    controlGrant: { grantorIid: card.iid, grantorController: omOrigCtrl, condition: 'whileTappedAndPowerLte' } };
-  ns = { ...ns, [caster]: { ...ns[caster], bf: [...ns[caster].bf, omStolen] } };
+  ns = changeControl(ns, tgtC.iid, caster, { grantorIid: card.iid, condition: 'whileTappedAndPowerLte' });
   ns = dlog(ns, `${card.name} takes control of ${tgtC.name}.`, 'effect');
   break;
 }
 case "rubiniaSteal": {
   // Layer 2: Rubinia Soulsinger activated ability. Control conditional on
   // Rubinia staying tapped and under the caster's control -- no power
-  // ceiling, unlike Old Man of the Sea. grantorController names the ORIGINAL
-  // controller to revert back to (rbOrigCtrl), same convention as
-  // Aladdin/Old Man above -- revertControlGrant() is shared across every
-  // condition and always reads that field this way.
+  // ceiling, unlike Old Man of the Sea.
   if (!tgtC || !isCre(tgtC)) break;
-  const rbOrigCtrl = tgtC.controller;
-  ns = { ...ns, [rbOrigCtrl]: { ...ns[rbOrigCtrl], bf: ns[rbOrigCtrl].bf.filter(c => c.iid !== tgtC.iid) } };
-  const rbStolen = { ...tgtC, controller: caster, summoningSick: true, tapped: false, attacking: false, blocking: null,
-    controlGrant: { grantorIid: card.iid, grantorController: rbOrigCtrl, condition: 'whileGrantorControlledAndTapped' } };
-  ns = { ...ns, [caster]: { ...ns[caster], bf: [...ns[caster].bf, rbStolen] } };
+  ns = changeControl(ns, tgtC.iid, caster, { grantorIid: card.iid, condition: 'whileGrantorControlledAndTapped' });
   ns = dlog(ns, `${card.name} takes control of ${tgtC.name}.`, 'effect');
   break;
 }
@@ -4398,10 +4414,7 @@ case "destroyAuraOnOwnCreature": {
   for (const c of ns[caster].bf.filter(isCre)) {
     const aura = (c.enchantments || []).find(e => e.iid === tgt);
     if (aura) {
-      const auraOwner = aura.controller || caster;
-      ns = { ...ns, [caster]: { ...ns[caster], bf: ns[caster].bf.map(x => x.iid === c.iid ? { ...x, enchantments: x.enchantments.filter(e => e.iid !== tgt) } : x) } };
-      ns = withoutAuraCard(ns, tgt);
-      ns = { ...ns, [auraOwner]: { ...ns[auraOwner], gy: [...ns[auraOwner].gy, { ...aura.cardData }] } };
+      ns = destroyAura(ns, c, aura);
       ns = dlog(ns, `${card.name} destroys ${aura.name}.`, "effect");
       mwFound = true;
       break;
@@ -4421,10 +4434,7 @@ case "scryTop3Reveal": {
 }
 case "bouncePermanentControlled": {
   // Adapted from Card-Forge/forge (o/obelisk_of_undoing.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
-  // SIMPLIFICATION: this engine doesn't track permanent "owner" separately from
-  // "controller" (no Control Magic-style theft persists across ownership), so
-  // "you both own and control" is modeled as "a permanent you control."
-  if (tgtC && tgtC.controller === caster) {
+  if (tgtC && tgtC.controller === caster && !tgtC.owner) {
     ns = zMove(ns, tgtC.iid, caster, caster, "hand");
     ns = dlog(ns, `${card.name} returns ${tgtC.name} to hand.`, "effect");
   } else {
@@ -5528,7 +5538,7 @@ case "phantasmalTerrainEnchant": {
 // immediately after entry, then removes it again if the condition fails.
 // A copy of it (enterEffect) is there already.
 case "moldDemonETB": {
-  const pArr = { ...card, controller: caster, tapped: false, summoningSick: !hasKw(card, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, counters: {} };
+  const pArr = { ...card, controller: caster, tapped: kismetTaps(ns, card, caster), summoningSick: !hasKw(card, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, counters: {} };
   if (!getBF(ns, card.iid)) ns = { ...ns, skipEtbPush: true, [caster]: { ...ns[caster], bf: [...ns[caster].bf, pArr] } };
   const swamps = ns[caster].bf.filter(c => isLand(c) && c.subtype?.includes("Swamp") && c.iid !== pArr.iid);
   if (swamps.length >= 2) {
@@ -5554,7 +5564,7 @@ case "bounceUnenchanted": {
 // Places itself on the battlefield (mirroring Mold Demon's ETB pattern above)
 // then queues the choice; power/toughness read the result via CDA.
 case "shapeshifterETB": {
-  const pArr = { ...card, controller: caster, tapped: false, summoningSick: !hasKw(card, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, counters: {}, chosenNumber: 0 };
+  const pArr = { ...card, controller: caster, tapped: kismetTaps(ns, card, caster), summoningSick: !hasKw(card, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, counters: {}, chosenNumber: 0 };
   if (!getBF(ns, card.iid)) ns = { ...ns, skipEtbPush: true, [caster]: { ...ns[caster], bf: [...ns[caster].bf, pArr] } };
   ns = createPendingChoice(ns, {
     sourceCardId: pArr.iid,
@@ -5796,6 +5806,25 @@ function getBlockerRecipients(ns, bl) {
 // every call (rather than caching at block-declaration time) is what makes
 // it cover 702.22i ("becomes blocked due to an effect") and Blaze of Glory's
 // live legality re-check for free.
+// Combat damage from one creature to another. `dealt` is what is left of it after everything that prevents or
+// redirects damage, and what looks at damage goes by that.
+function strike(state, from, to, amount) {
+  if (amount <= 0) return { state, dealt: 0 };
+  const { state: shielded, remainingAmt } = consumeCreatureDamageShields(state, to.iid, amount, { sourceIid: from.iid, sourceType: 'creature', combat: true });
+  const before = getBF(shielded, to.iid);
+  if (!before) return { state: shielded, dealt: 0 };
+  const after = { ...before, ...dmgWithShield(before, remainingAmt) };
+  const dealt = after.damage - before.damage;
+  const w = before.controller;
+  let ns = { ...shielded, [w]: { ...shielded[w], bf: shielded[w].bf.map(c => (c.iid === to.iid ? after : c)) } };
+  if (dealt <= 0) return { state: ns, dealt: 0 };
+  ns = { ...ns, turnState: { ...ns.turnState,
+    damageLog: [...ns.turnState.damageLog, { sourceId: from.iid, targetId: to.iid, amount: dealt, turnId: ns.turn }],
+    ...(from.name === "Sengir Vampire" && { sengirDamagedIids: [...(ns.turnState.sengirDamagedIids || []), to.iid] }),
+  } };
+  return { state: emitEvent(ns, { type: 'ON_DAMAGE_DEALT', payload: { sourceId: from.iid, targetId: to.iid, amount: dealt, combat: true } }), dealt };
+}
+
 export function getEffectiveBlockers(ns, attId) {
   return [...ns.p.bf, ...ns.o.bf].filter(c => getBlockerRecipients(ns, c).includes(attId));
 }
@@ -6046,7 +6075,6 @@ const attFS = hasKw(att, KEYWORDS.FIRST_STRIKE.id);
 if (!blockers.length) {
   if (!attGaseous && !att.preventCombatDamageDealt && attFS) {
     ns = hurt(ns, defW, ap, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true, unblocked: true });
-    if (ap > 0) ns = emitEvent(ns, { type: 'ON_DAMAGE_DEALT', payload: { sourceId: att.iid, targetId: defW, amount: ap, combat: true } });
     if (hasLifelink) ns = hurt(ns, actrl, -ap, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
     // Merchant Ship: "Whenever this creature attacks and isn't blocked, you gain 2 life."
     // Adapted from Card-Forge/forge (m/merchant_ship.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
@@ -6074,36 +6102,20 @@ if (!blockers.length) {
     // Gaseous Form: attacker is gaseous -> blocker deals 0 to it; blocker is gaseous -> attacker deals 0 to it
     // Sewers of Estark: bl.preventCombatDamageDealt / att.preventCombatDamageDealt stop that
     // specific creature from dealing (source-side), independent of the gaseous receiver checks.
+    let toAtt = 0;
+    let toBl = 0;
     if (!attackerProtectsFromBl && !attGaseous && !bl.preventCombatDamageDealt && !staticDamagePrevented(att, bl) && blFS) {
-      let bpForAttRemaining;
-      ({ state: ns, remainingAmt: bpForAttRemaining } = consumeCreatureDamageShields(ns, attId, bpForAtt, { sourceIid: bl.iid, sourceType: 'creature', combat: true }));
-      ns = { ...ns, [actrl]: { ...ns[actrl], bf: ns[actrl].bf.map(c => c.iid === attId ? { ...c, ...dmgWithShield(c, bpForAttRemaining) } : c) } };
-      if (bpForAtt > 0) {
-        ns = { ...ns, turnState: { ...ns.turnState, damageLog: [...ns.turnState.damageLog, { sourceId: bl.iid, targetId: attId, amount: bpForAtt, turnId: ns.turn }] } };
-        ns = emitEvent(ns, { type: 'ON_DAMAGE_DEALT', payload: { sourceId: bl.iid, targetId: attId, amount: bpForAtt, combat: true } });
-        if (bl.name === "Sengir Vampire") {
-          ns = { ...ns, turnState: { ...ns.turnState, sengirDamagedIids: [...(ns.turnState.sengirDamagedIids || []), attId] } };
-        }
-      }
+      ({ state: ns, dealt: toAtt } = strike(ns, bl, att, bpForAtt));
     }
     if (!blockerProtectsFromAtt && !blGaseous && !att.preventCombatDamageDealt && !staticDamagePrevented(bl, att) && attFS) {
-      let dblRemaining;
-      ({ state: ns, remainingAmt: dblRemaining } = consumeCreatureDamageShields(ns, bl.iid, dbl, { sourceIid: attId, sourceType: 'creature', combat: true }));
-      ns = { ...ns, [defW]: { ...ns[defW], bf: ns[defW].bf.map(c => c.iid === bl.iid ? { ...c, ...dmgWithShield(c, dblRemaining) } : c) } };
-      if (dbl > 0) {
-        ns = { ...ns, turnState: { ...ns.turnState, damageLog: [...ns.turnState.damageLog, { sourceId: attId, targetId: bl.iid, amount: dbl, turnId: ns.turn }] } };
-        ns = emitEvent(ns, { type: 'ON_DAMAGE_DEALT', payload: { sourceId: attId, targetId: bl.iid, amount: dbl, combat: true } });
-        if (att.name === "Sengir Vampire") {
-          ns = { ...ns, turnState: { ...ns.turnState, sengirDamagedIids: [...(ns.turnState.sengirDamagedIids || []), bl.iid] } };
-        }
-      }
+      ({ state: ns, dealt: toBl } = strike(ns, att, bl, dbl));
     }
     // Damage that protection prevents was still assigned, so it can't trample over.
     if (!blGaseous && !att.preventCombatDamageDealt && !staticDamagePrevented(bl, att) && attFS) rem = Math.max(0, rem - dbl);
-    if (hasLifelink && !blockerProtectsFromAtt && !blGaseous && !att.preventCombatDamageDealt && !staticDamagePrevented(bl, att) && attFS) ns = hurt(ns, actrl, -dbl, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
-    if (!blockerProtectsFromAtt && !blGaseous && !att.preventCombatDamageDealt && !staticDamagePrevented(bl, att) && attFS) ns = spiritLinkGain(ns, att.iid, dbl);
-    if (!attackerProtectsFromBl && !attGaseous && !bl.preventCombatDamageDealt && !staticDamagePrevented(att, bl) && blFS) ns = spiritLinkGain(ns, bl.iid, bpForAtt);
-    if (hasKw(att, KEYWORDS.DEATHTOUCH.id) && ns.ruleset.deathtouch && !blockerProtectsFromAtt && !blGaseous && !att.preventCombatDamageDealt && !staticDamagePrevented(bl, att) && attFS) ns = { ...ns, [defW]: { ...ns[defW], bf: ns[defW].bf.map(c => c.iid === bl.iid ? { ...c, damage: Math.max(c.toughness, c.damage+1) } : c) } };
+    if (hasLifelink && toBl > 0) ns = hurt(ns, actrl, -toBl, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
+    ns = spiritLinkGain(ns, att.iid, toBl);
+    ns = spiritLinkGain(ns, bl.iid, toAtt);
+    if (hasKw(att, KEYWORDS.DEATHTOUCH.id) && ns.ruleset.deathtouch && toBl > 0) ns = { ...ns, [defW]: { ...ns[defW], bf: ns[defW].bf.map(c => c.iid === bl.iid ? { ...c, damage: Math.max(c.toughness, c.damage+1) } : c) } };
   }
   if (hasKw(att, KEYWORDS.TRAMPLE.id) && rem > 0 && !attGaseous && !att.preventCombatDamageDealt && attFS) ns = hurt(ns, defW, rem, `${att.name} (trample)`, { sourceIid: att.iid, sourceType: 'creature', combat: true, unblocked: false });
 }
@@ -6135,7 +6147,6 @@ const attFS = hasKw(att, KEYWORDS.FIRST_STRIKE.id);
 if (!blockers.length) {
   if (!attGaseous && !att.preventCombatDamageDealt && !attFS) {
     ns = hurt(ns, defW, ap, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true, unblocked: true });
-    if (ap > 0) ns = emitEvent(ns, { type: 'ON_DAMAGE_DEALT', payload: { sourceId: att.iid, targetId: defW, amount: ap, combat: true } });
     if (hasLifelink) ns = hurt(ns, actrl, -ap, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
     // Merchant Ship: "Whenever this creature attacks and isn't blocked, you gain 2 life."
     // Adapted from Card-Forge/forge (m/merchant_ship.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
@@ -6159,35 +6170,19 @@ if (!blockers.length) {
     // Gaseous Form: attacker is gaseous -> blocker deals 0 to it; blocker is gaseous -> attacker deals 0 to it
     // Sewers of Estark: bl.preventCombatDamageDealt / att.preventCombatDamageDealt stop that
     // specific creature from dealing (source-side), independent of the gaseous receiver checks.
+    let toAtt = 0;
+    let toBl = 0;
     if (!attackerProtectsFromBl && !attGaseous && !bl.preventCombatDamageDealt && !staticDamagePrevented(att, bl) && !blFS) {
-      let bpForAttRemaining;
-      ({ state: ns, remainingAmt: bpForAttRemaining } = consumeCreatureDamageShields(ns, attId, bpForAtt, { sourceIid: bl.iid, sourceType: 'creature', combat: true }));
-      ns = { ...ns, [actrl]: { ...ns[actrl], bf: ns[actrl].bf.map(c => c.iid === attId ? { ...c, ...dmgWithShield(c, bpForAttRemaining) } : c) } };
-      if (bpForAtt > 0) {
-        ns = { ...ns, turnState: { ...ns.turnState, damageLog: [...ns.turnState.damageLog, { sourceId: bl.iid, targetId: attId, amount: bpForAtt, turnId: ns.turn }] } };
-        ns = emitEvent(ns, { type: 'ON_DAMAGE_DEALT', payload: { sourceId: bl.iid, targetId: attId, amount: bpForAtt, combat: true } });
-        if (bl.name === "Sengir Vampire") {
-          ns = { ...ns, turnState: { ...ns.turnState, sengirDamagedIids: [...(ns.turnState.sengirDamagedIids || []), attId] } };
-        }
-      }
+      ({ state: ns, dealt: toAtt } = strike(ns, bl, att, bpForAtt));
     }
     if (!blockerProtectsFromAtt && !blGaseous && !att.preventCombatDamageDealt && !staticDamagePrevented(bl, att) && !attFS) {
-      let dblRemaining;
-      ({ state: ns, remainingAmt: dblRemaining } = consumeCreatureDamageShields(ns, bl.iid, dbl, { sourceIid: attId, sourceType: 'creature', combat: true }));
-      ns = { ...ns, [defW]: { ...ns[defW], bf: ns[defW].bf.map(c => c.iid === bl.iid ? { ...c, ...dmgWithShield(c, dblRemaining) } : c) } };
-      if (dbl > 0) {
-        ns = { ...ns, turnState: { ...ns.turnState, damageLog: [...ns.turnState.damageLog, { sourceId: attId, targetId: bl.iid, amount: dbl, turnId: ns.turn }] } };
-        ns = emitEvent(ns, { type: 'ON_DAMAGE_DEALT', payload: { sourceId: attId, targetId: bl.iid, amount: dbl, combat: true } });
-        if (att.name === "Sengir Vampire") {
-          ns = { ...ns, turnState: { ...ns.turnState, sengirDamagedIids: [...(ns.turnState.sengirDamagedIids || []), bl.iid] } };
-        }
-      }
+      ({ state: ns, dealt: toBl } = strike(ns, att, bl, dbl));
     }
     if (!blGaseous && !att.preventCombatDamageDealt && !staticDamagePrevented(bl, att) && !attFS) rem = Math.max(0, rem - dbl);
-    if (hasLifelink && !blockerProtectsFromAtt && !blGaseous && !att.preventCombatDamageDealt && !staticDamagePrevented(bl, att) && !attFS) ns = hurt(ns, actrl, -dbl, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
-    if (!blockerProtectsFromAtt && !blGaseous && !att.preventCombatDamageDealt && !staticDamagePrevented(bl, att) && !attFS) ns = spiritLinkGain(ns, att.iid, dbl);
-    if (!attackerProtectsFromBl && !attGaseous && !bl.preventCombatDamageDealt && !staticDamagePrevented(att, bl) && !blFS) ns = spiritLinkGain(ns, bl.iid, bpForAtt);
-    if (hasKw(att, KEYWORDS.DEATHTOUCH.id) && ns.ruleset.deathtouch && !blockerProtectsFromAtt && !blGaseous && !att.preventCombatDamageDealt && !staticDamagePrevented(bl, att) && !attFS) ns = { ...ns, [defW]: { ...ns[defW], bf: ns[defW].bf.map(c => c.iid === bl.iid ? { ...c, damage: Math.max(c.toughness, c.damage+1) } : c) } };
+    if (hasLifelink && toBl > 0) ns = hurt(ns, actrl, -toBl, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
+    ns = spiritLinkGain(ns, att.iid, toBl);
+    ns = spiritLinkGain(ns, bl.iid, toAtt);
+    if (hasKw(att, KEYWORDS.DEATHTOUCH.id) && ns.ruleset.deathtouch && toBl > 0) ns = { ...ns, [defW]: { ...ns[defW], bf: ns[defW].bf.map(c => c.iid === bl.iid ? { ...c, damage: Math.max(c.toughness, c.damage+1) } : c) } };
   }
   if (hasKw(att, KEYWORDS.TRAMPLE.id) && rem > 0 && !attGaseous && !att.preventCombatDamageDealt && !attFS) ns = hurt(ns, defW, rem, `${att.name} (trample)`, { sourceIid: att.iid, sourceType: 'creature', combat: true, unblocked: false });
 }
@@ -6325,12 +6320,7 @@ function exchangeAtRandom(state, source) {
   const given = pickRandom(free(who).filter(c => kinds.some(is => is(c))));
   const taken = given && pickRandom(free(other).filter(c => kinds.some(is => is(c) && is(given))));
   if (!taken) return dlog(state, `${source.name}: there is nothing to exchange.`, "effect");
-  const handOver = (c, to) => ({ ...c, controller: to, summoningSick: true, attacking: false, blocking: null, controlGrant: undefined });
-  const ns = {
-    ...state,
-    [who]: { ...state[who], bf: [...state[who].bf.filter(c => c.iid !== given.iid), handOver(taken, who)] },
-    [other]: { ...state[other], bf: [...state[other].bf.filter(c => c.iid !== taken.iid), handOver(given, other)] },
-  };
+  const ns = changeControl(changeControl(state, given.iid, other), taken.iid, who);
   return checkLegendRule(recomputeTypeEffects(dlog(ns, `${source.name}: ${who} exchanges ${given.name} for ${taken.name}.`, "effect")));
 }
 
@@ -7129,11 +7119,8 @@ if (c.name === "Psychic Allergy" && c.chosenColor) {
   }
 }
 // Dance of Many: "When the token leaves the battlefield, sacrifice Dance of
-// Many." Tokens cease to exist when they leave the battlefield (CR 111.7 --
-// see zMove's tokenVanishes handling) so there is no zone the token can be
-// found in afterward for a standard leaves-the-battlefield trigger to key
-// off of -- checked here as a periodic orphan-check instead, same idiom as
-// kudzuStyleLandOrphanCheck/kudzuStyleArtifactOrphanCheck below. Returning
+// Many." The token's own trigger does that at once. This is a second look for
+// a token that went some other way than through zMove. Returning
 // skips the rest of this card's per-upkeep checks (including the
 // sacrificeUnless_UU switch case below) once it's already been sacrificed
 // this way, so that case can't also fire a stale double-sacrifice/mana-pay.
@@ -7859,7 +7846,8 @@ if (ns[ns.active].pendingDrainAtNextDraw > 0) {
     if (canPay(ns[ns.active].mana, "1")) {
       ns = { ...ns, [ns.active]: { ...ns[ns.active], mana: payMana(ns[ns.active].mana, "1") } };
     } else {
-      ns = triggerDamage(ns, delayedSource(ns, 'nafs_asp'), ns.active === "p" ? "o" : "p", ns.active, 1, { text: "Its bite costs you 1 life at the beginning of your draw step." });
+      ns = trigger(ns, { card: delayedSource(ns, 'nafs_asp'), controller: ns.active === "p" ? "o" : "p", run: 'loseLife', targets: [ns.active], text: "Its bite costs you 1 life at the beginning of your draw step." },
+        { who: ns.active, amount: 1, name: "Nafs Asp" });
     }
   }
   ns = { ...ns, [ns.active]: { ...ns[ns.active], pendingDrainAtNextDraw: 0 } };
@@ -8247,10 +8235,10 @@ function emitEvent(state, event) {
   // ON_CREATURE_DIES-only (Abu Ja'far etc.); extended to ON_PERMANENT_LEAVES_BF
   // for Lich's "when this is put into a graveyard, you lose the game" --
   // same shape, different event/payload field name.
-  const dyingCardId = event.type === 'ON_CREATURE_DIES' ? event.payload?.cardId
-                     : event.type === 'ON_PERMANENT_LEAVES_BF' ? event.payload?.cardIid
-                     : null;
-  const dyingCard = dyingCardId ? findLeftBattlefieldCard(state, dyingCardId) : null;
+  // event.leaver is that card as it last was on the battlefield (CR 603.10a), also for a token that is gone now
+  // and for a card that went to an owner who didn't control it.
+  const dyingCard = event.leaver ?? null;
+  const dyingCardId = dyingCard?.iid;
 
   for (const who of allPlayers) {
     for (const card of state[who].bf) {
@@ -8281,6 +8269,7 @@ function emitEvent(state, event) {
       newTriggers.push({
         triggerId: ability.id,
         sourceCardId: dyingCard.iid,
+        leaver: dyingCard,
         controller: dyingCard.controller,
         eventPayload: event.payload,
         timestamp: ts++,
@@ -8352,7 +8341,11 @@ function emitEvent(state, event) {
 function snapshotAndExileCreature(state, tgtC, { suppressLeaveEvent = false } = {}) {
   const tgtOwner = tgtC.controller;
   const counters = { ...tgtC.counters };
-  const embeddedAuras = (tgtC.enchantments || []).map(aura => ({ kind: 'embedded', record: { ...aura } }));
+  // An Aura is a record on its creature and a card of its own. Both go, and both come back.
+  const embeddedAuras = (tgtC.enchantments || []).map(aura => {
+    const auraOnBf = getBF(state, aura.iid);
+    return { kind: 'embedded', record: { ...aura }, ...(auraOnBf && { card: auraOnBf }) };
+  });
   const kudzuAuras = [...state.p.bf, ...state.o.bf]
     .filter(c => c.enchantedCreatureIid === tgtC.iid)
     .map(c => ({ kind: 'kudzu', iid: c.iid, controller: c.controller }));
@@ -8363,13 +8356,14 @@ function snapshotAndExileCreature(state, tgtC, { suppressLeaveEvent = false } = 
   let ns = { ...state, [tgtOwner]: { ...state[tgtOwner], bf: state[tgtOwner].bf.map(c =>
     c.iid === tgtC.iid ? { ...c, enchantments: [] } : c
   ) } };
+  for (const { record } of embeddedAuras) ns = withoutAuraCard(ns, record.iid);
   ns = zMove(ns, tgtC.iid, tgtOwner, tgtOwner, "exile", { suppressLeaveEvent });
   for (const rec of kudzuAuras) {
     ns = zMove(ns, rec.iid, rec.controller, rec.controller, "exile", { suppressLeaveEvent });
   }
   return { state: ns, tracking: {
     exiledCreatureIid: tgtC.iid,
-    exiledCreatureOwner: tgtOwner,
+    exiledCreatureOwner: suppressLeaveEvent ? tgtOwner : tgtC.owner ?? tgtOwner, // Whose exile it is in.
     exiledCreatureCounters: counters,
     exiledAuraRecords: auraRecords,
   } };
@@ -8426,11 +8420,14 @@ function tawnosCoffinReturn(state, sourceCard, opts = {}) {
   if (!sourceCard.exiledCreatureIid) return state;
   const owner = sourceCard.exiledCreatureOwner;
   const exiled = state[owner].exile.find(c => c.iid === sourceCard.exiledCreatureIid);
-  if (!exiled) {
-    return dlog(state, `${sourceCard.name}: the exiled creature is no longer in exile.`, "effect");
-  }
   const counters = sourceCard.exiledCreatureCounters || {};
   const auraRecords = sourceCard.exiledAuraRecords || [];
+  const auraCards = auraRecords.filter(r => r.card).map(r => r.card);
+  if (!exiled) {
+    // A token doesn't come back. Its Auras have nothing to return to.
+    const left = dlog(state, `${sourceCard.name}: the exiled creature is no longer in exile.`, "effect");
+    return auraCards.reduce((st, aura) => ({ ...st, [aura.controller]: { ...st[aura.controller], gy: [...st[aura.controller].gy, aura] } }), left);
+  }
   const embeddedAuras = auraRecords.filter(r => r.kind === 'embedded').map(r => r.record);
 
   let ns = zMove(state, sourceCard.exiledCreatureIid, owner, owner, "bf", { phasing: opts.phasing });
@@ -8443,6 +8440,12 @@ function tawnosCoffinReturn(state, sourceCard, opts = {}) {
   ns = dlog(ns, opts.phasing
     ? `${returned?.name ?? exiled.name} phases in tapped${embeddedAuras.length ? " with its Auras" : ""}.`
     : `${returned?.name ?? exiled.name} returns to the battlefield tapped${embeddedAuras.length ? " with its Auras" : ""}.`, "effect");
+
+  for (const aura of auraCards) ns = { ...ns, [aura.controller]: { ...ns[aura.controller], bf: [...ns[aura.controller].bf, aura] } };
+  // Control Magic takes a creature again that came back to its owner. One that phased in never stopped being taken.
+  for (const { iid, controller } of embeddedAuras.filter(e => e.mod?.givesControl)) {
+    ns = changeControl(ns, sourceCard.exiledCreatureIid, controller, { grantorIid: iid, condition: 'whileGrantorControlled' });
+  }
 
   for (const rec of auraRecords) {
     if (rec.kind === 'kudzu') {
@@ -8540,9 +8543,9 @@ function resolveTriggeredEffect(state, sourceCard, effect, payload) {
     // Cyclopean Mummy: moves itself from graveyard to exile after dying.
     // Adapted from Card-Forge/forge (c/cyclopean_mummy.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
     case 'exileSelfFromGY': {
-      const who = sourceCard.controller;
+      const who = ['p', 'o'].find(w => state[w].gy.some(c => c.iid === sourceCard.iid)); // Its owner's.
+      if (!who) return state;
       const inGY = state[who].gy.find(c => c.iid === sourceCard.iid);
-      if (!inGY) return state;
       const s = { ...state, [who]: { ...state[who], gy: state[who].gy.filter(c => c.iid !== sourceCard.iid), exile: [...(state[who].exile || []), inGY] } };
       return dlog(s, `${sourceCard.name} is exiled.`, 'effect');
     }
@@ -8552,13 +8555,8 @@ function resolveTriggeredEffect(state, sourceCard, effect, payload) {
     case 'controlToHighestLife': {
       if (state.p.life === state.o.life) return state;
       const winner = state.p.life > state.o.life ? 'p' : 'o';
-      if (sourceCard.controller === winner) return state;
-      const origCtrl = sourceCard.controller;
-      const current = getBF(state, sourceCard.iid);
-      if (!current) return state;
-      let s = { ...state, [origCtrl]: { ...state[origCtrl], bf: state[origCtrl].bf.filter(c => c.iid !== sourceCard.iid) } };
-      const stolen = { ...current, controller: winner, summoningSick: true, tapped: false, attacking: false, blocking: null };
-      s = { ...s, [winner]: { ...s[winner], bf: [...s[winner].bf, stolen] } };
+      if ((getBF(state, sourceCard.iid)?.controller ?? winner) === winner) return state;
+      let s = changeControl(state, sourceCard.iid, winner);
       s = dlog(s, `${sourceCard.name}: control changes to ${winner} (most life).`, 'effect');
       // CR 704.5j: this control-change is triggered-ability-driven, not routed
       // through RESOLVE_STACK's post-resolveEff check -- thread explicitly.
@@ -8788,9 +8786,8 @@ function resolveTriggeredEffect(state, sourceCard, effect, payload) {
     // their life, rounded up."
     // Adapted from Card-Forge/forge (p/personal_incarnation.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
     case 'loseHalfLifeRoundedUp': {
-      const who = sourceCard.controller;
-      const amount = Math.ceil(state[who].life / 2);
-      return hurt(state, who, amount, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: inferSourceType(sourceCard) });
+      const who = sourceCard.owner ?? sourceCard.controller;
+      return loseLife(state, who, Math.ceil(state[who].life / 2), sourceCard.name);
     }
     // Lich: "When this enchantment is put into a graveyard from the
     // battlefield, you lose the game."
@@ -8828,14 +8825,7 @@ function resolveTriggeredEffect(state, sourceCard, effect, payload) {
       ) } };
     }
     // Dance of Many: "When the token leaves the battlefield, sacrifice Dance
-    // of Many." sourceCard here is the just-departed token (a token that
-    // vanishes rather than being placed in gy/exile per CR 111.7, so this
-    // path is only reachable while the token is still findable -- see the
-    // dance_of_many orphan-check in the PHASE.UPKEEP block for the actual
-    // detection of a vanished token, since a scope:'self' trigger on a
-    // vanished token can never fire via findLeftBattlefieldCard). Kept here
-    // only for symmetry with danceOfManyExileToken below; not currently
-    // reachable given the token-vanishing limitation.
+    // of Many." sourceCard here is the token as it last was.
     case 'danceOfManySacrificeSource': {
       const doManyIid = sourceCard.sourceIid;
       if (!doManyIid) return state;
@@ -9214,7 +9204,7 @@ function findEmblem(state, id) {
 
 function resolveTrigger(state, inst) {
   const allBf = [...state.p.bf, ...state.o.bf];
-  const sourceCard = allBf.find(c => c.iid === inst.sourceCardId)
+  const sourceCard = inst.leaver ?? allBf.find(c => c.iid === inst.sourceCardId)
     ?? findLeftBattlefieldCard(state, inst.sourceCardId)
     ?? findEmblem(state, inst.sourceCardId)
     ?? inst.card; // As it was when this went on the stack: a token, or a card that is back in a hand.
@@ -9300,6 +9290,7 @@ const TRIGGER_RUNS = {
   exchangeAtRandom: (s, { source }) => exchangeAtRandom(s, source),
   addCounter: (s, { iid, kind }) => addCounters(s, iid, kind, 1),
   damage: (s, { source, who, amount }) => hurt(s, who, amount, source.name, { sourceIid: source.iid, sourceType: inferSourceType(source) }),
+  loseLife: (s, { who, amount, name }) => loseLife(s, who, amount, name),
   hurtPlayers: (s, { source, amount }) => hurtEveryone(s, () => false, amount, source),
   destroy: (s, { iid, message, source = null }) => (getBF(s, iid) ? destroyPermanent(s, getBF(s, iid), source, message) : s),
   sacrifice(s, { iid, message }) {
@@ -9350,11 +9341,7 @@ const TRIGGER_RUNS = {
   netherShadow(s, { who, iid }) {
     const card = s[who].gy.find(c => c.iid === iid);
     if (!card) return s;
-    const ts = (s.layerClock ?? 0) + 1;
-    const onBf = { ...card, controller: who, tapped: false, summoningSick: !hasKw(card, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, counters: {}, enterTs: ts };
-    const ns = { ...s, layerClock: ts, [who]: { ...s[who], gy: s[who].gy.filter(c => c.iid !== iid), bf: [...s[who].bf, onBf] } };
-    // CR 704.5j: this doesn't go through zMove, so the legend rule is checked here.
-    return checkLegendRule(dlog(ns, "Nether Shadow returns to the battlefield.", "effect"));
+    return dlog(zMove(s, iid, who, who, "bf"), "Nether Shadow returns to the battlefield.", "effect");
   },
 };
 
@@ -9392,7 +9379,7 @@ function stackTriggers(state) {
   if (!waiting.length || state.over) return state;
   const inOrder = [...waiting.filter(t => t.controller === state.active), ...waiting.filter(t => t.controller !== state.active)];
   const items = inOrder.flatMap(t => {
-    const source = t.card ?? getBF(state, t.sourceCardId) ?? findLeftBattlefieldCard(state, t.sourceCardId) ?? findEmblem(state, t.sourceCardId);
+    const source = t.leaver ?? t.card ?? getBF(state, t.sourceCardId) ?? findLeftBattlefieldCard(state, t.sourceCardId) ?? findEmblem(state, t.sourceCardId);
     if (!source) return [];
     // An emblem (Cyclopean Tomb's) looks like the card it came from.
     const card = { ...(source.source ? { ...CARD_DB.find(c => c.id === source.source), iid: source.id } : source), effect: 'trigger' };
@@ -9795,7 +9782,9 @@ const UPKEEP_CHOICE_HANDLERS = {
       let ns = zMove(s, choice.iid, owner, owner, "gy");
       let returned = 0;
       for (const iid of exiledIids) {
-        if (ns[owner].exile.some(c => c.iid === iid)) { ns = zMove(ns, iid, owner, owner, "bf"); returned++; }
+        // "Return each card exiled with this land to the battlefield under its owner's control."
+        const whose = ['p', 'o'].find(w => ns[w].exile.some(c => c.iid === iid));
+        if (whose) { ns = zMove(ns, iid, whose, whose, "bf"); returned++; }
       }
       return dlog(ns, `Safe Haven is sacrificed -- returns ${returned} exiled card(s) to the battlefield.`, "effect");
     },
@@ -9947,13 +9936,8 @@ const NUMBER_CHOICE_HANDLERS = {
 
 // Rohgahh of Kher Keep: taps Rohgahh and every creature the same controller
 // controls named "Kobolds of Kher Keep", then transfers control of all of
-// them to the opponent. No shared control-transfer helper function exists in
-// this file to extend -- aladdinsSteal/oldManSteal (see resolveEff) both
-// inline the same remove-from-controller/add-to-caster steps directly in
-// their own case blocks rather than calling a shared helper -- so this
-// mirrors that same inline pattern, just looped over multiple iids instead
-// of one. Unlike those two, there is no controlGrant/reversion condition:
-// this is a one-time, non-reverting transfer, matching the printed text.
+// them to the opponent. Without a controlGrant: this is a one-time,
+// non-reverting transfer, matching the printed text.
 // Adapted from Card-Forge/forge (r/rohgahh_of_kher_keep.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 function rohgahhTapAndTransfer(state, owner, rohgahhIid) {
   const opp = owner === 'p' ? 'o' : 'p';
@@ -9961,13 +9945,7 @@ function rohgahhTapAndTransfer(state, owner, rohgahhIid) {
   if (!targets.length) return state;
   let s = state;
   for (const t of targets) s = tapPermanent(s, owner, t.iid);
-  for (const t of targets) {
-    const current = getBF(s, t.iid);
-    if (!current) continue;
-    s = { ...s, [owner]: { ...s[owner], bf: s[owner].bf.filter(c => c.iid !== current.iid) } };
-    const transferred = { ...current, controller: opp, summoningSick: true, attacking: false, blocking: null };
-    s = { ...s, [opp]: { ...s[opp], bf: [...s[opp].bf, transferred] } };
-  }
+  for (const t of targets) s = changeControl(s, t.iid, opp);
   return dlog(s, `Rohgahh of Kher Keep: taps and transfers control of ${targets.length} permanent(s) to ${opp}.`, "effect");
 }
 
@@ -10581,7 +10559,9 @@ case "RESOLVE_STACK": {
   // if more items remain.
   s = { ...s, stack: s.stack.slice(0, -1), priorityWindow: false, priorityPasser: null };
   // action.copyTgt: the new target for the copy that Fork makes.
-  s = top.trigger
+  const lostHost = !top.isAbility && top.card.subtype?.includes("Aura") && top.card.effect !== "reanimate" && top.targets?.[0] && !getBF(s, top.targets[0]);
+  s = lostHost ? auraWithoutHost(s, top.card, top.caster, `${top.card.name} fizzles -- its target is gone.`)
+    : top.trigger
     ? processTriggerQueue({ ...s, triggerQueue: [{ ...top.trigger, card: top.trigger.card ?? top.card, resolving: true }, ...s.triggerQueue] })
     : resolveEff(s, action.copyTgt ? { ...top, copyTgt: action.copyTgt } : top);
   if (isPerm(top.card) && !isLand(top.card) && !top.isAbility) {
@@ -10609,7 +10589,7 @@ case "RESOLVE_STACK": {
       };
       s = { ...s, [top.caster]: { ...s[top.caster], bf: [...s[top.caster].bf, pArr] } };
     }
-    if (CARD_HANDLERS[top.card.name]?.onResolve) {
+    if (!lostHost && CARD_HANDLERS[top.card.name]?.onResolve) {
       const pOnBf = s[top.caster].bf.find(x => x.iid === top.card.iid) || pArr;
       const result = CARD_HANDLERS[top.card.name].onResolve(s, pOnBf, top.targets || [], top.xVal);
       if (result) s = result;
@@ -10934,7 +10914,7 @@ case "MULLIGAN": {
     for (let i = 0; i < mulls && ns[w].hand.length > 0; i++) {
       const sorted = [...ns[w].hand].sort((a, b) => b.cmc - a.cmc);
       const put = sorted[0];
-      ns = { ...ns, [w]: { ...ns[w], hand: ns[w].hand.filter(x => x.iid !== put.iid), lib: [put, ...ns[w].lib] } };
+      ns = { ...ns, [w]: { ...ns[w], hand: ns[w].hand.filter(x => x.iid !== put.iid), lib: [...ns[w].lib, put] } }; // The bottom.
     }
   }
   return dlog(ns, `${w} mulligans (${ns[w].hand.length} cards).`, "info");
@@ -11853,7 +11833,7 @@ case "CHOOSE_TUTOR_TRANSMUTE": {
     const pArr = {
       ...chosen,
       controller: caster,
-      tapped: false,
+      tapped: !!chosen.entersTapped || kismetTaps(ns, chosen, caster),
       summoningSick: !hasKw(chosen, 'HASTE'),
       attacking: false,
       blocking: null,
@@ -11895,7 +11875,7 @@ case "CONFIRM_TRANSMUTE_PAY": {
   const pArr = {
     ...tutored,
     controller: caster,
-    tapped: false,
+    tapped: !!tutored.entersTapped || kismetTaps(s, tutored, caster),
     summoningSick: !hasKw(tutored, 'HASTE'),
     attacking: false,
     blocking: null,

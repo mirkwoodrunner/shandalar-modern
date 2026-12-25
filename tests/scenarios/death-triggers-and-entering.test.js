@@ -107,7 +107,7 @@ describe.each([['at once', s => s], ['on the stack', onStack]])('@engine Scenari
 describe('@engine Scenario: a creature enters without being cast', () => {
   const back = (id, p = []) => {
     const s = board(p);
-    return cast({ ...s, p: { ...s.p, gy: [real(id)] } }, 'animate_dead', id);
+    return cast({ ...s, p: { ...s.p, gy: [real(id)] } }, 'resurrection', id);
   };
 
   it('Primal Clay: its controller picks a form', () => {
@@ -120,7 +120,7 @@ describe('@engine Scenario: a creature enters without being cast', () => {
     const wall = choose(cast(board([]), 'primal_clay'), 'wall');
     const dead = cast(wall, 'shatter', 'primal_clay');
     expect(dead.p.gy.find(c => c.id === 'primal_clay')).toMatchObject({ power: 0, toughness: 0, keywords: [], subtype: 'Shapeshifter' });
-    const s = choose(cast(dead, 'animate_dead', 'primal_clay'), 'vanilla');
+    const s = choose(cast(dead, 'resurrection', 'primal_clay'), 'vanilla');
     expect([size(s, 'primal_clay'), find(s, 'primal_clay').subtype]).toEqual([[3, 3], 'Shapeshifter']);
   });
 

@@ -133,6 +133,7 @@ const TARGETS = {
   noncreatureArtifact: (s, card) => permanents(s, card, c => isArt(c) && !isCre(c)),
   blackPermanent: (s, card) => permanents(s, card, c => c.color === 'B'),
   ownPermanent: (s, card) => permanents(s, card, isMine),
+  ownedPermanent: (s, card) => permanents(s, card, c => isMine(c) && !c.owner), // Not one taken from the opponent.
   opponentsNontoken: (s, card) => permanents(s, card, c => !isMine(c) && !c.isToken),
   // Sleight of Mind needs a color word that means something in this engine.
   colorWorded: (s, card) => permanents(s, card, c => colorWordsOf(c).length > 0),
@@ -218,6 +219,7 @@ const SPELLS = {
   regrowthCreature: 'ownGraveyardCreature',
   returnArtifactFromGYToHand: 'ownGraveyardArtifact',
   reanimate: 'graveyardCreature',
+  reanimateOwn: 'ownGraveyardCreature',
   restoreArtifactsFromGYToLibrary: 'playerWithArtifactCards',
   ...each(['returnArtifacts', 'gainLifeX', 'damageByWhiteCardsInHand', 'discardAllNonland', 'scryTop5Reveal'], 'player'),
   scryTop3Reveal: 'player y',
@@ -251,7 +253,7 @@ const SPELLS = {
   ...each([
     'earthquake', 'hurricane', 'wrathAll', 'destroyAllLands', 'destroyAllEnchantments', 'balance', 'extraTurn',
     'drawX', 'discardX', 'addMana', 'tutor', 'globalPump', 'lordEffect',
-    'reanimateOwn', 'timetwister', 'wheelOfFortune', 'windsOfChange', 'drainPower', 'channel',
+    'timetwister', 'wheelOfFortune', 'windsOfChange', 'drainPower', 'channel',
     'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'destroyAllArtifacts',
     'jovialEvil', 'eternalFlameDrain', 'syphonSoul', 'typhoon', 'manaClash', 'martyrsCry', 'mindBomb',
     'fetchBasicToBf', 'transmute', 'addManaFromSacrificedValue', 'globalTypeEffect', 'sphereTrigger',
@@ -346,7 +348,7 @@ const ABILITIES = {
   desertPing: 'attackedNow d',
   forceAttack: 'goadable u',
   oldManSteal: 'opponentsWeaker e',
-  bouncePermanentControlled: 'ownPermanent s',
+  bouncePermanentControlled: 'ownedPermanent s',
   bounceUnenchanted: 'unenchanted abe',
   aladdinsSteal: 'opponentsArtifact e',
   rubiniaSteal: 'opponentsCreature e',
@@ -437,7 +439,6 @@ const ONLY_IF = {
   jadeStatue: (card, s) => !isCre(card) && s.phase.startsWith('COMBAT'),
   drainPower: (_, s) => s.o.bf.some(c => isLand(c) && !c.tapped),
   tapAllBlueCreatures: (_, s) => both(s).some(c => isCre(c) && c.color === 'U' && !c.tapped),
-  reanimateOwn: (_, s) => s.p.gy.some(isCre),
   transmute: (_, s) => s.p.bf.some(isArt),
   marufCharge: (_, s) => s.p.binderIds?.length > 0,
   shuffleGYIntoLibrary: (_, s) => s.p.gy.length > 0,

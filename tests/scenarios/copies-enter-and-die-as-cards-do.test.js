@@ -112,7 +112,7 @@ describe('@engine Scenario: other copies as they enter', () => {
     const paid = cast(board(swamps(2), ['mold_demon']), 'dance_of_many', 'mold_demon');
     expect([paid.p.bf.map(c => c.name).sort(), buried(paid)]).toEqual([['Dance of Many', 'Mold Demon'], ['swamp', 'swamp']]);
     const poor = cast(board([], ['mold_demon']), 'dance_of_many', 'mold_demon');
-    expect([poor.p.bf.map(c => c.name), buried(poor)]).toEqual([['Dance of Many'], []]);
+    expect([poor.p.bf.map(c => c.name), buried(poor)]).toEqual([[], ['dance_of_many']]); // The token is gone, so it is sacrificed.
     const clay = choose(cast(enemyClay('vanilla'), 'dance_of_many', 'primal_clay'), 'flying');
     expect(size(clay, clay.p.bf.find(c => c.isToken).iid)).toEqual([2, 2]);
   });

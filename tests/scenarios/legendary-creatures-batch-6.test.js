@@ -176,7 +176,7 @@ describe('@engine Legendary Creatures Batch 6: Rubinia Soulsinger control theft'
     expect(card.activated).toEqual({ cost: 'T', effect: 'rubiniaSteal', requiresTarget: true });
   });
 
-  it('activating steals a target creature; stolen creature is untapped and summoning sick under the new controller', () => {
+  it('activating steals a target creature; it stays tapped and is summoning sick under the new controller', () => {
     const rubinia = readyInstance('rubinia_soulsinger', 'p', { controller: 'p', tapped: true });
     const target = makeCreature('c-1', { controller: 'o', tapped: true });
     const state = makeState({ phase: PHASE.MAIN_1, active: 'p', pBf: [rubinia], oBf: [target] });
@@ -187,7 +187,7 @@ describe('@engine Legendary Creatures Batch 6: Rubinia Soulsinger control theft'
     const stolen = s1.p.bf.find(c => c.iid === 'c-1');
     expect(stolen).toBeDefined();
     expect(stolen.controller).toBe('p');
-    expect(stolen.tapped).toBe(false);
+    expect(stolen.tapped).toBe(true);
     expect(stolen.summoningSick).toBe(true);
     expect(stolen.controlGrant).toEqual({ grantorIid: rubinia.iid, grantorController: 'o', condition: 'whileGrantorControlledAndTapped' });
   });

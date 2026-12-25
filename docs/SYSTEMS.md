@@ -1077,6 +1077,9 @@ Payload: `{ sourceId, targetId, amount, combat: boolean }`
 
 Used by: Sengir Vampire (tracking condition only)
 
+Emitted for the damage that is left after everything that prevents or redirects it, by `hurt()` for a player and by `strike()` for a creature
+in combat. The amount is what was really dealt, and without any there is no event. Losing life (`loseLife()`) isn't damage.
+
 ### 17.3.2 ON_CREATURE_DIES
 
 Emitted when a creature moves from battlefield to graveyard, whether by damage, destroyed or sacrificed.
@@ -2314,21 +2317,31 @@ stolen permanent (not in `eotBuffs`, which expire at cleanup).
 ```js
 controlGrant: {
   grantorIid:        string,   // iid of the granting permanent (Aladdin or Old Man)
-  grantorController: string,   // 'p' | 'o' -- original owner, target of revert
-  condition:         string,   // 'whileGrantorControlled' | 'whileTappedAndPowerLte'
+  grantorController: string,   // 'p' | 'o' -- who had control before, target of revert
+  condition:         string,   // a key of CONTROL_CONDITIONS
+  under:             object,   // the grant that this one covers, if any. It counts again after a revert
 }
 ```
 
-### revertControlGrant(state, stolenIid)
+### changeControl(state, iid, to, grant)
 
-Module-level helper in DuelCore.js. Moves the permanent back to `grantorController`'s bf,
-strips `controlGrant`, resets `tapped:false, summoningSick:false, attacking:false, blocking:null`.
+The only way control of a permanent changes. It keeps damage, counters, Auras and whether it is tapped, leaves combat, and has summoning
+sickness (CR 302.6). `owner` ('p' | 'o') is on the card only while somebody else controls it. When it leaves the battlefield, `zMove` sends it to
+its owner's graveyard, hand, exile or library. A creature returned from the other player's graveyard has an `owner` too.
+
+`revertControlGrant` uses it to give a permanent back to `grantorController`.
+
+### Control Magic, Steal Artifact and Animate Dead
+
+They are records in their host's `enchantments[]` like other Auras (`attachAura`), so they go when the host goes. Control Magic and Steal
+Artifact give control with a `whileGrantorControlled` grant. When Animate Dead leaves, the creature is sacrificed (`mod.raisedHost`), and
+the creature gets -1/-0. An Aura spell whose target is gone goes to its owner's graveyard (`auraWithoutHost`).
 
 ### checkControlGrants(state)
 
 Called at the end of every `checkDeath` pass and of `RESOLVE_STACK`. Evaluates each bf permanent with a
 `controlGrant`:
-- `whileGrantorControlled`: if the grantor is no longer on any bf, revert.
+- `whileGrantorControlled`: if the grantor is no longer on the bf of whoever controls the permanent, revert.
 - `whileTappedAndPowerLte`: if the grantor is not tapped, or if the stolen creature's
   computed power exceeds the grantor's current power, revert.
 
@@ -3039,9 +3052,7 @@ This sweep runs inside the `if (won) {...} else {...}` branch, unlike
 
 Bronze Tablet and Tempest Efreet exchange ownership of an arbitrary card
 **unconditionally** -- not contingent on who wins the duel, and permanent per
-their oracle text. The engine has no persistent `owner` field distinct from
-`controller` (zone arrays are the implicit ownership record; `controller` is
-reserved for temporary control grants that revert, e.g. Aladdin). Instead, both
+their oracle text. `owner` on a card (Section 18.7) lasts only for the duel, so both
 cards push entries onto `ownershipChanges: { cardId, card, newOwner }[]` when
 their exchange effect resolves.
 

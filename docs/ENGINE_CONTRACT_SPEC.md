@@ -1225,7 +1225,8 @@ replace it.
   cascade-to-graveyard block has nothing to cascade, then `zMove` the
   creature (and each Kudzu aura) to exile. Returns `{ state, tracking }`
   where `tracking` is `{ exiledCreatureIid, exiledCreatureOwner,
-  exiledCreatureCounters, exiledAuraRecords }` -- the same shape
+  exiledCreatureCounters, exiledAuraRecords }` (an embedded record also has `card`,
+  the Aura's own card, which leaves and returns with it) -- the same shape
   `tawnosCoffinExile` used to write onto Tawnos's Coffin directly.
   `tawnosCoffinExile` calls this with no options (default `false` --
   byte-identical to its pre-refactor shipped behavior); Oubliette's

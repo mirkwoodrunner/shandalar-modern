@@ -2648,7 +2648,7 @@ Algorithm: each tile first lays down a full-tile base fill for its own tint (if 
 | `globalDebuffPower2EOT` | `marsh_gas` | Mirrors `globalDebuffPower1EOT` at -2/-0 |
 | `destroyAuraOnOwnCreature` | `miracle_worker` | Mirrors the existing `destroyLandAura` embedded-aura-record search pattern, restricted to `ns[caster].bf` creatures |
 | `scryTop3Reveal` | `natural_selection` | SIMPLIFICATION: reveals top 3 in the log; leaves library order unchanged (a legal choice of "any order") and offers no shuffle (also legal, since "may" permits declining) -- no reorder/shuffle-choice UI exists |
-| `bouncePermanentControlled` | `obelisk_of_undoing` | SIMPLIFICATION: this engine has no separate owner-vs-controller tracking, so "you both own and control" is modeled as "a permanent you control" |
+| `bouncePermanentControlled` | `obelisk_of_undoing` | Only a permanent without an `owner` field, which is one you both own and control |
 | `damage2Any` | `orcish_mechanics` | See `sacArt` cost token below |
 | `pumpBlockersToughness3EOT` | `piety` | Filters `c.blocking != null`, both sides |
 | `debuffTargetPower2EOT` | `pradesh_gypsies` | Mirrors existing `debuffTargetPower1EOT` at -2 |
@@ -7132,8 +7132,7 @@ Owner approved the edits to `AI.js` and `DuelCore.js`.
 - **Defeat (Godot)** leaves half the maximum life, rounded up, instead of 1 (`finishDuel` in `campaign.js`). The web game still
   leaves 1.
 
-**Known gap:** Tranquility destroys no auras, because `destroyAllEnchantments` only looks at permanents of their own and
-auras live in `enchantments` on their creature.
+**Known gap then:** Tranquility destroyed no auras. It does since `zMove` frees the host of an aura that leaves.
 
 **Tests:** `ai-pump-and-sweepers.test.js`, `protection-blocking.test.js` and `spirit-link.test.js` in `tests/scenarios/`.
 Tests in `protection-artifact-ward.test.js`, `type-change-cards.test.js` and `moderate-m2-keywords.test.js` that expected the wrong blocking rule were turned
@@ -7183,8 +7182,7 @@ Owner asked for it. Edits to `DuelCore.js`, `cards.js` and `AI.js`. The web game
 - **Determinism:** `emitEvent` numbered triggers from the clock, and the number stayed in the state, so the same seeded duel
   could end with different fingerprints in Node and Godot. It now counts from 0. The Titania's Song emblem still stores
   `Date.now()` as its `enterTs`.
-- **Known gap:** Nicol Bolas, Marsh Viper and Pit Scorpion still trigger when their damage is prevented, because they listen
-  to `ON_DAMAGE_DEALT`, which is sent before prevention. Hypnotic Specter listens to `ON_PLAYER_DAMAGED`.
+- **Known gap then:** Nicol Bolas, Marsh Viper and Pit Scorpion triggered when their damage was prevented. Fixed in CONTROL-1.
 
 **Tests:** "Cards that had a trigger in their text only" in `src/session/__tests__/triggers.test.js`. TAP-14 in
 `tap-centralization.test.js` counted a line that Paralyze no longer needs.
@@ -7291,8 +7289,31 @@ Found with COPY-2. The owner approved the changes to `DuelCore.js`.
 | A copy entered untapped although the opponent had Kismet | Tapped | `kismetTaps` in `enteringCopy` |
 
 - The log now says that a creature is destroyed before it says what its death does.
-- **Known gaps, older, not changed:**
-  - Kismet doesn't tap a creature that enters without being cast, a Mold Demon or Shapeshifter that was cast, or a token that isn't a copy.
-  - The token of Dance of Many does nothing for the "when this creature dies" that it copied, because a token is gone before its own trigger is looked up.
+- **Gaps found on the way:** closed the same day, see CONTROL-1.
 
 **Tests:** `tests/scenarios/death-triggers-and-entering.test.js`, for triggers that happen at once (web) and on the stack (Godot).
+
+## CONTROL-1: control, owners, and Auras without a creature (2026-12-25)
+
+The owner asked for the gaps of DEATH-1 to be fixed, and for others found on the way too. Spec: `docs/SYSTEMS.md` Sections 17.3.1 and 18.7.
+
+| Was wrong | Now | Where |
+|---|---|---|
+| Control Magic and Steal Artifact kept what they took after they were destroyed, and stayed when it left | The card goes back, and the Aura goes | `stealCreature` / `controlCreature`, `attachAura` |
+| Taking control untapped a permanent. Steal Artifact also removed its Auras and damage. A card that went back could attack at once | It stays as it is, and has summoning sickness | `changeControl` |
+| A stolen creature that died, was exiled or was returned went to the thief | To its owner. The same for one from the opponent's graveyard | `owner`, `zMove` |
+| Aladdin kept the artifact when somebody took control of Aladdin | It goes back | `CONTROL_CONDITIONS` |
+| Animate Dead: no -1/-0, nothing happened when it was destroyed, and it stayed when the creature left | As printed. With protection from black the creature is sacrificed | `reanimate`, `zMove` |
+| An Aura stayed in play if its target was gone before it resolved | It goes to the graveyard | `RESOLVE_STACK`, `auraWithoutHost` |
+| Auras stayed in play without their creature while Oubliette or Tawnos's Coffin had it | They go and come back with it | `snapshotAndExileCreature`, `tawnosCoffinReturn` |
+| Nicol Bolas, Marsh Viper, Pit Scorpion, Nafs Asp, El-Hajjaj, Spirit Link and lifelink counted prevented damage | Only damage that was dealt | `ON_DAMAGE_DEALT` in `hurt`, `strike` |
+| Life lost to Personal Incarnation and Nafs Asp could be prevented like damage | It can't | `loseLife` |
+| A token's own "when this dies" or "when this leaves" did nothing, and Dance of Many stayed until the next upkeep | They happen | `leaver` in `emitEvent` |
+| Kismet missed creatures that weren't cast, tokens, Mold Demon and Shapeshifter | It taps them | `kismetTaps` |
+| Leviathan, Nevinyrral's Disk and Time Vault entered untapped if they weren't cast | Tapped | `zMove`, Transmute Artifact |
+| Resurrection returned the latest creature | The one it is aimed at. In the Godot duel the player picks it | `reanimateOwn`, `cardSupport.js` |
+| The London mulligan put the card on top of the library | On the bottom | `MULLIGAN` |
+
+- **Web:** the web game doesn't ask for Resurrection's target yet, and still returns the latest creature.
+
+**Tests:** `tests/scenarios/control-and-ownership.test.js`. All 45 fail on the version before. Six older tests that expected the old behavior were updated.

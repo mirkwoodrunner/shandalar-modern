@@ -3,9 +3,15 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-25)
+- **Control, owners and Auras** -- In every mode. Control Magic and Steal Artifact give back what they took, Animate Dead works as printed, cards go to
+  their owner's graveyard, prevented damage sets nothing off, and Resurrection returns the chosen creature. 14 corrections in all, see
+  `docs/MECHANICS_INDEX.md`, CONTROL-1. Not in a published version yet.
+  - Checks: `@engine` and `@overworld` Vitest 2274 passed, 45 of them new, and the 2 known Windows line ending failures. `@learn` and `@premodern`
+    252 passed and the known time zone failure, `learn:check` 0 errors. C# tests 129 passed. `--engine-check`, duels by mouse (seed 15) and gamepad
+    (seed 16), `--tour` (7), `--walk=check` (7) and `--ascent=check` (seed 23, blue) pass. `test:audit` was not run.
 - **"When this creature dies" always happens** -- In every mode. It did nothing for a creature that was destroyed or sacrificed. Creatures that enter
   without being cast do what they do as they enter, and Kismet taps copies. Owner approved the changes to `DuelCore.js`. Not in a published version
-  yet. See `docs/MECHANICS_INDEX.md`, DEATH-1, also for what is still open.
+  yet. See `docs/MECHANICS_INDEX.md`, DEATH-1.
   - Checks: `@engine` and `@overworld` Vitest 2229 passed, 36 of them new, and the 2 known Windows line ending failures. `@learn` and `@premodern`
     252 passed and the known time zone failure, `learn:check` 0 errors. C# tests 129 passed. `--engine-check`, duels by mouse (seed 13) and gamepad
     (seed 14), `--tour` (7), `--walk=check` (7) and `--ascent=check` (seed 22, black) pass. In the browser, `creature-damage-centralization`,
