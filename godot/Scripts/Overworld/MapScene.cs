@@ -90,6 +90,7 @@ public partial class MapScene : Node3D
         _hud.Menu += OpenMenu;
         _hud.Page += id => _page = id;
         _hud.Defend += Defend;
+        _hud.Window.Searched += PaintWindow;
         var check = Main.Argument("walk") == "check";
         try
         {
@@ -268,7 +269,7 @@ public partial class MapScene : Node3D
             if (view.Window is null) { Left?.Invoke(); return; }
             var answer = new TaskCompletionSource<string>();
             _hud.Window.Show(view.Window, answer.SetResult);
-            Paint([.. view.Window.Cards.Select(c => c.Card)]);
+            PaintWindow();
             view = await _game!.ChooseAsync(await answer.Task);
         }
     }
@@ -301,7 +302,10 @@ public partial class MapScene : Node3D
         }
     }
 
-    /// <summary>Paints cards one by one in the background. The open window shows each as it comes.</summary>
+    /// <summary>Paints the open window's cards, those on show first.</summary>
+    private void PaintWindow() => Paint([.. _hud.Window.Shown, .. _hud.Window.Open!.Cards.Select(c => c.Card)]);
+
+    /// <summary>Paints cards one by one in the background, in this order. The open window shows each as it comes.</summary>
     private async void Paint(string[] cards)
     {
         if (cards.Length == 0) return;
@@ -310,7 +314,7 @@ public partial class MapScene : Node3D
         if (CardFaces.Shared.Count > 150) CardFaces.Shared.Keep([.. cards, .. _map!.Deck]);
         try
         {
-            foreach (var card in await _game!.FacesAsync(cards))
+            foreach (var card in (await _game!.FacesAsync(cards)).OrderBy(c => Array.IndexOf(cards, c.Id) is >= 0 and var at ? at : cards.Length))
             {
                 if (turn != _painting) return;
                 await CardFaces.Shared.PrepareAsync(_home, [card], _closing.Token);

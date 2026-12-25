@@ -162,6 +162,7 @@ public partial class WalkCheck : Node
             if (Time.GetTicksMsec() - since > 10_000) throw new InvalidOperationException("The deck did not open");
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         }
+        await Search(Map.Window.Open);
         var size = Map.View.You.Deck;
         var card = Map.Window.Open.Cards.Last(c => c.Id.StartsWith("out:")).Card;
         foreach (var (id, left) in new[] { ($"out:{card}", size - 1), ($"in:{card}", size) })
@@ -178,6 +179,38 @@ public partial class WalkCheck : Node
         GD.Print($"Deck of {size}, {card} out and back in");
         // Or the next click on the map would land on a card.
         while (Map.Window.Open is { } window) await Answer(window);
+    }
+
+    /// <summary>Types a card's name with the keyboard, and clicks on a color.</summary>
+    private async Task Search(MapWindow window)
+    {
+        async Task Frames() { for (var i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+        void Must(bool right, string trouble) { if (!right) throw new InvalidOperationException(trouble); }
+        void Type(Key key, long letter = 0) { foreach (var down in new[] { true, false }) Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Unicode = down ? letter : 0, Pressed = down }); }
+        var bar = Map.Window.Bar;
+        var all = Map.Window.Shown.ToList();
+        var wanted = window.Cards.First(c => c.About!.Kind == "land").About!.Name;
+        await Frames();
+        Click(bar.Field.GetGlobalRect().GetCenter());
+        await Frames();
+        foreach (var letter in wanted) Type((Key)char.ToUpperInvariant(letter), letter);
+        await Frames();
+        var found = Map.Window.Shown.ToList();
+        Must(bar.Field.Text == wanted && found.Count > 0 && found.Count < all.Count, $"Typing {wanted} into \"{bar.Field.Text}\" shows {found.Count} of {all.Count} cards");
+        await Picture();
+        Type(Key.Escape);
+        await Frames();
+        Must(Map.Window.Open is not null, "Escape in the search closed the deck");
+        bar.Field.Clear();
+        bar.Field.EmitSignal(LineEdit.SignalName.TextChanged, "");
+        var color = window.Cards.First(c => c.About!.Kind == "land").About!.Colors[0];
+        Click(bar.Find(color.ToString())!.GetGlobalRect().GetCenter());
+        await Frames();
+        Must(Map.Window.Shown.All(id => window.Cards.First(c => c.Card == id).About!.Colors.Contains(color)), $"There is more than {color} on show");
+        Click(bar.Find(color.ToString())!.GetGlobalRect().GetCenter());
+        await Frames();
+        Must(Map.Window.Shown.SequenceEqual(all), "Without a search, not every card came back");
+        GD.Print($"Searched {all.Count} cards for {wanted}: {found.Count}");
     }
 
     private void Click(Vector2 at)

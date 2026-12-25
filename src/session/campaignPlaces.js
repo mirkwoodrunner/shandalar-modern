@@ -7,7 +7,7 @@ import {
   CASTLE_MODIFIERS, CASTLE_NAMES, MAGE_ARCHS, MAGE_BOSS_ARCHS, MAGE_NAMES, MAGE_TITLES,
   WORLD_MAGICS, pickMonster,
 } from '../engine/MapGenerator.js';
-import { isCre, isLand } from '../engine/DuelCore.js';
+import { isArt, isCre, isEnch, isInst, isLand } from '../engine/DuelCore.js';
 import { CARDS } from './cardPool.js';
 import { TRUCE } from './campaignThreats.js';
 
@@ -63,6 +63,17 @@ function stacks(ids) {
   for (const id of ids) count[id] = (count[id] ?? 0) + 1;
   return Object.entries(count).map(([id, copies]) => ({ card: CARDS.get(id), copies })).sort((a, b) => byCost(a.card, b.card));
 }
+/**
+ * What a host needs to search, filter and sort cards itself. A card of several colors has all of them, a land has
+ * those of its mana, and C stands for none. The kinds are what players sort by, so an artifact creature is a creature.
+ */
+const aboutOf = card => ({
+  name: card.name,
+  colors: (isLand(card) ? (card.produces ?? []).join('') : card.color) || 'C',
+  kind: isLand(card) ? 'land' : isCre(card) ? 'creature' : isArt(card) ? 'artifact' : isEnch(card) ? 'enchantment' : isInst(card) ? 'instant' : 'sorcery',
+  cost: card.cmc ?? 0,
+  text: [card.type, card.subtype, card.text].filter(Boolean).join(' '),
+});
 const WINDS = ['east', 'southeast', 'south', 'southwest', 'west', 'northwest', 'north', 'northeast'];
 /** How far one tile is from another, and which way. */
 function wayTo(from, to) {
@@ -469,6 +480,7 @@ export function createPlaces(campaign, threats) {
     const spells = run().deck.map(id => CARDS.get(id));
     const count = test => spells.filter(test).length;
     const free = has('tome_of_enlightenment');
+    const heading = (pile, ids) => `${pile}, ${ids.length} ${ids.length === 1 ? 'card' : 'cards'}`;
     const move = (from, to, id) => {
       run()[from] = without(run()[from], id);
       run()[to].push(id);
@@ -478,10 +490,10 @@ export function createPlaces(campaign, threats) {
       lines: [`${count(isLand)} lands, ${count(isCre)} creatures, ${count(c => !isLand(c) && !isCre(c))} other spells. ${free ? 'Any number' : `Up to ${COPIES}`} of a card.`],
       cards: [
         ...stacks(run().deck).map(({ card, copies }) => ({
-          id: `out:${card.id}`, card: card.id, copies, group: `Deck, ${run().deck.length} cards`, do: () => move('deck', 'binder', card.id),
+          id: `out:${card.id}`, card: card.id, copies, group: heading('Deck', run().deck), about: { ...aboutOf(card), pile: 'deck' }, do: () => move('deck', 'binder', card.id),
         })),
         ...stacks(run().binder).map(({ card, copies }) => ({
-          id: `in:${card.id}`, card: card.id, copies, group: `Collection, ${run().binder.length} cards`,
+          id: `in:${card.id}`, card: card.id, copies, group: heading('Collection', run().binder), about: { ...aboutOf(card), pile: 'collection' },
           off: !free && !isBasic(card) && run().deck.filter(id => id === card.id).length >= COPIES,
           do: () => move('binder', 'deck', card.id),
         })),

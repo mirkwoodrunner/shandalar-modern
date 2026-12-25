@@ -78,6 +78,7 @@ public partial class PadTour : Node
             await Press(JoyButton.X);
             await Until(() => Map.Window.Open is not null, "X did not open the deck");
             await Picture("deck");
+            await SearchDeck();
             await Press(JoyButton.B);
             await Until(() => Map.Window.Open is null, "B did not close the deck");
 
@@ -118,6 +119,47 @@ public partial class PadTour : Node
             GD.PrintErr(e);
             GetTree().Quit(1);
         }
+    }
+
+    /// <summary>Spells part of a name, takes that card out, looks for it in the collection, and puts it back.</summary>
+    private async Task SearchDeck()
+    {
+        var (panel, bar) = (Map!.Window, Map.Window.Bar);
+        string[] Names() => [.. panel.Shown.Select(id => panel.Open!.Cards.First(c => c.Card == id).About!.Name)];
+        var (all, deck) = (Names(), Map.View.You.Deck);
+        var card = panel.Open!.Cards.First(c => c.About!.Kind != "land");
+        var part = new string([.. card.About!.Name.ToUpperInvariant().TakeWhile(char.IsLetter).Take(4)]);
+        await Press(JoyButton.Y);
+        Check(bar.Typing, "Y did not open the letters");
+        foreach (var letter in part)
+        {
+            await PadCheck.FocusOn(this, bar.Find(letter.ToString()) ?? throw new InvalidOperationException($"There is no {letter}"));
+            await Press(JoyButton.A);
+        }
+        Check(bar.Search.Text.Equals(part, StringComparison.OrdinalIgnoreCase) && Names().Contains(card.About.Name) && Names().Length < all.Length, $"{part} shows {string.Join(", ", Names())}");
+        await Picture("deck-letters");
+        await Press(JoyButton.B);
+        Check(!bar.Typing && panel.Open is not null, "B did not just close the letters");
+        await PadCheck.FocusOn(this, panel.Find(card.Id)!);
+        await Press(JoyButton.A);
+        await Until(() => panel.Open is not null && Map.View.You.Deck == deck - 1, "A did not take the card out");
+        Check(bar.Search.Text.Length > 0, "The search was lost with the card");
+        await Press(JoyButton.LeftShoulder);
+        Check(Names().Length > 0 && panel.Open!.Cards.Where(c => panel.Find(c.Id) is not null).All(c => c.About!.Pile == "collection"), "L1 did not go to the collection");
+        await Picture("deck-collection");
+        await PadCheck.FocusOn(this, panel.Find($"in:{card.Card}")!);
+        await Press(JoyButton.A);
+        await Until(() => panel.Open is not null && Map.View.You.Deck == deck, "A did not put the card back");
+        await Press(JoyButton.B);
+        await Until(() => panel.Open is null, "B did not close the deck");
+        await Press(JoyButton.X);
+        await Until(() => panel.Open is not null, "X did not open the deck again");
+        Check(Names().SequenceEqual(all), "The deck did not open with every card");
+        await Press(JoyButton.X);
+        Check(Names().SequenceEqual(all.Order(StringComparer.OrdinalIgnoreCase)), "X did not sort by name");
+        await Press(JoyButton.X);
+        await Press(JoyButton.X);
+        Check(Names().SequenceEqual(all), "X did not come back to the first order");
     }
 
     /// <summary>Changes the duel speed in the open settings, and closes them.</summary>

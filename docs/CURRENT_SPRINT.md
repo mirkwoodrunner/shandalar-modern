@@ -3,6 +3,15 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-24)
+- **The Godot deck window can be searched, filtered and sorted** -- By any words from a card's name, type or rules text, by one
+  or more colors, by cost, name or type, and by deck, collection or both. The web game searches names only and shows cards of
+  several colors under none. Here they are under each of theirs, and lands under the colors of their mana. A gamepad gets
+  letters on the screen, see `docs/GODOT_GAMEPAD.md`. Cards on show load their art first, and have their name below until then.
+  - `campaignPlaces.js` says what each card is, `godot/Core/Overworld/CardSearch.cs` picks and sorts, `CardBar.cs` is the row above the cards.
+  - Checks: `@engine` Vitest 1980 passed and its 2 known Windows line ending failures, `@overworld` 130 passed, C# tests 112
+    passed, 4 of them new. `--engine-check`, a duel by gamepad (seed 2), `--walk=check` (land 7, and 9 with ante) and `--tour`
+    (land 7) pass. The last two now search the deck with mouse, keyboard and gamepad. With 155 different cards it takes about 30
+    ms on the owner's PC to show them again. `test:audit` and the browser specs were not run. Not tried on a Steam Deck.
 - **Godot duels have four things only the web game had** -- Giving up (in the settings, with a warning first), looking through
   both graveyards, a duel log, and the castle's rule and the turn number on the screen. All of it works with the gamepad, see
   `docs/GODOT_GAMEPAD.md`. Giving up counts as a loss, see `docs/SYSTEMS.md` Section 34.5.

@@ -481,6 +481,20 @@ describe('@engine @overworld Campaign places', () => {
       expect(choose('in:lightning_bolt').you.deck).toBe(5);
     });
 
+    it('says what a host needs to search the deck', () => {
+      run().deck = ['forest', 'city_of_brass', 'grizzly_bears', 'sol_ring', 'mishrass_factory'];
+      run().binder = ['dragon_whelp', 'lightning_bolt'];
+      const { cards } = open('deck').window;
+      expect([...new Set(cards.map(c => c.group))]).toEqual(['Deck, 5 cards', 'Collection, 2 cards']);
+      const about = Object.fromEntries(cards.map(c => [c.card, c.about]));
+      expect(about.grizzly_bears).toMatchObject({ name: 'Grizzly Bears', colors: 'G', kind: 'creature', cost: 2, pile: 'deck' });
+      expect(about.dragon_whelp.text).toMatch(/Creature.*Dragon.*Flying/s);
+      expect(about.lightning_bolt).toMatchObject({ colors: 'R', kind: 'instant', pile: 'collection' });
+      expect(about.sol_ring).toMatchObject({ colors: 'C', kind: 'artifact' });
+      // A land counts for the mana it makes.
+      expect([about.forest, about.city_of_brass, about.mishrass_factory].map(a => [a.kind, a.colors])).toEqual([['land', 'G'], ['land', 'WUBRG'], ['land', 'C']]);
+    });
+
     it('uses World Magics', () => {
       run().magics.push('staff_of_thunder', 'nomads_map', 'sword_of_resistance');
       run().you.redAmulets = 1;

@@ -101,7 +101,14 @@ public sealed record MapWindow
 /// <param name="Card">The card's id in the card database.</param>
 /// <param name="Off">Shown, but not to be had right now.</param>
 /// <param name="Group">Cards of one group follow each other, under this heading.</param>
-public sealed record WindowCard(string Id, string Card, string? Label = null, bool Off = false, int Copies = 1, string? Group = null);
+/// <param name="About">Set in a window whose cards can be searched and sorted.</param>
+public sealed record WindowCard(string Id, string Card, string? Label = null, bool Off = false, int Copies = 1, string? Group = null, CardAbout? About = null);
+
+/// <param name="Colors">Letters from WUBRG, or C for none.</param>
+/// <param name="Kind">creature, artifact, enchantment, instant, sorcery or land.</param>
+/// <param name="Text">Its type and what it does.</param>
+/// <param name="Pile">deck or collection.</param>
+public sealed record CardAbout(string Name, string Colors, string Kind, int Cost, string Text, string Pile);
 
 /// <param name="Tone">fight, leave, or null.</param>
 public sealed record WindowChoice(string Id, string Label, bool Off = false, string? Tone = null);

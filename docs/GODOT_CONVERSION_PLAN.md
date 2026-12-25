@@ -267,7 +267,6 @@ seconds) lost the campaign in 22 seconds, so they come far less often. Both stil
 
 | Only in the web game | In Godot |
 |---|---|
-| Search, color filter and sorting in the deck window | Sorted by cost, in groups |
 | Chronicle of the journey | News fades after about 8 seconds |
 | Relics carry over to the next campaign | Each campaign starts without |
 | Score with points at the end | Totals without points |

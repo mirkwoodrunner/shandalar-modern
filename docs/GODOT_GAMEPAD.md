@@ -35,6 +35,16 @@ Steam, choose the Gamepad template.
 | Y | Go to the nearest attack |
 | Menu button | The menu |
 
+## In the deck window
+
+| Button | What it does |
+|---|---|
+| A | Move the card between the deck and the collection, or switch a color on or off |
+| Y | Letters to search with. B closes them |
+| X | Sort by cost, name or type |
+| L1, R1 | Show the deck, the collection or both |
+| B | Close the window |
+
 ## In menus and windows
 
 The D-pad or left stick moves, A chooses, and B goes back where that costs nothing. B never quits the game or withdraws from
