@@ -169,6 +169,7 @@ export const CREATURE_ONLY_TARGET_EFFECTS = new Set([
   'whippoorwillCurse', // Whippoorwill -- "target creature" (activated ability)
   // Legendary Creatures Batch 6:
   'rubiniaSteal', // Rubinia Soulsinger -- "target creature" (activated ability)
+  'bounceOpposingCreature', // Witch Hunter -- "target creature an opponent controls"
 ]);
 
 // Every existing CREATURE_ONLY_TARGET_EFFECTS/PLAYER_ONLY_TARGET_EFFECTS member
@@ -199,6 +200,7 @@ export const PLAYER_ONLY_TARGET_EFFECTS = new Set([
   // Legendary Creatures Cleanup batch:
   'draw1Tgt',      // Xira Arien -- "target player draws a card"
   'discardOneTgt', // Gwendlyn Di Corci -- "target player discards a card at random"
+  'pingPlayer', // Witch Hunter -- "1 damage to target player or planeswalker"
 ]);
 
 export function isPlayerOnlyTarget(card: any, abilityId?: string | null): boolean {
@@ -209,6 +211,7 @@ export function isPlayerOnlyTarget(card: any, abilityId?: string | null): boolea
 // 2: "target land"). Mirrors CREATURE_ONLY_TARGET_EFFECTS/isCreatureOnlyTarget
 // exactly -- first member sourced from the activatedAbilities[] array shape.
 export const LAND_ONLY_TARGET_EFFECTS = new Set([
+  'becomeForestWhileHere', // Gaea's Liege -- "target land"
   'preventLandDestructionOnce', // Pyramids mode 2 -- "target land"
 ]);
 
@@ -334,7 +337,9 @@ export function getSpellBlastLegalX(stack: any[]): number[] {
 
 // Effects for activated abilities that require selecting a target.
 export const ACTIVATE_TARGET_EFFECTS = new Set([
-  'ping', 'triskelionPing', 'destroyTapped', 'destroyIslandwalker', 'pumpCreature', 'gainFlying',
+  'pingPlayer', 'bounceOpposingCreature', // Witch Hunter
+  'becomeForestWhileHere', // Gaea's Liege -- "target land"
+  'ping','triskelionPing', 'destroyTapped', 'destroyIslandwalker', 'pumpCreature', 'gainFlying',
   'pumpPower', 'damage1', 'damage2', 'damage3', 'untapLand', 'tapTarget',
   'destroyWall', 'destroyArtifactSac', 'pingCombatant', 'cuombajjWitches',
   // Simple-tier Forge batch (see THIRD_PARTY_NOTICES.md):
@@ -394,7 +399,7 @@ export const ACTIVATE_TARGET_EFFECTS = new Set([
 
 // Ability effects that can target players (in addition to permanents).
 const PLAYER_TARGETABLE_ABILITY_EFFECTS = new Set([
-  'ping', 'triskelionPing', 'damage1', 'damage2', 'damage3',
+  'pingPlayer', 'ping','triskelionPing', 'damage1', 'damage2', 'damage3',
   'cuombajjWitches',
   // Simple-tier Forge batch (see THIRD_PARTY_NOTICES.md):
   'damage2Any', // Orcish Mechanics -- "deals 2 damage to any target"

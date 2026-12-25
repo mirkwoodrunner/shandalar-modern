@@ -70,6 +70,17 @@ export const UPKEEP_CHOICE_MODALS: Record<string, {
       onResolve: resolveUpkeepChoice,
     }),
   },
+  kudzuSpread: {
+    component: LandPickerUpkeepModal,
+    getProps: (s, choice, resolveUpkeepChoice) => ({
+      title: choice.cardName,
+      description: 'Choose the land that it spreads to.',
+      lands: [...(s.o.bf as any[]).filter(isLand).map((c: any) => ({ iid: c.iid, name: `Theirs: ${c.name}`, isIsland: false })),
+        ...(s.p.bf as any[]).filter(isLand).map((c: any) => ({ iid: c.iid, name: `Yours: ${c.name}`, isIsland: false })),
+        { iid: 'NONE', name: 'Nowhere', isIsland: false }],
+      onResolve: resolveUpkeepChoice,
+    }),
+  },
   abyssUpkeep: {
     component: LandPickerUpkeepModal,
     getProps: (s, choice, resolveUpkeepChoice) => ({

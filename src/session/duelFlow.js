@@ -112,6 +112,10 @@ const UPKEEP = {
   chooseOpponentsLand: ({ cardName }, _, { bf }) => ({
     title: `${cardName}: which land does your opponent lose?`, options: bf.filter(isLand).map(c => [c.iid, c.name, c]),
   }),
+  kudzuSpread: ({ cardName }, me, them) => ({
+    title: `${cardName} ate a land. Where does it go?`,
+    options: [...them.bf.filter(isLand).map(c => [c.iid, `Theirs: ${c.name}`, c]), ...me.bf.filter(isLand).map(c => [c.iid, `Yours: ${c.name}`, c]), ['NONE', 'Nowhere']],
+  }),
   sunkenCityUpkeep: () => ({ title: 'Keep Sunken City?', cost: 'UU', options: [['PAY'], ['DECLINE', 'Sacrifice it']] }),
   sacIslandsToUntapSelf: ({ cardName }, { bf }) => ({
     title: `Untap ${cardName}?`, options: [['PAY', 'Sacrifice two Islands'], ['DECLINE', 'Keep it tapped']],

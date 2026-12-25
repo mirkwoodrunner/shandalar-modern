@@ -1239,8 +1239,7 @@ triggers resolve at once as described above.
 - Damage, life and counters no longer need the source once the trigger is on the stack. A cost to keep a permanent does.
 - City of Brass deals its damage as a trigger. In the web game the duel screens deal it.
 
-**Simplification:** these still resolve at once: the coin flips of Mijae Djinn and Ydwen Efreet, Elder Land Wurm, Wall of
-Dust, Giant Badger, Murk Dwellers, Giant Slug, Siren's Call, Season of the Witch at the end step, Lich, and the "when
+**Simplification:** these still resolve at once: the coin flips of Mijae Djinn and Ydwen Efreet, Elder Land Wurm, Giant Slug, Siren's Call, Season of the Witch at the end step, Lich, and the "when
 ... , sacrifice" abilities of Pestilence, Drop of Honey, Goblins of the Flarg, Serendib Djinn and Jihad. "When you control
 no Islands" does use the stack, but is only checked at the end of each turn. The color spheres, such as Iron Star, ask without using the stack.
 
@@ -2623,7 +2622,7 @@ Not part of the game build.
 - `untapTarget` — Jandor's Saddlebags: untap target creature
 - `psionicEntity` — 2 to any target; 3 to itself
 - `globalDebuffPower1EOT` — Bone Flute: all creatures -1/-0 until EOT
-- `debuffTargetPower1EOT` — Staff of Zegon: target creature -1/-0 until EOT
+- `debuffTargetPower2EOT` — Staff of Zegon: target creature -2/-0 until EOT
 - `preventDamage1Any` / `preventDamage1Creature` — Amulet/Oasis: prevention shield
 - `ebonyHorse` — untap attacker, remove from combat, set ebonyHorsed flag
 - `fightTargets` — Arena: two creatures deal power damage to each other
@@ -3607,6 +3606,11 @@ call at every individual card effect:
 | `controlToHighestLife` (Ghazbán Ogre, `resolveTriggeredEffect`) | Triggered-ability-driven control change; not covered by `RESOLVE_STACK`'s tail. |
 | `modalChoice`'s `RESOLVE_CHOICE` branch | Re-enters `resolveEff()` directly, bypassing `RESOLVE_STACK`'s post-resolve check. |
 | `CHOOSE_TUTOR_TRANSMUTE` / `CONFIRM_TRANSMUTE_PAY` (Transmute Artifact) | Direct tutor-to-battlefield placement, not routed through `zMove`. |
+
+## World rule (CR 704.5k)
+
+`checkWorldRule` runs in front of `checkLegendRule` in `RESOLVE_STACK` and `checkDeath`. With more than one "World" permanent on the
+battlefield, all but the one with the newest `enterTs` go to their owners' graveyards, and all of them on a tie. Nobody chooses anything.
 
 ## `RESOLVE_CHOICE` — `'legendRuleChoice'` branch
 

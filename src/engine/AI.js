@@ -126,7 +126,7 @@ function scoreSpellValue(card, state, profile) {
               : e === 'damage3' ? 3
               : e === 'damage5' ? 5
               : e === 'psionicBlast' ? 4
-              : 3; // X spells, drainLife: assume X=3 baseline
+              : card.fixedX ?? 3; // X spells, drainLife: assume X=3 baseline
     if (dmg >= state.p.life) return 1.0;             // lethal: always cast
     if (state.p.life <= 6) return 0.9;               // close to lethal
     return Math.min(1.0, dmg / 8);                   // proportional otherwise
@@ -528,10 +528,10 @@ function planActivatedAbilities(state, profile) {
       continue;
     }
 
-    // Demonic Hordes: {BBB}{T}: Destroy target land (upkeep sac-a-land-of-choice
+    // Demonic Hordes: {T}: Destroy target land (upkeep sac-a-land-of-choice
     // drawback is handled separately by its upkeep hook, not here).
     if (c.activated?.effect === 'destroyTargetLand' && !c.activated.cost?.includes('sac') && !isLand(c)) {
-      const land = selectLandToDestroy(state);
+      const land = isReady(c, state) && selectLandToDestroy(state);
       if (land) {
         actions.push({ type: 'ACTIVATE_ABILITY', sourceId: c.iid, targets: [land.iid] });
       }
@@ -682,7 +682,7 @@ export function selectBestCurve(candidates, manaBudget) {
 
 // The damage a burn spell does. Lava Axe is not here, since it can only hit a player.
 const burnDamage = (card, xVal) => ({
-  damage1: 1, damage2: 2, damage3: 3, psionicBlast: 4, damageX: xVal ?? 3, disintegrate: xVal ?? 3, drainLife: xVal ?? 3,
+  damage1: 1, damage2: 2, damage3: 3, psionicBlast: 4, damageX: card.fixedX ?? xVal ?? 3, disintegrate: xVal ?? 3, drainLife: xVal ?? 3,
 })[card.effect];
 
 // Where to aim burn: at a player it nearly kills, else at the best creature worth
@@ -1351,6 +1351,13 @@ function planTapper(state) {
       && !hasKw(c, KEYWORDS.INDESTRUCTIBLE.id, state)), c => evaluateCreatureValue(c, state));
     if (best && (!own || (state.o.life > own + 5 && scoreThreat(best, state) >= 2))) return at(best.iid);
     if (damage && !own && state.active === 'p' && state.phase === PHASE.END) return at('p');
+  }
+  // Witch Hunter can only hurt the player.
+  if (state.p.life <= 1 || (state.active === 'p' && state.phase === PHASE.END)) {
+    for (const source of state.o.bf.filter(c => isReady(c, state))) {
+      const ability = source.activatedAbilities?.find(ab => ab.effect === 'pingPlayer');
+      if (ability) return { type: 'ACTIVATE_ABILITY', sourceId: source.iid, abilityId: ability.id, targets: ['p'], _tapActions: [] };
+    }
   }
   return null;
 }

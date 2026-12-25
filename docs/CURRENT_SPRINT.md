@@ -3,6 +3,11 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-25)
+- **About 45 cards as printed** -- In every mode. Costs, sizes, blocking, damage and abilities, the world rule, and Kudzu. See `docs/MECHANICS_INDEX.md`, CARD-TEXT-1.
+  Not in a published version yet.
+  - Checks: `@engine` and `@overworld` Vitest pass except PROT-20 (a known Windows failure), the known random case of `AI.sim`, and a time limit in `campaign.test.js` while the PC was busy.
+    `@learn` and `@premodern` 252 passed and the known time zone failure. C# 129 passed, after one failure on the first run that didn't come back. `--engine-check`, duels by mouse (19) and
+    gamepad (20), `--tour` (8), `--walk=check` (7) and `--ascent=check` (24, red) pass. Browser: 5 spec files, 49 failures in the two files that `docs/TEST_AUDIT_LOG.md` lists. `test:audit` was not run.
 - **The opponents use their creatures** -- In every mode. The AI regenerates, taps Royal Assassin and Prodigal Sorcerer, pumps Shivan Dragon, and casts Drain Life and
   Berserk. Vampire Bats, Fire Drake, Dragon Whelp and Merfolk Assassin work as printed. See `docs/MECHANICS_INDEX.md`, AI-ABILITIES-1. Not in a published version yet.
   - Checks: `@engine` and `@overworld` Vitest pass except the 2 known Windows failures, and the known random case of `AI.sim`. `@learn` and `@premodern` 252 passed and the known time zone

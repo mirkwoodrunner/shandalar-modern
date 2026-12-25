@@ -1175,6 +1175,70 @@ describe('@engine Card support', () => {
     });
   });
 
+  describe('cards that were offered for the wrong thing or at the wrong time', () => {
+    const targetsOf = (asked, iid) => offer(asked, iid)?.targets ?? [];
+
+    it('Library of Alexandria: draws only with seven cards in hand', () => {
+      const seven = Array(7).fill('mox_ruby');
+      expect(offer(start({ p: { bf: ['library_of_alexandria'], hand: seven } }), 'library_of_alexandria')).toBeDefined();
+      made = {};
+      expect(offer(start({ p: { bf: ['library_of_alexandria'], hand: seven.slice(1) } }), 'library_of_alexandria')).toBeUndefined();
+    });
+
+    it('Relic Barrier: artifacts only', () => {
+      expect(targetsOf(start({ p: { bf: ['relic_barrier'] }, o: { bf: ['hill_giant', 'mox_ruby', 'forest'] } }), 'relic_barrier')).not.toContain('hill_giant');
+    });
+
+    it('Righteousness: not outside a fight', () => {
+      expect(offer(start({ p: { bf: ['plains', 'grizzly_bears'], hand: ['righteousness'] }, o: { bf: ['hill_giant'] } }), 'righteousness')).toBeUndefined();
+    });
+
+    it('Witch Hunter: a player with one ability, an opponent\'s creature with the other', () => {
+      const asked = start({ p: { bf: ['witch_hunter', 'grizzly_bears', ...lands('plains', 3)] }, o: { bf: ['hill_giant', 'black_knight'] } });
+      expect(targetsOf(asked, 'witch_hunter').sort()).toEqual(['hill_giant', 'o', 'p']);
+      play('witch_hunter', { target: 'hill_giant' });
+      expect([now().o.hand.at(-1).id, now().p.bf.filter(c => c.id === 'plains' && c.tapped)]).toEqual(['hill_giant', expect.objectContaining({ length: 3 })]);
+    });
+
+    it('Rocket Launcher: not on the turn it comes in', () => {
+      const fire = summoningSick => { made = {}; return offer(start({ p: { bf: [card('rocket_launcher', 'p', { summoningSick }), ...lands('forest', 2)] } }), 'rocket_launcher'); };
+      expect([fire(true), fire(false)]).toEqual([undefined, expect.anything()]);
+    });
+
+    it('Rag Man: only while the opponent has cards in hand', () => {
+      const asked = hand => { made = {}; return offer(start({ p: { bf: ['rag_man', ...lands('swamp', 3)] }, o: { hand } }), 'rag_man'); };
+      expect([asked([]), asked(['forest'])]).toEqual([undefined, expect.anything()]);
+    });
+
+    it('Gaea\'s Liege: a land that isn\'t a Forest', () => {
+      const asked = start({ p: { bf: ['gaea_liege', 'forest'] }, o: { bf: ['island', 'hill_giant'] } });
+      expect(targetsOf(asked, 'gaea_liege')).toEqual(['island']);
+      play('gaea_liege', { target: 'island' });
+      expect(inPlay('island').subtypeEff).toContain('Forest');
+    });
+
+    it('Rock Hydra: grows only in your upkeep', () => {
+      const hydra = () => card('rock_hydra', 'p', { counters: { P1P1: 3 } });
+      // There is nothing to choose between then.
+      start({ p: { bf: [hydra(), ...lands('mountain', 3)] } });
+      expect([play('rock_hydra').kind, inPlay('rock_hydra').damageShield]).toEqual(['main', 1]);
+      made = {};
+      start({ turn: 2, phase: 'END', active: 'o', p: { bf: [hydra(), ...lands('mountain', 3)], lib: cards(['forest', 'forest']) }, o: { lib: cards(['forest']) } });
+      const asked = play('rock_hydra');
+      expect([now().phase, labels(asked)]).toEqual(['UPKEEP', ['Prevent the next 1 damage to this creature this turn', 'Put a +1/+1 counter on this creature', 'Never mind']]);
+      choose(asked.options[1].id);
+      expect(inPlay('rock_hydra').counters.P1P1).toBe(4);
+    });
+
+    it('Kudzu: asks where it goes', () => {
+      start({ p: { bf: [card('kudzu', 'p', { enchantedLandIid: 'mountain' }), 'mountain', 'swamp'], hand: ['lightning_bolt'] }, o: { bf: ['island'] } });
+      const asked = play('lightning_bolt', { target: 'o' });
+      expect([asked.title, labels(asked)]).toEqual(['Kudzu ate a land. Where does it go?', ['Theirs: Island', 'Yours: Swamp', 'Nowhere']]);
+      choose('island');
+      expect([inPlay('kudzu').enchantedLandIid, inPlay('mountain'), now().o.life]).toEqual(['island', undefined, 17]);
+    });
+  });
+
   // The engine writes to the console when it blocks a play. The flow should never offer one of those.
   it('plays every card it accepts', () => {
     const complaints = vi.spyOn(console, 'warn').mockImplementation(() => {});

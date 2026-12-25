@@ -163,7 +163,7 @@ describe('@engine Scenario: legendary-creatures-batch-4 -- Tetsuo Umezawa', () =
     const tetsuo1 = makeReadyInstance('tetsuo_umezawa', 'p');
     const tappedTarget = makeCreature('tt-1', { controller: 'o', tapped: true });
     const base1 = makeState({ phase: PHASE.MAIN_1, active: 'p', pBf: [tetsuo1], oBf: [tappedTarget] });
-    const funded1 = { ...base1, p: { ...base1.p, mana: { ...base1.p.mana, U: 1, B: 1, R: 1 } } };
+    const funded1 = { ...base1, p: { ...base1.p, mana: { ...base1.p.mana, U: 1, B: 2, R: 1 } } };
     const s1 = duelReducer(funded1, { type: 'ACTIVATE_ABILITY', who: 'p', iid: tetsuo1.iid, tgt: 'tt-1' });
     const s2 = duelReducer(s1, { type: 'RESOLVE_STACK' });
     expect(s2.o.bf.some(c => c.iid === 'tt-1')).toBe(false);
@@ -172,7 +172,7 @@ describe('@engine Scenario: legendary-creatures-batch-4 -- Tetsuo Umezawa', () =
     const tetsuo2 = makeReadyInstance('tetsuo_umezawa', 'p', { iid: 'tetsuo-2' });
     const blockingTarget = makeCreature('bt-1', { controller: 'o', blocking: 'some-attacker-iid' });
     const base2 = makeState({ phase: PHASE.MAIN_1, active: 'p', pBf: [tetsuo2], oBf: [blockingTarget] });
-    const funded2 = { ...base2, p: { ...base2.p, mana: { ...base2.p.mana, U: 1, B: 1, R: 1 } } };
+    const funded2 = { ...base2, p: { ...base2.p, mana: { ...base2.p.mana, U: 1, B: 2, R: 1 } } };
     const s3 = duelReducer(funded2, { type: 'ACTIVATE_ABILITY', who: 'p', iid: tetsuo2.iid, tgt: 'bt-1' });
     const s4 = duelReducer(s3, { type: 'RESOLVE_STACK' });
     expect(s4.o.bf.some(c => c.iid === 'bt-1')).toBe(false);
@@ -183,7 +183,7 @@ describe('@engine Scenario: legendary-creatures-batch-4 -- Tetsuo Umezawa', () =
     const tetsuo = makeReadyInstance('tetsuo_umezawa', 'p');
     const bystander = makeCreature('by-1', { controller: 'o', tapped: false, blocking: null });
     const base = makeState({ phase: PHASE.MAIN_1, active: 'p', pBf: [tetsuo], oBf: [bystander] });
-    const funded = { ...base, p: { ...base.p, mana: { ...base.p.mana, U: 1, B: 1, R: 1 } } };
+    const funded = { ...base, p: { ...base.p, mana: { ...base.p.mana, U: 1, B: 2, R: 1 } } };
     const s1 = duelReducer(funded, { type: 'ACTIVATE_ABILITY', who: 'p', iid: tetsuo.iid, tgt: 'by-1' });
     const s2 = duelReducer(s1, { type: 'RESOLVE_STACK' });
     expect(s2.o.bf.some(c => c.iid === 'by-1')).toBe(true);

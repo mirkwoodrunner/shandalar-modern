@@ -32,7 +32,7 @@ describe('@engine Scenario: Lord of Atlantis', () => {
   it('makes other Merfolk on both sides bigger, and not itself or anybody else', () => {
     const s = board(['lord_of_atlantis', 'merfolk_of_the_pearl_trident', 'grizzly_bears'], ['merfolk_assassin']);
     expect([size(s, 'merfolk_of_the_pearl_trident'), size(s, 'merfolk_assassin'), size(s, 'lord_of_atlantis'), size(s, 'grizzly_bears')])
-      .toEqual([[2, 2], [2, 2], [2, 2], [2, 2]]);
+      .toEqual([[2, 2], [2, 3], [2, 2], [2, 2]]);
     expect(hasKw(find(s, 'grizzly_bears'), 'ISLANDWALK', s)).toBe(false);
     expect(hasKw(find(s, 'lord_of_atlantis'), 'ISLANDWALK', s)).toBe(false);
   });

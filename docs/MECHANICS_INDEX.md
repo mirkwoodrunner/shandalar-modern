@@ -7318,6 +7318,29 @@ The owner asked for the gaps of DEATH-1 to be fixed, and for others found on the
 
 **Tests:** `tests/scenarios/control-and-ownership.test.js`. All 45 fail on the version before. Six older tests that expected the old behavior were updated.
 
+## CARD-TEXT-1: about 45 cards as printed (2026-12-25)
+
+Every card in `cards.js` was compared with `scryfall/shandalar-card-pool.json`: costs, mana values, sizes, types, keywords and texts.
+
+- **Numbers:** mana values of X spells, Plague Rats and Force of Nature; sizes of Giant Tortoise, Merfolk Assassin, Goblin Hero, Wall of Bone and Living Wall; the
+  costs of Demonic Hordes, Tetsuo Umezawa, Rag Man and Staff of Zegon. Drain Power and Disintegrate are sorceries. A test now checks each mana value against its cost.
+- **Blocking (`canBlockDuel`):** Phantom Warrior, Elven Riders, Juggernaut, Ironclaw Orcs.
+- **Abilities:** Library of Alexandria needs seven cards in hand (`handSize`). Rocket Launcher waits a turn (`notNew`) and is destroyed at the next end step (`burnsOut`).
+  Witch Hunter has its two abilities, Rock Hydra its three, Gaea's Liege makes Forests (`forestWhile`, `layers.js`), Fire Sprites filters mana, Rag Man takes only creature
+  cards, Relic Barrier taps only artifacts, Righteousness needs a blocker.
+- **Damage:** Pyrotechnics deals 4 (`fixedX`). Drain Life gains no more than the damage, the life or the toughness. Drain Power takes the opponent's floating mana as well.
+  Argothian Treefolk ignores artifacts. The shield of Samite Healer and the like (`damageShield`) counts outside combat.
+- **When blocks are final:** Giant Badger, Murk Dwellers and Wall of Dust did nothing until after the damage. They trigger beside rampage now (runs `grow` and `banAttack`),
+  and Wall of Dust keeps its creature home on its controller's next turn instead of on the turn before that.
+- **Kudzu:** triggers when its land becomes tapped, and not each upkeep. That land's controller chooses where it goes (`kudzuSpread`), or nowhere.
+- **World rule:** see `docs/SYSTEMS.md` Section 30.
+- **Found on the way:** using any ability of Rock Hydra set its counters to 0. An ability that couldn't be paid for still tapped or sacrificed. A permanent cast from the
+  hand had no `enterTs`. A card that left the battlefield kept what effects had done to it (`FORGOTTEN_ON_LEAVING`).
+
+**Not implemented:** Two-Headed Giant of Foriys can't block an additional creature, because `blockers` gives each blocker one attacker.
+
+**Tests:** `tests/scenarios/card-texts.test.js` (61) and nine in `cardSupport.test.js`. LAND-08 and LAND-P06 follow the new Kudzu.
+
 ## AI-ABILITIES-1: the AI uses its creatures, and four cards as printed (2026-12-25)
 
 Spec: `docs/SYSTEMS.md` Sections 6.6 and 6.8.

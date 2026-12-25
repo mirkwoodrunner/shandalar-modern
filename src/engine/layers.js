@@ -335,6 +335,11 @@ function collectEffects(card, state) {
     effects.push({ layer: '7c', power: 1, toughness: 1, enterTs: 0 });
   }
 
+  // Giant Tortoise: "This creature gets +0/+3 as long as it's untapped."
+  if (card.name === 'Giant Tortoise' && !card.tapped) {
+    effects.push({ layer: '7c', toughness: 3, enterTs: 0 });
+  }
+
   // 12a. Ivory Guardians: "Creatures named Ivory Guardians get +1/+1 as long as an
   //      opponent controls a nontoken red permanent." Every copy has this and helps
   //      them all. Its color word is the one it has protection from, so Sleight of
@@ -458,6 +463,11 @@ function collectEffects(card, state) {
   // intrinsic mana ability). See docs/SYSTEMS.md S18.9 and MECHANICS_INDEX.md.
   if (isLand(card) && (card.counters?.MIRE ?? 0) > 0) {
     effects.push({ layer: 4, setSubtypes: ['Swamp'], enterTs: card.enterTs ?? 0 });
+  }
+
+  // 14d. Gaea's Liege: "Target land becomes a Forest until this creature leaves the battlefield."
+  if (isLand(card) && card.forestWhile && allBf.some(c => c.iid === card.forestWhile)) {
+    effects.push({ layer: 4, setSubtypes: ['Forest'], enterTs: card.enterTs ?? 0 });
   }
 
   // 15. Rabid Wombat: "gets +2/+2 for each Aura attached to it."
