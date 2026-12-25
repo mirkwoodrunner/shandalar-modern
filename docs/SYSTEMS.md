@@ -3634,6 +3634,7 @@ on past 20 minutes (12 lands).
 - A red amulet drops from an enemy playing a red deck, as on the web.
 - Life above the maximum, gained in a duel, is kept. A lost duel leaves half the maximum life, rounded up.
   On the web it leaves 1.
+- A duel can be given up at any time. It counts as lost, and a stake goes to the opponent.
 
 ## 34.6 Towns, castles and other places
 

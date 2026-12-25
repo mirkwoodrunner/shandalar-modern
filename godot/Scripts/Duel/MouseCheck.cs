@@ -27,9 +27,34 @@ public partial class MouseCheck : Node
         await Choose(id);
     }
 
+    private readonly HashSet<string> _piles = [];
+
+    /// <summary>Looks through a graveyard and closes it again. That must not count as an answer.</summary>
+    private async Task LookThrough(Waiting ask, Task<PlayerAction> answer)
+    {
+        if (ask.Kind is not ("main" or "attack" or "block") || Board.View is not { } view) return;
+        foreach (var (who, pile) in new[] { ("p", view.You.Graveyard), ("o", view.Opponent.Graveyard) })
+        {
+            // A card on top that can be used is used instead.
+            if (pile.Length < 2 || ask.Playable.Any(o => o.Iid == pile[^1].Iid) || !_piles.Add(who)) continue;
+            await Reach(pile[^1].Iid);
+            if (!Hud.Choosing || pile.Any(c => Hud.FindChoice(c.Iid) is null)) throw new InvalidOperationException($"{GetType().Name} does not see the graveyard of {who}");
+            await Choose(pile[0].Iid);
+            if (!Hud.Choosing) throw new InvalidOperationException("A card in a graveyard could be chosen");
+            await Press("Close");
+            if (Hud.Choosing || answer.IsCompleted) throw new InvalidOperationException("Closing the graveyard did something else");
+            GD.Print($"Looked through the graveyard of {who}, {pile.Length} cards");
+        }
+    }
+
+    /// <summary>Does what else can be done during a duel. True if that ended it.</summary>
+    protected virtual Task<bool> Other(Waiting ask) => Task.FromResult(false);
+
     public async Task<PlayerAction> Give(PlayerAction wanted, Waiting ask, Task<PlayerAction> answer)
     {
         await Frames(3);
+        if (await Other(ask)) return await answer;
+        await LookThrough(ask, answer);
         switch (wanted.Type)
         {
             case "play": await Play(wanted, ask.Playable.First(o => o.Iid == wanted.Iid)); break;
@@ -62,7 +87,7 @@ public partial class MouseCheck : Node
         await Frames(2);
         if (!answer.IsCompleted) throw new InvalidOperationException($"{GetType().Name} could not give this answer: {Describe(wanted)} ({Where(wanted.Iid)} on {Where(wanted.Target)})");
         var given = await answer;
-        if (Describe(given) != Describe(wanted)) throw new InvalidOperationException($"Wanted {Describe(wanted)} but the duel understood {Describe(given)}");
+        if (given.Type != "forfeit" && Describe(given) != Describe(wanted)) throw new InvalidOperationException($"Wanted {Describe(wanted)} but the duel understood {Describe(given)}");
         return given;
     }
 
@@ -89,6 +114,8 @@ public partial class MouseCheck : Node
     protected virtual bool Drags => true;
     /// <summary>Uses a card, or a player as a target.</summary>
     protected virtual Task Tap(string target) => Click(On(target, true));
+    /// <summary>Uses a card that is not needed for anything.</summary>
+    protected virtual Task Reach(string iid) => Click(On(Card(iid)));
     /// <summary>Presses a button on the screen.</summary>
     protected virtual Task Press(string button) => Click(On(button));
     /// <summary>Picks from a list.</summary>

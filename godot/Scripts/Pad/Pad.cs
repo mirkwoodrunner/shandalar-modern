@@ -69,10 +69,13 @@ public partial class Pad : Node
         Input.MouseMode = use ? Input.MouseModeEnum.Hidden : Input.MouseModeEnum.Visible;
     }
 
+    /// <summary>How hard the pad is pushed in which direction.</summary>
+    public static Vector2 Push => Input.GetVector(Left, Right, Up, Down);
+
     /// <summary>One step in a direction, or none. Holding the direction repeats it. Call this every frame.</summary>
     public static Vector2I Step(double delta)
     {
-        var push = Input.GetVector(Left, Right, Up, Down);
+        var push = Push;
         var way = push == Vector2.Zero ? Vector2I.Zero
             : Mathf.Abs(push.X) >= Mathf.Abs(push.Y) ? new(Math.Sign(push.X), 0) : new(0, Math.Sign(push.Y));
         if (way != _held) (_held, _wait) = (way, FirstRepeat);

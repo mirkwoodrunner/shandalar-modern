@@ -45,6 +45,17 @@ public class DuelGameTests
         await PlayOut(step);
     }
 
+    [Test]
+    public async Task A_duel_can_be_given_up_and_can_be_read_back()
+    {
+        var step = await _game.BeginAsync(Setup(3) with { CastleMod = System.Text.Json.JsonSerializer.SerializeToElement(new { name = "Inferno", desc = "It burns." }) });
+        Assert.That(step.View.Rule, Is.EqualTo(new DuelRule("Inferno", "It burns.")));
+        Assert.That(step.Log[^1], Is.EqualTo(new LogLine("p", "Turn 1, your turn", true)));
+        step = await _game.ActAsync(new("forfeit"));
+        Assert.That((step.Waiting?.Kind, step.View.Winner), Is.EqualTo(("over", "o")));
+        Assert.That(step.Log.Select(l => l.Text), Is.EqualTo(new[] { "You give up.", "You lose." }));
+    }
+
     private async Task<HashSet<string>> PlayOut(DuelStep step)
     {
         var seen = new HashSet<string>();

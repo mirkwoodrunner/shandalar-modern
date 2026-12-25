@@ -40,6 +40,89 @@ public partial class PadCheck : MouseCheck
         GameSettings.DuelSpeed = 0;
     }
 
+    private int _asked;
+    private bool _read;
+
+    private T? Page<T>() where T : CanvasLayer => GetParent().GetChildren().OfType<T>().FirstOrDefault(s => !s.IsQueuedForDeletion());
+    private static void Must(bool right, string trouble) { if (!right) throw new InvalidOperationException(trouble); }
+
+    /// <summary>Reads the log once there is something to scroll, and with --give-up=main gives up when asked for that.</summary>
+    protected override async Task<bool> Other(Waiting ask)
+    {
+        if (++_asked >= 25 && !_read)
+        {
+            _read = true;
+            await Press(this, JoyButton.Back);
+            await Frames(6);
+            Must(Page<LogPanel>() is { Down: > 0 }, "The View button did not open the end of the log");
+            var end = Page<LogPanel>()!.Down;
+            await Picture("log page");
+            Godot.Input.ParseInputEvent(new InputEventJoypadButton { ButtonIndex = JoyButton.DpadUp, Pressed = true });
+            await Frames(15);
+            Godot.Input.ParseInputEvent(new InputEventJoypadButton { ButtonIndex = JoyButton.DpadUp, Pressed = false });
+            await Frames(2);
+            Must(Page<LogPanel>()!.Down < end, "Up did not scroll the log");
+            await Press(this, JoyButton.B);
+            await Frames(3);
+            Must(Page<LogPanel>() is null, "B did not close the log");
+        }
+        var when = Main.Argument("give-up");
+        if (_asked < 6 || when is null) return false;
+        if (when == "busy" && ask.Kind == "main") { _ = GiveUp(); return false; }
+        if (ask.Kind != when) return false;
+        await GiveUp();
+        return true;
+    }
+
+    private bool _gone;
+
+    private async Task GiveUp()
+    {
+        if (_gone) return;
+        _gone = true;
+        // While nobody asks anything, if it is to be then.
+        while (Main.Argument("give-up") == "busy" && Input.Spots().Count > 0) await Frames(1);
+        GD.Print($"Gives up, {(Hud.Choosing ? "with a list open" : Input.Spots().Count > 0 ? "while asked" : "while nobody asks")}");
+        for (var sure = 0; sure < 2; sure++)
+        {
+            await Press(this, JoyButton.Start);
+            await Frames(3);
+            await FocusOn(this, Page<SettingsPanel>()!.Labelled("Give up the duel")!);
+            await Press(this, JoyButton.A);
+            await Frames(3);
+            await Picture("giveup page");
+            Must(GetViewport().GuiGetFocusOwner() == Page<SettingsPanel>()!.Labelled("Keep playing"), "The warning does not start on the safe button");
+            if (sure == 0) await Press(this, JoyButton.B);
+            else
+            {
+                await FocusOn(this, Page<SettingsPanel>()!.Labelled("Give up")!);
+                await Press(this, JoyButton.A);
+            }
+            await Frames(3);
+            Must(Page<SettingsPanel>() is null, "The warning did not close");
+        }
+    }
+
+    /// <summary>The way there with the D-pad alone.</summary>
+    protected override async Task Reach(string iid)
+    {
+        await Frames(2);
+        var tried = new System.Collections.Generic.HashSet<(string?, JoyButton)>();
+        for (var i = 0; i < 40 && Input.Spot != iid; i++)
+        {
+            var to = Input.WhereIs(iid) - Input.WhereIs(Input.Spot!);
+            var across = to.X > 0 ? JoyButton.DpadRight : JoyButton.DpadLeft;
+            var along = to.Y > 0 ? JoyButton.DpadDown : JoyButton.DpadUp;
+            await Press(this, tried.Add((Input.Spot, across)) ? across : tried.Add((Input.Spot, along)) ? along
+                : tried.Add((Input.Spot, JoyButton.DpadRight)) ? JoyButton.DpadRight : JoyButton.DpadUp);
+        }
+        Must(Input.Spot == iid, $"The gamepad can't reach {Where(iid)}. It is at {Where(Input.Spot!)}");
+        await Picture(iid);
+        await Press(this, JoyButton.A);
+        await Frames(6);
+        await Picture("graveyard page");
+    }
+
     protected override async Task Tap(string target)
     {
         await Frames(2);

@@ -46,6 +46,13 @@ public partial class PadBadge : Control
             for (var i = -1; i <= 1; i++) DrawRect(new(centre + new Vector2(-5.5f, i * 4 - 1), new(11, 2)), new("fff0d0"));
             return;
         }
+        if (_key == JoyButton.Back)
+        {
+            // The View button of the Steam Deck: one window in front of another.
+            DrawRect(new(centre + new Vector2(-6.5f, -5.5f), new(9, 7)), new("fff0d0"), false, 1.6f);
+            DrawRect(new(centre + new Vector2(-2.5f, -1.5f), new(9, 7)), new("fff0d0"));
+            return;
+        }
         var (text, size) = (Sign(_key), Sign(_key).Length > 1 ? 12 : 16);
         var wide = CardFaces.BodyBold.GetStringSize(text, HorizontalAlignment.Left, -1, size).X;
         DrawString(CardFaces.BodyBold, centre + new Vector2(-wide / 2, size * 0.32f), text, HorizontalAlignment.Left, -1, size, new("fff0d0"));

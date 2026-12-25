@@ -17,6 +17,7 @@ namespace ShandalarModern;
 /// -- --autoplay=pad   play it by really pressing the buttons of a gamepad
 /// -- --shots=folder   with --autoplay=pad, save a picture of every kind of decision
 /// -- --seed=7         play a particular duel
+/// -- --give-up=main  with --autoplay=pad, give up at a decision of this kind, or busy for when there is none
 /// -- --speed=4        run faster
 /// -- --from-turn=9    start at a later turn
 /// -- --ante           play for ante, as a campaign can
@@ -35,6 +36,10 @@ public partial class DuelScene : Node3D
     private DuelGame? _game;
     private MouseCheck? _mouse;
     private bool _autoplay;
+    private readonly List<LogLine> _log = [];
+    private PlayerInput? _input;
+    private DuelView? _view;
+    private bool _gaveUp;
 
     /// <summary>Called when the player is done with duels.</summary>
     public Action? Left { get; set; }
@@ -98,7 +103,21 @@ public partial class DuelScene : Node3D
     {
         if (_hud.Locked) return;
         _hud.Locked = true;
-        SettingsPanel.Open(this, () => { _hud.Locked = false; Hurry(); });
+        SettingsPanel.Open(this, () => { _hud.Locked = false; Hurry(); },
+            _view is not { Winner: null } view || _gaveUp ? null : ("Give up the duel", $"The duel counts as lost.{(view.Ante is null ? "" : " Your opponent gets your stake.")}", Forfeit));
+    }
+
+    private void Forfeit()
+    {
+        _gaveUp = true;
+        _input?.Forfeit();
+    }
+
+    private void OpenLog()
+    {
+        if (_hud.Locked) return;
+        _hud.Locked = true;
+        LogPanel.Open(this, _log, () => _hud.Locked = false);
     }
 
     public override void _ExitTree()
@@ -114,6 +133,7 @@ public partial class DuelScene : Node3D
     {
         AddChild(_hud);
         _hud.Settings += OpenSettings;
+        _hud.Log += OpenLog;
         _hud.Loading("Setting the table");
         _camera = GetNode<Camera3D>("Camera");
         _effects = new() { Camera = _camera };
@@ -162,7 +182,10 @@ public partial class DuelScene : Node3D
         if (_mouse is not null) _mouse.Board = board;
         if (_mouse is PadCheck pad) pad.Input = input;
 
-        var step = await _game!.BeginAsync(setup);
+        _log.Clear();
+        (_input, _gaveUp) = (input, false);
+        var step = await Told(_game!.BeginAsync(setup));
+        _hud.ShowDuel(step.View);
         void ShowLife()
         {
             _players["p"].SetLife(step.View.You.Life, true);
@@ -179,12 +202,13 @@ public partial class DuelScene : Node3D
         else await Deal(director, step);
         while (step.Waiting?.Kind != "over")
         {
-            if (step.Waiting is null) step = await _game.NextAsync();
+            if (_gaveUp) step = await Told(_game.ActAsync(new("forfeit")));
+            else if (step.Waiting is null) step = await Told(_game.NextAsync());
             else
             {
                 var answer = _mouse is not null ? await _mouse.Give(Autoplayer.Choose(step), step.Waiting, input.Ask(step.Waiting))
                     : _autoplay ? Autoplayer.Choose(step) : await input.Ask(step.Waiting);
-                step = await _game.ActAsync(answer);
+                step = await Told(_game.ActAsync(answer));
             }
             _closing.Token.ThrowIfCancellationRequested();
             await director.Play(step);
@@ -216,8 +240,19 @@ public partial class DuelScene : Node3D
         _hud.Clear();
         _hud.ShowMana("");
         _hud.HideBanner();
+        _hud.ShowDuel(_view = null);
+        _input = null;
         foreach (var node in new Node[] { input, director, board }) node.QueueFree();
         return await again.Task;
+    }
+
+    /// <summary>Keeps what a step says for the log.</summary>
+    private async Task<DuelStep> Told(Task<DuelStep> next)
+    {
+        var step = await next;
+        _log.AddRange(step.Log);
+        _view = step.View;
+        return step;
     }
 
     /// <summary>Plays unattended and unseen up to a turn, so a late moment can be looked at quickly.</summary>
@@ -225,7 +260,7 @@ public partial class DuelScene : Node3D
     {
         while (step.View.Turn < turn && step.Waiting?.Kind != "over")
         {
-            step = step.Waiting is null ? await _game!.NextAsync() : await _game!.ActAsync(Autoplayer.Choose(step));
+            step = await Told(step.Waiting is null ? _game!.NextAsync() : _game!.ActAsync(Autoplayer.Choose(step)));
         }
         return step;
     }

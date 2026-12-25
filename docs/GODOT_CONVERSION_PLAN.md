@@ -131,6 +131,7 @@ adjustments to the duel, not yet listed.
 - You play Red Burn against White Weenie on a 3D table. Every moment in section 5a is animated.
 - `src/session/duelFlow.js` runs the turn and stops when the player has something to decide.
   `duelView.js` works out what happened by comparing the state before and after each engine action.
+  `duelLog.js` puts that into words for the duel log, never with more than the player may see.
   DuelCore needed no change, so G3's engine event addition may not be needed either.
 - Cards use the old border look (owner, 2026-12-22), painted by `CardFaces.cs` and
   `old_frame.gdshader`. No scan is used, and each
@@ -258,8 +259,21 @@ seconds) lost the campaign in 22 seconds, so they come far less often. Both stil
 **Done when** quitting and reopening continues the same campaign.
 
 ### G7. Cutover
-- Parity playtest, then decide what happens to the web game.
+- **Compared with the web game, 2026-12-24.** The 15 recorded duels end in the same state in Godot as in Node. The campaign
+  and the screens were compared by reading both, not by playing the web game. Every place, quest, relic and World Magic is
+  there. The table lists what the web game has and Godot doesn't. Rules that differ on purpose are in `docs/SYSTEMS.md`, Section 34.
+- Play a whole campaign in Godot, then decide what happens to the web game.
 - Update `CLAUDE.md`, `SYSTEMS.md`, `ENGINE_CONTRACT_SPEC.md` and `gdd.md`.
+
+| Only in the web game | In Godot |
+|---|---|
+| Search, color filter and sorting in the deck window | Sorted by cost, in groups |
+| Chronicle of the journey | News fades after about 8 seconds |
+| Relics carry over to the next campaign | Each campaign starts without |
+| Score with points at the end | Totals without points |
+| Switching ante and food off during a campaign, and three rulesets | Ante is chosen at the start, food is always on, and the rules are Classic |
+| The two stakes in the window before a duel | They are shown when the duel starts |
+| A name for the player, sandbox, Learn Mode, phone layout | None of these |
 
 ## 6. Out of scope
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using ShandalarModern.Duel;
 
 namespace ShandalarModern;
 
@@ -45,12 +46,17 @@ public partial class Hud : CanvasLayer
     private readonly HFlowContainer _options = new() { Alignment = FlowContainer.AlignmentMode.Center, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
     private readonly Button _never = Action(19, new("3a3440"));
     private readonly Button _settings = Action(16, new("241d29"));
+    private readonly Button _log = Action(16, new("241d29"));
+    private readonly Label _rule = Text(19, HorizontalAlignment.Left);
+    private readonly Label _ruleText = Text(17, HorizontalAlignment.Left);
     private readonly HBoxContainer _spoils = new() { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
     private Action? _onNever;
     private Tween? _reveal;
     private Control _mana = null!;
     private string _pool = "";
     private bool _locked;
+    private bool _looking;
+    private int _turn;
     private readonly PadHints _hints = new();
     private Action<int>? _onX;
     private int _value;
@@ -60,6 +66,8 @@ public partial class Hud : CanvasLayer
     public PadCursor Cursor { get; } = new();
     /// <summary>The player wants the settings.</summary>
     public event Action? Settings;
+    /// <summary>The player wants to read what has happened.</summary>
+    public event Action? Log;
     /// <summary>Something lies over the duel, so the gamepad and the keys must stay out of it.</summary>
     public bool Locked
     {
@@ -99,7 +107,17 @@ public partial class Hud : CanvasLayer
         _settings.Text = "Settings";
         _settings.Pressed += () => Settings?.Invoke();
         PadBadge.On(_settings, JoyButton.Start);
-        Pin(root, _hints, 0, 0, 0, 0, 152, 22, 700, 48);
+        Pin(root, _log, 0, 0, 0, 0, 150, 18, 216, 54);
+        _log.Text = "Log";
+        _log.Hide();
+        _log.Pressed += () => Log?.Invoke();
+        PadBadge.On(_log, JoyButton.Back);
+        Pin(root, _hints, 0, 0, 0, 0, 240, 22, 700, 48);
+        Pin(root, _rule, 0, 0, 0, 0, 28, 62, 400, 86);
+        Pin(root, _ruleText, 0, 0, 0, 0, 28, 86, 300, 86);
+        _rule.Modulate = new("ffd98a");
+        _ruleText.AddThemeFontOverride("font", CardFaces.Body);
+        _ruleText.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         Pin(root, _phase, 1, 1, 1, 1, -420, -40, -28, -12);
         Pin(root, _prompt, 1, 1, 1, 1, -560, -254, -28, -180);
         Pin(root, _spell, 1, 0, 1, 0, -620, 22, -28, 60);
@@ -219,6 +237,12 @@ public partial class Hud : CanvasLayer
             Settings?.Invoke();
             return;
         }
+        if (Pad.Pressed(@event, JoyButton.Back) && _log.Visible)
+        {
+            GetViewport().SetInputAsHandled();
+            Log?.Invoke();
+            return;
+        }
         // Nobody should quit the game by going back once too often.
         var press = Choosing ? (@event.IsActionPressed("ui_cancel") && _never.Visible && _never.Text != "Quit" ? _never : null)
             : PickingX ? null
@@ -271,7 +295,7 @@ public partial class Hud : CanvasLayer
                 button.FocusEntered += () => Pointed = face;
                 button.FocusExited += () => Pointed = Pointed == face ? null : Pointed;
             }
-            button.Pressed += () => { EndChoice(); picked(choice.Id); };
+            button.Pressed += () => { if (_looking) return; EndChoice(); picked(choice.Id); };
             _options.AddChild(button);
         }
         (_never.Visible, _never.Text, _onNever) = (cancel is not null, cancel?.Text ?? "", cancel?.Do);
@@ -287,8 +311,17 @@ public partial class Hud : CanvasLayer
         _choices.Show();
     }
 
-    private void EndChoice()
+    /// <summary>Shows cards to look at, with nothing to choose.</summary>
+    public void Look(string title, IReadOnlyList<Choice> cards)
     {
+        Choose(title, cards, _ => { }, ("Close", () => { }));
+        _looking = true;
+    }
+
+    /// <summary>Takes a list away unanswered.</summary>
+    public void EndChoice()
+    {
+        _looking = false;
         _choices.Hide();
         Pointed = null;
         foreach (var old in _options.GetChildren()) { _options.RemoveChild(old); old.QueueFree(); }
@@ -406,7 +439,23 @@ public partial class Hud : CanvasLayer
 
     public void HideTrigger() => _trigger.Hide();
 
-    public void ShowPhase(string who, string phase) => _phase.Text = $"{(who == "p" ? "Your turn" : "Opponent's turn")}, " + phase switch
+    /// <summary>What there is to say about a duel that is being played. Null when it is over and gone.</summary>
+    public void ShowDuel(DuelView? view)
+    {
+        _log.Visible = view is not null;
+        (_rule.Text, _ruleText.Text) = (view?.Rule?.Name ?? "", view?.Rule?.Text ?? "");
+        _turn = view?.Turn ?? 0;
+        if (view is null) _phase.Text = "";
+        else ShowPhase(view.Active, view.Phase);
+    }
+
+    public void ShowTurn(int turn, string who)
+    {
+        _turn = turn;
+        ShowPhase(who, "UNTAP");
+    }
+
+    public void ShowPhase(string who, string phase) => _phase.Text = $"Turn {_turn}, {(who == "p" ? "yours" : "theirs")}: " + phase switch
     {
         "UNTAP" or "UPKEEP" or "DRAW" => "beginning",
         "MAIN_1" => "first main phase",

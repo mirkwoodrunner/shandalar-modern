@@ -54,7 +54,7 @@ public partial class Director : Node
             {
                 case "turn":
                     Hud.Banner(e.Who == "p" ? "Your Turn" : "Opponent's Turn", e.Who == "p" ? new("ffb36b") : new("cfd8ee"));
-                    Hud.ShowPhase(e.Who!, "UNTAP");
+                    Hud.ShowTurn(e.Turn, e.Who!);
                     Ambience.Turn(e.Who);
                     await Pause(0.45f);
                     break;
@@ -102,7 +102,7 @@ public partial class Director : Node
         // While the player thinks about a reply, the card beside the table is enough. The panel would cover a life total.
         if (step.Waiting is not null || step.View.Stack.Length == 0) Hud.HideTrigger();
         foreach (var (who, life) in new[] { ("p", step.View.You.Life), ("o", step.View.Opponent.Life) }) Players[who].SetLife(life);
-        Hud.ShowPhase(step.View.Active, step.View.Phase);
+        Hud.ShowDuel(step.View);
         Ambience.Lands(step.View);
         Ambience.Turn(step.View.Winner is null ? step.View.Active : null);
         Hud.ShowMana(step.View.You.Mana);

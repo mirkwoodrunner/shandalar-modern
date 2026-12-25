@@ -109,6 +109,7 @@ public partial class PlayerInput
         else if (_ask.Kind == "block" && _ask.Blocks.ContainsKey(spot)) PickUp(card);
         else if (_ask.Kind is "main" or "reply" && Option(card) is { } option) Play(option, card);
         else if (CanToggle(card)) Toggle(card);
+        else LookThrough(card);
     }
 
     /// <summary>Whether the large picture of a card would cover the card itself. A mouse can just move on, but the gamepad always points at something.</summary>
@@ -120,7 +121,7 @@ public partial class PlayerInput
         var corners = here is null ? [] : Board.Find(here)?.Corners ?? Players[here].Rim;
         Hud.Cursor.Show([.. corners.Select(Board.Camera.UnprojectPosition)]);
         if (here is null) { Hud.Hint(); return; }
-        var use = !Useful(here) ? "" : _aiming is not null ? "Target" : _ask.Kind switch
+        var use = !Useful(here) ? _aiming is null && _blocker is null && Board.Find(here) is { Zone: Zone.Graveyard } ? "Look through" : "" : _aiming is not null ? "Target" : _ask.Kind switch
         {
             "main" or "reply" => Board.Find(here)!.Zone == Zone.Hand ? "Play" : "Use",
             "block" when _blocker is null => "Block with this",

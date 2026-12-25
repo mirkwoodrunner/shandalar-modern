@@ -11,12 +11,13 @@ Steam, choose the Gamepad template.
 | Button | What it does |
 |---|---|
 | D-pad or left stick | Move to the next card in that direction. Hold to keep going |
-| A | Play or use the card, choose the target, or pick an attacker, a blocker or a discard |
+| A | Play or use the card, choose the target, or pick an attacker, a blocker or a discard. On a graveyard, look through it |
 | B | Cancel what you started |
 | X | The large button: Attack, End turn, Pass, Confirm blocks |
 | Y | The small button above it, such as End turn, Attack with all or Mulligan |
 | L1, R1 | Go to the previous or next card you can use, or the next target |
-| Menu button | The settings |
+| Menu button | The settings, and giving up the duel |
+| View button | The duel log. Up and down scroll it |
 
 - To block, press A on your creature, then A on the attacker.
 - For a spell with X, left and right change the number and A casts it.

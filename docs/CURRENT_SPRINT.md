@@ -3,6 +3,17 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-24)
+- **Godot duels have four things only the web game had** -- Giving up (in the settings, with a warning first), looking through
+  both graveyards, a duel log, and the castle's rule and the turn number on the screen. All of it works with the gamepad, see
+  `docs/GODOT_GAMEPAD.md`. Giving up counts as a loss, see `docs/SYSTEMS.md` Section 34.5.
+  - The log is written by `src/session/duelLog.js` from the events the host already gets, so it never says more than the player may see.
+  - Checks: `@engine` Vitest 1979 passed and its 2 known Windows line ending failures, `@overworld` 129 passed, C# tests 108
+    passed. `--engine-check`, `--walk=check` and `--tour` (land 7) pass, and so do whole duels by mouse and by gamepad (seed 2),
+    which now also open the graveyards, and with the gamepad the log. `--give-up` passes at a decision, with a list open and while nobody asks.
+    Giving up was not tried inside a campaign. `test:audit` and the browser specs were not run. Not tried on a Steam Deck.
+- **The Godot editor and the export work again** -- The editor had hung while a failing USB stick was plugged in, and starts in 8
+  seconds without it. The builds for Windows and the Steam Deck export, with licenses and the two summoned models. The exported Windows
+  game passes `--engine-check`, `--tour` and a whole duel by gamepad. Nothing has been published.
 - **Godot campaigns take fewer duels** -- At most 18 enemies on the map at the start instead of 40. In automatic campaigns that
   win 60% of their duels, the typical count fell from 68 duels to 54, and 12 of 12 were still won, as before. Those that win
   45% still take about 74, but won 12 of 12 instead of 7. The win rate is an assumption, so this says nothing about how hard

@@ -34,7 +34,15 @@ public sealed class DuelGame(string bundle, Action<string, string>? log = null) 
 /// <param name="Color">The deck's colors as letters from WUBRG. Empty for artifacts.</param>
 public sealed record DeckInfo(string Id, string Name, string Color);
 
-public sealed record DuelStep(DuelEvent[] Events, DuelView View, Waiting? Waiting);
+/// <param name="Log">What has happened since the last step, in words.</param>
+public sealed record DuelStep(DuelEvent[] Events, DuelView View, Waiting? Waiting, LogLine[] Log);
+
+/// <param name="Who">Whose doing it was, p or o.</param>
+/// <param name="Heading">A new turn starts here.</param>
+public sealed record LogLine(string Who, string Text, bool Heading = false);
+
+/// <summary>What a castle does to the duel.</summary>
+public sealed record DuelRule(string Name, string Text);
 
 /// <summary>What the player is being asked. Which lists are set depends on <see cref="Kind"/>.</summary>
 public sealed record Waiting
@@ -82,6 +90,7 @@ public sealed record PlayOption(string Iid, string Kind, string[]? Targets, int?
         && !(Targets.Length == 1 && (Targets[0] == "o" || view.Stack.Any(i => i.Card.Iid == Targets[0])));
 }
 
+/// <param name="Type">What answers the question, or forfeit, which is possible at any time.</param>
 public sealed record PlayerAction(string Type)
 {
     public string? Iid { get; init; }
@@ -98,6 +107,8 @@ public sealed record DuelView(
 {
     /// <summary>Null if nothing is at stake.</summary>
     public AnteView? Ante { get; init; }
+    /// <summary>Null unless a castle changes the duel.</summary>
+    public DuelRule? Rule { get; init; }
 }
 
 /// <summary>

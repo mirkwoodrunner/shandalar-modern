@@ -134,6 +134,8 @@ export function duelView(state) {
     active: state.active,
     phase: state.phase,
     winner: state.over?.winner ?? null,
+    // What a castle does to the duel.
+    rule: state.castleMod ? { name: state.castleMod.name, text: state.castleMod.desc } : null,
     you: {
       life: state.p.life,
       library: state.p.lib.length,
@@ -160,7 +162,8 @@ export function duelView(state) {
   };
 }
 
-function zonesOf(state) {
+/** Where every card is: { who, zone, card } by iid. */
+export function zonesOf(state) {
   const zones = new Map();
   for (const w of SIDES) {
     for (const zone of ['hand', 'bf', 'gy', 'exile', 'lib']) {

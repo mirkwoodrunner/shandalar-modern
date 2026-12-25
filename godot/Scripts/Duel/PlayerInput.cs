@@ -57,6 +57,16 @@ public partial class PlayerInput : Node
         answer?.TrySetResult(action);
     }
 
+    /// <summary>Gives the duel up, if it is asking something. If not, there is nothing here to take back.</summary>
+    public void Forfeit()
+    {
+        if (_answer is null) return;
+        Hud.CancelX();
+        Hud.EndChoice();
+        Board.Held = null;
+        Answer(new("forfeit"));
+    }
+
     // -- Prompts --------------------------------------------------------------------------------------------
 
     /// <summary>What the button says that plays nothing more.</summary>
@@ -317,7 +327,17 @@ public partial class PlayerInput : Node
             case "block" when _blocker is not null && !(clicked && pressed == _blocker) && BlockAt(at) is { } attacker && attacker != _blocker: Block(attacker); break;
             case "block" when _blocker is not null && !clicked: StopBlocking(); break;
             case "attack" or "band" or "discard" when clicked && pressed is not null && CanToggle(pressed): Toggle(pressed); break;
+            default: if (clicked && pressed is not null) LookThrough(pressed); break;
         }
+    }
+
+    /// <summary>Shows a whole graveyard, the newest card first.</summary>
+    private void LookThrough(CardNode card)
+    {
+        if (card.Zone != Zone.Graveyard || _aiming is not null || _blocker is not null) return;
+        var pile = card.Who == "p" ? Board.View!.You.Graveyard : Board.View!.Opponent.Graveyard;
+        var title = $"{(card.Who == "p" ? "Your" : "Your opponent's")} graveyard, {pile.Length} card{(pile.Length == 1 ? "" : "s")}";
+        Hud.Look(title, [.. pile.Reverse().Select(c => new Choice(c.Iid, c.Name, Board.Faces[c.Id].Full))]);
     }
 
     private bool CanToggle(CardNode card) => _ask.Kind switch
