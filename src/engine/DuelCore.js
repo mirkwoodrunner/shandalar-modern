@@ -142,14 +142,15 @@ isToken: true,
 // when given, tags each token so later effects can distinguish tokens made by
 // this specific permanent (e.g. Tetravus's remembered-token tracking) from
 // any other source of the same token type.
-// `change` is what these tokens have other than the template says (Spawn of Azar's size).
-export function createToken(state, tokenId, count, controller, sourceIid = null, change = {}) {
+// `change` is what these tokens have other than the template says (Spawn of Azar's size). A copy of the
+// token has it too.
+export function createToken(state, tokenId, count, controller, sourceIid = null, change = null) {
 let ns = state;
 for (let i = 0; i < count; i++) {
   const token = makeTokenInstance(tokenId, controller);
   if (!token) continue;
   const ts = (ns.layerClock ?? 0) + 1;
-  const inst = { ...token, ...change, enterTs: ts, sourceIid: sourceIid ?? undefined };
+  const inst = { ...token, ...(change && { ...change, copyValues: change }), enterTs: ts, sourceIid: sourceIid ?? undefined };
   ns = { ...ns, layerClock: ts, [controller]: { ...ns[controller], bf: [...ns[controller].bf, inst] } };
 }
 return checkLegendRule(recomputeTypeEffects(ns));
@@ -1070,7 +1071,12 @@ if (aura.name === "Takklemaggot" && isCre(card) && tz === "gy") {
 }
 }
 
-let a = { ...card, controller: tw };
+// A copy that leaves is its own card again (enterAsCopy), but not while it's phased out. lastForm is what it
+// was, for the abilities that look back at it (findLeftBattlefieldCard).
+const wasCopy = card.ownCard && tz !== "bf" && !opts.suppressLeaveEvent;
+let a = { ...(wasCopy ? card.ownCard : card), controller: tw };
+if (wasCopy) a.lastForm = card;
+else if (fromZone === "bf" || !(tz === "gy" || tz === "exile")) delete a.lastForm;
 if (tz === "bf") {
 // Assign a monotonic enter-timestamp for layer ordering (CR 613.7d).
 const ts = (ns.layerClock ?? 0) + 1;
@@ -1156,6 +1162,7 @@ if (fromZone === 'bf' && tz !== 'bf' && !opts.suppressLeaveEvent) {
 if (tz === 'bf' || fromZone === 'bf') {
   moved = recomputeTypeEffects(moved);
 }
+if (tz === 'bf' && fromZone !== 'bf' && a.effect in COPIERS) moved = askWhatToCopy(moved, a);
 // A creature that only lived because of the Aura dies now.
 return freedHost ? checkDeath(moved) : moved;
 }
@@ -1279,6 +1286,8 @@ function growFromDamage(state, before) {
 // Whether state-based actions put this permanent into the graveyard.
 function isDying(c, state) {
   if (!isCre(c)) return false;
+  // Still a 0/0, because its controller is choosing what it enters as.
+  if (state.pendingChoice?.kind === 'enterAsCopy' && state.pendingChoice.sourceCardId === c.iid) return false;
   const tou = getTou(c, state);
   return tou <= 0 ||                                                               // SBE S5.4: indestructible does not save it
     (c.damage >= tou && !hasKw(c, KEYWORDS.INDESTRUCTIBLE.id, state)); // SBE S5.5
@@ -1808,36 +1817,46 @@ function swapColorWord(card, from, to) {
 export const colorWordsOf = card => Object.keys(COLOR_WORDS).filter(from => swapColorWord(card, from, from === "W" ? "U" : "W"));
 
 // applyPermanentCopy: generalized Layer 1 copy helper (CR 707.2 -- copies
-// printed/copiable values from CARD_DB, never the live battlefield object,
-// so counters/auras/damage on the source creature are never copied).
+// printed/copiable values from CARD_DB or TOKEN_DB, never the live battlefield
+// object, so counters/auras/damage on the source creature are never copied).
 // Two callers, two shapes:
-//   - ETB copy (Copy Artifact, Vesuvan Doppelganger's initial copy): sourceCardIid
-//     is not yet on any battlefield. Returns `copied` only; the caller builds
-//     the fresh permanent with enteringCopy and pushes it themselves -- this
-//     function does not guess a controller.
+//   - ETB copy (enterAsCopy, Dance of Many): sourceCardIid is not yet on any
+//     battlefield. Returns `copied` only; the caller builds the fresh permanent
+//     with enteringCopy and pushes it themselves -- this function does not
+//     guess a controller.
 //   - Re-copy (Vesuvan Doppelganger's upkeep trigger): sourceCardIid IS already
 //     on a battlefield. Everything printed on its old form goes and `copied` is
 //     merged onto that existing object in place, so iid/controller/counters/
 //     tapped/damage/attacking/blocking/summoningSick/eotBuffs/enchantments/
 //     tokens/exerted are all preserved (none of those keys are printed).
 // opts.ownAbilities: the triggered abilities that the copy has besides the copied ones.
+// SIMPLIFICATION: a Doppelganger that copies a Doppelganger has its ability once, not twice.
+// copyValues: where a permanent's copiable values differ from its card or token. A copy of it gets those
+// too: the blue of a Doppelganger, or the form that a Primal Clay took as it entered.
 // `targetCard` must already be a legality-validated target (isArt/isCre, etc.)
 // -- that check is the caller's job, not this helper's.
 function applyPermanentCopy(state, sourceCardIid, targetCard, opts = {}) {
   const { typeSuffix, colorOverride, ownAbilities = [] } = opts;
-  // Not pool-aware: copy effects still resolve against CARD_DB only, per L4a's
+  // Not pool-aware: copy effects still resolve against CARD_DB and TOKEN_DB only, per L4a's
   // engine-prompt scope. Deliberate, not an oversight.
-  const staticDef = CARD_DB.find(c => c.id === targetCard.id);
-  if (!staticDef) throw new Error(`applyPermanentCopy: no CARD_DB entry for id="${targetCard.id}"`);
-  const baseType = staticDef.type ?? '';
+  const staticDef = printedOf(targetCard);
+  if (!staticDef) throw new Error(`applyPermanentCopy: no CARD_DB or TOKEN_DB entry for id="${targetCard.id ?? targetCard.tokenId}"`);
+  const original = { ...staticDef, ...targetCard.copyValues };
+  const baseType = original.type ?? '';
   const newType = typeSuffix
     ? (baseType.includes(typeSuffix) ? baseType : (baseType ? `${baseType} ${typeSuffix}` : typeSuffix))
     : baseType;
+  const color = colorOverride !== undefined ? colorOverride : original.color;
+  const triggeredAbilities = [...(original.triggeredAbilities ?? []).filter(a => !ownAbilities.some(own => own.id === a.id)), ...ownAbilities];
+  const copyValues = {
+    ...targetCard.copyValues,
+    ...(typeSuffix && { type: newType }),
+    ...(colorOverride !== undefined && { color }),
+    ...(ownAbilities.length > 0 && { triggeredAbilities }),
+  };
   const copied = {
-    ...staticDef,
-    color: colorOverride !== undefined ? colorOverride : staticDef.color,
-    type: newType, keywords: [...(staticDef.keywords ?? [])],
-    triggeredAbilities: [...(staticDef.triggeredAbilities ?? []), ...ownAbilities],
+    ...original, color, type: newType, keywords: [...(original.keywords ?? [])], triggeredAbilities,
+    ...(Object.keys(copyValues).length > 0 && { copyValues }),
   };
   for (const who of ['p', 'o']) {
     if (state[who].bf.some(c => c.iid === sourceCardIid)) {
@@ -1850,10 +1869,13 @@ function applyPermanentCopy(state, sourceCardIid, targetCard, opts = {}) {
   return { copied, state };
 }
 
-// A permanent without anything that its card's printed text gave it. Also without what randomTraits
-// chose for that card, and the words that Sleight of Mind would put back.
+// The record of a card, or of a token that isn't a copy of a card.
+const printedOf = c => (c.id ? CARD_DB.find(d => d.id === c.id) : TOKEN_DB.find(d => d.tokenId === c.tokenId));
+
+// A permanent without anything that its card's printed text gave it. Also without what randomTraits or
+// its controller chose for that card, and the words that Sleight of Mind would put back.
 function withoutPrinted(card) {
-  const printed = new Set([...Object.keys(CARD_DB.find(c => c.id === card.id) ?? {}), 'produces', 'protection', 'chosenType', 'printedWords']);
+  const printed = new Set([...Object.keys(printedOf(card) ?? {}), 'copyValues', 'chosenNumber', 'produces', 'protection', 'chosenType', 'printedWords']);
   return Object.fromEntries(Object.entries(card).filter(([key]) => !printed.has(key)));
 }
 
@@ -1883,6 +1905,45 @@ const VESUVAN_RECOPY_ABILITY = {
   requiresTarget: true,
   effect: { type: 'vesuvanRecopy' },
 };
+
+// The cards that may enter as a copy, by their effect: what they can copy, and how the copy differs.
+const COPIERS = {
+  clone: { legal: isCre },
+  vesuvanEtbCopy: { legal: isCre, colorOverride: VESUVAN_DOPPELGANGER_COLOR, ownAbilities: [VESUVAN_RECOPY_ABILITY] },
+  copyPermanentCharacteristics: { legal: isArt, typeSuffix: 'Enchantment' },
+};
+
+// `card` enters under `who` as a copy of `target`. ownCard is what it is again when it leaves. A card that
+// was put onto the battlefield, instead of cast, is already there: it keeps what it got on the way.
+function enterAsCopy(state, card, target, who) {
+  const { copied } = applyPermanentCopy(state, card.iid, target, COPIERS[card.effect]);
+  const fresh = enteringCopy(copied, card.iid, state, who);
+  const here = getBF(state, card.iid);
+  const copy = { ...fresh, ownCard: card, ...(here && {
+    tapped: here.tapped || fresh.tapped, enterTs: here.enterTs, counters: { ...fresh.counters, ...here.counters }, enchantments: here.enchantments,
+  }) };
+  const ns = { ...state, [who]: { ...state[who], bf: [...state[who].bf.filter(c => c.iid !== card.iid), copy] } };
+  return enterEffect(dlog(ns, `${card.name} enters as a copy of ${copied.name}.`, 'effect'), copy);
+}
+
+// What the copied creature does as it enters, the copy does too (CR 707.5). Counters, entering tapped and
+// random traits are in enteringCopy.
+const ENTER_EFFECTS = new Set(['hazezonTamarEtb', 'moldDemonETB', 'primalClayChoice', 'shapeshifterETB']);
+const enterEffect = (state, copy) => (ENTER_EFFECTS.has(copy.effect)
+  ? resolveEff(state, { card: copy, caster: copy.controller, targets: [], xVal: 0 }) : state);
+
+// A card that may enter as a copy came onto the battlefield without being cast, so nothing was picked for it
+// yet (Animate Dead, Tawnos's Coffin). The biggest comes first, because the AI takes the first option.
+function askWhatToCopy(state, card) {
+  if (state.pendingChoice) return state;
+  const size = c => (isCre(c) ? getPow(c, state) + getTou(c, state) : c.cmc ?? 0);
+  const choices = [...state.p.bf, ...state.o.bf].filter(c => c.iid !== card.iid && COPIERS[card.effect].legal(c)).sort((a, b) => size(b) - size(a));
+  if (!choices.length) return state;
+  return createPendingChoice(state, {
+    sourceCardId: card.iid, controller: card.controller, kind: 'enterAsCopy', prompt: `${card.name}: copy what?`,
+    options: [...choices.map(c => ({ id: c.iid, label: c.name })), { id: 'NONE', label: 'Nothing' }],
+  });
+}
 
 // Dance of Many's token-side "when the token leaves the battlefield,
 // sacrifice Dance of Many" trigger. Attached to the token itself for
@@ -3581,39 +3642,27 @@ case "stealCreature": {
   }
   break;
 }
-case "copyPermanentCharacteristics": {
-  // Layer 1: Copy Artifact. Copies printed (copiable) values from the target artifact's
-  // CARD_DB entry -- not the live battlefield object, which may carry counters/auras.
-  if (!tgtC || !isArt(tgtC)) break; // no legal artifact target; Copy Artifact stays inert
-  const { copied } = applyPermanentCopy(ns, card.iid, tgtC, { typeSuffix: 'Enchantment' });
-  const newPerm = enteringCopy(copied, card.iid, ns, caster);
-  // Push newPerm directly to bf -- RESOLVE_STACK's alreadyOnBf guard will skip adding pArr.
-  ns = { ...ns, [caster]: { ...ns[caster], bf: [...ns[caster].bf, newPerm] } };
-  ns = dlog(ns, `${card.name} enters as a copy of ${copied.name}.`, 'effect');
-  break;
-}
+// Layer 1: Copy Artifact, Clone and Vesuvan Doppelganger. COPIERS has how they differ.
 // Vesuvan Doppelganger: "You may have this creature enter as a copy of any
 // creature on the battlefield, except it doesn't copy that creature's color
 // and it has 'At the beginning of your upkeep, you may have this creature
 // become a copy of target creature, except it doesn't copy that creature's
-// color and it has this ability.'" Layer 1 copy via applyPermanentCopy,
-// generalized from Copy Artifact above (creature target instead of artifact,
-// colorOverride instead of typeSuffix). Declining (no target) leaves the
-// printed 0/0 Shapeshifter, which dies to state-based actions (checkDeath's
-// toughness<=0 check) at the next opportunity -- not new logic.
+// color and it has this ability.'"
 // Adapted from Card-Forge/forge (v/vesuvan_doppelganger.txt), GPL-3.0. See
 // THIRD_PARTY_NOTICES.md.
+case "copyPermanentCharacteristics":
+case "clone":
 case "vesuvanEtbCopy": {
-  if (!tgtC || !isCre(tgtC)) break; // declined or no legal target -- enters as a 0/0 Shapeshifter
-  const { copied } = applyPermanentCopy(ns, card.iid, tgtC, { colorOverride: VESUVAN_DOPPELGANGER_COLOR, ownAbilities: [VESUVAN_RECOPY_ABILITY] });
-  const newPerm = enteringCopy(copied, card.iid, ns, caster);
-  ns = { ...ns, [caster]: { ...ns[caster], bf: [...ns[caster].bf, newPerm] } };
-  ns = dlog(ns, `${card.name} enters as a copy of ${copied.name}.`, 'effect');
+  // Declined, or nothing legal to copy: it enters as itself. Copy Artifact stays inert, and a 0/0
+  // Shapeshifter dies to state-based actions.
+  if (!tgtC || !COPIERS[card.effect].legal(tgtC)) break;
+  // The copy is on the battlefield already, or as a Mold Demon perhaps already gone.
+  ns = { ...enterAsCopy(ns, card, tgtC, caster), skipEtbPush: true };
   break;
 }
 // Dance of Many: "When Dance of Many enters, create a token that's a copy of
-// target nontoken creature." Uses the same ETB-copy call shape as Copy
-// Artifact/Vesuvan Doppelganger above (applyPermanentCopy with a
+// target nontoken creature." Uses the same ETB-copy call shape as
+// enterAsCopy (applyPermanentCopy with a
 // not-yet-on-any-battlefield sourceCardIid), but the token is a SEPARATE
 // permanent from Dance of Many itself (Dance of Many stays on the
 // battlefield as its own Enchantment, unlike Copy Artifact which becomes the
@@ -3625,8 +3674,10 @@ case "vesuvanEtbCopy": {
 case "danceOfManyCopy": {
   if (!tgtC || !isCre(tgtC) || tgtC.isToken) { ns = dlog(ns, `${card.name}: no legal nontoken creature target -- fizzles.`, "effect"); break; }
   const tokenIid = makeId();
-  const { copied } = applyPermanentCopy(ns, tokenIid, tgtC, { ownAbilities: [DANCE_OF_MANY_TOKEN_LEAVES_ABILITY] });
-  const newToken = { ...enteringCopy(copied, tokenIid, ns, caster), isToken: true, sourceIid: card.iid };
+  const { copied } = applyPermanentCopy(ns, tokenIid, tgtC);
+  // The ability belongs to Dance of Many, so it isn't among the values that a copy of the token gets.
+  const newToken = { ...enteringCopy(copied, tokenIid, ns, caster), isToken: true, sourceIid: card.iid,
+    triggeredAbilities: [...copied.triggeredAbilities, DANCE_OF_MANY_TOKEN_LEAVES_ABILITY] };
   // Dance of Many resolves before RESOLVE_STACK's own ETB push runs (see its
   // alreadyOnBf guard), so its own bf entry -- carrying linkedTokenIid and
   // the leaves-bf trigger -- must be pushed here directly, same as Copy
@@ -3640,7 +3691,7 @@ case "danceOfManyCopy": {
     triggeredAbilities: [DANCE_OF_MANY_ITSELF_LEAVES_ABILITY],
   };
   ns = { ...ns, [caster]: { ...ns[caster], bf: [...ns[caster].bf, newToken, domPerm] } };
-  ns = dlog(ns, `${card.name} creates a token copy of ${tgtC.name}.`, "effect");
+  ns = enterEffect(dlog(ns, `${card.name} creates a token copy of ${tgtC.name}.`, "effect"), newToken);
   break;
 }
 // Hazezon Tamar: "create X Sand Warrior tokens at the beginning of your next
@@ -5455,9 +5506,10 @@ case "phantasmalTerrainEnchant": {
 // two Swamps." Places the permanent on the battlefield itself (mirroring the
 // RESOLVE_STACK ETB-push guard) so the sacrifice condition can be checked
 // immediately after entry, then removes it again if the condition fails.
+// A copy of it (enterEffect) is there already.
 case "moldDemonETB": {
   const pArr = { ...card, controller: caster, tapped: false, summoningSick: !hasKw(card, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, counters: {} };
-  ns = { ...ns, [caster]: { ...ns[caster], bf: [...ns[caster].bf, pArr] } };
+  if (!getBF(ns, card.iid)) ns = { ...ns, [caster]: { ...ns[caster], bf: [...ns[caster].bf, pArr] } };
   const swamps = ns[caster].bf.filter(c => isLand(c) && c.subtype?.includes("Swamp") && c.iid !== pArr.iid);
   if (swamps.length >= 2) {
     for (const sw of swamps.slice(0, 2)) ns = zMove(ns, sw.iid, caster, caster, "gy");
@@ -5484,7 +5536,7 @@ case "bounceUnenchanted": {
 // then queues the choice; power/toughness read the result via CDA.
 case "shapeshifterETB": {
   const pArr = { ...card, controller: caster, tapped: false, summoningSick: !hasKw(card, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, counters: {}, chosenNumber: 0 };
-  ns = { ...ns, [caster]: { ...ns[caster], bf: [...ns[caster].bf, pArr] } };
+  if (!getBF(ns, card.iid)) ns = { ...ns, [caster]: { ...ns[caster], bf: [...ns[caster].bf, pArr] } };
   ns = { ...ns, skipEtbPush: true };
   ns = createPendingChoice(ns, {
     sourceCardId: pArr.iid,
@@ -8161,7 +8213,7 @@ function evaluateCondition(state, card, condition, payload) {
 function findLeftBattlefieldCard(state, iid) {
   for (const who of ['p', 'o']) {
     const found = state[who].gy.find(c => c.iid === iid) || state[who].exile.find(c => c.iid === iid);
-    if (found) return found;
+    if (found) return found.lastForm ?? found;
   }
   return null;
 }
@@ -8895,7 +8947,7 @@ function resolveTriggeredEffect(state, sourceCard, effect, payload) {
     case 'vesuvanRecopy': {
       const tgtC = payload?.tgtC;
       if (!tgtC || !isCre(tgtC)) return dlog(state, `${sourceCard.name} fizzles -- no legal creature target.`, 'effect');
-      const { state: ns, copied } = applyPermanentCopy(state, sourceCard.iid, tgtC, { colorOverride: VESUVAN_DOPPELGANGER_COLOR, ownAbilities: [VESUVAN_RECOPY_ABILITY] });
+      const { state: ns, copied } = applyPermanentCopy(state, sourceCard.iid, tgtC, COPIERS.vesuvanEtbCopy);
       // As or no longer as Zombie Master, it changes what other permanents can do.
       return dlog(recomputeTypeEffects(ns), `${sourceCard.name} becomes a copy of ${copied.name}.`, 'effect');
     }
@@ -11996,14 +12048,28 @@ case "RESOLVE_CHOICE": {
     if (!owner) return dlog(ns, "Primal Clay fizzles -- it's no longer on the battlefield.", "effect");
     const mode = choice.options.find(m => m.id === action.optionId);
     if (!mode) return ns;
-    ns = { ...ns, [owner]: { ...ns[owner], bf: ns[owner].bf.map(c => c.iid === targetIid ? {
-      ...c,
+    // A copy already has the wings, or the Wall type, of the Primal Clay that it copied.
+    const form = c => ({
       power: mode.power,
       toughness: mode.toughness,
-      keywords: [...(c.keywords || []), ...mode.keywords],
-      subtype: mode.subtypeSuffix ? (c.subtype ? `${c.subtype} ${mode.subtypeSuffix}` : mode.subtypeSuffix) : c.subtype,
+      keywords: [...new Set([...(c.keywords || []), ...mode.keywords])],
+      subtype: [...new Set(`${c.subtype ?? ''} ${mode.subtypeSuffix ?? ''}`.split(' ').filter(Boolean))].join(' '),
+    });
+    ns = { ...ns, [owner]: { ...ns[owner], bf: ns[owner].bf.map(c => c.iid === targetIid ? {
+      ...c, ...form(c), copyValues: { ...c.copyValues, ...form(c) },
     } : c) } };
     return dlog(ns, `Primal Clay becomes a ${mode.label}.`, "effect");
+  }
+
+  // A Clone, Doppelganger or Copy Artifact that came back without being cast. See askWhatToCopy.
+  if (choice.kind === 'enterAsCopy') {
+    if (!choice.options.some(o => o.id === action.optionId)) return s;
+    const ns = { ...s, pendingChoice: null };
+    const card = getBF(ns, choice.sourceCardId);
+    const target = getBF(ns, action.optionId);
+    if (!card || !target) return processTriggerQueue(ns);
+    const entered = { ...enterAsCopy(ns, card, target, card.controller), skipEtbPush: false };
+    return processTriggerQueue(checkLegendRule(recomputeTypeEffects(entered)));
   }
 
   // Modal spells ("choose one --"): created directly from resolveEff (modalChoice),

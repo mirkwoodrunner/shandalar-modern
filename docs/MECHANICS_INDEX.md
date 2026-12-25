@@ -2509,7 +2509,7 @@ See `docs/SYSTEMS.md` Sections 18.6, 18.7, 18.8 for authoritative specs.
 
 **Effect:** `copyPermanentCharacteristics` (Layer 1 -- copiable-values snapshot, now a thin wrapper around the generalized `applyPermanentCopy` helper)
 
-**Handler:** `resolveEff` case `"copyPermanentCharacteristics"` in `DuelCore.js`. Calls `applyPermanentCopy(ns, card.iid, tgtC, { typeSuffix: 'Enchantment' })`, which looks up the target artifact's static definition via `CARD_DB.find(c => c.id === tgtC.id)` and returns printed values only (no counters, no enchantments, no eotBuffs). The case builds the entering permanent from those values plus entering-battlefield defaults and pushes it directly onto caster's bf; `RESOLVE_STACK`'s `alreadyOnBf` guard skips the normal ETB push so the original card object is never double-added. Fizzles (inert enchantment) when no legal artifact target exists. Throws if the target artifact has no CARD_DB entry. Behavior is unchanged from before the generalization (see `tests/scenarios/copy-mechanism-generalized.test.js` regression coverage).
+**Handler:** `resolveEff` case `"copyPermanentCharacteristics"` in `DuelCore.js`. Calls `enterAsCopy`, shared with Clone and Vesuvan Doppelganger, which calls `applyPermanentCopy` with `COPIERS`' `{ typeSuffix: 'Enchantment' }`. That looks up the target's static definition (`printedOf`) and returns printed values only (no counters, no enchantments, no eotBuffs). The case builds the entering permanent from those values plus entering-battlefield defaults and pushes it directly onto caster's bf; `RESOLVE_STACK`'s `alreadyOnBf` guard skips the normal ETB push so the original card object is never double-added. Fizzles (inert enchantment) when no legal artifact target exists. Throws if the target has no CARD_DB or TOKEN_DB entry. Behavior is unchanged from before the generalization (see `tests/scenarios/copy-mechanism-generalized.test.js` regression coverage).
 
 **cards.js entry:** `effect: "copyPermanentCharacteristics"`
 
@@ -7255,9 +7255,30 @@ Found with LORDS-2. The owner approved the changes to `DuelCore.js` and `layers.
 | A Doppelganger that changed again would have kept such things from its old form | They go | `withoutPrinted` in `DuelCore.js` |
 | Kird Ape was 1/2 without a Forest | 1/1 | `forestBonusTou` in `layers.js` |
 
-- **Known gaps, older, not changed:** what a creature does as it enters doesn't happen for a copy of Hazezon Tamar, Mold Demon,
-  Primal Clay or Shapeshifter. Clone has its own code in `cardHandlers.js`: it copies every ability, but gets no counters to
-  enter with, so a Clone of Triskelion has none. A Doppelganger or Copy Artifact that dies is the copied card in the graveyard.
+- **Gaps found on the way:** closed the same day, see COPY-2.
 
 **Tests:** `tests/scenarios/copies-have-every-printed-ability.test.js`, which compares a copy of every creature with a printed toughness above 0
 with its card, field by field.
+
+## COPY-2: copies enter and die as cards do (2026-12-25)
+
+Found with COPY-1. The owner approved closing the gaps, in `DuelCore.js` and `cardHandlers.js`. The behavior follows the official rulings of
+Clone, Vesuvan Doppelganger and Primal Clay. The spec is in `docs/SYSTEMS.md` Section 18.6.
+
+| Was wrong | Now | Where |
+|---|---|---|
+| A copy of Hazezon Tamar, Mold Demon, Primal Clay or Shapeshifter did nothing as it entered | It does what the card does. The copy of a flying Primal Clay flies and picks a form of its own | `enterEffect`, `copyValues` |
+| Clone had its own code: no counters to enter with, and it took over tapping, regeneration and the like | It is a copy like the others | `COPIERS`, `enterAsCopy`; its entry in `cardHandlers.js` is gone |
+| A Doppelganger that copied a token crashed the duel | It copies the token | `printedOf` |
+| A Clone of a token counted as a token, so the card vanished when it left | It is a card | `applyPermanentCopy` |
+| A Clone of a Doppelganger, had it used the shared code, would have lost the blue and the upkeep ability | It has both | `copyValues` |
+| A copy that left the battlefield lay in the graveyard, hand or exile as the copied card | It is its own card again, and still does what the copied card does as it dies or leaves | `ownCard` and `lastForm` in `zMove`, `findLeftBattlefieldCard` |
+| So a Clone came back with Animate Dead as its old form | Its controller picks what it copies | `askWhatToCopy` |
+
+- **Known gaps, older, not changed:**
+  - "When this creature dies" does nothing if a spell or ability destroys the creature (Terror, Shatter, Wrath of God), because `destroyPermanent`
+    doesn't send `ON_CREATURE_DIES`. It works for deaths by damage or toughness. Confirmed with Onulet and Rukh Egg, copies or not.
+  - Hazezon Tamar, Mold Demon, Primal Clay and Shapeshifter themselves do nothing as they enter if they weren't cast (Animate Dead).
+  - A copy enters untapped although the opponent has Kismet.
+
+**Tests:** `tests/scenarios/copies-enter-and-die-as-cards-do.test.js`, and `src/session/__tests__/copies.test.js` for the Godot duel.

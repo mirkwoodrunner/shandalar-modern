@@ -1672,9 +1672,8 @@ pool-aware, which was the condition the L4a design rested on.
 ## Deliberately NOT pool-aware
 
 `applyPermanentCopy` (Layer 1 copy resolution, CR 707.2) still resolves its `staticDef` against
-`CARD_DB` directly, and throws when there is no entry. This is the only other `CARD_DB.find(...)`
-in `DuelCore.js`; its two consumers are the `copyPermanentCharacteristics` case (Copy Artifact)
-and Vesuvan Doppelganger. Copy effects target *live battlefield permanents*, so making them
+`CARD_DB` directly, or `TOKEN_DB` for a token, and throws when there is no entry. Copy Artifact,
+Clone, Vesuvan Doppelganger and Dance of Many use it. Copy effects target *live battlefield permanents*, so making them
 pool-aware means deciding which pool a given permanent was printed from -- out of scope for L4a's
 engine seam, and left as an explicit comment at the call site rather than silently skipped.
 

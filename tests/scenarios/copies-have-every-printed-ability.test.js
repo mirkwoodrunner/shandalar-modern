@@ -46,7 +46,8 @@ describe('@engine Scenario: a copy has everything that is printed on the card', 
   const creatures = CARD_DB.filter(c => c.type.includes('Creature') && typeof c.toughness === 'number' && c.toughness > 0 && c.id !== VESUVAN);
   it(`for each of ${creatures.length} creatures`, () => {
     const missing = creatures.flatMap(({ id }) => {
-      const s = copyOf(id, ['island', 'forest', 'plains', 'swamp', 'mountain']);
+      // The second Swamp is for the copy of Mold Demon.
+      const s = copyOf(id, ['island', 'forest', 'plains', 'swamp', 'mountain', real('swamp', 'p', { iid: 'swamp-2' })]);
       const copy = mine(s);
       if (!copy) return [`${id}: gone`];
       const { color: _, triggeredAbilities = [], ...printed } = getCardById(id);

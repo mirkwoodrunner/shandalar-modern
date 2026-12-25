@@ -2212,12 +2212,11 @@ To implement a card that modifies characteristics:
 
 Layer 1 (copy effects) is handled at resolution time in `DuelCore.js`, not as a continuous
 pass in `computeCharacteristics`. The mechanism is a single generalized helper,
-`applyPermanentCopy(state, sourceCardIid, targetCard, { typeSuffix, colorOverride })`,
-extracted from Copy Artifact's original one-shot `copyPermanentCharacteristics` case and
-now shared by Copy Artifact and Vesuvan Doppelganger:
+`applyPermanentCopy(state, sourceCardIid, targetCard, { typeSuffix, colorOverride, ownAbilities })`,
+shared by Copy Artifact, Clone, Vesuvan Doppelganger and Dance of Many:
 
-- It looks up the target's static record in `CARD_DB` by `id`. `copied` is that whole record, so a
-  copy has every ability that the card has. Live battlefield state
+- It looks up the target's static record in `CARD_DB` by `id`, or a token's in `TOKEN_DB` by `tokenId`.
+  `copied` is that whole record, so a copy has every ability that the card has. Live battlefield state
   (counters, auras/enchantments[], eotBuffs, damage, tapped, etc.) is never in `copied`, so
   it is never copied.
 - `typeSuffix` appends a type to the copied type string if not already present (Copy
@@ -2225,12 +2224,15 @@ now shared by Copy Artifact and Vesuvan Doppelganger:
   source's own color (Vesuvan Doppelganger: always blue, its own printed color, never the
   copied creature's).
 - `ownAbilities` are the triggered abilities that the copy has besides the copied ones: Vesuvan
-  Doppelganger's upkeep ability, or the link between Dance of Many and its token.
+  Doppelganger's upkeep ability. SIMPLIFICATION: a Doppelganger that copies a Doppelganger has it once.
+- `copyValues` on a permanent holds the copiable values that differ from its record: the color, type and
+  abilities that a copy effect gave it, the form that Primal Clay took, or the size of a Spawn of Azar.
+  A copy of that permanent gets them too, so a Clone of a Doppelganger is blue and can change.
 - Legality of the target (`isArt`/`isCre`/etc.) is the caller's job, not this helper's --
   it assumes an already-validated target.
 - Two shapes, both handled by the same call:
-  - **ETB copy** (source not yet on any battlefield -- Copy Artifact, Vesuvan's initial
-    entry, Dance of Many's token): the helper returns `{ copied }` only. The caller builds the fresh
+  - **ETB copy** (source not yet on any battlefield -- Copy Artifact, Clone, Vesuvan's initial
+    entry, Dance of Many's token): the helper returns `{ copied }` only. `enterAsCopy`, or Dance of Many's case, builds the fresh
     permanent with `enteringCopy`, which also gives it the counters it enters with, enters it tapped if
     the card says so, and makes its random choices (`randomTraits`), and pushes it to `bf` directly from `resolveEff`, skipping RESOLVE_STACK's normal
     ETB push via the `alreadyOnBf` guard (Sprint A1). If no legal target exists, the source
@@ -2242,8 +2244,16 @@ now shared by Copy Artifact and Vesuvan Doppelganger:
     that permanent in place, after `withoutPrinted` took away everything printed on its old form.
     None of these keys touch iid, controller, counters, tapped or damage, so that battlefield
     state survives the re-copy.
-- SIMPLIFICATION: what a creature does as it enters through its `effect` doesn't happen for a copy
-  (Hazezon Tamar, Mold Demon, Primal Clay, Shapeshifter).
+- `COPIERS` lists the cards that may enter as a copy, by `effect`: what each can copy and how its copy differs.
+- **Entering:** what the copied creature does as it enters, the copy does too (CR 707.5). `enterEffect` runs the
+  `effect` of Hazezon Tamar, Mold Demon, Primal Clay and Shapeshifter (`ENTER_EFFECTS`) for the copy. A new card
+  with such an effect belongs in that set. A re-copy doesn't enter, so it does none of this.
+- **Leaving:** the copy keeps its real card as `ownCard`, and `zMove` puts that card into the other zone. `lastForm`
+  on it is what it was, for "when this dies" and "when this leaves" (`findLeftBattlefieldCard`). A copy that
+  phases out stays a copy.
+- **Entering without being cast** (Animate Dead, Tawnos's Coffin): `zMove` asks the controller what to copy
+  (`askWhatToCopy`, `pendingChoice` kind `enterAsCopy`). The biggest comes first, and the AI takes it. State-based
+  actions leave the 0/0 alone until the answer.
 
 ### Triggered-ability targeting (`ability.requiresTarget` / `pendingTriggerTarget`)
 
