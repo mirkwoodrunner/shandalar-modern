@@ -3,9 +3,18 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-25)
+- **"When this creature dies" always happens** -- In every mode. It did nothing for a creature that was destroyed or sacrificed. Creatures that enter
+  without being cast do what they do as they enter, and Kismet taps copies. Owner approved the changes to `DuelCore.js`. Not in a published version
+  yet. See `docs/MECHANICS_INDEX.md`, DEATH-1, also for what is still open.
+  - Checks: `@engine` and `@overworld` Vitest 2229 passed, 36 of them new, and the 2 known Windows line ending failures. `@learn` and `@premodern`
+    252 passed and the known time zone failure, `learn:check` 0 errors. C# tests 129 passed. `--engine-check`, duels by mouse (seed 13) and gamepad
+    (seed 14), `--tour` (7), `--walk=check` (7) and `--ascent=check` (seed 22, black) pass. In the browser, `creature-damage-centralization`,
+    `batch-moderate-tier-forge-2`, `copy-and-modal-choice`, `first-strike-combat`, `legend-rule` and `stub-batch-rd-conv-stasis` pass, and
+    `layer-engine` has its 2 known failures. The Onulet test in `batch-moderate-tier-forge-2` attacked with an Onulet that has died at once since
+    LORDS-2, so it was updated. `test:audit` was not run.
 - **Copies enter and die as cards do** -- In every mode. A copy does what the copied creature does as it enters, Clone works like the other copies,
   tokens can be copied, and a copy that leaves is its own card again. Owner approved the changes to `DuelCore.js` and `cardHandlers.js`. Not in a
-  published version yet. See `docs/MECHANICS_INDEX.md`, COPY-2, also for what is still open.
+  published version yet. See `docs/MECHANICS_INDEX.md`, COPY-2.
   - Checks: `@engine` and `@overworld` Vitest 2193 passed, 45 of them new, and the 2 known Windows line ending failures. `@learn` and `@premodern`
     252 passed and the known time zone failure, `learn:check` 0 errors. C# tests 129 passed. `--engine-check`, duels by mouse (seed 11) and gamepad
     (seed 12), `--tour` (11), `--walk=check` (7) and `--ascent=check` (seed 31, blue) pass. `--walk=check` with seed 11 fails, also on the commit

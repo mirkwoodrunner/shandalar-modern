@@ -7275,10 +7275,24 @@ Clone, Vesuvan Doppelganger and Primal Clay. The spec is in `docs/SYSTEMS.md` Se
 | A copy that left the battlefield lay in the graveyard, hand or exile as the copied card | It is its own card again, and still does what the copied card does as it dies or leaves | `ownCard` and `lastForm` in `zMove`, `findLeftBattlefieldCard` |
 | So a Clone came back with Animate Dead as its old form | Its controller picks what it copies | `askWhatToCopy` |
 
-- **Known gaps, older, not changed:**
-  - "When this creature dies" does nothing if a spell or ability destroys the creature (Terror, Shatter, Wrath of God), because `destroyPermanent`
-    doesn't send `ON_CREATURE_DIES`. It works for deaths by damage or toughness. Confirmed with Onulet and Rukh Egg, copies or not.
-  - Hazezon Tamar, Mold Demon, Primal Clay and Shapeshifter themselves do nothing as they enter if they weren't cast (Animate Dead).
-  - A copy enters untapped although the opponent has Kismet.
+- **Gaps found on the way:** closed the same day, see DEATH-1.
 
 **Tests:** `tests/scenarios/copies-enter-and-die-as-cards-do.test.js`, and `src/session/__tests__/copies.test.js` for the Godot duel.
+
+## DEATH-1: creatures die however they get to the graveyard (2026-12-25)
+
+Found with COPY-2. The owner approved the changes to `DuelCore.js`.
+
+| Was wrong | Now | Where |
+|---|---|---|
+| "When this creature dies" happened only for damage or toughness 0, not for a creature that was destroyed (Terror, Shatter, Wrath of God) or sacrificed. Rukh Egg, Onulet, Cyclopean Mummy, Personal Incarnation, Abu Ja'far, Soul Net, Sengir Vampire | It always happens, once | `zMove` sends `ON_CREATURE_DIES`; `checkDeath`, Venom and Berserk no longer do |
+| It also happened for a creature that was exiled instead of dying (Disintegrate, Whippoorwill) | It doesn't | the same |
+| Hazezon Tamar, Mold Demon, Primal Clay and Shapeshifter did nothing as they entered without being cast (Animate Dead). Primal Clay and Shapeshifter kept their old form in the graveyard | They do what they do when cast, and are as printed in the graveyard | `enterEffect`, `zMove` |
+| A copy entered untapped although the opponent had Kismet | Tapped | `kismetTaps` in `enteringCopy` |
+
+- The log now says that a creature is destroyed before it says what its death does.
+- **Known gaps, older, not changed:**
+  - Kismet doesn't tap a creature that enters without being cast, a Mold Demon or Shapeshifter that was cast, or a token that isn't a copy.
+  - The token of Dance of Many does nothing for the "when this creature dies" that it copied, because a token is gone before its own trigger is looked up.
+
+**Tests:** `tests/scenarios/death-triggers-and-entering.test.js`, for triggers that happen at once (web) and on the stack (Godot).

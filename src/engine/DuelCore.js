@@ -1098,6 +1098,11 @@ if (a.printedWords) {
   const { printedWords, ...rest } = a;
   a = { ...rest, ...printedWords };
 }
+// So does a Primal Clay or Shapeshifter that had taken a form, unless it's phased out.
+if (!opts.suppressLeaveEvent) {
+  delete a.chosenNumber;
+  if (a.copyValues) a = { ...withoutPrinted(a), ...printedOf(a) };
+}
 giveAbility(a, null);
 }
 // CR 111.7: a token that leaves the battlefield ceases to exist -- do not
@@ -1108,7 +1113,7 @@ const tokenVanishes = card.isToken && fromZone === 'bf' && tz !== 'bf';
 let moved = tokenVanishes ? ns : { ...ns, [tw]: { ...ns[tw], [tz]: [...ns[tw][tz], a] } };
 
 // ON_PERMANENT_LEAVES_BF: generic leaves-the-battlefield event. Fires alongside
-// ON_CREATURE_DIES (emitted separately by callers such as checkDeath) rather than
+// ON_CREATURE_DIES (below, for a creature that goes to the graveyard) rather than
 // replacing it -- zMove is the single choke point for every bf -> gy/exile/hand
 // move, so this one emission site covers lands, artifacts, enchantments, and
 // creatures. Does not fire for bf -> bf control changes.
@@ -1152,6 +1157,15 @@ if (fromZone === 'bf' && tz !== 'bf' && !opts.suppressLeaveEvent) {
     wasCreature: isCre(card),
     destination: tz,
   } });
+  // A creature dies, whether by damage, by a spell or as a sacrifice. blockingId and blockedByIds are for Abu Ja'far.
+  if (isCre(card) && tz === 'gy') {
+    moved = emitEvent(moved, { type: 'ON_CREATURE_DIES', payload: {
+      cardId: iid,
+      previousController: fw,
+      blockingId: card.blocking || null,
+      blockedByIds: [...moved.p.bf, ...moved.o.bf].filter(x => x.blocking === iid).map(x => x.iid),
+    } });
+  }
   moved = processTriggerQueue(moved);
 }
 // Battlefield membership changed in either direction -- re-bake typeEff/subtypeEff/
@@ -1162,7 +1176,10 @@ if (fromZone === 'bf' && tz !== 'bf' && !opts.suppressLeaveEvent) {
 if (tz === 'bf' || fromZone === 'bf') {
   moved = recomputeTypeEffects(moved);
 }
-if (tz === 'bf' && fromZone !== 'bf' && a.effect in COPIERS) moved = askWhatToCopy(moved, a);
+// It enters without having been cast. Phasing in is not entering.
+if (tz === 'bf' && fromZone !== 'bf' && !opts.phasing) {
+  moved = a.effect in COPIERS ? askWhatToCopy(moved, a) : enterEffect(moved, a);
+}
 // A creature that only lived because of the Aura dies now.
 return freedHost ? checkDeath(moved) : moved;
 }
@@ -1261,8 +1278,7 @@ function destroyPermanent(state, target, source, message = `${source.name} destr
   if (c.regenerating && !c.cantRegenerateThisTurn && isCre(c) && !/can't be regenerated/i.test(source?.text ?? "")) {
     return regenerateNow(state, c);
   }
-  const ns = zMove(state, c.iid, c.controller, c.controller, "gy");
-  return message ? dlog(ns, message, "effect") : ns;
+  return zMove(message ? dlog(state, message, "effect") : state, c.iid, c.controller, c.controller, "gy");
 }
 
 // Fungusaur: "Whenever this creature is dealt damage, put a +1/+1 counter on it." Every way of dealing
@@ -1287,7 +1303,7 @@ function growFromDamage(state, before) {
 function isDying(c, state) {
   if (!isCre(c)) return false;
   // Still a 0/0, because its controller is choosing what it enters as.
-  if (state.pendingChoice?.kind === 'enterAsCopy' && state.pendingChoice.sourceCardId === c.iid) return false;
+  if (['enterAsCopy', 'primalClayChoice'].includes(state.pendingChoice?.kind) && state.pendingChoice.sourceCardId === c.iid) return false;
   const tou = getTou(c, state);
   return tou <= 0 ||                                                               // SBE S5.4: indestructible does not save it
     (c.damage >= tou && !hasKw(c, KEYWORDS.INDESTRUCTIBLE.id, state)); // SBE S5.5
@@ -1327,17 +1343,12 @@ while (changed) {
           ns = dlog(ns, `Creature Bond deals ${tou} damage to ${w}.`, 'damage');
         }
       }
-      // Abu Ja'far: capture combat partners BEFORE zMove clears blocking/attacking fields.
-      const blockingId = dyingCard.blocking || null;
-      const blockedByIds = [...ns.p.bf, ...ns.o.bf].filter(x => x.blocking === dyingCard.iid).map(x => x.iid);
       // Disintegrate exile override: if exileNextDeath is set, exile instead of GY.
       // Whippoorwill: exileOnDeathThisTurn is the same override, scoped to a
       // single cursed creature instead of the whole-game one-shot flag.
       const exileThisDeath = ns.exileNextDeath || c.exileOnDeathThisTurn;
-      ns = zMove(ns, c.iid, w, w, exileThisDeath ? "exile" : "gy");
       ns = dlog(ns, `${c.name} is ${exileThisDeath ? "exiled" : "destroyed"}.`, "death");
-      ns = emitEvent(ns, { type: 'ON_CREATURE_DIES', payload: { cardId: dyingCard.iid, previousController: w, blockingId, blockedByIds } });
-      ns = processTriggerQueue(ns);
+      ns = zMove(ns, c.iid, w, w, exileThisDeath ? "exile" : "gy");
       changed = true;
     }
   }
@@ -1882,7 +1893,7 @@ function withoutPrinted(card) {
 // The permanent that enters the battlefield as a copy, the way RESOLVE_STACK lets a card enter.
 const enteringCopy = (copied, iid, state, who) => ({
   ...copied, iid, controller: who, enterTs: state.layerClock ?? 0,
-  tapped: !!copied.entersTapped, summoningSick: !hasKw(copied, KEYWORDS.HASTE.id), attacking: false, blocking: null,
+  tapped: !!copied.entersTapped || kismetTaps(state, copied, who), summoningSick: !hasKw(copied, KEYWORDS.HASTE.id), attacking: false, blocking: null,
   damage: 0, counters: { ...copied.etbCounters }, eotBuffs: [], enchantments: [], tokens: [], exerted: false,
   ...randomTraits(copied, state, who),
 });
@@ -1926,11 +1937,20 @@ function enterAsCopy(state, card, target, who) {
   return enterEffect(dlog(ns, `${card.name} enters as a copy of ${copied.name}.`, 'effect'), copy);
 }
 
-// What the copied creature does as it enters, the copy does too (CR 707.5). Counters, entering tapped and
-// random traits are in enteringCopy.
+// What a creature does as it enters. For one that was cast, RESOLVE_STACK does it. This is for one that
+// is on the battlefield already: a copy (CR 707.5), or a creature that came back without being cast.
+// Counters, entering tapped and random traits are in enteringCopy and zMove.
 const ENTER_EFFECTS = new Set(['hazezonTamarEtb', 'moldDemonETB', 'primalClayChoice', 'shapeshifterETB']);
-const enterEffect = (state, copy) => (ENTER_EFFECTS.has(copy.effect)
-  ? resolveEff(state, { card: copy, caster: copy.controller, targets: [], xVal: 0 }) : state);
+const ASKS_ON_ENTERING = new Set(['primalClayChoice', 'shapeshifterETB']);
+function enterEffect(state, card) {
+  // There is room for one question at a time.
+  if (!ENTER_EFFECTS.has(card.effect) || (state.pendingChoice && ASKS_ON_ENTERING.has(card.effect))) return state;
+  return resolveEff(state, { card, caster: card.controller, targets: [], xVal: 0 });
+}
+
+// Kismet: "Artifacts, creatures, and lands your opponents control enter tapped."
+// Adapted from Card-Forge/forge (k/kismet.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
+const kismetTaps = (state, card, who) => (isArt(card) || isCre(card) || isLand(card)) && state[who === 'p' ? 'o' : 'p'].bf.some(x => x.name === 'Kismet');
 
 // A card that may enter as a copy came onto the battlefield without being cast, so nothing was picked for it
 // yet (Animate Dead, Tawnos's Coffin). The biggest comes first, because the AI takes the first option.
@@ -5509,14 +5529,13 @@ case "phantasmalTerrainEnchant": {
 // A copy of it (enterEffect) is there already.
 case "moldDemonETB": {
   const pArr = { ...card, controller: caster, tapped: false, summoningSick: !hasKw(card, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, counters: {} };
-  if (!getBF(ns, card.iid)) ns = { ...ns, [caster]: { ...ns[caster], bf: [...ns[caster].bf, pArr] } };
+  if (!getBF(ns, card.iid)) ns = { ...ns, skipEtbPush: true, [caster]: { ...ns[caster], bf: [...ns[caster].bf, pArr] } };
   const swamps = ns[caster].bf.filter(c => isLand(c) && c.subtype?.includes("Swamp") && c.iid !== pArr.iid);
   if (swamps.length >= 2) {
     for (const sw of swamps.slice(0, 2)) ns = zMove(ns, sw.iid, caster, caster, "gy");
     ns = dlog(ns, `${card.name}: sacrifices two Swamps to remain on the battlefield.`, "effect");
   } else {
     ns = zMove(ns, pArr.iid, caster, caster, "gy");
-    ns = { ...ns, skipEtbPush: true };
     ns = dlog(ns, `${card.name}: sacrificed (not enough Swamps to sacrifice).`, "death");
   }
   break;
@@ -5536,8 +5555,7 @@ case "bounceUnenchanted": {
 // then queues the choice; power/toughness read the result via CDA.
 case "shapeshifterETB": {
   const pArr = { ...card, controller: caster, tapped: false, summoningSick: !hasKw(card, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, counters: {}, chosenNumber: 0 };
-  if (!getBF(ns, card.iid)) ns = { ...ns, [caster]: { ...ns[caster], bf: [...ns[caster].bf, pArr] } };
-  ns = { ...ns, skipEtbPush: true };
+  if (!getBF(ns, card.iid)) ns = { ...ns, skipEtbPush: true, [caster]: { ...ns[caster], bf: [...ns[caster].bf, pArr] } };
   ns = createPendingChoice(ns, {
     sourceCardId: pArr.iid,
     controller: caster,
@@ -8415,7 +8433,7 @@ function tawnosCoffinReturn(state, sourceCard, opts = {}) {
   const auraRecords = sourceCard.exiledAuraRecords || [];
   const embeddedAuras = auraRecords.filter(r => r.kind === 'embedded').map(r => r.record);
 
-  let ns = zMove(state, sourceCard.exiledCreatureIid, owner, owner, "bf");
+  let ns = zMove(state, sourceCard.exiledCreatureIid, owner, owner, "bf", { phasing: opts.phasing });
   ns = { ...ns, [owner]: { ...ns[owner], bf: ns[owner].bf.map(c =>
     c.iid === sourceCard.exiledCreatureIid
       ? { ...c, tapped: true, counters: { ...counters }, enchantments: embeddedAuras, ...(opts.phasing ? { summoningSick: false } : {}) }
@@ -9315,15 +9333,13 @@ const TRIGGER_RUNS = {
     const c = getBF(s, iid);
     if (!c) return s;
     if (c.regenerating && !c.cantRegenerateThisTurn) return regenerateNow(s, c);
-    const ns = dlog(zMove(s, iid, c.controller, c.controller, 'gy'), `Venom destroys ${c.name}.`, 'effect');
-    return emitEvent(ns, { type: 'ON_CREATURE_DIES', payload: { cardId: iid, previousController: c.controller } });
+    return zMove(dlog(s, `Venom destroys ${c.name}.`, 'effect'), iid, c.controller, c.controller, 'gy');
   },
   berserkEnds(s, { iid }) {
     const c = getBF(s, iid);
     if (!c || hasKw(c, KEYWORDS.INDESTRUCTIBLE.id, s)) return s;
     if (c.regenerating && !c.cantRegenerateThisTurn) return regenerateNow(s, c);
-    const ns = dlog(zMove(s, iid, c.controller, c.controller, 'gy'), `${c.name} is destroyed (Berserk).`, 'death');
-    return emitEvent(ns, { type: 'ON_CREATURE_DIES', payload: { cardId: iid, previousController: c.controller, blockingId: null, blockedByIds: [] } });
+    return zMove(dlog(s, `${c.name} is destroyed (Berserk).`, 'death'), iid, c.controller, c.controller, 'gy');
   },
   voodooDoll(s, { source, who }) {
     if (getBF(s, source.iid)?.tapped ?? true) return s;
@@ -10314,14 +10330,11 @@ case "PLAY_LAND": {
   }
   if (!c || !isLand(c) || s.active !== w || (s.phase !== PHASE.MAIN_1 && s.phase !== PHASE.MAIN_2) || (s.landsPlayed >= 1 && !fastbondActive)) return s;
   const prevLandsPlayed = s.landsPlayed;
-  // Kismet: "Artifacts, creatures, and lands your opponents control enter tapped."
-  // Adapted from Card-Forge/forge (k/kismet.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
-  const kismetTapsLand = s[w === 'p' ? 'o' : 'p'].bf.some(x => x.name === 'Kismet');
   // summoningSick was previously hardcoded false here (lands had no {T}-ability
   // sickness restriction). Now that a land can be animated into a creature
   // (Living Lands, Kormus Bell) it must track sickness like any other permanent --
   // see docs/SYSTEMS.md S18.9.
-  const lArr = { ...c, controller: w, tapped: kismetTapsLand, summoningSick: !hasKw(c, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, counters: {},
+  const lArr = { ...c, controller: w, tapped: kismetTaps(s, c, w), summoningSick: !hasKw(c, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, counters: {},
     ...randomTraits(c, s, w) };
   s = { ...s, [w]: { ...s[w], hand: s[w].hand.filter(x => x.iid !== action.iid), bf: [...s[w].bf, lArr] }, landsPlayed: s.landsPlayed + 1 };
   if (fastbondActive && prevLandsPlayed >= 1) {
@@ -10582,16 +10595,11 @@ case "RESOLVE_STACK": {
     const skipEtbPush = s.skipEtbPush;
     if (skipEtbPush) s = { ...s, skipEtbPush: false };
     if (!alreadyOnBf && !skipEtbPush) {
-      // Kismet: "Artifacts, creatures, and lands your opponents control enter
-      // tapped." Adapted from Card-Forge/forge (k/kismet.txt), GPL-3.0. See
-      // THIRD_PARTY_NOTICES.md.
-      const kismetTapsPerm = (isArt(top.card) || isCre(top.card)) &&
-        s[top.caster === 'p' ? 'o' : 'p'].bf.some(x => x.name === 'Kismet');
       const pArr = {
         ...top.card,
         controller: top.caster,
         // Bronze Tablet: "This artifact enters tapped."
-        tapped: kismetTapsPerm || !!top.card.entersTapped,
+        tapped: kismetTaps(s, top.card, top.caster) || !!top.card.entersTapped,
         summoningSick: !hasKw(top.card, KEYWORDS.HASTE.id),
         attacking: false,
         blocking: null,
@@ -12068,8 +12076,7 @@ case "RESOLVE_CHOICE": {
     const card = getBF(ns, choice.sourceCardId);
     const target = getBF(ns, action.optionId);
     if (!card || !target) return processTriggerQueue(ns);
-    const entered = { ...enterAsCopy(ns, card, target, card.controller), skipEtbPush: false };
-    return processTriggerQueue(checkLegendRule(recomputeTypeEffects(entered)));
+    return processTriggerQueue(checkLegendRule(recomputeTypeEffects(enterAsCopy(ns, card, target, card.controller))));
   }
 
   // Modal spells ("choose one --"): created directly from resolveEff (modalChoice),

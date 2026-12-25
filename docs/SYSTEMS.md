@@ -1079,11 +1079,12 @@ Used by: Sengir Vampire (tracking condition only)
 
 ### 17.3.2 ON_CREATURE_DIES
 
-Emitted when a creature moves from battlefield to graveyard.
+Emitted when a creature moves from battlefield to graveyard, whether by damage, destroyed or sacrificed.
+`zMove()` emits it, so no caller has to. A creature that is exiled instead doesn't die.
 
-Payload: `{ cardId, previousController: PlayerID }`
+Payload: `{ cardId, previousController: PlayerID, blockingId, blockedByIds }`
 
-Used by: Sengir Vampire
+Used by: Sengir Vampire, Soul Net, Abu Ja'far, Rukh Egg, Onulet, Cyclopean Mummy, Personal Incarnation
 
 ### 17.3.3 ON_UPKEEP_START
 
@@ -1140,9 +1141,8 @@ this event is emitted from inside `zMove()` itself whenever the origin zone is
 bf -> bf, do not emit it). This covers lands, artifacts, enchantments, and
 creatures in one shot -- no per-card-effect call sites needed.
 
-**Fires alongside `ON_CREATURE_DIES`, not instead of it.** `ON_CREATURE_DIES`
-continues to be emitted separately by `checkDeath()` and the Venom combat-end
-special case; both events fire for a creature's death.
+**Fires alongside `ON_CREATURE_DIES`, not instead of it.** `zMove()` emits it right
+after this event for a creature that goes to the graveyard.
 
 Payload: `{ cardIid: CardID, previousController: PlayerID, wasLand: boolean, wasArtifact: boolean, wasCreature: boolean, destination: 'gy'|'exile'|'hand' }`
 
@@ -2253,7 +2253,10 @@ shared by Copy Artifact, Clone, Vesuvan Doppelganger and Dance of Many:
   phases out stays a copy.
 - **Entering without being cast** (Animate Dead, Tawnos's Coffin): `zMove` asks the controller what to copy
   (`askWhatToCopy`, `pendingChoice` kind `enterAsCopy`). The biggest comes first, and the AI takes it. State-based
-  actions leave the 0/0 alone until the answer.
+  actions leave the 0/0 alone until the answer. For the creatures in `ENTER_EFFECTS`, `zMove` runs `enterEffect`.
+  Phasing in (Oubliette) is not entering. SIMPLIFICATION: if another question is open already, neither
+  the copy nor a Primal Clay or Shapeshifter gets to ask.
+- Off the battlefield, Primal Clay and Shapeshifter are as printed. The form or number that they had is gone.
 
 ### Triggered-ability targeting (`ability.requiresTarget` / `pendingTriggerTarget`)
 
