@@ -717,7 +717,7 @@ export function createDuelFlow(host) {
 
   function leavePhase() {
     const s = state();
-    const aiMayReply = s.o.hand.some(isInst) || s.o.bf.some(c => c.activated);
+    const aiMayReply = s.o.hand.some(isInst) || s.o.bf.some(c => c.activated || c.activatedAbilities);
     if ((REPLY_PHASES.has(s.phase) && aiMayReply) || worthReply() || angelAsks()) openWindow();
     else apply({ type: 'ADVANCE_PHASE' });
   }

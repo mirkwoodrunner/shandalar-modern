@@ -1303,6 +1303,12 @@ export function recomputeTypeEffects(state) {
   return ns;
 }
 
+// Whether an ability that may only be activated once or twice each turn has been, this turn.
+export function isUsedUp(card, act, state) {
+  const most = act.onceEachTurn ? 1 : act.usesEachTurn;
+  return Boolean(most) && (state.turnState.activatedOnceIids || []).filter(iid => iid === card.iid).length >= most;
+}
+
 // What a regeneration shield does instead of letting the creature be destroyed.
 function regenerateNow(state, c) {
   const w = c.controller;
@@ -3055,6 +3061,11 @@ break;
 }
 case "destroyTapped": {
 if (tgtC && tgtC.tapped) ns = destroyPermanent(ns, tgtC, card);
+break;
+}
+// Merfolk Assassin
+case "destroyIslandwalker": {
+if (tgtC && isCre(tgtC) && hasKw(tgtC, KEYWORDS.ISLANDWALK.id, ns)) ns = destroyPermanent(ns, tgtC, card);
 break;
 }
 // Ramses Overdark: "Destroy target enchanted creature." Same shape as destroyTapped
@@ -11266,9 +11277,9 @@ case "ACTIVATE_ABILITY": {
   if (act.beforeOpponentAttacksOnly && (s.active === w || PHASE_SEQUENCE.indexOf(s.phase) >= PHASE_SEQUENCE.indexOf(PHASE.COMBAT_ATTACKERS))) {
     return dlog(s, `${card.name} can only be activated on an opponent's turn, before they attack.`, "info");
   }
-  // Gate to Phyrexia: "and only once each turn".
-  if (act.onceEachTurn && (s.turnState.activatedOnceIids || []).includes(iid)) {
-    return dlog(s, `${card.name} has already been activated this turn.`, "info");
+  // Gate to Phyrexia: "and only once each turn". Vampire Bats: "no more than twice each turn".
+  if (isUsedUp(card, act, s)) {
+    return dlog(s, `${card.name} can't be activated again this turn.`, "info");
   }
   // Protection-from-targeting legality (S17.6.3/T extension): reject before
   // paying any cost if the chosen target has protection from this permanent.
@@ -11426,7 +11437,7 @@ case "ACTIVATE_ABILITY": {
     sacrificedCard,
     ...(hostIid && { hostIid }),
   };
-  if (act.onceEachTurn) {
+  if (act.onceEachTurn || act.usesEachTurn) {
     s = { ...s, turnState: { ...s.turnState, activatedOnceIids: [...(s.turnState.activatedOnceIids || []), iid] } };
   }
   // Ashnod's Altar, Celestial Prism and Apprentice Wizard have a mana ability, which doesn't use the stack (rule 605.3b).

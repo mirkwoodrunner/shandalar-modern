@@ -50,6 +50,21 @@ beforeEach(() => {
 afterEach(() => host.end());
 
 describe('@engine Duel flow', () => {
+  describe('the AI regenerates its creatures', () => {
+    const skeletons = theirs('skeletons', { name: 'Drudge Skeletons', power: 1, toughness: 1, activated: { cost: 'B', effect: 'regenerate' } });
+    const swamp = makeLand('swamp', { controller: 'o', name: 'Swamp', subtype: 'Basic Swamp', produces: ['B'], tapped: false });
+    it('after a block', () => {
+      position({ phase: 'MAIN_1', active: 'p', stack: [], p: { bf: [mine('ogre', { power: 3, toughness: 3 })], hand: [] }, o: { bf: [skeletons, swamp], hand: [] } });
+      untilAsked();
+      act({ type: 'toCombat' });
+      untilAsked();
+      act({ type: 'attack', iids: ['ogre'] });
+      const { view } = untilAsked();
+      // It blocked, was destroyed, and is tapped instead.
+      expect([view.phase, ...['skeletons', 'swamp'].map(iid => view.battlefield.find(c => c.iid === iid)?.tapped)]).toEqual(['MAIN_2', true, true]);
+    });
+  });
+
   describe('artifacts that stay tapped', () => {
     const card = (id, over) => ({ ...CARD_DB.find(c => c.id === id), iid: id, controller: 'p', tapped: true, summoningSick: false, counters: {}, enchantments: [], ...over });
     const upkeep = lands => {

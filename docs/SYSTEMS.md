@@ -445,7 +445,7 @@ Per-effect target selection. Returns `null` if the spell has no valid target or 
 - **Pump spells** (`pumpCreature`) are never cast in a main phase (`heldInMain`). See Section 6.8.
 - **Wrath of God and Tranquility** (`SWEEPS`) stay in hand unless the player would lose more than the AI (`heldInMain`).
   `selectPlayableCards` leaves out held cards, so the AI can spend the mana on something else.
-- **Berserk**: prefers an opposing attacker (they die EOT, making this removal); falls back to own attackers.
+- **Berserk** is never cast in a main phase. See Section 6.8.
 - **Burn** (`burnTarget`, Drain Life included): at the player if they have 6 life or less, or if it would kill them. Otherwise
   at the most threatening creature it can kill that has 2 power or more, is a lord, or has an ability. Otherwise at the
   player. An X spell skips creatures that would take more than 2 damage too many. Two spells of one plan never aim at the same creature.
@@ -520,7 +520,20 @@ attempt to place them onto the battlefield or into the graveyard.
 
 - **Triskelion-style ping** (`activated.effect === 'triskelionPing'`): spends a `P1P1` counter to kill the highest-threat creature with exactly 1 remaining toughness. If no creature can be one-shot, fires at the opponent's face only when their life is ≤ 5.
 
-Mishra's Factory animation and regenerate are deferred to Tier 5 (require deeper turn planning).
+- **Creatures that tap** (`planTapper`: Prodigal Sorcerer, Orcish Artillery, Royal Assassin, Merfolk Assassin): in any priority window and in
+  its own main phases. They kill the best creature that they can. Damage goes to the player if it wins, or at the end of the player's turn. Orcish
+  Artillery only shoots a creature while the AI has more than 8 life. These creatures don't attack, unless they have 2 power or the attack wins.
+- **Goblin Balloon Brigade** (`planTakeOff`): before combat, if that gets it past every blocker.
+
+After blocks and in response (Section 6.8), the AI also uses:
+
+- **Regeneration** (`planRegeneration`): on its most valuable creature that would be destroyed by its fight, or by the player's spell or ability on the
+  stack. It uses the creature's own ability, then The Brute, Ragnar or Elephant Graveyard, then Death Ward. `planAttack` and `planBlock` count on it
+  for each creature that the AI can pay for, once for each mana.
+- **Pump abilities** (`planPump`, such as Shivan Dragon, Frozen Shade and Holy Armor): with all its mana on an unblocked attacker, or on a creature whose fight gets
+  better. It keeps mana for a counterspell in hand, and stops after three for Dragon Whelp and Nalathni Dragon.
+
+It doesn't use Clockwork Beast's ability or Mishra's Factory.
 
 ## 6.7 Mulligan
 
@@ -577,7 +590,7 @@ Deliberately not ported (no Shandalar equivalent -- verified against `src/data/k
 
 ## 6.8 AI Instant-Speed Response
 
-`planInstantResponse(state, profile)` is invoked by `getAIPlan` when `priorityWindow === true && active === 'p'` (the player holds priority). The hook in `DuelScreen.tsx` triggers a 200 ms delayed call to `aiDecide` when those conditions hold and the AI has not already passed (`priorityPasser !== 'o'`).
+`planInstantResponse(state, profile)` is invoked by `getAIPlan` when `priorityWindow === true` and it is the player's turn, or the player's spell or ability is on top of the stack. Abilities (Section 6.6) come before instants. The hook in `DuelScreen.tsx` triggers a 200 ms delayed call to `aiDecide` when those conditions hold and the AI has not already passed (`priorityPasser !== 'o'`).
 
 ### Trigger Conditions
 
@@ -598,6 +611,7 @@ The effect that triggers this response lives in `useDuelController.ts` (AI prior
 5. **Pump spells** (`pumpTarget`): cast in `COMBAT_AFTER_BLOCKERS`, on either player's turn, with an empty stack. First on an
    unblocked attacker, if that makes the attack lethal. Otherwise on the AI's creature whose fight improves the most, by
    living or by killing what it fights. If no fight improves, the AI keeps the spell. Righteousness only goes on a blocker.
+6. **Berserk** (`berserkTarget`): in `COMBAT_AFTER_BLOCKERS`, on its own attacker if that wins the duel, or on a good attacker of the player, if the AI has 5 life left after the damage.
 
 At most **one instant is cast per priority window**. After casting (or if no action is taken), `PASS_PRIORITY { who: 'o' }` is always appended.
 
@@ -2010,7 +2024,7 @@ permanent has without a lord.
 - SIMPLIFICATION: only one ability can be given at a time, because only one card gives any.
 - SIMPLIFICATION: the web game doesn't offer `lordAbilityGiven`, so Boris Devilboon and Scavenging Ghoul keep only
   their own ability there.
-- The AI never regenerates, so its Zombies only gain swampwalk.
+- The AI pays for the regeneration that Zombie Master gives (Section 6.6).
 
 ## Landwalk Evaluation
 All landwalk checks in `canBlockDuel` use specific keyword IDs (MOUNTAINWALK, FORESTWALK, etc.)

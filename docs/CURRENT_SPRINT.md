@@ -3,6 +3,11 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-25)
+- **The opponents use their creatures** -- In every mode. The AI regenerates, taps Royal Assassin and Prodigal Sorcerer, pumps Shivan Dragon, and casts Drain Life and
+  Berserk. Vampire Bats, Fire Drake, Dragon Whelp and Merfolk Assassin work as printed. See `docs/MECHANICS_INDEX.md`, AI-ABILITIES-1. Not in a published version yet.
+  - Checks: `@engine` and `@overworld` Vitest pass except the 2 known Windows failures, and the known random case of `AI.sim`. `@learn` and `@premodern` 252 passed and the known time zone
+    failure. C# tests 129 passed. `--engine-check`, duels by mouse (seed 19) and gamepad (seed 20), `--tour` (8), `--walk=check` (7) and `--ascent=check` (seed 24, red) pass.
+    Browser: 8 spec files, only the 30 failures already in `docs/TEST_AUDIT_LOG.md`, and a Stasis test that timed out once and passed on the second run. `test:audit` was not run.
 - **Control, owners and Auras** -- In every mode. Control Magic and Steal Artifact give back what they took, Animate Dead works as printed, cards go to
   their owner's graveyard, prevented damage sets nothing off, and Resurrection returns the chosen creature. 14 corrections in all, see
   `docs/MECHANICS_INDEX.md`, CONTROL-1. Not in a published version yet.

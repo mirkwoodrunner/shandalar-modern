@@ -334,7 +334,7 @@ export function getSpellBlastLegalX(stack: any[]): number[] {
 
 // Effects for activated abilities that require selecting a target.
 export const ACTIVATE_TARGET_EFFECTS = new Set([
-  'ping', 'triskelionPing', 'destroyTapped', 'pumpCreature', 'gainFlying',
+  'ping', 'triskelionPing', 'destroyTapped', 'destroyIslandwalker', 'pumpCreature', 'gainFlying',
   'pumpPower', 'damage1', 'damage2', 'damage3', 'untapLand', 'tapTarget',
   'destroyWall', 'destroyArtifactSac', 'pingCombatant', 'cuombajjWitches',
   // Simple-tier Forge batch (see THIRD_PARTY_NOTICES.md):

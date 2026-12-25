@@ -368,6 +368,11 @@ describe('@engine Card support', () => {
       expect(now().p.life).toBe(16);
     });
 
+    it('aims Merfolk Assassin at islandwalk, tapped or not', () => {
+      const asked = start({ p: { bf: ['merfolk_assassin'] }, o: { bf: ['segovian_leviathan', 'hill_giant'] } });
+      expect(offer(asked, 'merfolk_assassin').targets).toEqual(['segovian_leviathan']);
+    });
+
     it('offers Simulacrum only after damage', () => {
       const { turnState } = now();
       const p = () => ({ life: 10, bf: [...lands('swamp', 2), 'hill_giant'], hand: ['simulacrum'] });

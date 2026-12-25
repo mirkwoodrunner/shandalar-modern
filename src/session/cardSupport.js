@@ -7,7 +7,7 @@
 // the start instead of getting stuck halfway through a duel.
 
 import {
-  colorWordsOf, counterColorOf, getPow, getTou, hasKw, isArt, isCre, isEnch, isInst, isLand, isProtectedFromSource, isSort, ownAbility,
+  colorWordsOf, counterColorOf, getPow, getTou, hasKw, isArt, isCre, isEnch, isInst, isLand, isProtectedFromSource, isSort, isUsedUp, ownAbility,
 } from '../engine/DuelCore.js';
 import { PHASE, PHASE_SEQUENCE } from '../engine/phases.js';
 import { KEYWORDS } from '../data/keywords.js';
@@ -76,6 +76,7 @@ const TARGETS = {
   nontokenCreature: (s, card) => creatures(s, card, c => !c.isToken),
   otherCreature: (s, card) => creatures(s, card, c => c.iid !== card.iid),
   tappedCreature: (s, card) => creatures(s, card, c => c.tapped),
+  islandwalker: (s, card) => creatures(s, card, (c, now) => hasKw(c, KEYWORDS.ISLANDWALK.id, now)),
   // Terror and Dark Banishing name what they can't touch.
   killable: (s, card) => creatures(s, card, c => c.color !== 'B' && !(card.restriction === 'nonArtifactNonBlack' && isArt(c))),
   blackCreature: (s, card) => creatures(s, card, c => c.color === 'B'),
@@ -275,6 +276,7 @@ const ABILITIES = {
   trackerDamageExchange: 'otherCreature abne',
 
   destroyTapped: 'tappedCreature abnse',
+  destroyIslandwalker: 'islandwalker abnse',
   destroyTappedOrBlocking: 'tappedOrBlocking abne',
   destroyEnchantedCreature: 'enchantedCreature abne',
   destroyBlack: 'blackPermanent abnse',
@@ -587,7 +589,7 @@ function isTimely(card, act, state) {
   if ((act.myTurnOnly || /only during your turn/i.test(card.text ?? '')) && !myTurn) return false;
   if (act.myUpkeepOnly && !(myTurn && state.phase === PHASE.UPKEEP)) return false;
   if (act.anyUpkeepOnly && state.phase !== PHASE.UPKEEP) return false;
-  return !(act.onceEachTurn && state.turnState.activatedOnceIids?.includes(card.iid));
+  return !isUsedUp(card, act, state);
 }
 
 /** What could be sacrificed to pay for this, or null if it costs nothing of the kind. What it is aimed at only if nothing else will do. */

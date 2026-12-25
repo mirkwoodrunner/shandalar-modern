@@ -7317,3 +7317,21 @@ The owner asked for the gaps of DEATH-1 to be fixed, and for others found on the
 - **Web:** the web game doesn't ask for Resurrection's target yet, and still returns the latest creature.
 
 **Tests:** `tests/scenarios/control-and-ownership.test.js`. All 45 fail on the version before. Six older tests that expected the old behavior were updated.
+
+## AI-ABILITIES-1: the AI uses its creatures, and four cards as printed (2026-12-25)
+
+Spec: `docs/SYSTEMS.md` Sections 6.6 and 6.8.
+
+- **`AI.js`:** the AI never regenerated and never used Royal Assassin, Prodigal Sorcerer, Orcish Artillery, Shivan Dragon, Dragon Whelp, Frozen Shade, Vampire Bats,
+  Goblin Balloon Brigade or Holy Armor. New: `planRegeneration`, `planTapper`, `planPump`, `planTakeOff`.
+- **Drain Life:** never cast, because X=3 with `X1B` became the cost `31B`. X is paid with black mana only.
+- **Berserk:** never cast. New: `berserkTarget`.
+- **Its own upkeep and end step:** the AI didn't answer the player there. It does.
+- **Vampire Bats and Fire Drake** got +1/+1 instead of +1/+0, and Vampire Bats without a limit (new `usesEachTurn: 2`, checked by `isUsedUp`).
+- **Dragon Whelp** wasn't sacrificed after four uses. It shares Nalathni Dragon's rule.
+- **Merfolk Assassin** destroyed a tapped creature instead of one with islandwalk (`destroyIslandwalker`).
+
+The opponents got stronger by this. Nobody has measured how much harder the campaign and the Ascent are.
+
+**Tests:** `tests/scenarios/ai-regeneration.test.js` (17), `tests/scenarios/ai-creature-abilities.test.js` (15), one in `duelFlow.test.js`, and `tests/e2e/ai-creature-abilities.spec.ts`
+for the web's AI loop. `AI.sim.test.js` now resolves what the AI activates, as both duel loops do.

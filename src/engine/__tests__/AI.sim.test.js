@@ -40,6 +40,8 @@ function runSimGame(initialState, maxSteps = 2000) {
     if (acts.length > 0) {
       state = duelReducer(state, { type: 'AI_ACTS', acts });
     }
+    // Nobody answers what the AI activated, so it resolves, as in both duel loops.
+    while (state.stack.length && !state.over) state = duelReducer(state, { type: 'RESOLVE_STACK' });
     // 'p' has no AI profile driving it here, but CLEANUP now prompts the
     // human player for which cards to discard (pendingCleanupDiscard, see
     // docs/SYSTEMS.md Section 29) instead of auto-discarding -- nothing
