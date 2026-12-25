@@ -43,7 +43,7 @@ const LAIR = {
 };
 
 /** Holy Ground is landwalk suppression (docs/SYSTEMS.md, Section 19). The map maker's text says something else. */
-const modifierOf = color => (color === 'W'
+export const modifierOf = color => (color === 'W'
   ? { ...CASTLE_MODIFIERS.W, desc: 'Your creatures lose landwalk.' }
   : CASTLE_MODIFIERS[color]);
 
@@ -58,7 +58,7 @@ const relicOf = color => Object.keys(RELICS).find(id => RELICS[id].from === colo
 
 const byCost = (a, b) => (isLand(a) - isLand(b)) || (a.cmc - b.cmc) || a.name.localeCompare(b.name);
 /** Different cards among these ids, cheapest first, with how many there are of each. */
-function stacks(ids) {
+export function stacks(ids) {
   const count = {};
   for (const id of ids) count[id] = (count[id] ?? 0) + 1;
   return Object.entries(count).map(([id, copies]) => ({ card: CARDS.get(id), copies })).sort((a, b) => byCost(a.card, b.card));
@@ -67,7 +67,7 @@ function stacks(ids) {
  * What a host needs to search, filter and sort cards itself. A card of several colors has all of them, a land has
  * those of its mana, and C stands for none. The kinds are what players sort by, so an artifact creature is a creature.
  */
-const aboutOf = card => ({
+export const aboutOf = card => ({
   name: card.name,
   colors: (isLand(card) ? (card.produces ?? []).join('') : card.color) || 'C',
   kind: isLand(card) ? 'land' : isCre(card) ? 'creature' : isArt(card) ? 'artifact' : isEnch(card) ? 'enchantment' : isInst(card) ? 'instant' : 'sorcery',
@@ -97,7 +97,8 @@ export function createPlaces(campaign, threats) {
   /** Everything this town sells, with the prices. */
   function shelf(tile) {
     const { stock, name } = tile.townData;
-    const goods = stock.filter(c => c.color !== tile.manaLink);
+    // The player may have stopped playing for ante since the town was stocked.
+    const goods = stock.filter(c => c.color !== tile.manaLink && (run().ante || !c.anteOnly));
     if (has('haggler_coin')) {
       const seed = [...name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
       for (const offset of [0, 1]) goods.push(pool()[(seed * 31 + offset * 17) % pool().length]);
@@ -132,7 +133,7 @@ export function createPlaces(campaign, threats) {
 
   const market = tile => {
     const price = card => Math.round(cardPrice(card) * 1.5);
-    const rares = tile.townData.stock.filter(c => c.rarity === 'R');
+    const rares = tile.townData.stock.filter(c => c.rarity === 'R' && (run().ante || !c.anteOnly));
     return {
       kind: 'shop', title: `${tile.townData.name}, black market`,
       lines: ["Don't ask where these came from.", rares.length ? `You have ${you().gold} gold.` : 'No rare goods today.'],
@@ -395,7 +396,7 @@ export function createPlaces(campaign, threats) {
     kind: 'arzakon', title: 'Arzakon', lines: ['Arzakon commands all five colors. The final battle for Shandalar begins when you are ready.', 'You fight him with 20 life, however hurt you are.'],
     choices: [
       { id: 'challenge', label: 'Face Arzakon', tone: 'fight', do: () => challenge(
-        { deck: 'FIVE_COLOR_BOMB', name: 'Arzakon', flavor: 'The final battle for Shandalar.', life: campaign.bossLife(), ownLife: 20, ante: false },
+        { deck: 'FIVE_COLOR_BOMB', name: 'Arzakon', flavor: 'The final battle for Shandalar.', life: campaign.bossLife(), ownLife: 20, ante: false, field: 'CASTLE' },
         ['arzakon']) },
       leave('Not yet'),
     ],
@@ -628,7 +629,9 @@ export function createPlaces(campaign, threats) {
     menu() {
       // The web game has no way to the deck from a dungeon, and World Magics work on the land.
       const chronicle = { id: 'chronicle', label: 'Chronicle', do: () => show('chronicle') };
-      if (run().dungeon) return [chronicle];
+      // Seldom needed, so it has no button on the map.
+      const rules = { id: 'rules', label: 'Rules', tucked: true, do: () => show('rules') };
+      if (run().dungeon) return [chronicle, rules];
       const here = world.placeHere();
       const page = here && pageOf(here);
       return [
@@ -637,6 +640,7 @@ export function createPlaces(campaign, threats) {
         ...(run().magics.length || run().relics.length ? [{ id: 'magic', label: 'Magic', do: () => show('magic') }] : []),
         chronicle,
         ...(campaign.alive().length ? [] : [{ id: 'arzakon', label: 'Face Arzakon', do: () => show('arzakon') }]),
+        rules,
       ];
     },
   };

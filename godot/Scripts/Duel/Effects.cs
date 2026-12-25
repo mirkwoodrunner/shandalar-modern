@@ -17,7 +17,7 @@ public partial class Effects : Node3D
     public required Camera3D Camera { get; init; }
 
 
-    /// <summary>The table's material, whose cracks can glow.</summary>
+    /// <summary>The material of the ground, whose gaps can glow.</summary>
     public void Use(ShaderMaterial table) => _table = table;
 
     public void Shake(float amount) => _shake = Mathf.Max(_shake, amount);

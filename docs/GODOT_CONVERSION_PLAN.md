@@ -267,8 +267,10 @@ seconds) lost the campaign in 22 seconds, so they come far less often. Both stil
 
 | Only in the web game | In Godot |
 |---|---|
-| Switching ante and food off during a campaign, and three rulesets | Ante is chosen at the start, food is always on, and the rules are Classic |
-| A name for the player, sandbox, Learn Mode, phone layout | None of these |
+| Learn Mode | Stays on the web (owner, 2026-12-24) |
+| Phone layout | None. The Godot game runs on Windows and Steam Deck only (Section 7), and its script engine is only built for those |
+
+Only in Godot: a battlefield for each kind of land, and the Ascent (`docs/SYSTEMS.md`, Section 35).
 
 ## 6. Out of scope
 

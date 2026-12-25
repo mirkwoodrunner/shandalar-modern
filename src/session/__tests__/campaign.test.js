@@ -233,3 +233,90 @@ describe('@engine @overworld Campaign', () => {
     expect(play()).toEqual(play());
   });
 });
+
+describe('@overworld What the player can change on the way', () => {
+  const read = json => JSON.parse(json);
+  const begin = (setup = {}) => start(7, setup);
+  const rules = id => { campaign.open('rules'); campaign.choose(id); return read(campaign.choose('leave')); };
+
+  it('calls the player by their name', () => {
+    expect(begin({ name: '  Tala  ' }).view.you.name).toBe('Tala');
+    expect(campaign.current().chronicle[0].text).toBe('Tala enters Shandalar.');
+    begin();
+    expect(campaign.current().chronicle[0].text).toBe('You enter Shandalar.');
+  });
+
+  it('eats only while food is on', () => {
+    begin();
+    const run = campaign.current();
+    const walk = () => {
+      const before = run.you.gold;
+      for (let i = 0; i < 40; i++) {
+        campaign.world.current().enemies = [];
+        run.page = null;
+        campaign.pass(30, JSON.stringify({ dx: i % 2 ? 1 : -1, dy: 0 }));
+      }
+      return before - run.you.gold;
+    };
+    rules('food');
+    run.you.gold = 100;
+    expect(walk()).toBe(0);
+    rules('food');
+    expect(walk()).toBeGreaterThan(0);
+  });
+
+  it('plays the next duel by the new rules', () => {
+    begin();
+    rules('ante');
+    rules('MODERN');
+    const met = meet();
+    expect(met.window.kind).toBe('encounter');
+    expect(met.window.cards.length).toBe(2);
+    expect(read(campaign.choose('fight')).duel).toMatchObject({ ruleset: 'MODERN', ante: true });
+  });
+
+  it('says what land a duel is fought on', () => {
+    begin();
+    const run = campaign.current();
+    const fieldFor = foe => { run.page = ['encounter', { deck: 'RED_BURN', name: 'Foe', life: 9, ...foe }, ['road', 'R'], null]; return choose('fight').duel; };
+    const { player, tiles } = world();
+    expect(fieldFor({}).field).toBe(tiles[Math.floor(player.y)][Math.floor(player.x)].terrain.id);
+    run.duel = null;
+    expect(fieldFor({ mod: { name: 'Inferno' }, color: 'R' })).toMatchObject({ field: 'CASTLE', fieldColor: 'R' });
+    run.duel = null;
+    const cave = tiles.flat().find(t => t.structure === 'DUNGEON');
+    run.page = ['dungeon', cave];
+    choose('enter');
+    expect(fieldFor({}).field).toBe('DUNGEON');
+  });
+
+  it('keeps ante cards off the shelves once nothing is at stake', () => {
+    begin({ ante: true });
+    const town = campaign.world.current().tiles.flat().find(t => t.structure === 'TOWN' && !t.manaLink);
+    town.townData.stock = [CARDS.get('contract_from_below'), CARDS.get('serra_angel')];
+    const shown = () => { campaign.current().page = ['shop', town]; return pass(0).window.cards.map(c => c.card); };
+    expect(shown()).toContain('contract_from_below');
+    campaign.current().page = null;
+    rules('ante');
+    expect(shown()).toEqual(['serra_angel']);
+  });
+
+  it('goes on with a save from before any of this', () => {
+    begin();
+    const old = JSON.parse(campaign.save());
+    for (const key of ['name', 'food', 'ruleset']) delete old.state.run[key];
+    const { view } = read(campaign.resume(JSON.stringify(old)));
+    expect(view.you.name).toBe('');
+    expect(campaign.current()).toMatchObject({ food: true, ruleset: 'CLASSIC' });
+    expect(read(campaign.open('rules')).window.choices.find(c => c.off).id).toBe('CLASSIC');
+  });
+
+  it('keeps every change in the save', () => {
+    begin({ name: 'Tala' });
+    ['food', 'ante', 'CONTEMPORARY'].forEach(rules);
+    const text = campaign.save();
+    campaign = createCampaign();
+    campaign.resume(text);
+    expect(campaign.current()).toMatchObject({ name: 'Tala', food: false, ante: true, ruleset: 'CONTEMPORARY' });
+  });
+});

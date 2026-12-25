@@ -111,7 +111,10 @@ public partial class WindowPanel : Control
         var tall = Math.Min(760, 140 + window.Lines.Length * 30 + (_bar.Visible ? 60 : 0) + rows * (CardSize.Y + 12) + window.Rows.Length * 34 + buttonRows * 66);
         (_box.OffsetLeft, _box.OffsetRight, _box.OffsetTop, _box.OffsetBottom) = (-wide / 2 + shift, wide / 2 + shift, -tall / 2, tall / 2);
         Show();
-        (again ? Next(at!, spot) : _choices.GetChildren().Cast<Button>().FirstOrDefault(b => !b.Disabled))?.GrabFocus();
+        // Where a card can be taken, the first button turns them all down. One press too many must not do that.
+        if (!again && window.Kind == "reward" && _faces.FirstOrDefault(f => !f.Card.Fixed && !f.Button.Disabled).Button is { } first) first.GrabFocus();
+        // The same goes for scrolls to read before a fight.
+        else (again ? Next(at!, spot) : Find(window.Choices.FirstOrDefault(c => c.Tone == "fight" && !c.Off)?.Id ?? "") ?? _choices.GetChildren().Cast<Button>().FirstOrDefault(b => !b.Disabled))?.GrabFocus();
         // The list only knows how long it is once it has been laid out, which takes a few frames.
         (_place, _settling, _start) = (again ? scrolled : 0, 4, GetViewport().GuiGetFocusOwner());
     }
@@ -148,7 +151,8 @@ public partial class WindowPanel : Control
         foreach (var id in _buttons.Where(b => _faces.Any(f => f.Button == b.Value)).Select(b => b.Key).ToList()) _buttons.Remove(id);
         _faces.Clear();
         _preview.Hide();
-        var cards = _bar.Visible ? _bar.Search.Of(Open!.Cards) : Open!.Cards;
+        var found = _bar.Visible ? _bar.Search.Of(Open!.Cards) : Open!.Cards;
+        var cards = found.Take(Open.Most ?? int.MaxValue).ToArray();
         foreach (var group in cards.GroupBy(c => c.Group))
         {
             if (group.Key is { } heading) _cards.AddChild(Line(_bar.Visible && _bar.Search.Narrows ? $"{heading}, {group.Sum(c => c.Copies)} shown" : heading));
@@ -156,6 +160,7 @@ public partial class WindowPanel : Control
             foreach (var card in group) flow.AddChild(Card(card));
             _cards.AddChild(flow);
         }
+        if (cards.Length < found.Length) _cards.AddChild(Line($"{found.Length - cards.Length} more cards. Search to find them."));
         foreach (var row in Open!.Rows) _cards.AddChild(Row(row));
         if (cards.Length == 0 && _bar.Visible) _cards.AddChild(Line(_bar.Search.Narrows ? "No card fits." : "No cards here."));
     }
@@ -194,7 +199,12 @@ public partial class WindowPanel : Control
     /// <summary>Shows a card's face once it has been painted.</summary>
     public void Painted(string card)
     {
-        foreach (var (shown, button) in _faces.Where(f => f.Card.Card == card)) Face(button, shown);
+        foreach (var (shown, button) in _faces.Where(f => f.Card.Card == card))
+        {
+            Face(button, shown);
+            // The big picture of the one the player is on had nothing to show until now.
+            if (button.HasFocus()) button.EmitSignal(Control.SignalName.FocusEntered);
+        }
     }
 
     private Button Card(WindowCard card)

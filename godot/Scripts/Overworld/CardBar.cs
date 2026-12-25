@@ -7,8 +7,7 @@ using ShandalarModern.Overworld;
 namespace ShandalarModern;
 
 /// <summary>
-/// The row above a window's cards: search, colors, order, and which pile. A gamepad gets letters to search with,
-/// because Godot can't call up the Steam Deck's keyboard.
+/// The row above a window's cards: search, colors, order, and which pile. A gamepad gets letters to search with.
 /// </summary>
 public partial class CardBar : VBoxContainer
 {
@@ -19,7 +18,7 @@ public partial class CardBar : VBoxContainer
     private readonly Dictionary<char, Button> _colors = [];
     private readonly Button _order = Small(136);
     private readonly Button _pile = Small(136);
-    private readonly GridContainer _letters = new() { Columns = 10, SizeFlagsHorizontal = SizeFlags.ShrinkCenter, Visible = false };
+    private LetterPad _letters = null!;
     private int _shown;
 
     public CardSearch Search { get; private set; } = new();
@@ -28,7 +27,7 @@ public partial class CardBar : VBoxContainer
     /// <summary>The letters were just closed.</summary>
     public event Action? Typed;
     /// <summary>The letters are open.</summary>
-    public bool Typing => _letters.Visible;
+    public bool Typing => _letters.Wanted && Pad.InUse;
     /// <summary>One of its buttons, by what it says, or a color by its letter.</summary>
     public Button? Find(string text) => _letters.GetChildren().Concat([_order, _pile]).Cast<Button>().FirstOrDefault(b => b.IsVisibleInTree() && b.Text == text)
         ?? (text.Length == 1 ? _colors.GetValueOrDefault(text[0]) : null);
@@ -41,7 +40,7 @@ public partial class CardBar : VBoxContainer
         AddThemeConstantOverride("separation", 12);
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 8);
-        Style(_text);
+        LetterPad.Style(_text);
         _text.TextChanged += text => Take(Search with { Text = text });
         _text.GuiInput += Touched;
         _text.AddChild(new PadBadge { Key = JoyButton.Y, Position = new(-14, -14) });
@@ -65,12 +64,7 @@ public partial class CardBar : VBoxContainer
         row.AddChild(_pile);
         AddChild(row);
 
-        foreach (var gap in new[] { "h_separation", "v_separation" }) _letters.AddThemeConstantOverride(gap, 6);
-        foreach (var letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ") Letter(letter.ToString(), () => Write(_text.Text + char.ToLowerInvariant(letter)));
-        Letter("Space", () => Write(_text.Text + " "));
-        Letter("Delete", () => Write(_text.Text.Length > 0 ? _text.Text[..^1] : ""));
-        Letter("Clear", () => Write(""));
-        PadBadge.On(Letter("Done", StopTyping), JoyButton.B);
+        _letters = new() { Field = _text, SizeFlagsHorizontal = SizeFlags.ShrinkCenter, Last = ("Done", StopTyping) };
         AddChild(_letters);
         Tell();
     }
@@ -78,7 +72,7 @@ public partial class CardBar : VBoxContainer
     /// <summary>Shows every card again. The order stays as the player likes it.</summary>
     public void Reset()
     {
-        _letters.Hide();
+        _letters.Wanted = false;
         _text.Text = "";
         foreach (var button in _colors.Values) button.SetPressedNoSignal(false);
         _shown = 0;
@@ -100,29 +94,22 @@ public partial class CardBar : VBoxContainer
 
     private void Touched(InputEvent @event)
     {
-        // A gamepad can't type, and neither can a finger on the Deck's screen.
-        if (!Pad.Pressed(@event, JoyButton.A) && !(@event is InputEventMouseButton { Pressed: true } && OS.HasFeature("steamdeck"))) return;
+        // A gamepad can't type.
+        if (!Pad.Pressed(@event, JoyButton.A)) return;
         _text.AcceptEvent();
         Type();
     }
 
     private void Type()
     {
-        _letters.Show();
-        _letters.GetChild<Button>(0).GrabFocus();
+        _letters.Wanted = true;
+        _text.GrabFocus();
     }
 
     private void StopTyping()
     {
-        _letters.Hide();
+        _letters.Wanted = false;
         Typed?.Invoke();
-    }
-
-    private void Write(string text)
-    {
-        if (text.Length > _text.MaxLength) return;
-        _text.Text = text;
-        Take(Search with { Text = text });
     }
 
     private void NextOrder() => Take(Search with { Order = (CardOrder)(((int)Search.Order + 1) % Orders.Length) });
@@ -147,34 +134,10 @@ public partial class CardBar : VBoxContainer
             button.Modulate = Search.Colors.Length == 0 || Search.Colors.Contains(color) ? Colors.White : new(1, 1, 1, 0.45f);
     }
 
-    private Button Letter(string text, Action pressed)
-    {
-        var button = Small(76);
-        (button.Text, button.CustomMinimumSize) = (text, new(76, 42));
-        button.AddThemeFontSizeOverride("font_size", text.Length > 1 ? 15 : 21);
-        button.Pressed += pressed;
-        _letters.AddChild(button);
-        return button;
-    }
-
     private static Button Small(int wide)
     {
         var button = Hud.Action(16, new("241d29"));
         (button.FocusMode, button.CustomMinimumSize) = (FocusModeEnum.All, new(wide, 46));
         return button;
-    }
-
-    private static void Style(LineEdit field)
-    {
-        field.AddThemeFontOverride("font", CardFaces.Body);
-        field.AddThemeFontSizeOverride("font_size", 21);
-        field.AddThemeColorOverride("font_color", new("fff0d0"));
-        field.AddThemeColorOverride("font_placeholder_color", new("9a8c74"));
-        field.AddThemeColorOverride("caret_color", new("ffd98a"));
-        field.AddThemeStyleboxOverride("normal", Hud.Box(new("0f0c12"), new("c39447"), 12, 10));
-        var focus = Hud.Box(Colors.Transparent, new("fff0c0"), 12, 10);
-        (focus.DrawCenter, focus.ShadowSize) = (false, 0);
-        focus.SetBorderWidthAll(4);
-        field.AddThemeStyleboxOverride("focus", focus);
     }
 }

@@ -34,7 +34,7 @@ export function createThreats(campaign) {
   const wait = color => Math.max(ATTACK.least, ATTACK.every - ATTACK.sooner * campaign.run.links[color]);
 
   function eat(slice) {
-    if (!world.current().player.moving) return;
+    if (!campaign.run.food || !world.current().player.moving) return;
     state.hunger += slice;
     if (state.hunger < FOOD.seconds) return;
     state.hunger -= FOOD.seconds;

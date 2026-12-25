@@ -46,6 +46,26 @@ public class DuelGameTests
     }
 
     [Test]
+    public async Task A_whole_duel_plays_through_by_each_ruleset([Values("CLASSIC", "MODERN", "CONTEMPORARY")] string rules, [Range(1, 3)] int seed)
+        => await PlayOut(await _game.BeginAsync(Setup(seed) with { Ruleset = rules }));
+
+    [Test]
+    public async Task The_sandbox_leads_to_a_duel_with_the_chosen_hand()
+    {
+        var step = await _game.OpenSandboxAsync();
+        Assert.That(step.Window!.Most, Is.GreaterThan(0).And.LessThan(step.Window.Cards.Length));
+        await _game.ChooseSandboxAsync("in:serra_angel");
+        var duel = (await _game.ChooseSandboxAsync("play")).Duel!;
+        Assert.That(duel.Hand, Has.Length.EqualTo(6));
+        var opening = await _game.BeginAsync(new() { Seed = 5, PlayerArchetype = duel.PlayerArchetype, Opponent = duel.Opponent, Hand = duel.Hand });
+        Assert.That(opening.View.You.Hand.Select(c => c.Id), Is.SupersetOf(new[] { "serra_angel", "plains" }));
+        Assert.That(opening.View.You.Hand, Has.Length.EqualTo(7));
+        await PlayOut(opening);
+        await _game.OpenSandboxAsync();
+        Assert.That(await _game.ChooseSandboxAsync("back"), Is.EqualTo(new SandboxStep(null, null)));
+    }
+
+    [Test]
     public async Task A_duel_can_be_given_up_and_can_be_read_back()
     {
         var step = await _game.BeginAsync(Setup(3) with { CastleMod = System.Text.Json.JsonSerializer.SerializeToElement(new { name = "Inferno", desc = "It burns." }) });

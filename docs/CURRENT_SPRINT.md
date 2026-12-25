@@ -3,6 +3,22 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-24)
+- **Ascent, a first attempt at a mode along paths (Godot)** -- Five acts, a mage at the end of each, cards to choose from after
+  every duel, 14 relics and 8 stronger ones from the mages, 6 scrolls, 14 events, three themes for each color, a wish before setting out, shops, camps and chests, and 20 ascension levels that open one by one for each color. Rules in `docs/SYSTEMS.md`, Section 35.
+  - Tuned with simulated runs: a simple player that wins 44% against the AI with equal decks completes about 1 run in 6
+    without a level (3 of 18), and usually gets to act 2 to 4. On levels 10 and 20, almost half of its runs end in act 1. Not yet played by a person from start to end.
+  - **Found, not fixed (protected files):** Lord of Atlantis, Zombie Master and Sedge Troll don't do what their text says. Other Merfolk
+    and Zombies get nothing, and the Troll stays 2/2 with a Swamp. The themes leave them out.
+- **Battlefields by land (Godot)** -- A duel is fought on the land it started on, in the mage's hall, or in a dungeon. Section 34.10.
+- **What only the web game had (Godot)** -- A name, ante, food and rulesets that can be changed during a campaign, and the
+  sandbox. Sections 34.5 and 34.11. Learn Mode and the phone layout stay on the web. The letters on the screen only show while a
+  gamepad is in use.
+  - Fixed on the way: a chosen card in a reward window showed no large picture until the player moved off it and back.
+  - Checks for all three: `@engine` Vitest passes except for the 2 known Windows line ending failures, `@overworld` passes, `@learn` and
+    `@premodern` pass except for the known time zone failure. C# tests: 129 passed, but once in 7 full runs, a recorded duel
+    (Green Stompy against Sylvara) ended differently than in Node. 48 repeats of those duels passed. `AI.sim.test.js` has the same rare fault. Cause unknown. `--engine-check`, duels by mouse (seeds 2 and 3) and gamepad (seeds
+    2 and 3) with different rulesets, `--walk=check` (lands 3, 7, and 9 with ante), `--tour` and `--ascent=check` (seeds 9, 12, 21 and 31, the last on level 20)
+    pass. `test:audit` and the browser specs were not run. Not tried on a Steam Deck.
 - **The Godot campaign has a chronicle, a score, relics that carry over, stakes to see before a duel, and search when selling** --
   Rules in `docs/SYSTEMS.md`, Sections 34.5, 34.7 and 34.9. Saves from before still open, and their relics count for later campaigns.
   - `campaign.js` draws a duel's seed when it is offered, and `stakesOf` in `duelHost.js` works out the stakes from it.

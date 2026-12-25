@@ -21,6 +21,8 @@ namespace ShandalarModern;
 /// -- --speed=4        run faster
 /// -- --from-turn=9    start at a later turn
 /// -- --ante           play for ante, as a campaign can
+/// -- --rules=MODERN   play by another ruleset
+/// -- --field=SWAMP    fight there (see Battlefield). CASTLE:U is the blue mage's
 /// -- --you=RED_BURN --opponent=BOSS_BLUE   skip the deck screen
 /// </code>
 /// </summary>
@@ -32,6 +34,7 @@ public partial class DuelScene : Node3D
     private Camera3D _camera = null!;
     private Effects _effects = null!;
     private Ambience _ambience = null!;
+    private Battlefield? _field;
     private TargetArrow _arrow = null!;
     private DuelGame? _game;
     private MouseCheck? _mouse;
@@ -47,6 +50,13 @@ public partial class DuelScene : Node3D
     /// <summary>One given duel instead of a choice of decks. <see cref="Finished"/> gets how it ended.</summary>
     public DuelSetup? Setup { get; set; }
     public Action<DuelResult>? Finished { get; set; }
+
+    /// <summary>The player puts their opening hand together first.</summary>
+    public bool Sandbox { get; set; }
+    /// <summary>The id of the ruleset for duels the player sets up here.</summary>
+    public string? Ruleset { get; set; }
+    /// <summary>The window of the sandbox.</summary>
+    public WindowPanel Table { get; } = new();
 
     /// <summary>Plays itself, for checks.</summary>
     public bool Unattended { get => _autoplay; set => _autoplay = value; }
@@ -71,6 +81,11 @@ public partial class DuelScene : Node3D
                 return;
             }
             var seed = Argument("seed") is { } wanted ? wanted.ToInt() : (int)(GD.Randi() % 1_000_000) + 1;
+            if (Sandbox)
+            {
+                await PlaySandbox(seed);
+                return;
+            }
             var decks = await _game!.DecksAsync();
             var (you, opponent) = (Argument("you"), Argument("opponent"));
             while (true)
@@ -79,7 +94,7 @@ public partial class DuelScene : Node3D
                 opponent ??= await PickDeck("Choose your opponent", decks, "WHITE_WEENIE");
                 await PrepareCards(you, opponent);
                 GD.Print($"Duel seed {seed}, {you} against {opponent}");
-                var again = await PlayDuel(new() { Seed = seed++, PlayerArchetype = you, Opponent = opponent, Ante = Argument("ante") is not null });
+                var again = await PlayDuel(new() { Seed = seed++, PlayerArchetype = you, Opponent = opponent, Ante = Argument("ante") is not null, Ruleset = Ruleset });
                 if (_autoplay) { GetTree().Quit(0); return; }
                 if (!again) (you, opponent) = (null, null);
             }
@@ -137,9 +152,10 @@ public partial class DuelScene : Node3D
         _hud.Loading("Setting the table");
         _camera = GetNode<Camera3D>("Camera");
         _effects = new() { Camera = _camera };
-        var table = (ShaderMaterial)GetNode<MeshInstance3D>("Table").GetActiveMaterial(0);
-        _effects.Use(table);
-        AddChild(_ambience = new() { Table = table, NearLamp = GetNode<OmniLight3D>("Ember"), FarLamp = GetNode<OmniLight3D>("Moon") });
+        // A copy, since the scene file stays loaded and every battlefield has its own light.
+        var world = GetNode<WorldEnvironment>("Environment");
+        world.Environment = ((Godot.Environment)world.Environment.Duplicate()).Kept();
+        AddChild(_ambience = new() { Table = Lay(null, ""), NearLamp = GetNode<OmniLight3D>("Ember"), FarLamp = GetNode<OmniLight3D>("Moon") });
         _arrow = new() { Camera = _camera };
         AddChild(_effects);
         AddChild(_arrow);
@@ -153,6 +169,15 @@ public partial class DuelScene : Node3D
         await _effects.Prewarm();
     }
 
+    /// <summary>Goes to a battlefield, and returns its ground.</summary>
+    private ShaderMaterial Lay(string? kind, string color)
+    {
+        _field?.QueueFree();
+        AddChild(_field = new() { Kind = kind, Color = color, Table = GetNode<MeshInstance3D>("Table"), Sun = GetNode<DirectionalLight3D>("Sun"), Air = GetNode<WorldEnvironment>("Environment").Environment });
+        _effects.Use(_field.Ground);
+        return _field.Ground;
+    }
+
     private async Task<string> PickDeck(string question, DeckInfo[] decks, string unattended)
     {
         if (_autoplay && _mouse is null) return unattended;
@@ -164,6 +189,57 @@ public partial class DuelScene : Node3D
         return await picked.Task;
     }
 
+    // -- The sandbox ------------------------------------------------------------------------------------------
+
+    private CardPainter _painter = null!;
+
+    /// <summary>Lets the player put a duel together and plays it, again and again until they go back.</summary>
+    private async Task PlaySandbox(int seed)
+    {
+        // Over the curtain of the duel, which stays closed until there is one.
+        var layer = new CanvasLayer { Layer = 3 };
+        AddChild(layer);
+        layer.AddChild(Table);
+        _painter = new(GetParent(), cards => _game!.DeckFacesAsync(cards), Table, _closing.Token);
+        Table.Searched += () => _painter.Window(rest: false);
+        await CardFaces.Shared.PrepareAsync(GetParent(), [], _closing.Token);
+        while (await SetUp() is { } wanted)
+        {
+            _painter.Rest();
+            await PrepareCards([wanted.PlayerArchetype, wanted.Opponent, .. wanted.Hand ?? []]);
+            var setup = new DuelSetup
+            {
+                Seed = 0, PlayerArchetype = wanted.PlayerArchetype, Opponent = wanted.Opponent, Ante = wanted.Ante, Hand = wanted.Hand, Ruleset = Ruleset,
+            };
+            bool again;
+            do
+            {
+                GD.Print($"Sandbox seed {seed}, {wanted.PlayerArchetype} against {wanted.Opponent}, with {string.Join(", ", wanted.Hand ?? [])}");
+                again = await PlayDuel(setup with { Seed = seed++ });
+            }
+            while (again);
+        }
+        Left?.Invoke();
+    }
+
+    /// <summary>What the player wants to play, or null if they leave.</summary>
+    private async Task<SandboxDuel?> SetUp()
+    {
+        _hud.Loading("");
+        _hud.Locked = true;
+        var step = await _game!.OpenSandboxAsync();
+        while (step.Window is { } window)
+        {
+            var answer = new TaskCompletionSource<string>();
+            Table.Show(window, answer.SetResult);
+            // Only what is on show. There are hundreds of others.
+            _painter.Window(rest: false);
+            step = await _game.ChooseSandboxAsync(await answer.Task);
+        }
+        _hud.Locked = false;
+        return step.Duel;
+    }
+
     private async Task PrepareCards(params string[] decks)
     {
         await CardFaces.Shared.PrepareAsync(GetParent(), await _game!.DeckFacesAsync(decks), _closing.Token,
@@ -173,6 +249,11 @@ public partial class DuelScene : Node3D
     /// <summary>Returns true to play the same decks again.</summary>
     private async Task<bool> PlayDuel(DuelSetup setup)
     {
+        // Nobody walks to a free duel, so it is fought where the opponent's deck is at home.
+        var (field, owner) = setup.Field is not null || Setup is not null ? (setup.Field, setup.FieldColor ?? "")
+            : Battlefield.HomeOf(setup.Opponent, (await _game!.DecksAsync()).First(d => d.Id == setup.Opponent).Color);
+        if (Argument("field")?.Split(':') is { } wanted) (field, owner) = (wanted[0], wanted.ElementAtOrDefault(1) ?? "");
+        _ambience.Table = Lay(field, owner);
         var board = new Board { Faces = CardFaces.Shared, Camera = _camera };
         AddChild(board);
         var director = new Director { Board = board, Effects = _effects, Ambience = _ambience, Hud = _hud, Arrow = _arrow, Players = _players };
@@ -234,7 +315,7 @@ public partial class DuelScene : Node3D
             return false;
         }
         var again = new TaskCompletionSource<bool>();
-        _hud.Ask("", ("Play again", () => again.TrySetResult(true)), ("Change decks", () => again.TrySetResult(false)));
+        _hud.Ask("", ("Play again", () => again.TrySetResult(true)), (Sandbox ? "Change cards" : "Change decks", () => again.TrySetResult(false)));
         if (_autoplay) again.SetResult(false);
         await again.Task;
         _hud.Clear();

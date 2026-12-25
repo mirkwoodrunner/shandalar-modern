@@ -20,16 +20,18 @@
 
 import { COLORS, MAGE_NAMES } from '../engine/MapGenerator.js';
 import { ARCHETYPES, POWERED_NINE_IDS } from '../data/cards.js';
-import DIFFICULTIES, { ARTIFACT_RARITY_MAP, RARITY_WEIGHTS, generateStartingDeck } from '../data/difficulties.js';
+import DIFFICULTIES from '../data/difficulties.js';
 import { createOverworld } from './overworld.js';
 import { CARDS, poolFor } from './cardPool.js';
 import { createDungeon } from './dungeon.js';
 import { RELICS, createPlaces } from './campaignPlaces.js';
-import { createThreats } from './campaignThreats.js';
+import { FOOD, createThreats } from './campaignThreats.js';
 import { readSave, writeSave } from './campaignSave.js';
-import { unsupportedCards } from './cardSupport.js';
 import { stakesOf } from './duelHost.js';
-import { createSeededRandom, installSeededRandom } from './seededRandom.js';
+import { tileAt } from './walking.js';
+import { RULE_CHOICES } from './rules.js';
+import { createSeededRandom } from './seededRandom.js';
+import { startingDeck } from './startingDeck.js';
 
 const START_GOLD = { W: 40, U: 50, B: 35, R: 40, G: 30 };
 
@@ -39,6 +41,9 @@ const FLAVOR = {
   combo: 'Assembles arcane power for a devastating strike.',
   bomb: 'Commands overwhelming magical force.',
 };
+
+/** What the player can change about the campaign at any time. A save from before a rule could be changed gets these. */
+const RULES = { ruleset: 'CLASSIC', food: true };
 
 /** How many entries the chronicle keeps. */
 const CHRONICLE = 200;
@@ -125,26 +130,6 @@ export function createCampaign() {
 
   // -- The player ----------------------------------------------------------------
 
-  /** The web game's starting deck, with cards the duel can't play yet drawn again from the same kind. */
-  function startingDeck(color, difficulty, seed) {
-    const restore = installSeededRandom(seed ^ 0x2545f491);
-    let deck;
-    try { deck = generateStartingDeck(color, difficulty, seed, run.ante); } finally { restore(); }
-    const count = {};
-    return deck.map(id => {
-      const card = CARDS.get(id);
-      let chosen = id;
-      if (unsupportedCards([card], run.ante).length) {
-        const weight = c => RARITY_WEIGHTS[c.color ? c.rarity : ARTIFACT_RARITY_MAP[c.rarity]] ?? 0;
-        const same = pool().filter(c => c.color === card.color && weight(c) && (count[c.id] ?? 0) < 4);
-        let left = run.random() * same.reduce((sum, c) => sum + weight(c), 0);
-        chosen = (same.find(c => (left -= weight(c)) < 0) ?? same[0]).id;
-      }
-      count[chosen] = (count[chosen] ?? 0) + 1;
-      return chosen;
-    });
-  }
-
   /** Something a quest may be counting has happened. */
   function progress(type, by = 1) {
     const { quest } = run;
@@ -190,7 +175,7 @@ export function createCampaign() {
 
   /**
    * Opens the window before a duel.
-   * foe: { deck, name, tier or life, flavor?, color?, mod?, ownLife?, ante? }. An ante of false means this
+   * foe: { deck, name, tier or life, flavor?, color?, mod?, ownLife?, ante?, field? }. An ante of false means this
    * duel is never for ante, whatever the campaign is played for.
    * outcome: the name of what the result changes, and its arguments. Without a flee there is no way
    * around it. flee: the name and arguments of what buying them off does, or [] if that is nothing.
@@ -247,12 +232,21 @@ export function createCampaign() {
   /** Ante cards say themselves that they leave the deck when nobody plays for ante. */
   const deckFor = foe => run.deck.filter(id => foe.ante || !CARDS.get(id).anteOnly);
 
+  /** Where a duel is fought: underground, in a mage's castle, or on the land the player stands on. For looks only. */
+  function fieldOf({ mod, field, color }) {
+    if (run.dungeon) return { field: 'DUNGEON' };
+    if (mod || field) return { field: field ?? 'CASTLE', fieldColor: field ? undefined : color };
+    const { tiles, player } = world.current();
+    return { field: tileAt(tiles, player.x, player.y).terrain.id };
+  }
+
   /** The setup of the duel with them. */
   const duelWith = foe => ({
     // An encounter in an older save has no seed yet.
     seed: foe.seed ?? roll(2 ** 31), opponent: foe.deck, opponentLife: foe.life,
     playerDeck: deckFor(foe), life: foe.ownLife ?? run.you.life, binderIds: [...run.binder], castleMod: foe.mod,
-    handBonus: owns('focus') ? 1 : 0, ante: Boolean(foe.ante),
+    handBonus: owns('focus') ? 1 : 0, ante: Boolean(foe.ante), ruleset: run.ruleset,
+    ...fieldOf(foe),
   });
 
   function fight(foe, outcome) {
@@ -309,12 +303,34 @@ export function createCampaign() {
 
   /** Everything the player was told on the way, the newest first. */
   const chronicle = () => ({
-    kind: 'chronicle', title: 'Chronicle', lines: [],
+    kind: 'chronicle', title: run.name ? `The chronicle of ${run.name}` : 'Chronicle', lines: [],
     rows: run.chronicle.map(({ time, text, tone }) => ({ text, tone, note: `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}` })).reverse(),
     choices: [{ id: 'leave', label: 'Done', tone: 'leave', do: close }],
   });
 
-  const pages = { over, encounter, reward, chronicle, ...places.pages };
+  /** What the web game has above its map: ante, food and the ruleset. Each holds from the next step or duel on. */
+  const rules = () => {
+    const now = RULE_CHOICES.find(r => r.id === run.ruleset);
+    const turn = (what, on, off) => ({
+      id: what, label: `${run[what] ? 'Stop' : 'Start'} ${on}`, do() { run[what] = !run[what]; note(run[what] ? `You start ${on}.` : off); },
+    });
+    return {
+      kind: 'rules', title: 'Rules',
+      lines: [
+        `${now.name}. ${now.effect}`,
+        run.ante ? 'You play for ante. Each side stakes a card, and the winner keeps both.' : 'Nothing is at stake in duels.',
+        run.food ? `Food costs ${FOOD.gold} gold every ${FOOD.seconds} seconds of walking.` : 'Walking costs nothing.',
+      ],
+      choices: [
+        ...RULE_CHOICES.map(({ id, name }) => ({ id, label: name, off: id === run.ruleset, do() { run.ruleset = id; note(`Duels follow new rules: ${name}.`); } })),
+        turn('ante', 'playing for ante', 'You stop playing for ante.'),
+        turn('food', 'paying for food', 'You stop paying for food.'),
+        { id: 'leave', label: 'Done', tone: 'leave', do: close },
+      ],
+    };
+  };
+
+  const pages = { over, encounter, reward, chronicle, rules, ...places.pages };
   /** Each gets whether the player won, and then its arguments. */
   const outcomes = { road, ...places.outcomes };
 
@@ -332,7 +348,7 @@ export function createCampaign() {
     const view = dungeon ? campaign.dungeon.view(met) : world.view(met);
     return JSON.stringify({
       ...view, time: view.time + run.below,
-      you: { ...you, deck: run.deck.length, binder: run.binder.length },
+      you: { ...you, name: run.name, deck: run.deck.length, binder: run.binder.length },
       task: unknown ? `${task}. ${unknown}` : task, target: goal && world.placeOn(goal),
       mages: COLORS.map(color => ({ color, name: MAGE_NAMES[color], links: links[color], defeated: defeated.includes(color) })),
       threshold: campaign.threshold(),
@@ -351,15 +367,15 @@ export function createCampaign() {
     world,
 
     /**
-     * Starts a journey: { seed, color, difficulty, ante, relics, best }. relics are ids from earlier campaigns,
-     * and best is the best score so far. Returns the map and the first view.
+     * Starts a journey: { seed, name, color, difficulty, ante, relics, best }. relics are ids from earlier campaigns,
+     * and best is the best score so far. A player without a name is "you". Returns the map and the first view.
      */
     start(setupJson) {
-      const { seed, color = 'R', difficulty = 'APPRENTICE', ante = false, relics = [], best = 0 } = JSON.parse(setupJson);
+      const { seed, name = '', color = 'R', difficulty = 'APPRENTICE', ante = false, relics = [], best = 0 } = JSON.parse(setupJson);
       if (!START_GOLD[color] || !DIFFICULTIES[difficulty]) throw new Error(`Unknown start: ${color}, ${difficulty}`);
       const life = DIFFICULTIES[difficulty].startingLife;
       run = {
-        random: createSeededRandom(seed ^ 0x1b873593), difficulty, ante: ante === true,
+        random: createSeededRandom(seed ^ 0x1b873593), name: name.trim(), difficulty, ante: ante === true, ...RULES,
         you: { color, life, maxLife: life, gold: START_GOLD[color], gems: 0, redAmulets: 0 },
         deck: [], binder: [], magics: [], relics: [], quest: null, delivery: null,
         defeated: [], saved: 0, cleared: 0, seized: 0, best, chronicle: [], links: { W: 0, U: 0, B: 0, R: 0, G: 0 },
@@ -368,11 +384,11 @@ export function createCampaign() {
       world.start(seed);
       places.settle();
       threats.begin();
-      note('You enter Shandalar.');
+      note(run.name ? `${run.name} enters Shandalar.` : 'You enter Shandalar.');
       const known = Object.keys(RELICS).filter(id => relics.includes(id));
       known.forEach(places.take);
       if (known.length) note(`You bring ${known.map(id => RELICS[id].name).join(', ')}.`);
-      run.deck = startingDeck(color, difficulty, seed);
+      run.deck = startingDeck({ color, difficulty, seed, ante: run.ante, random: run.random });
       return journey();
     },
 
@@ -390,6 +406,8 @@ export function createCampaign() {
       run.below ??= 0;
       // Nor were those from before ante played for it.
       run.ante ??= false;
+      // Nor was there a name or another rule to choose.
+      for (const [key, usual] of Object.entries({ name: '', ...RULES })) run[key] ??= usual;
       // Nor did they count this. The towns the mages hold now are the least it can be.
       run.seized ??= Object.values(run.links).reduce((sum, n) => sum + n, 0);
       run.chronicle ??= [];

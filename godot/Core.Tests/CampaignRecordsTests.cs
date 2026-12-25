@@ -6,6 +6,7 @@ using ShandalarModern.Overworld;
 namespace ShandalarModern.Tests;
 
 [TestFixture]
+[FixtureLifeCycle(LifeCycle.InstancePerTestCase)]
 public class CampaignRecordsTests
 {
     private string _path = null!;
@@ -35,6 +36,22 @@ public class CampaignRecordsTests
         var next = (await game.StartAsync(new(8, Relics: records.Relics, Best: records.Best))).View;
         Assert.That(next.Relics, Is.EquivalentTo(records.Relics));
         Assert.That(next.Threshold, Is.EqualTo(5));
+    }
+
+    [Test]
+    public void Each_color_opens_its_own_ascension_levels()
+    {
+        // From before there were any.
+        File.WriteAllText(_path, "{ \"relics\": [\"ward\"], \"best\": 90 }");
+        var records = new CampaignRecords(_path);
+        Assert.That(records.LevelOf("R"), Is.EqualTo(0));
+        records.Climbed("R", 0);
+        records.Climbed("R", 1);
+        records.Climbed("R", 0);
+        records.Climbed("G", 0);
+        records = new(_path);
+        Assert.That((records.LevelOf("R"), records.LevelOf("G"), records.LevelOf("U")), Is.EqualTo((2, 1, 0)));
+        Assert.That((records.Relics[0], records.Best), Is.EqualTo(("ward", 90)));
     }
 
     [TestCase("")]

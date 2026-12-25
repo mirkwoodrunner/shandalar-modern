@@ -12,7 +12,7 @@ import { duelReducer, buildDuelState } from '../engine/DuelCore.js';
 import { aiDecide } from '../engine/AI.js';
 import { setMCTSIterCap } from '../engine/MCTS.js';
 import { RULESETS } from '../data/rulesets.js';
-import { ARCHETYPES } from '../data/cards.js';
+import { ARCHETYPES, CARD_DB } from '../data/cards.js';
 import { installSeededRandom } from './seededRandom.js';
 
 // The web build limits the AI's search by wall-clock time, so the same position
@@ -37,11 +37,17 @@ function openingOf(setup) {
   if (!deck) throw new Error(`Unknown player deck: ${setup.playerArchetype}`);
   const ruleset = RULESETS[setup.ruleset ?? 'CLASSIC'];
   if (!ruleset) throw new Error(`Unknown ruleset: ${setup.ruleset}`);
-  return buildDuelState(
+  const { hand = [] } = setup;
+  const unknown = hand.find(id => !CARD_DB.some(c => c.id === id));
+  if (unknown) throw new Error(`Unknown card: ${unknown}`);
+  const opening = buildDuelState(
     // Every trigger can be seen and answered here. The web duel resolves them at once.
     deck, setup.opponent, { ...ruleset, triggersOnStack: true }, setup.life, setup.castleMod ?? null,
-    setup.ante === true, setup.opponentLife ?? null, setup.binderIds ?? [], setup.handBonus ?? 0,
+    setup.ante === true, setup.opponentLife ?? null, setup.binderIds ?? [],
+    // Cards from the deck fill the hand up, if there is still room beside the chosen ones.
+    (setup.handBonus ?? 0) - Math.min(ruleset.startingHandSize, hand.length),
   );
+  return hand.length ? duelReducer(opening, { type: 'SANDBOX_FORCE_HAND', who: 'p', cardIds: hand }) : opening;
 }
 
 /** The card each side will stake in this duel, before it is played: { yours, theirs }, as card ids. */
@@ -75,7 +81,8 @@ export function createDuelHost() {
     /**
      * Starts a duel and returns the opening state as JSON.
      * Setup: { seed, opponent, playerDeck | playerArchetype, ruleset?, life?,
-     *          opponentLife?, castleMod?, ante?, binderIds?, handBonus?, aiIterations? }
+     *          opponentLife?, castleMod?, ante?, binderIds?, handBonus?, hand?, aiIterations? }
+     * hand: card ids the player starts with, on top of their deck. Only the sandbox uses it.
      */
     start(setupJson) {
       const setup = JSON.parse(setupJson);

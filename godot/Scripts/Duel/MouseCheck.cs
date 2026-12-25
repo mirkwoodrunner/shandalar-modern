@@ -36,8 +36,10 @@ public partial class MouseCheck : Node
         foreach (var (who, pile) in new[] { ("p", view.You.Graveyard), ("o", view.Opponent.Graveyard) })
         {
             // A card on top that can be used is used instead.
-            if (pile.Length < 2 || ask.Playable.Any(o => o.Iid == pile[^1].Iid) || !_piles.Add(who)) continue;
-            await Reach(pile[^1].Iid);
+            // Cards that arrive at the same moment can lie on the table in another order than in the view.
+            if (pile.Length < 2 || Board.Cards.Where(c => c.Zone == Zone.Graveyard && c.Who == who).MaxBy(c => c.Order)?.Iid is not { } top) continue;
+            if (ask.Playable.Any(o => o.Iid == top) || !_piles.Add(who)) continue;
+            await Reach(top);
             if (!Hud.Choosing || pile.Any(c => Hud.FindChoice(c.Iid) is null)) throw new InvalidOperationException($"{GetType().Name} does not see the graveyard of {who}");
             await Choose(pile[0].Iid);
             if (!Hud.Choosing) throw new InvalidOperationException("A card in a graveyard could be chosen");

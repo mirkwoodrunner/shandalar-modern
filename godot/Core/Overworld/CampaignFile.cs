@@ -7,8 +7,8 @@ using System.Text.Json;
 
 namespace ShandalarModern.Overworld;
 
-/// <summary>The little that the title screen says about a saved campaign. Defeated has the colors of the mages.</summary>
-public sealed record SavedCampaign(string Color, string Difficulty, int Life, int MaxLife, string[] Defeated, bool Ante);
+/// <summary>The little that the title screen says about a saved campaign. Defeated has the colors of the mages, and Level is an Ascent's.</summary>
+public sealed record SavedCampaign(string Color, string Difficulty, int Life, int MaxLife, string[] Defeated, bool Ante, string Name = "", int Level = 0);
 
 /// <summary>The file of the one saved campaign.</summary>
 public sealed class CampaignFile(string path)
@@ -39,7 +39,8 @@ public sealed class CampaignFile(string path)
             var you = run.GetProperty("you");
             return new(you.GetProperty("color").GetString()!, run.GetProperty("difficulty").GetString()!, you.GetProperty("life").GetInt32(),
                 you.GetProperty("maxLife").GetInt32(), [.. run.GetProperty("defeated").EnumerateArray().Select(mage => mage.GetString()!)],
-                run.TryGetProperty("ante", out var ante) && ante.GetBoolean());
+                run.TryGetProperty("ante", out var ante) && ante.GetBoolean(), run.TryGetProperty("name", out var name) ? name.GetString()! : "",
+                run.TryGetProperty("level", out var level) ? level.GetInt32() : 0);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {

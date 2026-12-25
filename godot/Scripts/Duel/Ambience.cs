@@ -25,7 +25,8 @@ public partial class Ambience : Node3D
     private float _turnWanted;
     private float _time;
 
-    public required ShaderMaterial Table { get; init; }
+    /// <summary>The ground the duel is fought on.</summary>
+    public required ShaderMaterial Table { get; set; }
     public required OmniLight3D NearLamp { get; init; }
     public required OmniLight3D FarLamp { get; init; }
 

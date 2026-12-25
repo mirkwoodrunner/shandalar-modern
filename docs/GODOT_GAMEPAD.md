@@ -36,6 +36,15 @@ Steam, choose the Gamepad template.
 | Menu button | The menu |
 | View button | The chronicle. Up and down scroll it, and the same button closes it |
 
+## In an Ascent
+
+| Button | What it does |
+|---|---|
+| Left stick or D-pad, up and down | Choose between the stops you can go to |
+| A | Go there |
+| X, L1, R1 | Your deck, your scrolls, your relics |
+| Menu button | The menu |
+
 ## In the deck window
 
 | Button | What it does |
@@ -48,6 +57,11 @@ Steam, choose the Gamepad template.
 
 The window where you sell cards has the same search, without L1 and R1.
 
+## Letters
+
+Letters to type a name or a search with only show while the gamepad is in use. They go away with the first key or mouse
+click, and come back with the next button of the gamepad.
+
 ## In menus and windows
 
 The D-pad or left stick moves, A chooses, and B goes back where that costs nothing. B never quits the game or withdraws from
@@ -59,3 +73,5 @@ a fight. Y on the start screen opens the updates.
 - `godot/Scripts/Pad/PadBadge.cs`, `PadHints.cs`, `PadCursor.cs`: what is shown on the screen
 - `godot/Scripts/Duel/PlayerInput.Pad.cs`: duels
 - `godot/Scripts/Pad/PadCheck.cs`, `PadTour.cs`: the checks behind `--autoplay=pad` and `--tour`
+- `godot/Scripts/Ascent/AscentCheck.cs`: a whole Ascent by gamepad, behind `--ascent=check`
+- `godot/Scripts/Pad/LetterPad.cs`: the letters
