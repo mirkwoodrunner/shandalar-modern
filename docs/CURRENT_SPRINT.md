@@ -13,7 +13,11 @@
     Giving up was not tried inside a campaign. `test:audit` and the browser specs were not run. Not tried on a Steam Deck.
 - **The Godot editor and the export work again** -- The editor had hung while a failing USB stick was plugged in, and starts in 8
   seconds without it. The builds for Windows and the Steam Deck export, with licenses and the two summoned models. The exported Windows
-  game passes `--engine-check`, `--tour` and a whole duel by gamepad. Nothing has been published.
+  game passes `--engine-check`, `--tour` and a whole duel by gamepad.
+- **Version 0.4.1 of the Godot game** -- Everything since 0.4.0: gamepad, duel effects, title screen, settings, ante, fewer
+  enemies, the four duel features above and the licenses. The release script asks GitHub for both old file lists before it
+  builds, because GitHub closed the connection during the first build. Checked before publishing: a copy of 0.4.0 updated itself
+  to 0.4.1 with every file right, and then passed `--engine-check`, `--tour`, a duel by gamepad and `--give-up=main`.
 - **Godot campaigns take fewer duels** -- At most 18 enemies on the map at the start instead of 40. In automatic campaigns that
   win 60% of their duels, the typical count fell from 68 duels to 54, and 12 of 12 were still won, as before. Those that win
   45% still take about 74, but won 12 of 12 instead of 7. The win rate is an assumption, so this says nothing about how hard

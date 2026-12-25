@@ -41,10 +41,12 @@ async function make(version) {
   if (!VERSION_LINE.test(text)) fail('godot/project.godot has no config/version line.');
   writeFileSync(project, text.replace(VERSION_LINE, `config/version="${version}"`));
 
+  // Both before the first build. That takes a minute, and GitHub closes the connection meanwhile.
+  const before = {};
+  for (const platform of Object.values(TARGETS)) before[platform] = await lastManifest(`manifest-${platform}.json`);
   for (const [target, platform] of Object.entries(TARGETS)) {
-    const before = await lastManifest(`manifest-${platform}.json`);
     run(process.execPath, [`${root}scripts/godot-export.mjs`, target]);
-    tool('pack', key, `${root}godot/build/${target}`, platform, version, out, ...before);
+    tool('pack', key, `${root}godot/build/${target}`, platform, version, out, ...before[platform]);
   }
   console.log(`\nVersion ${version} is in godot/build/release/v${version}, and nothing is published.`);
   console.log(`Try it, commit godot/project.godot, push, then: npm run godot:release -- publish ${version}`);
