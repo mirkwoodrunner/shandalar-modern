@@ -2216,33 +2216,34 @@ pass in `computeCharacteristics`. The mechanism is a single generalized helper,
 extracted from Copy Artifact's original one-shot `copyPermanentCharacteristics` case and
 now shared by Copy Artifact and Vesuvan Doppelganger:
 
-- It looks up the target's static record in `CARD_DB` by `id` and builds a `copied` object
-  from printed values only: name, cost, cmc, color, type, subtype, power, toughness, text,
-  keywords, effect, rarity, id, layerDef, activated, upkeep, mod, and what makes a lord (targets,
-  lordKeywords, lordAbility, lordControllerOnly, anthemNamed). Live battlefield state
+- It looks up the target's static record in `CARD_DB` by `id`. `copied` is that whole record, so a
+  copy has every ability that the card has. Live battlefield state
   (counters, auras/enchantments[], eotBuffs, damage, tapped, etc.) is never in `copied`, so
   it is never copied.
 - `typeSuffix` appends a type to the copied type string if not already present (Copy
   Artifact: `'Enchantment'`). `colorOverride` forces a specific color instead of the copied
   source's own color (Vesuvan Doppelganger: always blue, its own printed color, never the
   copied creature's).
+- `ownAbilities` are the triggered abilities that the copy has besides the copied ones: Vesuvan
+  Doppelganger's upkeep ability, or the link between Dance of Many and its token.
 - Legality of the target (`isArt`/`isCre`/etc.) is the caller's job, not this helper's --
   it assumes an already-validated target.
 - Two shapes, both handled by the same call:
   - **ETB copy** (source not yet on any battlefield -- Copy Artifact, Vesuvan's initial
-    entry): the helper returns `{ copied }` only. The caller builds the fresh permanent
-    (iid, controller, entering-battlefield defaults: tapped/summoningSick/damage/counters/
-    etc.) and pushes it to `bf` directly from `resolveEff`, skipping RESOLVE_STACK's normal
+    entry, Dance of Many's token): the helper returns `{ copied }` only. The caller builds the fresh
+    permanent with `enteringCopy`, which also gives it the counters it enters with, enters it tapped if
+    the card says so, and makes its random choices (`randomTraits`), and pushes it to `bf` directly from `resolveEff`, skipping RESOLVE_STACK's normal
     ETB push via the `alreadyOnBf` guard (Sprint A1). If no legal target exists, the source
     enters as itself (Copy Artifact: a plain inert Enchantment; Vesuvan: a 0/0 Shapeshifter
     that dies to state-based actions).
   - **Re-copy** (source already on a battlefield -- Vesuvan's recurring upkeep ability,
     the only current user of this path): the helper finds the existing permanent by
     `sourceCardIid` and returns `{ copied, state }`, where `state` has `copied` merged onto
-    that permanent in place. Because none of `copied`'s keys touch iid, controller,
-    counters, tapped, damage, or `triggeredAbilities`, all of that battlefield state (and
-    the recurring copy ability itself) survives the re-copy untouched -- no separate
-    persistence logic is needed.
+    that permanent in place, after `withoutPrinted` took away everything printed on its old form.
+    None of these keys touch iid, controller, counters, tapped or damage, so that battlefield
+    state survives the re-copy.
+- SIMPLIFICATION: what a creature does as it enters through its `effect` doesn't happen for a copy
+  (Hazezon Tamar, Mold Demon, Primal Clay, Shapeshifter).
 
 ### Triggered-ability targeting (`ability.requiresTarget` / `pendingTriggerTarget`)
 

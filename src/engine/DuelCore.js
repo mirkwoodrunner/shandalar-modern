@@ -1813,18 +1813,18 @@ export const colorWordsOf = card => Object.keys(COLOR_WORDS).filter(from => swap
 // Two callers, two shapes:
 //   - ETB copy (Copy Artifact, Vesuvan Doppelganger's initial copy): sourceCardIid
 //     is not yet on any battlefield. Returns `copied` only; the caller builds
-//     the fresh permanent (iid, controller, entering-battlefield defaults) and
-//     pushes it themselves -- this function does not guess a controller.
+//     the fresh permanent with enteringCopy and pushes it themselves -- this
+//     function does not guess a controller.
 //   - Re-copy (Vesuvan Doppelganger's upkeep trigger): sourceCardIid IS already
-//     on a battlefield. `copied` is merged onto that existing object in place,
-//     so iid/controller/counters/tapped/damage/attacking/blocking/summoningSick/
-//     eotBuffs/enchantments/tokens/exerted/triggeredAbilities are all preserved
-//     (none of those keys appear in `copied`) -- which is also how the recurring
-//     copy ability survives being re-copied without any extra plumbing.
+//     on a battlefield. Everything printed on its old form goes and `copied` is
+//     merged onto that existing object in place, so iid/controller/counters/
+//     tapped/damage/attacking/blocking/summoningSick/eotBuffs/enchantments/
+//     tokens/exerted are all preserved (none of those keys are printed).
+// opts.ownAbilities: the triggered abilities that the copy has besides the copied ones.
 // `targetCard` must already be a legality-validated target (isArt/isCre, etc.)
 // -- that check is the caller's job, not this helper's.
 function applyPermanentCopy(state, sourceCardIid, targetCard, opts = {}) {
-  const { typeSuffix, colorOverride } = opts;
+  const { typeSuffix, colorOverride, ownAbilities = [] } = opts;
   // Not pool-aware: copy effects still resolve against CARD_DB only, per L4a's
   // engine-prompt scope. Deliberate, not an oversight.
   const staticDef = CARD_DB.find(c => c.id === targetCard.id);
@@ -1834,28 +1834,36 @@ function applyPermanentCopy(state, sourceCardIid, targetCard, opts = {}) {
     ? (baseType.includes(typeSuffix) ? baseType : (baseType ? `${baseType} ${typeSuffix}` : typeSuffix))
     : baseType;
   const copied = {
-    name: staticDef.name, cost: staticDef.cost, cmc: staticDef.cmc,
+    ...staticDef,
     color: colorOverride !== undefined ? colorOverride : staticDef.color,
-    type: newType, subtype: staticDef.subtype, power: staticDef.power, toughness: staticDef.toughness,
-    text: staticDef.text, keywords: [...(staticDef.keywords ?? [])], effect: staticDef.effect,
-    rarity: staticDef.rarity, id: staticDef.id, layerDef: staticDef.layerDef,
-    activated: staticDef.activated, upkeep: staticDef.upkeep, mod: staticDef.mod,
-    doesNotUntapNormally: staticDef.doesNotUntapNormally, untapCost: staticDef.untapCost,
-    activatedAbilities: staticDef.activatedAbilities,
-    // What a lord needs besides `effect` and `mod`.
-    targets: staticDef.targets, lordKeywords: staticDef.lordKeywords, lordAbility: staticDef.lordAbility,
-    lordControllerOnly: staticDef.lordControllerOnly, anthemNamed: staticDef.anthemNamed,
+    type: newType, keywords: [...(staticDef.keywords ?? [])],
+    triggeredAbilities: [...(staticDef.triggeredAbilities ?? []), ...ownAbilities],
   };
   for (const who of ['p', 'o']) {
     if (state[who].bf.some(c => c.iid === sourceCardIid)) {
       return {
         copied,
-        state: { ...state, [who]: { ...state[who], bf: state[who].bf.map(c => c.iid === sourceCardIid ? { ...c, ...copied } : c) } },
+        state: { ...state, [who]: { ...state[who], bf: state[who].bf.map(c => c.iid === sourceCardIid ? { ...withoutPrinted(c), ...copied } : c) } },
       };
     }
   }
   return { copied, state };
 }
+
+// A permanent without anything that its card's printed text gave it. Also without what randomTraits
+// chose for that card, and the words that Sleight of Mind would put back.
+function withoutPrinted(card) {
+  const printed = new Set([...Object.keys(CARD_DB.find(c => c.id === card.id) ?? {}), 'produces', 'protection', 'chosenType', 'printedWords']);
+  return Object.fromEntries(Object.entries(card).filter(([key]) => !printed.has(key)));
+}
+
+// The permanent that enters the battlefield as a copy, the way RESOLVE_STACK lets a card enter.
+const enteringCopy = (copied, iid, state, who) => ({
+  ...copied, iid, controller: who, enterTs: state.layerClock ?? 0,
+  tapped: !!copied.entersTapped, summoningSick: !hasKw(copied, KEYWORDS.HASTE.id), attacking: false, blocking: null,
+  damage: 0, counters: { ...copied.etbCounters }, eotBuffs: [], enchantments: [], tokens: [], exerted: false,
+  ...randomTraits(copied, state, who),
+});
 
 // Vesuvan Doppelganger is printed blue (verified against current Scryfall
 // oracle text/mana cost, not trusted from Forge's `SetColor$ Blue` literal) --
@@ -3578,11 +3586,7 @@ case "copyPermanentCharacteristics": {
   // CARD_DB entry -- not the live battlefield object, which may carry counters/auras.
   if (!tgtC || !isArt(tgtC)) break; // no legal artifact target; Copy Artifact stays inert
   const { copied } = applyPermanentCopy(ns, card.iid, tgtC, { typeSuffix: 'Enchantment' });
-  const newPerm = {
-    ...copied, iid: card.iid, controller: caster, enterTs: ns.layerClock ?? 0,
-    tapped: false, summoningSick: true, attacking: false, blocking: null,
-    damage: 0, counters: {}, eotBuffs: [], enchantments: [], tokens: [], exerted: false,
-  };
+  const newPerm = enteringCopy(copied, card.iid, ns, caster);
   // Push newPerm directly to bf -- RESOLVE_STACK's alreadyOnBf guard will skip adding pArr.
   ns = { ...ns, [caster]: { ...ns[caster], bf: [...ns[caster].bf, newPerm] } };
   ns = dlog(ns, `${card.name} enters as a copy of ${copied.name}.`, 'effect');
@@ -3601,13 +3605,8 @@ case "copyPermanentCharacteristics": {
 // THIRD_PARTY_NOTICES.md.
 case "vesuvanEtbCopy": {
   if (!tgtC || !isCre(tgtC)) break; // declined or no legal target -- enters as a 0/0 Shapeshifter
-  const { copied } = applyPermanentCopy(ns, card.iid, tgtC, { colorOverride: VESUVAN_DOPPELGANGER_COLOR });
-  const newPerm = {
-    ...copied, iid: card.iid, controller: caster, enterTs: ns.layerClock ?? 0,
-    tapped: false, summoningSick: true, attacking: false, blocking: null,
-    damage: 0, counters: {}, eotBuffs: [], enchantments: [], tokens: [], exerted: false,
-    triggeredAbilities: [VESUVAN_RECOPY_ABILITY],
-  };
+  const { copied } = applyPermanentCopy(ns, card.iid, tgtC, { colorOverride: VESUVAN_DOPPELGANGER_COLOR, ownAbilities: [VESUVAN_RECOPY_ABILITY] });
+  const newPerm = enteringCopy(copied, card.iid, ns, caster);
   ns = { ...ns, [caster]: { ...ns[caster], bf: [...ns[caster].bf, newPerm] } };
   ns = dlog(ns, `${card.name} enters as a copy of ${copied.name}.`, 'effect');
   break;
@@ -3626,14 +3625,8 @@ case "vesuvanEtbCopy": {
 case "danceOfManyCopy": {
   if (!tgtC || !isCre(tgtC) || tgtC.isToken) { ns = dlog(ns, `${card.name}: no legal nontoken creature target -- fizzles.`, "effect"); break; }
   const tokenIid = makeId();
-  const { copied } = applyPermanentCopy(ns, tokenIid, tgtC, {});
-  const newToken = {
-    ...copied, iid: tokenIid, controller: caster, enterTs: ns.layerClock ?? 0,
-    tapped: false, summoningSick: true, attacking: false, blocking: null,
-    damage: 0, counters: {}, eotBuffs: [], enchantments: [], tokens: [], exerted: false,
-    isToken: true, sourceIid: card.iid,
-    triggeredAbilities: [DANCE_OF_MANY_TOKEN_LEAVES_ABILITY],
-  };
+  const { copied } = applyPermanentCopy(ns, tokenIid, tgtC, { ownAbilities: [DANCE_OF_MANY_TOKEN_LEAVES_ABILITY] });
+  const newToken = { ...enteringCopy(copied, tokenIid, ns, caster), isToken: true, sourceIid: card.iid };
   // Dance of Many resolves before RESOLVE_STACK's own ETB push runs (see its
   // alreadyOnBf guard), so its own bf entry -- carrying linkedTokenIid and
   // the leaves-bf trigger -- must be pushed here directly, same as Copy
@@ -8895,15 +8888,14 @@ function resolveTriggeredEffect(state, sourceCard, effect, payload) {
     // resolveTrigger). Uses the same applyPermanentCopy helper as the ETB
     // copy and Copy Artifact; since sourceCard is already on the battlefield,
     // applyPermanentCopy takes the merge-in-place path, preserving iid,
-    // counters, and battlefield state (tapped/damage/etc.) -- and, because
-    // triggeredAbilities is never one of the copied fields, this ability
-    // survives onto the newly-copied form automatically.
+    // counters, and battlefield state (tapped/damage/etc.). This ability comes
+    // along as one of the copy's ownAbilities.
     // Adapted from Card-Forge/forge (v/vesuvan_doppelganger.txt), GPL-3.0.
     // See THIRD_PARTY_NOTICES.md.
     case 'vesuvanRecopy': {
       const tgtC = payload?.tgtC;
       if (!tgtC || !isCre(tgtC)) return dlog(state, `${sourceCard.name} fizzles -- no legal creature target.`, 'effect');
-      const { state: ns, copied } = applyPermanentCopy(state, sourceCard.iid, tgtC, { colorOverride: VESUVAN_DOPPELGANGER_COLOR });
+      const { state: ns, copied } = applyPermanentCopy(state, sourceCard.iid, tgtC, { colorOverride: VESUVAN_DOPPELGANGER_COLOR, ownAbilities: [VESUVAN_RECOPY_ABILITY] });
       // As or no longer as Zombie Master, it changes what other permanents can do.
       return dlog(recomputeTypeEffects(ns), `${sourceCard.name} becomes a copy of ${copied.name}.`, 'effect');
     }

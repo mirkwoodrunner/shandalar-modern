@@ -3,6 +3,13 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-25)
+- **Copies have every printed ability, and Kird Ape is 1/1 without a Forest** -- In every mode. Owner approved the changes to
+  `DuelCore.js` and `layers.js`. Not in a published version yet. See `docs/MECHANICS_INDEX.md`, COPY-1, also for what is still open.
+  - Checks: `@engine` and `@overworld` Vitest 2147 passed, 13 of them new, and the 2 known Windows line ending failures. The campaign test "the same
+    journey" ran out of its 5 s while the PC was busy, and passed alone. `@learn` and `@premodern` 252 passed and the known time
+    zone failure, `learn:check` 0 errors. C# tests 129 passed. `--engine-check`, duels by mouse (seed 2) and gamepad (seed 3),
+    `--tour`, `--walk=check` (land 7) and `--ascent=check` (seed 21, black) pass. In the browser, `copy-and-modal-choice` and
+    `first-strike-combat` pass, and `layer-engine` has its 2 known failures. `test:audit` was not run.
 - **Shrinking creatures die at once, copies of lords are lords, and Drowned and Diabolic Machine regenerate** -- In every mode. Owner
   approved the changes to `cards.js` and `DuelCore.js`. Not in a published version yet. See `docs/MECHANICS_INDEX.md`, LORDS-2, also for what is still open.
   - Checks: `@engine` and `@overworld` Vitest 2135 passed, 16 of them new, and the 2 known Windows line ending failures. `@learn` and

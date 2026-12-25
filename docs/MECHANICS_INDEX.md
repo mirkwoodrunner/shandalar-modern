@@ -7240,9 +7240,24 @@ All three are older than LORDS-1, which is how they were found. The owner approv
 | Drowned and Diabolic Machine had their regeneration in their text only | {B} and {3}: Regenerate | `activated` in `cards.js` |
 
 - **Cost:** the check takes about 0.05 ms per action with 10 permanents on each side, less than half of one `recomputeTypeEffects`.
-- **Known gaps, older, not changed:** Kird Ape is 1/2 without a Forest instead of 1/1, because `forestBonusTou` in `layers.js`
-  adds 1 where it should add nothing. `applyPermanentCopy` still leaves out other fields, such as `protection`, so a copy
-  of White Knight has no protection from black.
+- **Gaps found on the way:** closed the same day, see COPY-1.
 
 **Tests:** `tests/scenarios/shrinking-creatures-and-copied-lords.test.js`. Boards in four older test files held creatures that
 should have been dead, and now have realistic sizes.
+
+## COPY-1: copies have every printed ability, and Kird Ape's size (2026-12-25)
+
+Found with LORDS-2. The owner approved the changes to `DuelCore.js` and `layers.js`.
+
+| Was wrong | Now | Where |
+|---|---|---|
+| Copies by Vesuvan Doppelganger, Dance of Many and Copy Artifact lacked protection, triggered abilities, counters they enter with, entering tapped, and many rules of single cards | They have everything that is printed | `applyPermanentCopy`, `enteringCopy` in `DuelCore.js` |
+| A Doppelganger that changed again would have kept such things from its old form | They go | `withoutPrinted` in `DuelCore.js` |
+| Kird Ape was 1/2 without a Forest | 1/1 | `forestBonusTou` in `layers.js` |
+
+- **Known gaps, older, not changed:** what a creature does as it enters doesn't happen for a copy of Hazezon Tamar, Mold Demon,
+  Primal Clay or Shapeshifter. Clone has its own code in `cardHandlers.js`: it copies every ability, but gets no counters to
+  enter with, so a Clone of Triskelion has none. A Doppelganger or Copy Artifact that dies is the copied card in the graveyard.
+
+**Tests:** `tests/scenarios/copies-have-every-printed-ability.test.js`, which compares a copy of every creature with a printed toughness above 0
+with its card, field by field.
