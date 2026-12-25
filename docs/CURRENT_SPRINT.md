@@ -2,7 +2,50 @@
 
 ## Focus (priority order)
 
+## Completed (2026-12-25)
+- **Version 0.4.2 of the Godot game** -- Everything since 0.4.1: the deck window's search, the chronicle, score and lasting
+  relics, names, rulesets and the sandbox, battlefields by land, and the Ascent. Checked before publishing: a copy of 0.4.1
+  updated itself to 0.4.2 with every file right, and then passed `--engine-check`, `--tour`, `--walk=check`, `--ascent=check`
+  (without a level and on level 20) and duels by mouse and gamepad.
+  - `--tour` and `--ascent=check` could fail without pictures, because they did not wait for the engine's answer. Fixed. The game was right.
+
 ## Completed (2026-12-24)
+- **Ascent, a first attempt at a mode along paths (Godot)** -- Five acts, a mage at the end of each, cards to choose from after
+  every duel, 14 relics and 8 stronger ones from the mages, 6 scrolls, 14 events, three themes for each color, a wish before setting out, shops, camps and chests, and 20 ascension levels that open one by one for each color. Rules in `docs/SYSTEMS.md`, Section 35.
+  - Tuned with simulated runs: a simple player that wins 44% against the AI with equal decks completes about 1 run in 6
+    without a level (3 of 18), and usually gets to act 2 to 4. On levels 10 and 20, almost half of its runs end in act 1. Not yet played by a person from start to end.
+  - **Found, not fixed (protected files):** Lord of Atlantis, Zombie Master and Sedge Troll don't do what their text says. Other Merfolk
+    and Zombies get nothing, and the Troll stays 2/2 with a Swamp. The themes leave them out.
+- **Battlefields by land (Godot)** -- A duel is fought on the land it started on, in the mage's hall, or in a dungeon. Section 34.10.
+- **What only the web game had (Godot)** -- A name, ante, food and rulesets that can be changed during a campaign, and the
+  sandbox. Sections 34.5 and 34.11. Learn Mode and the phone layout stay on the web. The letters on the screen only show while a
+  gamepad is in use.
+  - Fixed on the way: a chosen card in a reward window showed no large picture until the player moved off it and back.
+  - Checks for all three: `@engine` Vitest passes except for the 2 known Windows line ending failures, `@overworld` passes, `@learn` and
+    `@premodern` pass except for the known time zone failure. C# tests: 129 passed, but once in 7 full runs, a recorded duel
+    (Green Stompy against Sylvara) ended differently than in Node. 48 repeats of those duels passed. `AI.sim.test.js` has the same rare fault. Cause unknown. `--engine-check`, duels by mouse (seeds 2 and 3) and gamepad (seeds
+    2 and 3) with different rulesets, `--walk=check` (lands 3, 7, and 9 with ante), `--tour` and `--ascent=check` (seeds 9, 12, 21 and 31, the last on level 20)
+    pass. `test:audit` and the browser specs were not run. Not tried on a Steam Deck.
+- **The Godot campaign has a chronicle, a score, relics that carry over, stakes to see before a duel, and search when selling** --
+  Rules in `docs/SYSTEMS.md`, Sections 34.5, 34.7 and 34.9. Saves from before still open, and their relics count for later campaigns.
+  - `campaign.js` draws a duel's seed when it is offered, and `stakesOf` in `duelHost.js` works out the stakes from it.
+    `CampaignRecords.cs` keeps relics and the best score. Windows can have rows to read, and cards that are only to be looked at.
+  - Fixed on the way: after moving or selling a card far down a long list, the list jumped and the chosen card was off the
+    screen. Cards were purple for a moment when a campaign continued with a window open.
+  - Checks: `@engine` Vitest 1987 passed, the 2 known Windows line ending failures, and `AI.sim.test.js` failing at random
+    (2 of 3 repeats passed). `@overworld` 138 passed. `@learn` and `@premodern` 252 passed, and the known time zone failure. C#
+    tests 117 passed, 5 of them new. `--engine-check`, duels by mouse and gamepad (seed 2), `--walk=check` (lands 3, 7, and 9 with
+    ante, and selling 60 cards one by one) and `--tour` (land 7, bringing relics) pass. `test:audit` and the browser specs
+    were not run. Not tried on a Steam Deck.
+- **The Godot deck window can be searched, filtered and sorted** -- By any words from a card's name, type or rules text, by one
+  or more colors, by cost, name or type, and by deck, collection or both. The web game searches names only and shows cards of
+  several colors under none. Here they are under each of theirs, and lands under the colors of their mana. A gamepad gets
+  letters on the screen, see `docs/GODOT_GAMEPAD.md`. Cards on show load their art first, and have their name below until then.
+  - `campaignPlaces.js` says what each card is, `godot/Core/Overworld/CardSearch.cs` picks and sorts, `CardBar.cs` is the row above the cards.
+  - Checks: `@engine` Vitest 1980 passed and its 2 known Windows line ending failures, `@overworld` 130 passed, C# tests 112
+    passed, 4 of them new. `--engine-check`, a duel by gamepad (seed 2), `--walk=check` (land 7, and 9 with ante) and `--tour`
+    (land 7) pass. The last two now search the deck with mouse, keyboard and gamepad. With 155 different cards it takes about 30
+    ms on the owner's PC to show them again. `test:audit` and the browser specs were not run. Not tried on a Steam Deck.
 - **Godot duels have four things only the web game had** -- Giving up (in the settings, with a warning first), looking through
   both graveyards, a duel log, and the castle's rule and the turn number on the screen. All of it works with the gamepad, see
   `docs/GODOT_GAMEPAD.md`. Giving up counts as a loss, see `docs/SYSTEMS.md` Section 34.5.

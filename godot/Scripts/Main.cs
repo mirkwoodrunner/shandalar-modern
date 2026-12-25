@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -14,7 +15,8 @@ namespace ShandalarModern;
 /// -- --engine-check   open the engine check instead
 /// -- --walk           go straight to the map (see MapScene)
 /// -- --continue       go on with the saved campaign
-/// -- --duel           go straight to the duel. Any argument of DuelScene does the same
+/// -- --duel           go straight to the duel, or with --duel=sandbox to the sandbox. Any argument of DuelScene does the same
+/// -- --ascent         go straight to an Ascent (see AscentScene)
 /// -- --tour           go through the menus and the map with a gamepad (see PadTour). Needs --save
 /// -- --update=check   update the game unattended (see UpdatePanel)
 /// </code>
@@ -24,8 +26,13 @@ public partial class Main : Node
     private readonly TitleScreen _title = new();
     private UpdatePanel? _updates;
     private Node? _open;
-    private MapScene? _map;
+    /// <summary>The map or the Ascent, which can be waiting for a duel to end.</summary>
+    private Node? _journey;
+    private bool _climbs;
+    private string _name = "";
     private CampaignFile? _store;
+    private CampaignFile? _climb;
+    private CampaignRecords? _records;
 
     /// <summary>The value of an argument, empty if it has none, or null if it was not given.</summary>
     public static string? Argument(string name)
@@ -49,9 +56,14 @@ public partial class Main : Node
         // The checks must never touch the player's own campaign.
         var walk = Argument("walk") is not null;
         var tour = Argument("tour") is not null;
-        _store = Argument("save") is { Length: > 0 } file ? new(file) : walk || tour ? null : new(ProjectSettings.GlobalizePath("user://campaign.json"));
+        var ascent = Argument("ascent") is not null;
+        _store = Argument("save") is { Length: > 0 } file ? new(file) : walk || tour || ascent ? null : new(ProjectSettings.GlobalizePath("user://campaign.json"));
+        _climb = Argument("save") is { Length: > 0 } beside ? new(beside + ".ascent") : walk || tour || ascent ? null : new(ProjectSettings.GlobalizePath("user://ascent.json"));
+        _records = Argument("save") is { Length: > 0 } own ? new(own + ".records") : walk || tour || ascent ? null : new(ProjectSettings.GlobalizePath("user://records.json"));
         if (Argument("continue") is not null && _store is not null) Walk(null);
         else if (walk) Walk(new(Seed(), Argument("color") ?? "R", Argument("difficulty") ?? "APPRENTICE", Argument("ante") is not null));
+        else if (ascent) Climb(new(Seed(), Argument("color") ?? "R", Mode: "ascent", Level: (Argument("level") ?? "0").ToInt()));
+        else if (Argument("duel") == "sandbox") Duel(sandbox: true);
         else if (new[] { "duel", "autoplay", "you", "opponent", "from-turn" }.Any(a => Argument(a) is not null)) Duel();
         else Menu();
         if (tour) AddChild(new PadTour { Start = _title, Updates = _updates! });
@@ -77,16 +89,17 @@ public partial class Main : Node
         var saved = exists ? _store!.Look() : null;
         _title.Open(saved?.Defeated ?? []);
         TitleChoice[] first = exists && trouble.Length == 0 ? [new("continue", "Continue", saved is null ? "" : Describe(saved))] : [];
-        _title.Ask(trouble, "", [.. first, new("walk", "New campaign"), new("duel", "Duel"), new("settings", "Settings"), new("quit", "Quit")], id =>
+        _title.Ask(trouble, "", [.. first, new("walk", "New campaign", _records is { Best: > 0 and var best } ? $"Best score {best.ToString("N0", CultureInfo.InvariantCulture)}" : ""), new("ascent", "Ascent"), new("duel", "Duel"), new("settings", "Settings"), new("quit", "Quit")], id =>
         {
             switch (id)
             {
                 case "continue": Walk(null); break;
-                case "duel": Duel(); break;
+                case "ascent": AskAscent(); break;
+                case "duel": AskDuel(); break;
                 case "settings": Settings(); break;
                 case "quit": GetTree().Quit(); break;
-                case "walk" when exists: _title.Ask("Start over?", "This ends the campaign you have saved.", [new("new", "Start over")], _ => NewJourney(), Menu); break;
-                default: NewJourney(); break;
+                case "walk" when exists: _title.Ask("Start over?", "This ends the campaign you have saved.", [new("new", "Start over")], _ => NewJourney(false), Menu); break;
+                default: NewJourney(false); break;
             }
         });
     }
@@ -99,11 +112,11 @@ public partial class Main : Node
         SettingsPanel.Open(this, () => { _updates.Show(); _title.Locked = false; });
     }
 
-    private static string Describe(SavedCampaign saved)
+    private static string Describe(SavedCampaign saved, bool climbs = false)
     {
-        var level = Difficulties.FirstOrDefault(d => d.Id == saved.Difficulty)?.Name ?? saved.Difficulty;
+        var level = climbs ? saved.Level == 0 ? "" : $" level {saved.Level}" : " " + (Difficulties.FirstOrDefault(d => d.Id == saved.Difficulty)?.Name ?? saved.Difficulty);
         var mages = saved.Defeated.Length switch { 0 => "", 1 => ", 1 mage defeated", var n => $", {n} mages defeated" };
-        return $"{Magics.FirstOrDefault(m => m.Color == saved.Color).Name} {level}, {saved.Life} of {saved.MaxLife} life{mages}{(saved.Ante ? ", for ante" : "")}";
+        return $"{(saved.Name.Length > 0 ? $"{saved.Name}. " : "")}{Magics.FirstOrDefault(m => m.Color == saved.Color).Name}{level}, {saved.Life} of {saved.MaxLife} life{mages}{(saved.Ante ? ", for ante" : "")}";
     }
 
     private static int Seed() => Argument("seed") is { } wanted ? wanted.ToInt() : (int)(GD.Randi() % 1_000_000) + 1;
@@ -118,24 +131,85 @@ public partial class Main : Node
     ];
 
     private sealed record Difficulty(string Id, string Name, string Description, int Life);
-    private sealed record StartData(Difficulty[] Difficulties);
-    private static readonly Difficulty[] Difficulties =
-        JsonSerializer.Deserialize<StartData>(EngineFiles.Read("start.json"), JsonSerializerOptions.Web)!.Difficulties;
+    private sealed record Relic(string Id, string Name);
+    private sealed record Ruleset(string Id, string Name, string Effect);
+    private sealed record StartData(Difficulty[] Difficulties, Relic[] Relics, Ruleset[] Rulesets, string[] Levels);
+    private static readonly StartData Start = JsonSerializer.Deserialize<StartData>(EngineFiles.Read("start.json"), JsonSerializerOptions.Web)!;
+    private static Difficulty[] Difficulties => Start.Difficulties;
 
-    private void NewJourney() => _title.Ask("Choose your magic", "Five mages vie for dominion, and Arzakon waits beyond the barrier.",
-        [.. Magics.Select(m => new TitleChoice(m.Color, m.Name, m.Motto, m.Color))],
-        AskDifficulty, Menu);
+    /// <summary>A short campaign along paths, with the mages at the end of each act.</summary>
+    private void AskAscent()
+    {
+        var saved = _climb?.Exists == true ? _climb.Look() : null;
+        TitleChoice[] first = _climb?.Exists == true ? [new("continue", "Continue", saved is null ? "" : Describe(saved, climbs: true))] : [];
+        _title.Ask("Ascent", "Five lands, and a mage at the end of each. Choose your path and take a card from everyone you beat. The third defeat is the last.",
+            [.. first, new("new", "Set out", first.Length > 0 ? "This ends the Ascent you have saved." : "")],
+            id => { if (id == "continue") Climb(null); else NewJourney(true); }, Menu);
+    }
+
+    /// <param name="climbs">For an Ascent, not a campaign.</param>
+    private void NewJourney(bool climbs)
+    {
+        _climbs = climbs;
+        _title.Ask("Choose your magic", climbs ? "Each color opens its own ascension levels." : "Five mages vie for dominion, and Arzakon waits beyond the barrier.",
+            [.. Magics.Select(m => new TitleChoice(m.Color, m.Name, climbs && LevelOf(m.Color) is > 0 and var level ? $"Up to level {level}. {m.Motto}" : m.Motto, m.Color))], AskName, climbs ? AskAscent : Menu);
+    }
+
+    private void AskName(string color) => _title.AskWords("What is your name?", "", GameSettings.PlayerName, $"The {Magics.First(m => m.Color == color).Name} Mage", 24, name =>
+    {
+        _name = name;
+        // Not the one that goes with a color, or it would stay for the next.
+        GameSettings.PlayerName = Magics.Any(m => name == $"The {m.Name} Mage") ? "" : name;
+        if (_climbs) AskLevel(color, LevelOf(color));
+        else AskDifficulty(color);
+    }, () => NewJourney(_climbs), color);
+
+    private int LevelOf(string color) => Math.Min(Start.Levels.Length, _records?.LevelOf(color) ?? 0);
+
+    /// <summary>How hard an Ascent is. The next level opens by completing the highest one so far.</summary>
+    /// <param name="chosen">What the player pressed to get here.</param>
+    private void AskLevel(string color, int level, string? chosen = null)
+    {
+        var (open, magic) = (LevelOf(color), Magics.First(m => m.Color == color).Name);
+        var story = level == 0 ? "No handicap. This is where everybody starts." : Start.Levels[level - 1]
+            + (level == 1 ? "" : level == 2 ? " On top of that comes level 1." : $" On top of that come levels 1 to {level - 1}.");
+        var higher = level == Start.Levels.Length ? "There is none." : level < open ? $"Level {level + 1}" : $"Complete {(level == 0 ? "an Ascent" : $"level {level}")} with {magic} to open level {level + 1}.";
+        _title.Ask(level == 0 ? "The Ascent" : $"Ascension level {level}", story,
+            [new("go", "Set out"), new("higher", "Higher level", higher), new("lower", "Lower level", level == 0 ? "This is the lowest." : level == 1 ? "No handicap" : $"Level {level - 1}")],
+            id =>
+            {
+                if (id == "go") Climb(new(Seed(), color, Name: _name, Mode: "ascent", Ruleset: Rules.Id, Level: level));
+                else if (id == "higher" && level < open) AskLevel(color, level + 1, id);
+                else if (id == "lower" && level > 0) AskLevel(color, level - 1, id);
+            }, () => AskName(color), color);
+        // Several presses in a row should not end up on another button.
+        if (chosen is not null) _title.FindChoice(chosen)?.GrabFocus();
+    }
 
     private void AskDifficulty(string color) => _title.Ask("How hard should it be?", "",
         [.. Difficulties.Select(d => new TitleChoice(d.Id, d.Name, $"{d.Description} {d.Life} life."))],
-        difficulty => AskAnte(color, difficulty), NewJourney, color);
+        difficulty => AskAnte(color, difficulty), () => AskName(color), color);
 
-    private void AskAnte(string color, string difficulty) => _title.Ask("Play for ante?", "This holds for the whole campaign. Some rare cards only turn up when you do.",
+    private void AskAnte(string color, string difficulty) => _title.Ask("Play for ante?", "Some rare cards only turn up when you do. You can change your mind on the way, under Rules in the menu.",
         [
             new("safe", "No", "Your cards are yours, whoever wins."),
             new("ante", "Yes", "Each side stakes a card, and the winner keeps both."),
         ],
-        id => Walk(new(Seed(), color, difficulty, id == "ante")), () => AskDifficulty(color), color);
+        id => AskRelics(color, difficulty, id == "ante"), () => AskDifficulty(color), color);
+
+    /// <summary>Asks whether the relics of earlier campaigns come along, if there are any.</summary>
+    private void AskRelics(string color, string difficulty, bool ante)
+    {
+        void Go(string[] relics) => Walk(new(Seed(), color, difficulty, ante, relics, _records?.Best ?? 0, _name));
+        var known = Start.Relics.Where(r => _records?.Relics.Contains(r.Id) == true).ToArray();
+        if (known.Length == 0) { Go([]); return; }
+        _title.Ask("Bring your relics?", $"You took these from the mages you defeated: {string.Join(", ", known.Select(r => r.Name))}.",
+            [
+                new("bring", "Yes", "They work from the first step on."),
+                new("leave", "No", "Start with nothing. You keep them for another time."),
+            ],
+            id => Go(id == "bring" ? [.. known.Select(r => r.Id)] : []), () => AskAnte(color, difficulty), color);
+    }
 
     private void Open(Node scene)
     {
@@ -148,20 +222,30 @@ public partial class Main : Node
     private void Walk(JourneySetup? setup)
     {
         var map = Held.Load<PackedScene>("res://Scenes/Overworld.tscn").Instantiate<MapScene>();
-        (map.Setup, map.Store, map.Left, map.Fight) = (setup, _store, Menu, duel => Fight(map, duel));
+        (map.Setup, map.Store, map.Records, map.Left, map.Fight) = (setup, _store, _records, Menu, duel => Fight(map, duel));
         map.Refused = () => Menu("This version can't open your saved campaign");
-        Open(_map = map);
+        Open(_journey = map);
+    }
+
+    /// <summary>Sets out on an Ascent, or without a setup goes on with the saved one.</summary>
+    private void Climb(JourneySetup? setup)
+    {
+        var climb = Held.Load<PackedScene>("res://Scenes/Ascent.tscn").Instantiate<AscentScene>();
+        (climb.Setup, climb.Store, climb.Records, climb.Left, climb.Fight) = (setup, _climb, _records, Menu, duel => Fight(climb, duel));
+        climb.Refused = () => Menu("This version can't open your saved Ascent");
+        Open(_journey = climb);
+        if (Argument("ascent") == "check" && setup is not null) AddChild(new AscentCheck { Ascent = climb });
     }
 
     /// <summary>
-    /// The way from the map into a duel and back. The map leaves the tree but lives on, and all that
+    /// The way from the map or an Ascent into a duel and back. It leaves the tree but lives on, and all that
     /// passes between the two is the setup and the result.
     /// </summary>
-    private async Task<DuelResult> Fight(MapScene map, DuelSetup setup)
+    private async Task<DuelResult> Fight<T>(T map, DuelSetup setup) where T : Node, IJourney
     {
         var result = new TaskCompletionSource<DuelResult>();
         var duel = Held.Load<PackedScene>("res://Scenes/Duel.tscn").Instantiate<DuelScene>();
-        (duel.Setup, duel.Finished, duel.Unattended) = (setup, result.SetResult, Argument("walk") is { Length: > 0 } || Argument("tour") is not null);
+        (duel.Setup, duel.Finished, duel.Unattended) = (setup, result.SetResult, Argument("walk") is { Length: > 0 } || Argument("tour") is not null || Argument("ascent") == "check");
         map.Away = true;
         RemoveChild(map);
         AddChild(_open = duel);
@@ -175,18 +259,36 @@ public partial class Main : Node
 
     public override void _ExitTree()
     {
-        if (IsInstanceValid(_map) && !_map!.IsInsideTree())
+        if (IsInstanceValid(_journey) && !_journey!.IsInsideTree())
         {
-            _map.End();
-            _map.Free();
+            ((IJourney)_journey).End();
+            _journey.Free();
         }
         Held.Close();
     }
 
-    private void Duel()
+    private static Ruleset Rules => Start.Rulesets.FirstOrDefault(r => r.Id == GameSettings.DuelRules) ?? Start.Rulesets[0];
+
+    /// <summary>A duel outside a campaign.</summary>
+    private void AskDuel() => _title.Ask("Duel", "",
+        [
+            new("decks", "Two decks", "Pick a deck for you and one for your opponent."),
+            new("sandbox", "Sandbox", "Start with the cards you want in your hand."),
+            new("rules", "Rules", Rules.Name),
+        ],
+        id =>
+        {
+            if (id == "rules") AskRules();
+            else Duel(id == "sandbox");
+        }, Menu);
+
+    private void AskRules() => _title.Ask("Which rules?", "", [.. Start.Rulesets.Select(r => new TitleChoice(r.Id, r.Name, r.Effect))],
+        id => { GameSettings.DuelRules = id; AskDuel(); }, AskDuel);
+
+    private void Duel(bool sandbox = false)
     {
         var duel = Held.Load<PackedScene>("res://Scenes/Duel.tscn").Instantiate<DuelScene>();
-        duel.Left = Menu;
+        (duel.Left, duel.Sandbox, duel.Ruleset, duel.Unattended) = (Menu, sandbox, Argument("rules") ?? Rules.Id, Argument("tour") is not null);
         Open(duel);
     }
 }

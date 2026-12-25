@@ -103,6 +103,20 @@ describe('@engine @overworld Campaign save', () => {
     throw new Error('Nobody attacked.');
   });
 
+  it('reads a save from before there was a chronicle, a score or stakes to see', () => {
+    visit(of('CASTLE').find(t => t.castleData.color === 'R'));
+    campaign.choose('challenge');
+    const save = JSON.parse(campaign.save());
+    const { run } = save.state;
+    for (const part of ['chronicle', 'seized', 'best']) delete run[part];
+    delete run.page[1].seed;
+    run.links.U = 2;
+    const { copy, map } = reload(JSON.stringify(save));
+    expect(map.view.window.cards).toEqual([]);
+    expect(Number.isInteger(JSON.parse(copy.choose('fight')).duel.seed)).toBe(true);
+    expect(copy.current()).toMatchObject({ seized: 2, chronicle: [{ text: 'You fight Karag.' }] });
+  });
+
   it('refuses what it can not read, before anything has changed', () => {
     const good = campaign.save();
     const bad = [

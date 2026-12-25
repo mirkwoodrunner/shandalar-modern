@@ -132,6 +132,84 @@ describe('@engine @overworld Campaign', () => {
     });
   });
 
+  describe('the chronicle', () => {
+    const open = () => JSON.parse(campaign.open('chronicle')).window;
+
+    it('keeps what the player was told, the newest first, and when', () => {
+      expect(start(7).view.menu.map(m => m.id)).toContain('chronicle');
+      meet();
+      choose('fight');
+      world().time = 61.5;
+      finish(true);
+      choose('card');
+      const { rows } = open();
+      expect(rows.at(-1)).toEqual({ text: 'You enter Shandalar.', note: '0:00', tone: 'info' });
+      expect(rows.at(-2).text).toBe('You fight Hill Giant.');
+      expect(rows.at(-3)).toMatchObject({ text: expect.stringMatching(/^Victory\./), note: '1:01', tone: 'good' });
+      expect(rows[0].text).toMatch(/joins your collection/);
+      expect(choose('leave').window).toBeNull();
+    });
+
+    it('does not grow forever', () => {
+      start(7);
+      const { chronicle } = campaign.current();
+      while (chronicle.length < 200) chronicle.push({ time: 0, text: 'x', tone: 'info' });
+      meet();
+      choose('withdraw');
+      const { rows } = open();
+      expect(rows).toHaveLength(200);
+      expect(rows[0].text).toBe('You withdraw.');
+    });
+  });
+
+  describe('relics from earlier campaigns', () => {
+    it('work from the start, and unknown ones are left out', () => {
+      const { view } = start(7, { relics: ['ward', 'amulet', 'amulet', 'no_such_relic'] });
+      expect(view).toMatchObject({ relics: ['amulet', 'ward'], threshold: 5, you: { life: 25, maxLife: 25 } });
+      expect(view.menu.map(m => m.id)).toContain('magic');
+      expect(start(7).view).toMatchObject({ relics: [], threshold: 3, you: { maxLife: 20 } });
+    });
+
+    it('are not taken twice', () => {
+      start(7, { relics: ['amulet'] });
+      campaign.world.jump(tiles().find(t => t.castleData?.color === 'B'));
+      Object.assign(world(), { enemies: [], visited: null });
+      pass(1);
+      choose('challenge');
+      choose('fight');
+      const view = finish(true, 12);
+      expect(view.window.lines[0]).toBe('You already carry Amulet of Life.');
+      expect(view).toMatchObject({ relics: ['amulet'], you: { life: 12, maxLife: 25 } });
+    });
+  });
+
+  describe('the score', () => {
+    /** Beats Arzakon with this much done. */
+    function end(setup, done) {
+      start(7, setup);
+      Object.assign(campaign.current(), { deck: ['mountain'], binder: ['lightning_bolt'], ...done });
+      campaign.current().page = ['encounter', { deck: 'RED_BURN', name: 'Arzakon', life: 1 }, ['arzakon'], null];
+      choose('fight');
+      return finish(true);
+    }
+
+    it('counts as in the web game', () => {
+      const view = end({}, { defeated: ['W', 'U', 'B', 'R', 'G'], cleared: 2, saved: 3, seized: 4, binder: ['black_lotus'] });
+      expect(view.score).toBe(1000 + 250 + 20 + 15 + 4 + 100 - 100);
+      expect(view.window.rows.map(r => `${r.text} ${r.note}`)).toEqual([
+        'Shandalar freed 1,000', 'Mages defeated: 5 250', 'Dungeons cleared: 2 20', 'Towns saved: 3 15', 'Cards owned: 2 4',
+        'Of the Power Nine: 1 100', 'Towns lost to mages: 4 -100', 'Score 1,289']);
+      expect(view.window.lines).toEqual(['Arzakon is defeated.']);
+    });
+
+    it('is never below zero, and says how it compares', () => {
+      expect(end({ best: 1003 }, { seized: 0 }).window.lines[1]).toBe('Your best score so far. It was 1,003.');
+      expect(end({ best: 2000 }, {}).window.lines[1]).toBe('Your best score is 2,000.');
+      expect(end({}, { seized: 90 }).score).toBe(0);
+      expect(start(7).view.score).toBeNull();
+    });
+  });
+
   it('changes nothing when a duel breaks down', () => {
     start(7);
     meet();
@@ -153,5 +231,92 @@ describe('@engine @overworld Campaign', () => {
       return seen;
     };
     expect(play()).toEqual(play());
+  });
+});
+
+describe('@overworld What the player can change on the way', () => {
+  const read = json => JSON.parse(json);
+  const begin = (setup = {}) => start(7, setup);
+  const rules = id => { campaign.open('rules'); campaign.choose(id); return read(campaign.choose('leave')); };
+
+  it('calls the player by their name', () => {
+    expect(begin({ name: '  Tala  ' }).view.you.name).toBe('Tala');
+    expect(campaign.current().chronicle[0].text).toBe('Tala enters Shandalar.');
+    begin();
+    expect(campaign.current().chronicle[0].text).toBe('You enter Shandalar.');
+  });
+
+  it('eats only while food is on', () => {
+    begin();
+    const run = campaign.current();
+    const walk = () => {
+      const before = run.you.gold;
+      for (let i = 0; i < 40; i++) {
+        campaign.world.current().enemies = [];
+        run.page = null;
+        campaign.pass(30, JSON.stringify({ dx: i % 2 ? 1 : -1, dy: 0 }));
+      }
+      return before - run.you.gold;
+    };
+    rules('food');
+    run.you.gold = 100;
+    expect(walk()).toBe(0);
+    rules('food');
+    expect(walk()).toBeGreaterThan(0);
+  });
+
+  it('plays the next duel by the new rules', () => {
+    begin();
+    rules('ante');
+    rules('MODERN');
+    const met = meet();
+    expect(met.window.kind).toBe('encounter');
+    expect(met.window.cards.length).toBe(2);
+    expect(read(campaign.choose('fight')).duel).toMatchObject({ ruleset: 'MODERN', ante: true });
+  });
+
+  it('says what land a duel is fought on', () => {
+    begin();
+    const run = campaign.current();
+    const fieldFor = foe => { run.page = ['encounter', { deck: 'RED_BURN', name: 'Foe', life: 9, ...foe }, ['road', 'R'], null]; return choose('fight').duel; };
+    const { player, tiles } = world();
+    expect(fieldFor({}).field).toBe(tiles[Math.floor(player.y)][Math.floor(player.x)].terrain.id);
+    run.duel = null;
+    expect(fieldFor({ mod: { name: 'Inferno' }, color: 'R' })).toMatchObject({ field: 'CASTLE', fieldColor: 'R' });
+    run.duel = null;
+    const cave = tiles.flat().find(t => t.structure === 'DUNGEON');
+    run.page = ['dungeon', cave];
+    choose('enter');
+    expect(fieldFor({}).field).toBe('DUNGEON');
+  });
+
+  it('keeps ante cards off the shelves once nothing is at stake', () => {
+    begin({ ante: true });
+    const town = campaign.world.current().tiles.flat().find(t => t.structure === 'TOWN' && !t.manaLink);
+    town.townData.stock = [CARDS.get('contract_from_below'), CARDS.get('serra_angel')];
+    const shown = () => { campaign.current().page = ['shop', town]; return pass(0).window.cards.map(c => c.card); };
+    expect(shown()).toContain('contract_from_below');
+    campaign.current().page = null;
+    rules('ante');
+    expect(shown()).toEqual(['serra_angel']);
+  });
+
+  it('goes on with a save from before any of this', () => {
+    begin();
+    const old = JSON.parse(campaign.save());
+    for (const key of ['name', 'food', 'ruleset']) delete old.state.run[key];
+    const { view } = read(campaign.resume(JSON.stringify(old)));
+    expect(view.you.name).toBe('');
+    expect(campaign.current()).toMatchObject({ food: true, ruleset: 'CLASSIC' });
+    expect(read(campaign.open('rules')).window.choices.find(c => c.off).id).toBe('CLASSIC');
+  });
+
+  it('keeps every change in the save', () => {
+    begin({ name: 'Tala' });
+    ['food', 'ante', 'CONTEMPORARY'].forEach(rules);
+    const text = campaign.save();
+    campaign = createCampaign();
+    campaign.resume(text);
+    expect(campaign.current()).toMatchObject({ name: 'Tala', food: false, ante: true, ruleset: 'CONTEMPORARY' });
   });
 });

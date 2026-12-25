@@ -1,0 +1,110 @@
+// src/session/sandbox.js
+// The sandbox: a duel that starts with the cards the player wants in hand, to try
+// them out. The counterpart of ?duel=sandbox&cards=... in the web game (App.jsx).
+//
+// Its pages look like those of the campaign (campaign.js), so a host draws them
+// with the same window. Nothing here outlives the program.
+
+import { COLOR_LAND } from '../data/difficulties.js';
+import { unsupportedCards } from './cardSupport.js';
+import { CARDS } from './cardPool.js';
+import { aboutOf, stacks } from './campaignPlaces.js';
+import { deckList } from './duelView.js';
+
+/** As many cards as a normal opening hand has. Lands to cast them come on top. */
+export const MOST = 7;
+/** How many cards a host should show at once. All of them would take gigabytes of pictures. */
+const SHOWN = 40;
+
+/** Basic lands to cast any one of these cards, by the web sandbox's count. */
+export function landsFor(ids) {
+  const most = {};
+  let generic = 0;
+  let main = null;
+  for (const id of ids) {
+    const cost = CARDS.get(id).cost ?? '';
+    generic = Math.max(generic, parseInt(cost, 10) || 0);
+    const count = {};
+    for (const color of cost) if (COLOR_LAND[color]) count[color] = (count[color] ?? 0) + 1;
+    for (const [color, n] of Object.entries(count)) most[color] = Math.max(most[color] ?? 0, n);
+    main = Object.keys(count).reduce((a, b) => (count[b] > (count[a] ?? 0) ? b : a), null) ?? main;
+  }
+  return [...Object.entries(most).flatMap(([color, n]) => Array(n).fill(COLOR_LAND[color])), ...Array(generic).fill(COLOR_LAND[main ?? 'U'])];
+}
+
+const cards = n => `${n} ${n === 1 ? 'card' : 'cards'}`;
+
+export function createSandbox() {
+  const table = { hand: [], deck: 'RED_BURN', opponent: 'WHITE_WEENIE', ante: false };
+  let page = 'table';
+  let duel = null;
+
+  const decks = deckList();
+  const nameOf = id => decks.find(d => d.id === id).name;
+  /** Every card a hosted duel can play, lands too. Ante cards only do anything when something is at stake. */
+  const pools = Object.fromEntries([true, false].map(ante => [ante, [...CARDS.values()].filter(c => !unsupportedCards([c], ante).length && (ante || !c.anteOnly))]));
+
+  const pickDeck = (which, title) => () => ({
+    kind: 'decks', title, lines: [],
+    choices: [
+      ...decks.map(({ id, name }) => ({ id, label: name, off: id === table[which], do() { table[which] = id; page = 'table'; } })),
+      { id: 'back', label: 'Back', tone: 'leave', do() { page = 'table'; } },
+    ],
+  });
+
+  const pages = {
+    deck: pickDeck('deck', 'Your deck'),
+    opponent: pickDeck('opponent', 'Your opponent'),
+    table() {
+      const { hand } = table;
+      const lands = landsFor(hand);
+      const full = hand.length >= MOST;
+      return {
+        kind: 'sandbox', title: 'Sandbox', most: SHOWN,
+        lines: [
+          `Pick up to ${MOST} cards for your opening hand.`,
+          hand.length ? `${cards(hand.length)}, and ${lands.length === 1 ? '1 land' : `${lands.length} lands`} to cast them.` : 'You draw a normal hand if you pick none.',
+        ],
+        cards: [
+          ...stacks(hand).map(({ card, copies }) => ({
+            id: `out:${card.id}`, card: card.id, copies, group: 'Your hand', about: aboutOf(card), do() { hand.splice(hand.indexOf(card.id), 1); },
+          })),
+          ...pools[table.ante].map(card => ({ id: `in:${card.id}`, card: card.id, group: 'All cards', off: full, about: aboutOf(card), do() { hand.push(card.id); } })),
+        ],
+        choices: [
+          { id: 'play', label: 'Play', tone: 'fight', do() {
+            duel = { playerArchetype: table.deck, opponent: table.opponent, ante: table.ante, ...(hand.length && { hand: [...lands, ...hand] }) };
+          } },
+          { id: 'deck', label: `Deck: ${nameOf(table.deck)}`, do() { page = 'deck'; } },
+          { id: 'opponent', label: `Against: ${nameOf(table.opponent)}`, do() { page = 'opponent'; } },
+          { id: 'ante', label: table.ante ? 'Ante: Yes' : 'Ante: No', do() {
+            table.ante = !table.ante;
+            table.hand = hand.filter(id => pools[table.ante].includes(CARDS.get(id)));
+          } },
+          { id: 'back', label: 'Back', tone: 'leave', do() { page = null; } },
+        ],
+      };
+    },
+  };
+
+  /** { window, duel } as JSON. A duel is a setup without a seed or a ruleset. Neither of them means the player is done. */
+  const result = () => JSON.stringify({ window: duel || !page ? null : pages[page](), duel });
+
+  return {
+    /** Opens the table as the player left it. */
+    open() {
+      page = 'table';
+      duel = null;
+      return result();
+    },
+
+    /** Answers the open page with the id of a choice or a card. */
+    choose(id) {
+      const { choices, cards: offered = [] } = pages[page]();
+      const chosen = [...choices, ...offered].find(c => c.id === id && !c.off);
+      if (!chosen) throw new Error(`Nothing called ${id} can be chosen now.`);
+      chosen.do();
+      return result();
+    },
+  };
+}

@@ -972,7 +972,8 @@ export function createDuelFlow(host) {
       angelsAsked = new Set();
       gaveUp = false;
       cards = new Map();
-      mulliganOpen = true;
+      // Nobody would trade in a hand they put together themselves.
+      mulliganOpen = !JSON.parse(setupJson).hand;
       waiting = null;
       // The AI decides on its opening hand now, while DuelCore still allows it.
       const redraw = aiDecide(state()).some(a => a.type === 'MULLIGAN');

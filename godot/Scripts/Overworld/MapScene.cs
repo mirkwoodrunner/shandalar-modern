@@ -23,7 +23,7 @@ namespace ShandalarModern;
 /// -- --shots=folder    with --walk=check, save a picture now and then
 /// </code>
 /// </summary>
-public partial class MapScene : Node3D
+public partial class MapScene : Node3D, IJourney
 {
     private const double Lag = 2; // Slices the picture is behind the journey.
     private const double SaveEvery = 10; // Seconds of walking. Everything else is saved at once.
@@ -49,7 +49,7 @@ public partial class MapScene : Node3D
     private Vector3 _looking;
     private Spot? _click;
     private string? _page;
-    private int _painting;
+    private CardPainter _painter = null!;
     private readonly List<Place> _places = [];
     private readonly CancellationTokenSource _closing = new();
     private Node _home = null!;
@@ -61,6 +61,9 @@ public partial class MapScene : Node3D
 
     /// <summary>Where the campaign is kept, if it is.</summary>
     public CampaignFile? Store { get; set; }
+
+    /// <summary>What outlives this campaign, if it is kept.</summary>
+    public CampaignRecords? Records { get; set; }
 
     /// <summary>Called when the saved campaign can't be continued.</summary>
     public Action? Refused { get; set; }
@@ -75,6 +78,8 @@ public partial class MapScene : Node3D
     public bool Away { get; set; }
 
     public WindowPanel Window => _hud.Window;
+    /// <summary>The player can walk and open pages.</summary>
+    public bool Choosing => !_stopped;
 
     /// <summary>The newest moment of the journey.</summary>
     public MapView View => _views[^1];
@@ -90,6 +95,7 @@ public partial class MapScene : Node3D
         _hud.Menu += OpenMenu;
         _hud.Page += id => _page = id;
         _hud.Defend += Defend;
+        _hud.Window.Searched += () => _painter.Window();
         var check = Main.Argument("walk") == "check";
         try
         {
@@ -116,6 +122,7 @@ public partial class MapScene : Node3D
                 else Refused?.Invoke();
                 return;
             }
+            Remember(_map.View);
             _land.Build(_map);
             AddChild(_land);
             _scenery.Build(_land, _map);
@@ -127,11 +134,14 @@ public partial class MapScene : Node3D
 
             _places.AddRange(_map.Places);
             _home = GetParent();
+            _painter = new(_home, cards => _game.FacesAsync(cards), _hud.Window, _closing.Token) { Keep = _map.Deck };
             _views.Add(_map.View);
             _clock = _map.View.Time;
             _land.Reveal(_map.View.Opened, atOnce: true);
             ShowPlaces(_map.View.Opened);
             Settle(_map.View);
+            // The back of the cards, which stands in for every face that isn't painted yet.
+            await CardFaces.Shared.PrepareAsync(_home, [], _closing.Token);
             _stopped = false;
             _hud.Hint(Pad.InUse || OS.HasFeature("steamdeck") ? "Walk with the left stick, zoom with the right one" : "Walk with WASD, the arrow keys, the left stick or a click");
             _hud.Show(_map.View);
@@ -139,7 +149,7 @@ public partial class MapScene : Node3D
             if (_map.View.Window is not null || _map.View.Duel is not null) Ask(() => Task.FromResult(_map.View));
             if (check) _home.AddChild(new WalkCheck { Map = this });
             // So the first duel doesn't keep anybody waiting.
-            Paint([.. _map.Deck]);
+            _painter.Paint(_map.Deck);
         }
         catch (Exception e)
         {
@@ -255,6 +265,7 @@ public partial class MapScene : Node3D
             _hud.Show(view);
             // The player can open the menu at any moment, also during the save. That stops time too, but asks nothing.
             var asks = view.Window is not null || view.Duel is not null || view.Over is not null;
+            Remember(view);
             if (asks) _hud.CloseMenu();
             _stopped = asks || _hud.MenuOpen;
             if (!first || asks || view.Time - _savedAt > SaveEvery) await Save();
@@ -268,9 +279,16 @@ public partial class MapScene : Node3D
             if (view.Window is null) { Left?.Invoke(); return; }
             var answer = new TaskCompletionSource<string>();
             _hud.Window.Show(view.Window, answer.SetResult);
-            Paint([.. view.Window.Cards.Select(c => c.Card)]);
+            _painter.Window();
             view = await _game!.ChooseAsync(await answer.Task);
         }
+    }
+
+    /// <summary>Keeps the relics and the score for later campaigns.</summary>
+    private void Remember(MapView view)
+    {
+        try { Records?.Note(view); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { GD.PrintErr(e); }
     }
 
     /// <summary>
@@ -299,25 +317,6 @@ public partial class MapScene : Node3D
             _unsaved = true;
             return false;
         }
-    }
-
-    /// <summary>Paints cards one by one in the background. The open window shows each as it comes.</summary>
-    private async void Paint(string[] cards)
-    {
-        if (cards.Length == 0) return;
-        // A newer window's cards go first. Each face takes about 3 MB, so there is a limit to how many stay.
-        var turn = ++_painting;
-        if (CardFaces.Shared.Count > 150) CardFaces.Shared.Keep([.. cards, .. _map!.Deck]);
-        try
-        {
-            foreach (var card in await _game!.FacesAsync(cards))
-            {
-                if (turn != _painting) return;
-                await CardFaces.Shared.PrepareAsync(_home, [card], _closing.Token);
-                _hud.Window.Painted(card.Id);
-            }
-        }
-        catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { }
     }
 
     // -- Picture -----------------------------------------------------------------------------------------------

@@ -75,7 +75,8 @@ describe('@engine @overworld Dungeons', () => {
     const { dungeon, player, window, menu, task } = enter();
     const [entrance] = dungeon.things;
     expect(entrance).toMatchObject({ kind: 'ENTRANCE', x: Math.floor(player.x), y: Math.floor(player.y) });
-    expect([window, menu]).toEqual([null, []]);
+    expect(window).toBeNull();
+    expect(menu.map(m => m.id)).toEqual(['chronicle', 'rules']);
     expect(task).toMatch(/^\d+ enem(y|ies) left$/);
     const cells = here().tiles.flat().filter(c => c.type !== 'WALL');
     const floor = dungeon.rows.join('').replace(/[^.]/g, '').length;

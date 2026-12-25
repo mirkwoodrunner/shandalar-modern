@@ -18,10 +18,16 @@ public sealed record DuelSetup
     public string[]? BinderIds { get; init; }
     /// <summary>Extra cards in the player's opening hand.</summary>
     public int HandBonus { get; init; }
+    /// <summary>Card ids the player starts with, on top of the deck. For the sandbox.</summary>
+    public string[]? Hand { get; init; }
     /// <summary>The rule a castle adds, handed through from the campaign.</summary>
     public JsonElement? CastleMod { get; init; }
     public bool Ante { get; init; }
     public int? AiIterations { get; init; }
+    /// <summary>The land it is fought on, or CASTLE or DUNGEON. Changes nothing but the look.</summary>
+    public string? Field { get; init; }
+    /// <summary>Whose castle that is, by the color of the mage.</summary>
+    public string? FieldColor { get; init; }
 }
 
 /// <summary>

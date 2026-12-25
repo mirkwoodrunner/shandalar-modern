@@ -153,8 +153,8 @@ public partial class MapHud : CanvasLayer
             var box = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
             box.AddThemeStyleboxOverride("panel", Hud.Box(new("17121ad0"), mage.Defeated ? new("4a4450") : tint.Lightened(0.1f), 8, 7));
             var text = Hud.Text(15, HorizontalAlignment.Center);
-            text.Text = mage.Defeated ? $"{mage.Name} fell" : $"{mage.Name} {mage.Links} of {view.Threshold}";
-            text.Modulate = mage.Defeated ? new(1, 1, 1, 0.45f) : mage.Links >= view.Threshold - 1 ? new("ff9a80") : Colors.White;
+            text.Text = mage.Defeated ? $"{mage.Name} fell" : view.Act is not null ? mage.Name : $"{mage.Name} {mage.Links} of {view.Threshold}";
+            text.Modulate = mage.Defeated ? new(1, 1, 1, 0.45f) : view.Act is null && mage.Links >= view.Threshold - 1 ? new("ff9a80") : Colors.White;
             box.AddChild(text);
             _mages.AddChild(box);
         }
@@ -164,7 +164,7 @@ public partial class MapHud : CanvasLayer
     {
         _entries = entries;
         foreach (var old in _pages.GetChildren()) old.QueueFree();
-        foreach (var entry in entries)
+        foreach (var entry in entries.Where(e => !e.Tucked))
         {
             // Without focus, or the arrow keys would move between buttons and not the player.
             var button = Hud.Action(18, new("3f5a6b"));
@@ -175,7 +175,7 @@ public partial class MapHud : CanvasLayer
         }
     }
 
-    private static JoyButton? KeyOf(string page) => page switch { "place" => JoyButton.A, "deck" => JoyButton.X, "magic" => JoyButton.RightShoulder, _ => null };
+    private static JoyButton? KeyOf(string page) => page switch { "place" => JoyButton.A, "deck" => JoyButton.X, "magic" or "relics" => JoyButton.RightShoulder, "scrolls" => JoyButton.LeftShoulder, "chronicle" => JoyButton.Back, _ => null };
 
     /// <summary>The page this press opens, or null.</summary>
     public string? PageFor(InputEvent @event) => _entries.FirstOrDefault(e => KeyOf(e.Id) is { } key && Pad.Pressed(@event, key))?.Id;

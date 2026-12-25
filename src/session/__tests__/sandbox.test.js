@@ -1,0 +1,73 @@
+/**
+ * @module-tag engine
+ */
+// The sandbox: picking a hand, and the duel that starts with it.
+
+import { beforeEach, describe, expect, it } from 'vitest';
+import { MOST, createSandbox, landsFor } from '../sandbox.js';
+import { createDuelFlow } from '../duelFlow.js';
+import { createDuelHost } from '../duelHost.js';
+
+let sandbox;
+beforeEach(() => { sandbox = createSandbox(); });
+const open = () => JSON.parse(sandbox.open());
+const choose = id => JSON.parse(sandbox.choose(id));
+const group = (window, name) => window.cards.filter(c => c.group === name);
+
+describe('@engine The sandbox', () => {
+  it('counts lands as the web sandbox does', () => {
+    expect(landsFor(['serra_angel', 'lightning_bolt'])).toEqual(['plains', 'plains', 'mountain', 'mountain', 'mountain', 'mountain']);
+    expect(landsFor(['black_lotus', 'forest'])).toEqual([]);
+    expect(landsFor(['jayemdae_tome'])).toEqual(['island', 'island', 'island', 'island']);
+  });
+
+  it('picks cards, puts them back, and stops at a full hand', () => {
+    open();
+    let { window } = choose('in:serra_angel');
+    expect(group(window, 'Your hand').map(c => c.card)).toEqual(['serra_angel']);
+    expect(window.lines[1]).toBe('1 card, and 5 lands to cast them.');
+    expect(group(choose('out:serra_angel').window, 'Your hand')).toEqual([]);
+    for (let i = 0; i < MOST; i++) ({ window } = choose('in:island'));
+    expect(group(window, 'Your hand')).toMatchObject([{ card: 'island', copies: MOST }]);
+    expect(() => choose('in:island')).toThrow();
+  });
+
+  it('offers ante cards only for ante', () => {
+    const offered = window => window.cards.some(c => c.card === 'contract_from_below');
+    expect(offered(open().window)).toBe(false);
+    expect(offered(choose('ante').window)).toBe(true);
+    choose('in:contract_from_below');
+    expect(group(choose('ante').window, 'Your hand')).toEqual([]);
+  });
+
+  it('remembers the table and leaves with nothing', () => {
+    open();
+    expect(choose('deck').window.kind).toBe('decks');
+    choose('BOSS_BLUE');
+    choose('in:shivan_dragon');
+    expect(choose('back')).toEqual({ window: null, duel: null });
+    expect(group(open().window, 'Your hand')).toHaveLength(1);
+    expect(choose('play').duel).toMatchObject({ playerArchetype: 'BOSS_BLUE', opponent: 'WHITE_WEENIE' });
+  });
+
+  it.each([1, 4, 7])('starts the duel with %i chosen cards in hand', count => {
+    open();
+    for (let i = 0; i < count; i++) choose('in:serra_angel');
+    const { duel } = choose('play');
+    const flow = createDuelFlow(createDuelHost());
+    const { view } = JSON.parse(flow.begin(JSON.stringify({ ...duel, seed: 3, ruleset: 'MODERN' })));
+    expect(view.you.hand.filter(c => c.id === 'serra_angel')).toHaveLength(count);
+    expect(view.you.hand).toHaveLength(Math.max(7, duel.hand.length));
+    expect(new Set(view.you.hand.map(c => c.iid)).size).toBe(view.you.hand.length);
+    let step;
+    do { step = JSON.parse(flow.next()); } while (!step.waiting);
+    expect(step.waiting.kind).toBe('main');
+  });
+
+  it('starts a normal duel without a chosen hand', () => {
+    open();
+    const flow = createDuelFlow(createDuelHost());
+    flow.begin(JSON.stringify({ ...choose('play').duel, seed: 3 }));
+    expect(JSON.parse(flow.next()).waiting.kind).toBe('mulligan');
+  });
+});

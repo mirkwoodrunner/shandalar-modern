@@ -123,6 +123,7 @@ persistence: position, world state, deck, binder, quests, mana links, dungeon pr
 
 **Built for the Godot version (2026-12-23):** one save, written automatically at every window, duel and exit, and every
 10 seconds of walking. All state is plain data, so there is no bad moment to save. See `docs/SYSTEMS.md` Section 34.7.
+Since 2026-12-24 the relics and the best score outlive a campaign there, as the relics do on the web.
 The web game still has no campaign save, and the points below stay open there.
 
 **Open before implementation (not decided yet):**

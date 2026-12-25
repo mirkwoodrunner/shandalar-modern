@@ -108,15 +108,17 @@ public partial class PadCheck : MouseCheck
     {
         await Frames(2);
         var tried = new System.Collections.Generic.HashSet<(string?, JoyButton)>();
+        var way = new System.Collections.Generic.List<string>();
         for (var i = 0; i < 40 && Input.Spot != iid; i++)
         {
+            way.Add(Where(Input.Spot!));
             var to = Input.WhereIs(iid) - Input.WhereIs(Input.Spot!);
             var across = to.X > 0 ? JoyButton.DpadRight : JoyButton.DpadLeft;
             var along = to.Y > 0 ? JoyButton.DpadDown : JoyButton.DpadUp;
             await Press(this, tried.Add((Input.Spot, across)) ? across : tried.Add((Input.Spot, along)) ? along
                 : tried.Add((Input.Spot, JoyButton.DpadRight)) ? JoyButton.DpadRight : JoyButton.DpadUp);
         }
-        Must(Input.Spot == iid, $"The gamepad can't reach {Where(iid)}. It is at {Where(Input.Spot!)}");
+        Must(Input.Spot == iid, $"The gamepad can't reach {Where(iid)}. It is at {Where(Input.Spot!)}, after {string.Join(" > ", way)}");
         await Picture(iid);
         await Press(this, JoyButton.A);
         await Frames(6);

@@ -28,7 +28,8 @@ public partial class Scenery : Node3D
         return ((h ^ (h >> 16)) & 0xffffff) / (float)0x1000000;
     }
 
-    public void Build(Land land, Journey map)
+    /// <param name="clear">Where nothing may grow, apart from the places.</param>
+    public void Build(Land land, Journey map, Func<Vector2, bool>? clear = null)
     {
         _land = land;
         var taken = map.Places.Select(p => (p.X, p.Y)).ToHashSet();
@@ -37,7 +38,7 @@ public partial class Scenery : Node3D
         {
             for (var x = 0; x < map.Width; x++)
             {
-                if (!taken.Contains((x, y))) Plant(spots, map.Terrain[y][x], x, y);
+                if (!taken.Contains((x, y))) Plant(spots, map.Terrain[y][x], x, y, clear);
             }
         }
         var models = spots.Keys.Select(s => s.Kind).Distinct().ToDictionary(kind => kind, Shape);
@@ -58,7 +59,7 @@ public partial class Scenery : Node3D
         }
     }
 
-    private void Plant(Dictionary<(string, int, int), List<(Transform3D, Color)>> spots, string terrain, int x, int y)
+    private void Plant(Dictionary<(string, int, int), List<(Transform3D, Color)>> spots, string terrain, int x, int y, Func<Vector2, bool>? clear)
     {
         (string Kind, int Count, float Size)[] plan = terrain switch
         {
@@ -76,7 +77,7 @@ public partial class Scenery : Node3D
             {
                 var (px, py) = (x + 0.04f + Chance(x, y, i) * 0.92f, y + 0.04f + Chance(x, y, i + 1) * 0.92f);
                 var height = _land.At(px, py);
-                if (height < 0.03f) continue; // No trees in the sea.
+                if (height < 0.03f || clear?.Invoke(new(px, py)) == true) continue; // No trees in the sea.
                 var scale = size * (0.7f + Chance(x, y, i + 2) * 0.55f);
                 var basis = Basis.FromEuler(new(0, Chance(x, y, i + 3) * Mathf.Tau, 0)).Scaled(new(scale, scale * (0.9f + Chance(x, y, i + 4) * 0.25f), scale));
                 var tone = Colors.White.Lerp(Stiff(kind) ? Colors.LightGray : new(1.25f, 1.05f, 0.7f), Chance(x, y, i + 2)) * (0.8f + Chance(x, y, i + 3) * 0.4f);

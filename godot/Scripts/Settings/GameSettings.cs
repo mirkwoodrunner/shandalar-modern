@@ -21,6 +21,7 @@ public static class GameSettings
     private static string? _file;
     private static bool _fullScreen, _checkUpdates = true;
     private static int _duelSpeed;
+    private static string _duelRules = "", _playerName = "";
 
     /// <summary>Reads the file and takes over what it says. Call it once, before anything else is shown.</summary>
     public static void Load()
@@ -32,6 +33,8 @@ public static class GameSettings
         _checkUpdates = file.GetValue("updates", "automatic", true).AsBool();
         // Somebody may have edited the file.
         _duelSpeed = Mathf.Clamp(file.GetValue("duel", "speed", 0).AsInt32(), 0, DuelSpeeds.Length - 1);
+        _duelRules = file.GetValue("duel", "rules", "").AsString();
+        _playerName = file.GetValue("player", "name", "").AsString();
         if (_fullScreen) ShowFullScreen();
     }
 
@@ -51,6 +54,20 @@ public static class GameSettings
     {
         get => _duelSpeed;
         set => Save("duel", "speed", _duelSpeed = value);
+    }
+
+    /// <summary>The id of the ruleset for duels outside a campaign. Empty until the player picks one.</summary>
+    public static string DuelRules
+    {
+        get => _duelRules;
+        set => Save("duel", "rules", _duelRules = value);
+    }
+
+    /// <summary>What the player last called themselves, to start with in the next campaign.</summary>
+    public static string PlayerName
+    {
+        get => _playerName;
+        set => Save("player", "name", _playerName = value);
     }
 
     /// <summary>Look for a newer version whenever the game starts.</summary>

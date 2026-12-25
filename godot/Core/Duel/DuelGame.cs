@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using ShandalarModern.Overworld;
 using ShandalarModern.Scripting;
 
 namespace ShandalarModern.Duel;
@@ -25,11 +26,25 @@ public sealed class DuelGame(string bundle, Action<string, string>? log = null) 
     public async Task<CardView[]> DeckFacesAsync(params string[] decks) =>
         DuelJson.Read<CardView[]>(await _script.CallAsync<string>("deckFaces", DuelJson.Write(decks)));
 
+    /// <summary>The sandbox (src/session/sandbox.js), where the player picks a hand to start with.</summary>
+    public Task<SandboxStep> OpenSandboxAsync() => Sandbox("openSandbox");
+    /// <summary>Answers the sandbox's window with the id of a choice or a card.</summary>
+    public Task<SandboxStep> ChooseSandboxAsync(string id) => Sandbox("chooseSandbox", id);
+
     public void Dispose() => _script.Dispose();
+
+    private async Task<SandboxStep> Sandbox(string function, params object[] args) =>
+        DuelJson.Read<SandboxStep>(await _script.CallAsync<string>(function, args));
 
     private async Task<DuelStep> Call(string function, params object[] args) =>
         DuelJson.Read<DuelStep>(await _script.CallAsync<string>(function, args));
 }
+
+/// <summary>A window for the player to answer, or the duel they put together, or neither once they are done.</summary>
+public sealed record SandboxStep(MapWindow? Window, SandboxDuel? Duel);
+
+/// <param name="Hand">Card ids to start with, or null for a normal hand.</param>
+public sealed record SandboxDuel(string PlayerArchetype, string Opponent, bool Ante, string[]? Hand = null);
 
 /// <param name="Color">The deck's colors as letters from WUBRG. Empty for artifacts.</param>
 public sealed record DeckInfo(string Id, string Name, string Color);

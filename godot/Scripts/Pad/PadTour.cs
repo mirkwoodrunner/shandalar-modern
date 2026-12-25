@@ -15,6 +15,7 @@ public partial class PadTour : Node
     public required UpdatePanel Updates { get; init; }
     private int _pictures;
 
+    private DuelScene? Duel => GetParent().GetChildren().OfType<DuelScene>().FirstOrDefault(d => !d.IsQueuedForDeletion());
     private MapScene? Map => GetParent().GetChildren().OfType<MapScene>().FirstOrDefault(m => m.IsInsideTree());
 
     public override async void _Ready()
@@ -32,6 +33,8 @@ public partial class PadTour : Node
             await Pick("settings");
             await Set("settings");
             await Until(() => Start.GetViewport().GuiGetFocusOwner() is not null && Updates.Visible, "The start screen did not come back after the settings");
+            await Sandbox();
+            await Ascend();
             await Pick("walk");
             await Press(JoyButton.B);
             await Until(() => Start.FindChoice("walk") is not null, "B did not go back to the start");
@@ -45,6 +48,23 @@ public partial class PadTour : Node
                 await Picture($"magic-{color}");
             }
             await Pick("G");
+            await Until(() => Start.Field is not null, "It does not ask for a name");
+            await Press(JoyButton.B);
+            await Pick("G");
+            await Until(() => Start.Field is not null, "It does not ask for a name again");
+            foreach (var letter in "TALA")
+            {
+                await PadCheck.FocusOn(this, Start.Letter(letter)!);
+                await Press(JoyButton.A);
+            }
+            foreach (var down in new[] { true, false }) Input.ParseInputEvent(new InputEventKey { Keycode = Key.Shift, PhysicalKeycode = Key.Shift, Pressed = down });
+            await Until(() => Start.Letter('A') is null && Start.Field!.HasFocus(), "The letters stay without the gamepad");
+            await Picture("name-keyboard");
+            await Press(JoyButton.X);
+            await Until(() => Start.Letter('A') is not null, "The letters do not come back with the gamepad");
+            Check(Start.Field!.Text == "Tala", $"The letters wrote \"{Start.Field.Text}\"");
+            await Picture("name");
+            await Pick("go");
             await Picture("difficulty");
             await Pick("APPRENTICE");
             await Until(() => Start.FindChoice("ante") is not null, "It does not ask about the ante");
@@ -52,6 +72,14 @@ public partial class PadTour : Node
             await Press(JoyButton.B);
             await Pick("APPRENTICE");
             await Pick("ante");
+            if (Main.Argument("save") is { Length: > 0 } own && System.IO.File.Exists(own + ".records"))
+            {
+                await Until(() => Start.FindChoice("bring") is not null, "It does not ask about the relics");
+                await Picture("relics");
+                await Press(JoyButton.B);
+                await Pick("ante");
+                await Pick("bring");
+            }
             await Until(() => Map?.Button("Menu") is { } menu && menu.IsVisibleInTree() && Map.Places.Count > 0, "The map did not open");
             await Seconds(1);
             await Picture("map");
@@ -78,14 +106,38 @@ public partial class PadTour : Node
             await Press(JoyButton.X);
             await Until(() => Map.Window.Open is not null, "X did not open the deck");
             await Picture("deck");
+            await SearchDeck();
             await Press(JoyButton.B);
-            await Until(() => Map.Window.Open is null, "B did not close the deck");
+            await Until(() => Map.Choosing, "B did not close the deck");
+
+            await Press(JoyButton.Back);
+            await Until(() => Map.Window.Open?.Kind == "chronicle", "The View button did not open the chronicle");
+            Check(Map.Window.Open!.Title.Contains("Tala"), "The chronicle does not know the name");
+            await Picture("chronicle");
+            await Press(JoyButton.Back);
+            await Until(() => Map.Choosing, "The View button did not close the chronicle");
 
             await Press(JoyButton.B);
             Check(Map.Button("Save and leave") is not { } hidden || !hidden.IsVisibleInTree(), "B opened the menu");
             await Press(JoyButton.Start);
             await Until(() => Map.Button("Save and leave")?.IsVisibleInTree() == true, "Start did not open the menu");
             await Picture("menu");
+            await PadCheck.FocusOn(this, Map.Button("Rules")!);
+            await Press(JoyButton.A);
+            await Until(() => Map.Window.Open?.Kind == "rules", "The rules did not open");
+            await Picture("rules");
+            foreach (var id in new[] { "food", "MODERN" })
+            {
+                var before = Map.Window.Open;
+                await PadCheck.FocusOn(this, Map.Window.Find(id)!);
+                await Press(JoyButton.A);
+                await Until(() => Map.Window.Open is { } now && now != before && !now.Lines.SequenceEqual(before!.Lines), $"{id} changed nothing");
+            }
+            await Picture("rules-changed");
+            await Press(JoyButton.B);
+            await Until(() => Map.Choosing, "B did not close the rules");
+            await Press(JoyButton.Start);
+            await Until(() => Map.Button("Save and leave")?.IsVisibleInTree() == true, "Start did not open the menu again");
             await PadCheck.FocusOn(this, Map.Button("Settings")!);
             await Press(JoyButton.A);
             await Set("settings-map");
@@ -118,6 +170,143 @@ public partial class PadTour : Node
             GD.PrintErr(e);
             GetTree().Quit(1);
         }
+    }
+
+    /// <summary>Picks other rules and a card for the opening hand, watches the duel play itself, and comes back.</summary>
+    private async Task Sandbox()
+    {
+        await Pick("duel");
+        await Pick("rules");
+        await Picture("duel-rules");
+        await Pick("MODERN");
+        await Until(() => Start.FindChoice("sandbox") is not null && GameSettings.DuelRules == "MODERN", "The rules did not change");
+        await Picture("duel");
+        await Pick("sandbox");
+        await Until(() => Duel?.Table.Open is not null, "The sandbox did not open");
+        var table = Duel!.Table;
+        await Picture("sandbox");
+        await Press(JoyButton.Y);
+        foreach (var letter in "SERRA")
+        {
+            await PadCheck.FocusOn(this, table.Bar.Find(letter.ToString())!);
+            await Press(JoyButton.A);
+        }
+        await Press(JoyButton.B);
+        await PadCheck.FocusOn(this, table.Find("in:serra_angel") ?? throw new InvalidOperationException("The search does not find Serra Angel"));
+        await Press(JoyButton.A);
+        await Until(() => table.Open?.Cards[0].Id == "out:serra_angel", "A did not take the card");
+        await Until(() => CardFaces.Shared.Has("serra_angel"), "The card has no picture", 60);
+        await Seconds(1);
+        await Picture("sandbox-card");
+        await PadCheck.FocusOn(this, table.Find("deck")!);
+        await Press(JoyButton.A);
+        await Until(() => table.Open?.Kind == "decks", "The decks did not open");
+        await Picture("sandbox-decks");
+        await Press(JoyButton.B);
+        await Until(() => table.Open?.Kind == "sandbox", "B did not go back to the cards");
+        await PadCheck.FocusOn(this, table.Find("play")!);
+        await Press(JoyButton.A);
+        await Until(() => table.Open is null, "The duel did not start");
+        await Until(() => table.Open is not null, "The duel did not end", 240);
+        Check(table.Open!.Cards[0].Id == "out:serra_angel", "The hand is gone after the duel");
+        await Press(JoyButton.B);
+        await Until(() => Start.FindChoice("walk") is not null, "B did not leave the sandbox");
+    }
+
+    /// <summary>Sets out on an Ascent, goes to the first stop, and leaves again. AscentCheck goes all the way.</summary>
+    private async Task Ascend()
+    {
+        await Pick("ascent");
+        await Until(() => Start.FindChoice("new") is not null, "The Ascent did not open");
+        await Picture("ascent");
+        await Pick("new");
+        await Until(() => Start.FindChoice("R") is not null, "The Ascent does not ask for a color");
+        await Press(JoyButton.B);
+        await Until(() => Start.FindChoice("new") is not null, "B did not go back to the Ascent");
+        await Pick("new");
+        await Pick("R");
+        await Until(() => Start.Field is not null, "The Ascent does not ask for a name");
+        await Pick("go");
+        await Until(() => Start.FindChoice("higher") is not null, "The Ascent does not ask for a level");
+        // Only if the records this tour starts with say so is more than the lowest open.
+        var opened = Main.Argument("save") is { Length: > 0 } own && System.IO.File.Exists(own + ".records") && System.IO.File.ReadAllText(own + ".records").Contains("\"R\"");
+        await Picture("ascent-level");
+        await Pick("higher");
+        Check(Start.FindChoice("higher")?.HasFocus() == true, "Another button has the focus after a level that is not open");
+        for (var i = 0; i < 3; i++) await Pick("lower");
+        Check(Start.FindChoice("lower")?.HasFocus() == true, "Another button has the focus after going down");
+        await Picture("ascent-lowest");
+        await Pick("higher");
+        await Pick("go");
+        AscentScene? Ascent() => GetParent().GetChildren().OfType<AscentScene>().FirstOrDefault(a => !a.IsQueuedForDeletion());
+        await Until(() => Ascent()?.Window?.Open?.Kind == "gift", "The Ascent did not start with a wish");
+        await Picture("ascent-gift");
+        await Press(JoyButton.A);
+        // Some wishes ask for cards first.
+        for (var i = 0; i < 4 && !Ascent()!.Choosing; i++) { await Until(() => Ascent()!.Choosing || Ascent()!.Window.Open is not null, "Nothing came of the wish"); if (!Ascent()!.Choosing) await Press(JoyButton.A); await Seconds(0.3); }
+        await Until(() => Ascent()!.Choosing, "The wish did not end");
+        await Picture("ascent-act");
+        Check(Ascent()!.View!.Act!.Level == (opened ? 1 : 0), $"It set out on level {Ascent()!.View!.Act!.Level}");
+        await Press(JoyButton.A);
+        await Until(() => Ascent()!.Window.Open?.Kind == "encounter", "A did not go to the first stop");
+        await Picture("ascent-encounter");
+        await PadCheck.FocusOn(this, Ascent()!.Window.Find("fight")!);
+        await Press(JoyButton.A);
+        await Until(() => Ascent() is { } back && back.IsInsideTree() && back.Window.Open?.Kind is "reward" or "defeat", "The first duel did not end", 240);
+        await Seconds(1.5);
+        await Picture("ascent-after");
+        var won = Ascent()!.Window.Open!.Kind == "reward";
+        await Press(JoyButton.B);
+        Check(!won || Ascent()!.Window.Open is not null, "B turned the reward down");
+        await PadCheck.FocusOn(this, Ascent()!.Window.Find(won ? Ascent()!.Window.Open!.Cards[0].Id : "up")!);
+        await Press(JoyButton.A);
+        await Until(() => Ascent()!.Choosing, "The Ascent did not go on");
+        await Press(JoyButton.Start);
+        await Until(() => Ascent()!.Button("Save and leave")?.IsVisibleInTree() == true, "Start did not open the menu of the Ascent");
+        await PadCheck.FocusOn(this, Ascent()!.Button("Save and leave")!);
+        await Press(JoyButton.A);
+        await Until(() => Start.FindChoice("walk") is not null, "The Ascent did not close");
+    }
+
+    /// <summary>Spells part of a name, takes that card out, looks for it in the collection, and puts it back.</summary>
+    private async Task SearchDeck()
+    {
+        var (panel, bar) = (Map!.Window, Map.Window.Bar);
+        string[] Names() => [.. panel.Shown.Select(id => panel.Open!.Cards.First(c => c.Card == id).About!.Name)];
+        var (all, deck) = (Names(), Map.View.You.Deck);
+        var card = panel.Open!.Cards.First(c => c.About!.Kind != "land");
+        var part = new string([.. card.About!.Name.ToUpperInvariant().TakeWhile(char.IsLetter).Take(4)]);
+        await Press(JoyButton.Y);
+        Check(bar.Typing, "Y did not open the letters");
+        foreach (var letter in part)
+        {
+            await PadCheck.FocusOn(this, bar.Find(letter.ToString()) ?? throw new InvalidOperationException($"There is no {letter}"));
+            await Press(JoyButton.A);
+        }
+        Check(bar.Search.Text.Equals(part, StringComparison.OrdinalIgnoreCase) && Names().Contains(card.About.Name) && Names().Length < all.Length, $"{part} shows {string.Join(", ", Names())}");
+        await Picture("deck-letters");
+        await Press(JoyButton.B);
+        Check(!bar.Typing && panel.Open is not null, "B did not just close the letters");
+        await PadCheck.FocusOn(this, panel.Find(card.Id)!);
+        await Press(JoyButton.A);
+        await Until(() => panel.Open is not null && Map.View.You.Deck == deck - 1, "A did not take the card out");
+        Check(bar.Search.Text.Length > 0, "The search was lost with the card");
+        await Press(JoyButton.LeftShoulder);
+        Check(Names().Length > 0 && panel.Open!.Cards.Where(c => panel.Find(c.Id) is not null).All(c => c.About!.Pile == "collection"), "L1 did not go to the collection");
+        await Picture("deck-collection");
+        await PadCheck.FocusOn(this, panel.Find($"in:{card.Card}")!);
+        await Press(JoyButton.A);
+        await Until(() => panel.Open is not null && Map.View.You.Deck == deck, "A did not put the card back");
+        await Press(JoyButton.B);
+        await Until(() => panel.Open is null, "B did not close the deck");
+        await Press(JoyButton.X);
+        await Until(() => panel.Open is not null, "X did not open the deck again");
+        Check(Names().SequenceEqual(all), "The deck did not open with every card");
+        await Press(JoyButton.X);
+        Check(Names().SequenceEqual(all.Order(StringComparer.OrdinalIgnoreCase)), "X did not sort by name");
+        await Press(JoyButton.X);
+        await Press(JoyButton.X);
+        Check(Names().SequenceEqual(all), "X did not come back to the first order");
     }
 
     /// <summary>Changes the duel speed in the open settings, and closes them.</summary>
@@ -154,6 +343,7 @@ public partial class PadTour : Node
             await Seconds(0.3);
             await Until(() => Map is not null, "The duel did not end", 60);
             await Seconds(0.3);
+            await Until(() => Map!.Choosing || Map.Window.Open is not null, "The map stands still");
         }
     }
 

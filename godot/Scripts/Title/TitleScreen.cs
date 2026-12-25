@@ -17,6 +17,7 @@ public partial class TitleScreen : CanvasLayer
     private readonly Label _heading = Hud.Text(27, HorizontalAlignment.Left);
     private readonly Label _story = Hud.Text(20, HorizontalAlignment.Left);
     private readonly VBoxContainer _column = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
+    private readonly VBoxContainer _entry = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly VBoxContainer _choices = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly ColorRect _dark = new() { Color = new("0b090d"), MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly Control _logo = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -33,12 +34,16 @@ public partial class TitleScreen : CanvasLayer
         set
         {
             _locked = value;
-            _choices.FocusBehaviorRecursive = value ? Control.FocusBehaviorRecursiveEnum.Disabled : Control.FocusBehaviorRecursiveEnum.Inherited;
+            _entry.FocusBehaviorRecursive = _choices.FocusBehaviorRecursive = value ? Control.FocusBehaviorRecursiveEnum.Disabled : Control.FocusBehaviorRecursiveEnum.Inherited;
             if (!value) First()?.GrabFocus();
         }
     }
     public bool Choosing => Visible && _choices.GetChildCount() > 0;
     public Button? FindChoice(string id) => Visible ? _choices.GetChildren().Cast<Button>().FirstOrDefault(b => b.GetMeta("id").AsString() == id) : null;
+    /// <summary>What the player writes in, if this page asks for that.</summary>
+    public LineEdit? Field => _entry.GetChildren().OfType<LineEdit>().FirstOrDefault();
+    /// <summary>The letter to write with, if this page has them.</summary>
+    public Button? Letter(char letter) => _entry.GetChildren().OfType<LetterPad>().FirstOrDefault(p => p.Visible)?.GetChildren().Cast<Button>().FirstOrDefault(b => b.Text == letter.ToString());
     private Button? First() => _choices.GetChildren().Cast<Button>().FirstOrDefault();
 
     public override void _Ready()
@@ -67,7 +72,8 @@ public partial class TitleScreen : CanvasLayer
         _story.Modulate = new(1, 1, 1, 0.85f);
         _column.AddThemeConstantOverride("separation", 14);
         _choices.AddThemeConstantOverride("separation", 4);
-        foreach (var part in new Control[] { _heading, _story, _choices }) _column.AddChild(part);
+        _entry.AddThemeConstantOverride("separation", 14);
+        foreach (var part in new Control[] { _heading, _story, _entry, _choices }) _column.AddChild(part);
         Hud.Pin(_root, _column, 0, 0, 0, 0, Left, 276, Left + Wide, 276);
 
         var legal = Hud.Text(14, HorizontalAlignment.Left);
@@ -125,6 +131,23 @@ public partial class TitleScreen : CanvasLayer
         _column.CreateTween().TweenProperty(_column, "modulate", Colors.White, 0.25);
     }
 
+    /// <summary>Asks for a few words instead. Written with the keyboard, or with the letters on the screen.</summary>
+    /// <param name="usual">What it is if the player writes nothing.</param>
+    public void AskWords(string heading, string story, string text, string usual, int most, Action<string> written, Action back, string? look = null)
+    {
+        var field = new LineEdit { Text = text, PlaceholderText = usual, MaxLength = most, ClearButtonEnabled = true, CustomMinimumSize = new(0, 54), SelectAllOnFocus = true };
+        void Done() => written(field.Text.Trim() is { Length: > 0 } words ? words : usual);
+        Ask(heading, story, [new("go", "Carry on")], _ => Done(), back, look);
+        LetterPad.Style(field, 27);
+        field.TextSubmitted += _ => Done();
+        var letters = new LetterPad { Field = field, Names = true, Wanted = true, Stays = true };
+        _entry.AddChild(field);
+        _entry.AddChild(letters);
+        _entry.Show();
+        // What was written last time is most likely right again.
+        if (text.Length == 0 || !Pad.InUse) field.GrabFocus();
+    }
+
     /// <summary>The first page has the name of the game in full size. The others are longer, and need the room and a darker ground.</summary>
     private void Arrange(bool first)
     {
@@ -141,7 +164,9 @@ public partial class TitleScreen : CanvasLayer
     private void Clear()
     {
         _back = null;
-        foreach (var old in _choices.GetChildren()) { _choices.RemoveChild(old); old.QueueFree(); }
+        _entry.Hide();
+        foreach (var part in new[] { _choices, _entry })
+            foreach (var old in part.GetChildren()) { part.RemoveChild(old); old.QueueFree(); }
     }
 
     private Button Line(TitleChoice choice, float wide, Action pressed)

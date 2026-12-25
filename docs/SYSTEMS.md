@@ -3612,7 +3612,7 @@ step rules in Sections 7, 23 and 27. Lives in `src/session/overworld.js`.
 
 | Rule | Value |
 |---|---|
-| Food | 8 gold every 7.5 seconds of walking. Standing still is free. Without gold nothing else happens |
+| Food | 8 gold every 7.5 seconds of walking. Standing still is free. Without gold nothing else happens. Can be switched off (Section 34.5) |
 | A mage's attack on a town | Each living mage rolls every 90 seconds, 15 sooner for each town they hold, at least 45. 55% chance. 15 seconds to respond |
 | Nomad's Map | Every 10 seconds |
 | Finding a World Magic | 3% on entering a new tile, never for waiting |
@@ -3635,6 +3635,18 @@ on past 20 minutes (12 lands).
 - Life above the maximum, gained in a duel, is kept. A lost duel leaves half the maximum life, rounded up.
   On the web it leaves 1.
 - A duel can be given up at any time. It counts as lost, and a stake goes to the opponent.
+- Relics outlive a campaign, as on the web: each one counts for later campaigns from the moment it is taken, also if that
+  campaign is lost. A new campaign asks whether they come along. They then work in full from the start, and beating the
+  mage who holds one gives no second. On the web they always come along, and a carried Amulet of Life gives no life.
+- The end of a campaign, won or lost, shows a score with the web game's points: 1,000 for beating Arzakon, 50 for each
+  mage, 10 for each dungeon cleared, 5 for each town saved, 2 for each card owned, 100 more for each of the Power Nine
+  (`POWERED_NINE_IDS`), and 25 less for each time a mage took a town. It is never below 0. The best score is kept.
+- The player gives a name when they set out. Without one they are the mage of their color, such as The Green Mage.
+- Under Rules in the menu, the player can change three things at any time on the road: whether duels are for ante, whether
+  they eat, and which of the three rulesets (Section 1) the next duels are played by. A new campaign starts with food and
+  the Classic rules. The page describes only differences that `DuelCore.js` really makes. For now, Contemporary plays like Modern.
+- The chronicle keeps the last 200 things the player was told, and each duel they went into, with the time on the road
+  and in dungeons. It can be read anywhere, also in a dungeon.
 
 ## 34.6 Towns, castles and other places
 
@@ -3669,6 +3681,7 @@ These points differ or were open:
 
 ## 34.7 Saving
 
+- Relics, the best score and the ascension levels (Section 35.5) are kept in a file of their own, `records.json`. If it is missing or damaged, they start over.
 - There is one saved campaign, as `docs/DECISIONS.md` (Persistence Model) asks. A new campaign replaces it, after a
   warning. Winning or losing the campaign removes it.
 - The game saves by itself: when a window opens or is answered, when a duel starts or ends, every 10 seconds of
@@ -3703,16 +3716,142 @@ differ or were open:
 
 ## 34.9 Ante
 
-Section 26 applies. The player chooses it for the whole campaign when it starts, and it is off unless they do. These
-points differ or were open:
+Section 26 applies. The player chooses it when a campaign starts, and it is off unless they do. They can change their mind
+later (Section 34.5). These points differ or were open:
 
 - These duels are never for ante: liberating a town (Section 25.4), the guardian of a ruin, and Arzakon. The window
   before the duel says whether something is at stake.
 - Every duel in a dungeon is for ante.
+- The window before the duel shows both stakes. They are the ones the duel is played for. On the web they are only examples.
 - In a duel without ante, the ante cards in the deck stay out of it, as their text says.
 - A staked card that is no longer in the deck is taken from the collection.
 - With ante, the ante cards can turn up in the starting deck, as rewards and in shops.
 - Darkpact may be declined. Bronze Tablet can't target a permanent the player owns and the opponent has stolen.
 - A duel that breaks down takes nothing. A save from before ante is played without it.
 
-# End of SYSTEMS v1.11
+## 34.10 Battlefields
+
+Only what a duel looks like. Nothing here changes a rule. A duel's setup names its `field`:
+
+- On the road: the land under the player, `PLAINS`, `FOREST`, `SWAMP`, `MOUNTAIN` or `ISLAND`.
+- `CASTLE` at the five mages and Arzakon, with the mage's color in `fieldColor`. `DUNGEON` in dungeons.
+- A single duel takes the land of the opponent's color, and a plain table for decks of several colors or none.
+
+## 34.11 Sandbox
+
+A single duel for trying cards out, as on the web. Lives in `src/session/sandbox.js`. The player picks up to 7 cards for the
+opening hand, their deck, the opponent and whether it is for ante. The picked cards come on top of the deck, with lands to cast
+them. Cards from the deck fill the hand up to 7. There is no mulligan. Ends where it began, with the same choices.
+
+# Section 35 -- Ascent (Godot)
+
+A short campaign along paths, asked for by the owner on 2026-12-24 as a first attempt. Applies to the Godot version only. Lives
+in `src/session/ascent.js`. The numbers are in `src/session/ascentLevels.js`, first values to be tuned by playing.
+
+## 35.1 The run
+
+- Five acts, one in the land of each mage, in an order drawn when the run starts. The mage's castle ends the act.
+- The player starts with 30 life, 40 gold, one scroll, and 29 cards of their color: 12 lands, 10
+  creatures and 7 other spells. They are commons and uncommons that the game's opponents have in their own decks, without
+  those that often have nothing to do, and a few more (`FIRST`). White and black always have seven good ones among them
+  (`CORE`), because they lost far more first duels than the other colors.
+- Before setting out, the player has one of three wishes (`GIFTS`): something simple (6 more life for good, 100 gold, forgetting
+  2 cards, a full bag of scrolls, or half the life for enemies on the way in the first act), something for the deck (a rare
+  card out of three, or 3 cards of a theme), and something with a price (a relic for 4 life, or a mage's relic for one defeat).
+- Life carries over from duel to duel. A won duel gives 4 back, a camp 40% of the maximum, and a beaten mage all of it.
+- A lost duel leaves half the maximum life, rounded up, and leads back to the stop before. The third defeat ends the run.
+- Opponents have the life they have in a campaign for apprentices, times 0.5, 0.6, 0.7, 0.8 and 0.9 in the five acts. Mages count as if one more
+  had been beaten in each act. Each castle's rule (Section 19) applies.
+- There is no ante, food, Arzakon or clock. Duels follow the rules chosen on the Duel page.
+- A duel that breaks down counts for nothing and leads back to the stop before.
+- Score: 500 for completing it, 100 for each mage, 25 for each lair, 10 for each other duel, 5 for each relic, 200 for
+  Arzakon. Each ascension level adds 5% of the sum.
+- Saved like a campaign (Section 34.7), in a file of its own. The end of a run removes it.
+
+## 35.2 The map
+
+- `src/session/ascentMap.js`. Five steps lie between the shore and the castle, each with one to four stops beside each other.
+  Four walks from the shore draw the paths. Paths meet and part, but never cross, and the first step always has a choice.
+- The first step is a fight and the last a camp. Between them: fights 44%, ruins 22%, shops 14%, lairs 13% (from the third
+  step on) and chests 7%. Apart from fights, no kind follows itself. A land without a chest or a lair gets one in the
+  place of another stop, and there the last rule may not hold.
+- Below each enemy, the map says which deck they play and how much life they start with, with the player's relics counted in.
+- The player sees the whole act at once, and can only go where a path leads.
+
+## 35.3 Stops
+
+| Stop | What happens |
+|---|---|
+| Fight | Gold, a choice of cards, and a scroll in 40% of cases |
+| Lair | The mage's henchman, with 4 more life before the act's factor. A relic, more gold, better cards |
+| Castle | The mage. A choice of rare cards, then one of three of the mages' relics, or none. The last mage leaves one only if Arzakon follows |
+| Chest | Gold and a relic, or a choice of cards once every relic is found |
+| Shop | 5 cards, 2 relics for 75 gold each, 2 scrolls, and forgetting a card, which costs 15 gold more each time |
+| Camp | Rest, or forget a card |
+| Ruins | One of 14 events, most with a price or a risk. Each comes up once before any comes back. The old duelist turns the stop into a duel for a relic |
+
+- **Cards to choose from fit the color the player started with** (owner's decision): 80% are of that color and the rest have none. A Mox
+  only turns up in the player's color. Four in five are cards that opponents have in their own decks. This is what holds for
+  the 55% of cards that don't come from a theme (Section 35.6).
+- A choice is one of three cards, or none. If lands fall below 40% of the deck, a basic land comes with the new card.
+
+## 35.4 Relics and scrolls
+
+They take the place of the relics and potions such games have (owner's request).
+
+- Relics (`RELICS`) work for the rest of the run. There are 14, each found once. They don't count for campaigns.
+- The mages' relics (`GREAT_RELICS`) are stronger, and each has a drawback. There are 8:
+
+| Relic | What it gives | What it takes |
+|---|---|---|
+| Crown of Insight | 2 more cards at the start of each duel | Opponents start with 4 more life |
+| Giant's Heart | 15 more life | Camps don't heal |
+| Merchant Prince's Seal | Shops cost half | No scrolls |
+| Headhunter's Mask | Opponents start with a quarter less life | One defeat less |
+| Chaos Prism | Each common becomes an uncommon or rare card, by chance | Half the gold |
+| Blood Idol | 8 more life back after a won duel | 8 less life |
+| Forbidden Codex | Rare cards turn up three times as often | One card less to choose from |
+| Hermit's Bowl | 3 more life for good whenever the player could take a card and takes none | Shops sell no cards |
+
+- Scrolls (`SCROLLS`) work once. The player carries up to 3. They are read before a duel, and healing also on the way.
+  There are six: Fire (opponent starts with 5 less life, but at least 1), Insight (2 more cards), Calling (choose a card for the opening hand, no
+  mulligan), Healing (12 life), Silence (a castle's rule does not apply) and Mist (past an enemy, but not a mage, without a reward).
+- A scroll can't be read during a duel, because that would need new actions in `DuelCore.js`.
+
+## 35.5 Ascension levels
+
+Asked for by the owner, after Slay the Spire. They take the place of the campaign's difficulties.
+
+- The player chooses a level from 0 to the highest they have opened. Completing the highest one opens the next. Each color
+  opens its own. They are kept in `records.json` (Section 34.7).
+- A level has everything of those below it, too:
+
+| Level | What it adds |
+|---|---|
+| 1 | Lairs are more common |
+| 2, 17 | Enemies on the way start with 2 more life |
+| 3, 18 | Guardians of lairs start with 3 more life |
+| 4, 19 | Mages start with 4 more life |
+| 5 | A quarter of the wounds stays when a mage has fallen |
+| 6 | The player sets out with 5 life missing |
+| 7 | A won duel gives 2 life back, not 4 |
+| 8 | The rule of the mage's castle applies in the lairs of the act |
+| 9 | Enemies get stronger one act earlier |
+| 10 | The deck has a basic land of another color that can't be forgotten |
+| 11 | One scroll less can be carried |
+| 12 | Rare cards turn up half as often. A choice of only rare cards stays as it is |
+| 13 | A quarter less gold is found |
+| 14 | 5 less life |
+| 15 | A camp heals 30% |
+| 16 | Shops cost a quarter more |
+| 20 | Arzakon waits behind the last mage, with his deck from the campaign and 40 life. Wounds heal before him as after any mage, and losing to him costs one of the three defeats |
+
+## 35.6 Themes
+
+- Each color has three themes a deck can be built around (`src/session/ascentThemes.js`): White has Soldiers, Wings and Blessings, blue
+  Wings, Denial and Theft, black Horde, Blood and Grave, red Goblins, Burn and Dragons, green Giants, Growth and Auras.
+- 45% of the cards on offer come from a theme. Each theme counts once, and once more for every card of it in the deck, so a deck tends
+  to get more of what it has. The name of the theme is written below the card, and the deck page counts them.
+- Only cards whose text the engine carries out are in a theme.
+
+# End of SYSTEMS v1.12

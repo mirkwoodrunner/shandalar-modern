@@ -34,7 +34,7 @@ export function createThreats(campaign) {
   const wait = color => Math.max(ATTACK.least, ATTACK.every - ATTACK.sooner * campaign.run.links[color]);
 
   function eat(slice) {
-    if (!world.current().player.moving) return;
+    if (!campaign.run.food || !world.current().player.moving) return;
     state.hunger += slice;
     if (state.hunger < FOOD.seconds) return;
     state.hunger -= FOOD.seconds;
@@ -60,6 +60,7 @@ export function createThreats(campaign) {
     tile.manaLink = color;
     tile.townData.conquered = conquered;
     campaign.run.links[color]++;
+    campaign.run.seized++;
     changed(tile);
     say(`${MAGE_NAMES[color]} ${conquered ? 'conquers' : 'holds'} ${tile.townData.name}.`, 'bad');
   }

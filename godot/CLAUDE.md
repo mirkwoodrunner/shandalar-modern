@@ -28,6 +28,10 @@ Setup on Windows and the next steps are in `docs/LOCAL_SETUP.md`.
 - Everything around walking is in `src/session/campaign.js`. It opens windows as data (title, lines, cards, choices)
   and `WindowPanel` draws any of them. New campaign screens need no new C#. Places are in `campaignPlaces.js`, and
   food, attacks and henchmen in `campaignThreats.js`.
+- The Ascent (`src/session/ascent.js`, map in `ascentMap.js`) offers the host what the campaign does, plus `travel`. `AscentScene`
+  draws the act as an island with paths, from the same `Land`, `Scenery` and `Figure`. Rules in `docs/SYSTEMS.md`, Section 35.
+  Its numbers and ascension levels are in `ascentLevels.js`, the themes of its cards in `ascentThemes.js` (`--ascent --level=20` to try one).
+- A duel's setup names its `field`, and `Battlefield` builds it (`--field=SWAMP` or `CASTLE:U` to look at one).
 - In a dungeon (`src/session/dungeon.js`) the view has `dungeon`, and everybody's position is in there. `MapScene`
   then shows a `Cave` in the place of the `Land`. Both walk with `src/session/walking.js`.
 - The campaign must be able to save at any moment, so its state is data only. An open page is a name in `pages` and its
@@ -62,6 +66,7 @@ npm run godot:release -- 0.4.1              # both builds, signed, into godot/bu
 "$GODOT" --headless --path godot --fixed-fps 30 -- --tour --seed=7 --save=some/file.json   # menus and map by gamepad, starts a campaign in that file and breaks it in the end
 "$GODOT" --headless --path godot --fixed-fps 30 -- --walk=check --seed=7       # walk to four places, fight on the way, exits 0 or 1
 # the same with --save=some/file.json also leaves and continues, and goes through a dungeon if it hears of one
+"$GODOT" --headless --path godot --fixed-fps 30 -- --ascent=check --seed=9 --save=some/file.json   # a whole Ascent by gamepad, only its first duel is really played
 npx vitest run --tags-filter engine         # covers src/session/ too
 ```
 

@@ -7,7 +7,7 @@ import {
   CASTLE_MODIFIERS, CASTLE_NAMES, MAGE_ARCHS, MAGE_BOSS_ARCHS, MAGE_NAMES, MAGE_TITLES,
   WORLD_MAGICS, pickMonster,
 } from '../engine/MapGenerator.js';
-import { isCre, isLand } from '../engine/DuelCore.js';
+import { isArt, isCre, isEnch, isInst, isLand } from '../engine/DuelCore.js';
 import { CARDS } from './cardPool.js';
 import { TRUCE } from './campaignThreats.js';
 
@@ -43,7 +43,7 @@ const LAIR = {
 };
 
 /** Holy Ground is landwalk suppression (docs/SYSTEMS.md, Section 19). The map maker's text says something else. */
-const modifierOf = color => (color === 'W'
+export const modifierOf = color => (color === 'W'
   ? { ...CASTLE_MODIFIERS.W, desc: 'Your creatures lose landwalk.' }
   : CASTLE_MODIFIERS[color]);
 
@@ -58,11 +58,22 @@ const relicOf = color => Object.keys(RELICS).find(id => RELICS[id].from === colo
 
 const byCost = (a, b) => (isLand(a) - isLand(b)) || (a.cmc - b.cmc) || a.name.localeCompare(b.name);
 /** Different cards among these ids, cheapest first, with how many there are of each. */
-function stacks(ids) {
+export function stacks(ids) {
   const count = {};
   for (const id of ids) count[id] = (count[id] ?? 0) + 1;
   return Object.entries(count).map(([id, copies]) => ({ card: CARDS.get(id), copies })).sort((a, b) => byCost(a.card, b.card));
 }
+/**
+ * What a host needs to search, filter and sort cards itself. A card of several colors has all of them, a land has
+ * those of its mana, and C stands for none. The kinds are what players sort by, so an artifact creature is a creature.
+ */
+export const aboutOf = card => ({
+  name: card.name,
+  colors: (isLand(card) ? (card.produces ?? []).join('') : card.color) || 'C',
+  kind: isLand(card) ? 'land' : isCre(card) ? 'creature' : isArt(card) ? 'artifact' : isEnch(card) ? 'enchantment' : isInst(card) ? 'instant' : 'sorcery',
+  cost: card.cmc ?? 0,
+  text: [card.type, card.subtype, card.text].filter(Boolean).join(' '),
+});
 const WINDS = ['east', 'southeast', 'south', 'southwest', 'west', 'northwest', 'north', 'northeast'];
 /** How far one tile is from another, and which way. */
 function wayTo(from, to) {
@@ -86,7 +97,8 @@ export function createPlaces(campaign, threats) {
   /** Everything this town sells, with the prices. */
   function shelf(tile) {
     const { stock, name } = tile.townData;
-    const goods = stock.filter(c => c.color !== tile.manaLink);
+    // The player may have stopped playing for ante since the town was stocked.
+    const goods = stock.filter(c => c.color !== tile.manaLink && (run().ante || !c.anteOnly));
     if (has('haggler_coin')) {
       const seed = [...name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
       for (const offset of [0, 1]) goods.push(pool()[(seed * 31 + offset * 17) % pool().length]);
@@ -121,7 +133,7 @@ export function createPlaces(campaign, threats) {
 
   const market = tile => {
     const price = card => Math.round(cardPrice(card) * 1.5);
-    const rares = tile.townData.stock.filter(c => c.rarity === 'R');
+    const rares = tile.townData.stock.filter(c => c.rarity === 'R' && (run().ante || !c.anteOnly));
     return {
       kind: 'shop', title: `${tile.townData.name}, black market`,
       lines: ["Don't ask where these came from.", rares.length ? `You have ${you().gold} gold.` : 'No rare goods today.'],
@@ -133,7 +145,7 @@ export function createPlaces(campaign, threats) {
     kind: 'sell', title: 'Sell cards',
     lines: [run().binder.length ? `You have ${you().gold} gold. Only cards outside your deck are for sale.` : 'Every card you own is in your deck.'],
     cards: stacks(run().binder).map(({ card, copies }) => ({
-      id: card.id, card: card.id, copies, label: `${sellPrice(card)} gold`,
+      id: card.id, card: card.id, copies, label: `${sellPrice(card)} gold`, about: aboutOf(card),
       do() {
         run().binder = without(run().binder, card.id);
         you().gold += sellPrice(card);
@@ -277,6 +289,12 @@ export function createPlaces(campaign, threats) {
     };
   };
 
+  /** The player gets a relic they don't have yet. */
+  function take(relic) {
+    run().relics.push(relic);
+    if (relic === 'amulet') { you().maxLife += 5; you().life += 5; }
+  }
+
   // -- What the duels change -----------------------------------------------------
 
   const outcomes = {
@@ -312,10 +330,10 @@ export function createPlaces(campaign, threats) {
       changed(tile);
       progress('mages_defeated');
       const relic = relicOf(color);
-      run().relics.push(relic);
-      if (relic === 'amulet') { you().maxLife += 5; you().life += 5; }
+      const known = owns(relic);
+      if (!known) take(relic);
       if (color === 'R') you().redAmulets += 3;
-      show('victory', color);
+      show('victory', color, known);
     },
     arzakon(won) {
       if (won) campaign.finish(true, 'Shandalar is free', 'Arzakon is defeated.');
@@ -361,12 +379,12 @@ export function createPlaces(campaign, threats) {
       ['siege', tile]);
   }
 
-  const victory = color => {
+  const victory = (color, known) => {
     const relic = RELICS[relicOf(color)];
     return {
       kind: 'victory', title: `${MAGE_NAMES[color]} is defeated`, color,
       lines: [
-        `You take ${relic.name}. ${relic.desc}`,
+        known ? `You already carry ${relic.name}.` : `You take ${relic.name}. ${relic.desc}`,
         ...(color === 'R' ? ['You find 3 red amulets.'] : []),
         campaign.alive().length ? `${campaign.alive().length} mages remain.` : 'All five mages are gone. Arzakon himself is coming.',
       ],
@@ -378,7 +396,7 @@ export function createPlaces(campaign, threats) {
     kind: 'arzakon', title: 'Arzakon', lines: ['Arzakon commands all five colors. The final battle for Shandalar begins when you are ready.', 'You fight him with 20 life, however hurt you are.'],
     choices: [
       { id: 'challenge', label: 'Face Arzakon', tone: 'fight', do: () => challenge(
-        { deck: 'FIVE_COLOR_BOMB', name: 'Arzakon', flavor: 'The final battle for Shandalar.', life: campaign.bossLife(), ownLife: 20, ante: false },
+        { deck: 'FIVE_COLOR_BOMB', name: 'Arzakon', flavor: 'The final battle for Shandalar.', life: campaign.bossLife(), ownLife: 20, ante: false, field: 'CASTLE' },
         ['arzakon']) },
       leave('Not yet'),
     ],
@@ -469,6 +487,7 @@ export function createPlaces(campaign, threats) {
     const spells = run().deck.map(id => CARDS.get(id));
     const count = test => spells.filter(test).length;
     const free = has('tome_of_enlightenment');
+    const heading = (pile, ids) => `${pile}, ${ids.length} ${ids.length === 1 ? 'card' : 'cards'}`;
     const move = (from, to, id) => {
       run()[from] = without(run()[from], id);
       run()[to].push(id);
@@ -478,10 +497,10 @@ export function createPlaces(campaign, threats) {
       lines: [`${count(isLand)} lands, ${count(isCre)} creatures, ${count(c => !isLand(c) && !isCre(c))} other spells. ${free ? 'Any number' : `Up to ${COPIES}`} of a card.`],
       cards: [
         ...stacks(run().deck).map(({ card, copies }) => ({
-          id: `out:${card.id}`, card: card.id, copies, group: `Deck, ${run().deck.length} cards`, do: () => move('deck', 'binder', card.id),
+          id: `out:${card.id}`, card: card.id, copies, group: heading('Deck', run().deck), about: { ...aboutOf(card), pile: 'deck' }, do: () => move('deck', 'binder', card.id),
         })),
         ...stacks(run().binder).map(({ card, copies }) => ({
-          id: `in:${card.id}`, card: card.id, copies, group: `Collection, ${run().binder.length} cards`,
+          id: `in:${card.id}`, card: card.id, copies, group: heading('Collection', run().binder), about: { ...aboutOf(card), pile: 'collection' },
           off: !free && !isBasic(card) && run().deck.filter(id => id === card.id).length >= COPIES,
           do: () => move('binder', 'deck', card.id),
         })),
@@ -566,6 +585,7 @@ export function createPlaces(campaign, threats) {
   return {
     arrive,
     find,
+    take,
     pages: { town, shop, market, sell, gems, sage, guild, conquered, castle, victory, arzakon, ruin, dungeon, chest, stairs, deck, magic },
     outcomes,
 
@@ -608,14 +628,19 @@ export function createPlaces(campaign, threats) {
     /** Pages the player can open at any time. */
     menu() {
       // The web game has no way to the deck from a dungeon, and World Magics work on the land.
-      if (run().dungeon) return [];
+      const chronicle = { id: 'chronicle', label: 'Chronicle', do: () => show('chronicle') };
+      // Seldom needed, so it has no button on the map.
+      const rules = { id: 'rules', label: 'Rules', tucked: true, do: () => show('rules') };
+      if (run().dungeon) return [chronicle, rules];
       const here = world.placeHere();
       const page = here && pageOf(here);
       return [
         ...(page ? [{ id: 'place', label: world.placeOn(here).name, do: () => arrive(here) }] : []),
         { id: 'deck', label: 'Deck', do: () => show('deck') },
         ...(run().magics.length || run().relics.length ? [{ id: 'magic', label: 'Magic', do: () => show('magic') }] : []),
+        chronicle,
         ...(campaign.alive().length ? [] : [{ id: 'arzakon', label: 'Face Arzakon', do: () => show('arzakon') }]),
+        rules,
       ];
     },
   };
