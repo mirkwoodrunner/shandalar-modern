@@ -1,5 +1,8 @@
 # Third-Party Notices
 
+The Godot game also ships whole parts made by others: Godot, .NET, ClearScript with V8, Newtonsoft.Json and three fonts.
+Their licenses are in the `licenses` folder of each build, put there by `scripts/godot-licenses.mjs`.
+
 This project is GPL-3.0-or-later. The table below tracks every place code was
 adapted from a third-party GPL-3.0 source, per the policy in `CLAUDE.md`.
 

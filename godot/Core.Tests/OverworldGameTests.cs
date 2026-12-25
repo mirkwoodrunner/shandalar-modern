@@ -125,11 +125,13 @@ public class OverworldGameTests
         Assert.That(view.Time, Is.EqualTo(15 * map.Slice).Within(1e-9));
     }
 
-    [Test]
-    public async Task A_fight_on_the_road_is_played_and_changes_the_journey()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task A_fight_on_the_road_is_played_and_changes_the_journey(bool ante)
     {
-        var map = await _game.StartAsync(new(7, "G", "MAGICIAN"));
-        Assert.That(map.View.You, Is.EqualTo(new You("G", 16, 16, 30, 0, 0, 35, 0)));
+        var map = await _game.StartAsync(new(7, "G", "MAGICIAN", ante));
+        var deck = map.View.You.Deck;
+        if (!ante) Assert.That(map.View.You, Is.EqualTo(new You("G", 16, 16, 30, 0, 0, 35, 0)));
         var view = map.View;
         // From town to town until somebody turns up.
         for (var i = 0; view.Met is null; i++)
@@ -140,7 +142,7 @@ public class OverworldGameTests
             view = await _game.PassAsync(3, i % 100 == 0 ? new() { X = town.X + 0.5, Y = town.Y + 0.5 } : new());
         }
         view = await _game.ChooseAsync("fight");
-        Assert.That(view.Duel!.PlayerDeck, Has.Length.EqualTo(35));
+        Assert.That((view.Duel!.PlayerDeck!.Length, view.Duel.Ante), Is.EqualTo((deck, ante)));
 
         using var duel = new DuelGame(Generated.Bundle);
         var step = await duel.BeginAsync(view.Duel with { AiIterations = 5 });
@@ -148,9 +150,11 @@ public class OverworldGameTests
         while (step.Waiting?.Kind != "over") step = step.Waiting is null ? await duel.NextAsync() : await duel.ActAsync(Autoplayer.Choose(step));
 
         var won = step.View.Winner == "p";
-        view = await _game.FinishDuelAsync(new(won, step.View.You.Life));
+        view = await _game.FinishDuelAsync(new(won, step.View.You.Life, AnteResult.Of(step.View.Ante)));
         Assert.That(view.You.Life, Is.EqualTo(won ? System.Math.Max(1, step.View.You.Life) : 8)); // Half of 16 after a defeat.
         Assert.That(view.Window?.Kind, Is.EqualTo(won ? "reward" : null));
         Assert.That(view.News, Is.Not.Empty);
+        // The winner takes both stakes.
+        Assert.That((view.You.Deck, view.You.Binder), Is.EqualTo((deck - (ante && !won ? 1 : 0), ante && won ? 1 : 0)));
     }
 }

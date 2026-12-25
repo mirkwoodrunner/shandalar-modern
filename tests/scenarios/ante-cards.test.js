@@ -66,7 +66,7 @@ describe('@engine-banding-ante-1 Scenario: Jeweled Bird', () => {
     const existingAnte = { iid: 'existing1', id: 'forest', name: 'Forest' };
     state = {
       ...state,
-      p: { ...state.p, lib: libOf(3) },
+      p: { ...state.p, lib: libOf(3), bf: [bird] },
       anteP: existingAnte,
       anteExtraP: [],
     };
@@ -74,9 +74,22 @@ describe('@engine-banding-ante-1 Scenario: Jeweled Bird', () => {
     state = resolveEff(state, { card: bird, caster: 'p', targets: [], xVal: 1 });
 
     expect(state.anteP).toBeNull();
-    expect(state.anteExtraP).toEqual([bird]);
+    expect(state.anteExtraP.map(c => c.iid)).toEqual(['jb1']);
+    // It is in the ante, and nowhere else.
+    expect([...state.p.bf, ...state.p.exile, ...state.p.gy].some(c => c.iid === 'jb1')).toBe(false);
     expect(state.p.gy.some(c => c.iid === existingAnte.iid)).toBe(true);
     expect(state.p.hand.length).toBe(1);
+  });
+
+  it('does nothing if it has left the battlefield in the meantime', () => {
+    const bird = { iid: 'jb1', id: 'jeweled_bird', name: 'Jeweled Bird', type: 'Artifact', effect: 'jeweledBirdAnte', controller: 'p', tapped: true, damage: 0, counters: {}, eotBuffs: [], enchantments: [] };
+    const stake = { iid: 'existing1', id: 'forest', name: 'Forest' };
+    let state = makeState();
+    state = { ...state, p: { ...state.p, lib: libOf(3), gy: [bird] }, anteP: stake, anteExtraP: [] };
+    state = resolveEff(state, { card: bird, caster: 'p', targets: [], xVal: 1 });
+    expect(state.anteP).toEqual(stake);
+    expect(state.anteExtraP).toEqual([]);
+    expect(state.p.hand).toEqual([]);
   });
 });
 

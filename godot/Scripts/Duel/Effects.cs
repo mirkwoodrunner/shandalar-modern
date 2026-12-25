@@ -28,6 +28,7 @@ public partial class Effects : Node3D
         _shake *= Mathf.Exp(-(float)delta * 9);
         _heat *= Mathf.Exp(-(float)delta * 1.8f);
         _table.SetShaderParameter("heat", _heat);
+        MoveWaves((float)delta);
         var t = Time.GetTicksMsec() * 0.001f;
         Camera.HOffset = Mathf.Sin(t * 71) * _shake * 0.16f;
         Camera.VOffset = Mathf.Sin(t * 93 + 1) * _shake * 0.16f;
@@ -127,16 +128,20 @@ public partial class Effects : Node3D
     /// <summary>A permanent hits the table. The weight grows with its power.</summary>
     public void Slam(Vector3 at, float weight, Color color)
     {
-        Ring(at, new Color("d8c3a0").Lerp(color, 0.35f), 1.9f + weight * 0.32f, 0.42f);
+        if (weight >= 1) Ring(at, new Color("d8c3a0").Lerp(color, 0.35f), 1.9f + weight * 0.32f, 0.42f);
         Burst(at with { Y = 0.12f }, new("a8937a"), 10 + (int)(weight * 5), 1.6f + weight * 0.35f, 0.16f, 0.55f, 0.4f, 0.85f);
-        if (weight >= 3) Shake(0.10f + weight * 0.07f);
+        if (weight < 4) return;
+        Wave(at, color, 0.6f + Mathf.Min(weight, 8) * 0.16f);
+        Shake(0.10f + weight * 0.07f);
     }
 
     public void Impact(Vector3 at, float amount, Color color)
     {
         Flash(at, color, 1.1f + amount * 0.22f, 0.24f);
         Burst(at, color, 12 + (int)(amount * 4), 3 + amount * 0.4f, 0.10f, 0.4f);
+        if (amount < 3) return;
         Shake(0.12f + amount * 0.07f);
+        if (amount >= 5) Wave(at, color, 0.35f + Mathf.Min(amount, 10) * 0.12f);
     }
 
     /// <summary>Mana leaves the lands and runs into the card being cast.</summary>
@@ -225,6 +230,11 @@ public partial class Effects : Node3D
         Ring(to, new("ff7a2a"), 3 + big * 2.2f);
         Burst(to, new("ff7424"), 60, 5 + big * 2, 0.2f, 0.8f, -3);
         Shake(0.35f + big * 0.35f);
+        if (size < 4) return;
+        Bloom(to, "R", 1.2f + big);
+        Wisp(to);
+        Scorch(to, 2.4f + big * 1.2f, new("ff5a14"));
+        Wave(to, new("ff6a24"), 1.6f);
         Heat(0.8f);
     }
 
@@ -234,6 +244,7 @@ public partial class Effects : Node3D
         for (var i = 0; i < 4; i++)
         {
             Shake(0.35f + Mathf.Min(size, 8) * 0.07f);
+            Wave(new(0, 0, 0.4f), new("ff6a24"), 1.4f);
             Ring(new(0, 0, 0.4f), new("ff6a24"), 7 + i * 4, 0.7f);
             Burst(new(0, 0.05f, 0), new("c98a55"), 34, 3.4f, 0.17f, 0.8f, -4, 0, new(6.5f, 0, 3));
             await Pause(0.13f);
@@ -246,6 +257,7 @@ public partial class Effects : Node3D
         var white = new Color("fff4d2");
         Flash(new(0, 4, -0.5f), white, 5, 1.2f);
         await Pause(0.35f);
+        Wave(new(0, 0, -0.2f), white, 2.4f);
         for (var i = 0; i < 3; i++) Ring(new(0, 0, -0.2f), white, 9 + i * 5, 0.55f + i * 0.16f);
         Flash(new(0, 0.6f, -0.2f), white, 14, 0.8f);
         Burst(new(0, 0.2f, 0), white, 90, 2.6f, 0.14f, 1.2f, 2.4f, 0, new(6, 0, 2.6f));
@@ -279,10 +291,17 @@ public partial class Effects : Node3D
     {
         var away = new Vector3(0, -30, 0);
         _ = Bolt(away, away + Vector3.Right, Colors.White);
-        _ = Fireball(away, away + Vector3.Right, 1);
+        _ = Fireball(away, away + Vector3.Right, 4);
         _ = Beam(away, Colors.White);
         Number(away, "0", Colors.White);
+        foreach (var kind in new[] { "W", "U", "B", "R", "G", "" }) Bloom(away, kind, 1);
+        Slash(away, Vector3.Right, Colors.White, 1);
+        Shards(away, Colors.White, 2);
+        Circle(away, "M", 1, 0.8f);
+        foreach (var id in Summons.Keys) Summon(away, id);
+        Scorch(away with { Y = 0 } + new Vector3(0, 0, 60), 1, Colors.White);
         await Pause(0.9f);
         _shake = _heat = 0;
+        System.Array.Clear(_waves);
     }
 }

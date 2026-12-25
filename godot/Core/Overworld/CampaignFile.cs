@@ -1,7 +1,14 @@
+using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
+using System.Text.Json;
 
 namespace ShandalarModern.Overworld;
+
+/// <summary>The little that the title screen says about a saved campaign. Defeated has the colors of the mages.</summary>
+public sealed record SavedCampaign(string Color, string Difficulty, int Life, int MaxLife, string[] Defeated, bool Ante);
 
 /// <summary>The file of the one saved campaign.</summary>
 public sealed class CampaignFile(string path)
@@ -20,6 +27,24 @@ public sealed class CampaignFile(string path)
             file.Flush(flushToDisk: true);
         }
         File.Move(fresh, path, overwrite: true);
+    }
+
+    /// <summary>What the title screen says about the save. Null if it can't tell, for example with a damaged file.</summary>
+    public SavedCampaign? Look()
+    {
+        try
+        {
+            using var save = JsonDocument.Parse(Read());
+            var run = save.RootElement.GetProperty("state").GetProperty("run");
+            var you = run.GetProperty("you");
+            return new(you.GetProperty("color").GetString()!, run.GetProperty("difficulty").GetString()!, you.GetProperty("life").GetInt32(),
+                you.GetProperty("maxLife").GetInt32(), [.. run.GetProperty("defeated").EnumerateArray().Select(mage => mage.GetString()!)],
+                run.TryGetProperty("ante", out var ante) && ante.GetBoolean());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            return null;
+        }
     }
 
     public void Delete() => File.Delete(path);

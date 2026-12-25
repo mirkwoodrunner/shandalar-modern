@@ -23,7 +23,7 @@ public partial class MapHud : CanvasLayer
     private readonly HBoxContainer _mages = new() { Alignment = BoxContainer.AlignmentMode.End, MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly HBoxContainer _pages = new() { Alignment = BoxContainer.AlignmentMode.End, MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly VBoxContainer _alerts = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
-    private readonly Dictionary<int, (Label Text, PanelContainer Box)> _attacks = [];
+    private readonly Dictionary<int, (Label Text, PanelContainer Box, Button Go)> _attacks = [];
     private readonly PanelContainer _pointer = new() { Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly Label _pointed = Hud.Text(18, HorizontalAlignment.Center);
     private readonly Polygon2D _tip = new() { Polygon = [new(20, 0), new(0, -11), new(0, 11)], Color = new("ffd98a"), Visible = false };
@@ -61,6 +61,7 @@ public partial class MapHud : CanvasLayer
         Hud.Pin(root, _menu, 1, 0, 1, 0, -128, 22, -28, 64);
         _menu.Text = "Menu";
         _menu.Pressed += () => Menu?.Invoke();
+        PadBadge.On(_menu, JoyButton.Start);
         _box.AddThemeStyleboxOverride("panel", Hud.Box(new("17121a"), new("c39447"), 14, 26));
         _buttons.AddThemeConstantOverride("separation", 14);
         _box.AddChild(_buttons);
@@ -169,9 +170,15 @@ public partial class MapHud : CanvasLayer
             var button = Hud.Action(18, new("3f5a6b"));
             (button.Text, button.FocusMode, button.CustomMinimumSize) = (entry.Label, Control.FocusModeEnum.None, new(110, 46));
             button.Pressed += () => Page?.Invoke(entry.Id);
+            PadBadge.On(button, KeyOf(entry.Id));
             _pages.AddChild(button);
         }
     }
+
+    private static JoyButton? KeyOf(string page) => page switch { "place" => JoyButton.A, "deck" => JoyButton.X, "magic" => JoyButton.RightShoulder, _ => null };
+
+    /// <summary>The page this press opens, or null.</summary>
+    public string? PageFor(InputEvent @event) => _entries.FirstOrDefault(e => KeyOf(e.Id) is { } key && Pad.Pressed(@event, key))?.Id;
 
     private void ShowAttacks(Attack[] attacks)
     {
@@ -184,10 +191,11 @@ public partial class MapHud : CanvasLayer
         {
             if (!_attacks.TryGetValue(attack.Id, out var alert)) _attacks[attack.Id] = alert = Alert(attack);
             alert.Text.Text = $"{attack.Minion} marches on {attack.Town}. {Math.Ceiling(attack.Left)} seconds.";
+            PadBadge.On(alert.Go, attack == attacks[0] ? JoyButton.Y : null);
         }
     }
 
-    private (Label, PanelContainer) Alert(Attack attack)
+    private (Label, PanelContainer, Button) Alert(Attack attack)
     {
         var box = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         box.AddThemeStyleboxOverride("panel", Hud.Box(new("2a1216e8"), CardFaces.Tint(attack.Color).Lightened(0.1f), 10, 12));
@@ -201,7 +209,7 @@ public partial class MapHud : CanvasLayer
         row.AddChild(go);
         box.AddChild(row);
         _alerts.AddChild(box);
-        return (text, box);
+        return (text, box, go);
     }
 
     /// <summary>A button in the row of windows, or the first alert's with "Go there".</summary>
@@ -222,18 +230,26 @@ public partial class MapHud : CanvasLayer
         tween.TweenCallback(Callable.From(line.QueueFree));
     }
 
-    public void OpenMenu(Action carryOn, Action leave)
+    /// <param name="settings">Opens the settings over the menu. It gets what to do once they are closed.</param>
+    public void OpenMenu(Action carryOn, Action<Action> settings, Action leave)
     {
         foreach (var old in _buttons.GetChildren()) { _buttons.RemoveChild(old); old.QueueFree(); }
         var pages = _entries.Select(e => (e.Label, new Color("3f5a6b"), (Action)(() => { carryOn(); Page?.Invoke(e.Id); })));
-        (string, Color, Action)[] all = [("Carry on", new("3f6b2f"), carryOn), .. pages, ("Save and leave", new("a4481f"), leave)];
+        (string, Color, Action)[] all = [("Carry on", new("3f6b2f"), carryOn), .. pages, ("Settings", new("3a3440"), () => { }), ("Save and leave", new("a4481f"), leave)];
         foreach (var (text, color, act) in all)
         {
             var button = Hud.Action(24, color);
             button.Text = text;
             button.FocusMode = Control.FocusModeEnum.All;
             button.CustomMinimumSize = new(280, 60);
-            button.Pressed += () => { _box.Hide(); act(); };
+            // The menu stays open under the settings, so that the map stands still.
+            if (text == "Settings") button.Pressed += () =>
+            {
+                _box.FocusBehaviorRecursive = Control.FocusBehaviorRecursiveEnum.Disabled;
+                settings(() => { _box.FocusBehaviorRecursive = Control.FocusBehaviorRecursiveEnum.Inherited; button.GrabFocus(); });
+            };
+            else button.Pressed += () => { _box.Hide(); act(); };
+            if (text == "Carry on") PadBadge.On(button, JoyButton.B);
             _buttons.AddChild(button);
         }
         // Centered, whatever it holds.
@@ -241,6 +257,16 @@ public partial class MapHud : CanvasLayer
         (_box.OffsetTop, _box.OffsetBottom) = (-tall / 2f, tall / 2f);
         _box.Show();
         _buttons.GetChild<Button>(0).GrabFocus();
+    }
+
+    public bool MenuOpen => _box.Visible;
+
+    /// <summary>Closes the menu and carries on. False if it wasn't open.</summary>
+    public bool CloseMenu()
+    {
+        if (!_box.Visible) return false;
+        _buttons.GetChild(0).EmitSignal(BaseButton.SignalName.Pressed);
+        return true;
     }
 
     public void Trouble(string message)

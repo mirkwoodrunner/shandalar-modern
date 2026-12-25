@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using ShandalarModern.Duel;
 
 namespace ShandalarModern;
 
@@ -34,21 +35,49 @@ public partial class Hud : CanvasLayer
     private readonly Label _triggerName = Text(27, HorizontalAlignment.Left);
     private readonly Label _triggerText = Text(20, HorizontalAlignment.Left);
     private ShaderMaterial _vignette = null!;
+    private readonly ColorRect _ribbon = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
+    private readonly ColorRect _finale = new() { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+    private CpuParticles2D? _falling;
     private Action? _onMain;
     private Action? _onSecond;
     private readonly PanelContainer _choices = new() { Visible = false };
     private readonly Label _question = Text(30, HorizontalAlignment.Center);
-    private readonly ScrollContainer _scroll = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+    private readonly ScrollContainer _scroll = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
     private readonly HFlowContainer _options = new() { Alignment = FlowContainer.AlignmentMode.Center, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
     private readonly Button _never = Action(19, new("3a3440"));
+    private readonly Button _settings = Action(16, new("241d29"));
+    private readonly Button _log = Action(16, new("241d29"));
+    private readonly Label _rule = Text(19, HorizontalAlignment.Left);
+    private readonly Label _ruleText = Text(17, HorizontalAlignment.Left);
+    private readonly HBoxContainer _spoils = new() { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
     private Action? _onNever;
     private Tween? _reveal;
     private Control _mana = null!;
     private string _pool = "";
+    private bool _locked;
+    private bool _looking;
+    private int _turn;
+    private readonly PadHints _hints = new();
     private Action<int>? _onX;
     private int _value;
     private int _most;
 
+    /// <summary>What the gamepad points at.</summary>
+    public PadCursor Cursor { get; } = new();
+    /// <summary>The player wants the settings.</summary>
+    public event Action? Settings;
+    /// <summary>The player wants to read what has happened.</summary>
+    public event Action? Log;
+    /// <summary>Something lies over the duel, so the gamepad and the keys must stay out of it.</summary>
+    public bool Locked
+    {
+        get => _locked;
+        set
+        {
+            _locked = value;
+            _choices.FocusBehaviorRecursive = value ? Control.FocusBehaviorRecursiveEnum.Disabled : Control.FocusBehaviorRecursiveEnum.Inherited;
+        }
+    }
     public bool PickingX => _picker.Visible;
     public int X => _value;
     public bool Choosing => _choices.Visible;
@@ -73,17 +102,42 @@ public partial class Hud : CanvasLayer
         _vignette.Shader.Kept();
         Pin(root, _hurt, 0, 0, 1, 1, 0, 0, 0, 0);
         Pin(root, _preview, 0, 0.5f, 0, 0.5f, 18, -236, 318, 184);
+        Pin(root, Cursor, 0, 0, 1, 1, 0, 0, 0, 0);
+        Pin(root, _settings, 0, 0, 0, 0, 24, 18, 128, 54);
+        _settings.Text = "Settings";
+        _settings.Pressed += () => Settings?.Invoke();
+        PadBadge.On(_settings, JoyButton.Start);
+        Pin(root, _log, 0, 0, 0, 0, 150, 18, 216, 54);
+        _log.Text = "Log";
+        _log.Hide();
+        _log.Pressed += () => Log?.Invoke();
+        PadBadge.On(_log, JoyButton.Back);
+        Pin(root, _hints, 0, 0, 0, 0, 240, 22, 700, 48);
+        Pin(root, _rule, 0, 0, 0, 0, 28, 62, 400, 86);
+        Pin(root, _ruleText, 0, 0, 0, 0, 28, 86, 300, 86);
+        _rule.Modulate = new("ffd98a");
+        _ruleText.AddThemeFontOverride("font", CardFaces.Body);
+        _ruleText.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         Pin(root, _phase, 1, 1, 1, 1, -420, -40, -28, -12);
         Pin(root, _prompt, 1, 1, 1, 1, -560, -254, -28, -180);
         Pin(root, _spell, 1, 0, 1, 0, -620, 22, -28, 60);
         Pin(root, _second, 1, 1, 1, 1, -228, -176, -28, -130);
         Pin(root, _main, 1, 1, 1, 1, -268, -118, -28, -44);
+        _finale.Material = new ShaderMaterial { Shader = Held.Load<Shader>("res://Shaders/finale.gdshader") }.Kept();
+        _ribbon.Material = new ShaderMaterial { Shader = Held.Load<Shader>("res://Shaders/ribbon.gdshader") }.Kept();
+        _finale.Material.Set("shader_parameter/amount", 0f);
+        _ribbon.Material.Set("shader_parameter/open", 0f);
+        Pin(root, _finale, 0, 0, 1, 1, 0, 0, 0, 0);
+        Pin(root, _ribbon, 0, 0.5f, 1, 0.5f, 0, -100, 0, 20);
         Pin(root, _banner, 0, 0.5f, 1, 0.5f, 0, -100, 0, 20);
+        Pin(root, _spoils, 0, 0.5f, 1, 0.5f, 0, 28, 0, 300);
+        _spoils.AddThemeConstantOverride("separation", 60);
         _banner.Modulate = Colors.Transparent;
         _banner.AddThemeConstantOverride("outline_size", 22);
         _prompt.VerticalAlignment = VerticalAlignment.Bottom;
         _main.Pressed += () => _onMain?.Invoke();
         _second.Pressed += () => _onSecond?.Invoke();
+        PadBadge.On(_main, JoyButton.X);
         BuildPicker(root);
         BuildTrigger(root);
         _mana = CardFaces.ManaRow(() => _pool, 15);
@@ -110,6 +164,7 @@ public partial class Hud : CanvasLayer
         less.Pressed += () => StepX(-1);
         more.Pressed += () => StepX(1);
         _castX.CustomMinimumSize = new(280, 54);
+        PadBadge.On(_castX, JoyButton.A);
         _castX.Pressed += () => { _picker.Hide(); _onX?.Invoke(_value); };
         foreach (var c in new Control[] { less, _x, more }) row.AddChild(c);
         column.AddChild(row);
@@ -146,6 +201,7 @@ public partial class Hud : CanvasLayer
         _scroll.AddChild(_options);
         _never.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
         _never.CustomMinimumSize = new(200, 46);
+        _never.FocusMode = Control.FocusModeEnum.All;
         _never.Pressed += () => { var no = _onNever; EndChoice(); no?.Invoke(); };
         foreach (var c in new Control[] { _question, _scroll, _never }) column.AddChild(c);
         _choices.AddChild(column);
@@ -159,6 +215,42 @@ public partial class Hud : CanvasLayer
         _prompt.Text = prompt;
         (_main.Visible, _main.Text, _onMain) = (main is not null, main?.Text ?? "", main?.Do);
         (_second.Visible, _second.Text, _onSecond) = (second is not null, second?.Text ?? "", second?.Do);
+        PadBadge.On(_second, _second.Text == "Cancel" ? JoyButton.B : JoyButton.Y);
+    }
+
+    /// <summary>Says what the gamepad's buttons do that no button on the screen stands for.</summary>
+    public void Hint(params (JoyButton Key, string Text)[] hints) => _hints.Show(hints);
+
+    public override void _Process(double delta)
+    {
+        // Without this the gamepad would have nowhere to start from.
+        if (Visible && Choosing && !_locked && Pad.InUse && GetViewport().GuiGetFocusOwner() is null)
+            _options.GetChildren().Cast<Control>().FirstOrDefault()?.GrabFocus();
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (!Visible || _locked) return;
+        if (Pad.Pressed(@event, JoyButton.Start))
+        {
+            GetViewport().SetInputAsHandled();
+            Settings?.Invoke();
+            return;
+        }
+        if (Pad.Pressed(@event, JoyButton.Back) && _log.Visible)
+        {
+            GetViewport().SetInputAsHandled();
+            Log?.Invoke();
+            return;
+        }
+        // Nobody should quit the game by going back once too often.
+        var press = Choosing ? (@event.IsActionPressed("ui_cancel") && _never.Visible && _never.Text != "Quit" ? _never : null)
+            : PickingX ? null
+            : new[] { _main, _second }.FirstOrDefault(b => b.Visible && Pad.Pressed(@event, PadBadge.Of(b)!.Key));
+        if (press is null) return;
+        // First, because the press can take this off the screen.
+        GetViewport().SetInputAsHandled();
+        press.EmitSignal(BaseButton.SignalName.Pressed);
     }
 
     public void Clear() => Ask("", null);
@@ -193,17 +285,21 @@ public partial class Hud : CanvasLayer
             button.SetMeta("id", choice.Id);
             button.CustomMinimumSize = cards ? new(168, 252) : new(300, 58);
             button.MouseFilter = Control.MouseFilterEnum.Pass; // So the wheel still scrolls the list.
+            button.FocusMode = Control.FocusModeEnum.All;
             if (choice.Face is { } face)
             {
                 (button.Icon, button.ExpandIcon, button.Text) = (face, true, choice.Copies > 1 ? $"x{choice.Copies}" : "");
                 (button.IconAlignment, button.VerticalIconAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Top);
                 button.MouseEntered += () => Pointed = face;
                 button.MouseExited += () => Pointed = Pointed == face ? null : Pointed;
+                button.FocusEntered += () => Pointed = face;
+                button.FocusExited += () => Pointed = Pointed == face ? null : Pointed;
             }
-            button.Pressed += () => { EndChoice(); picked(choice.Id); };
+            button.Pressed += () => { if (_looking) return; EndChoice(); picked(choice.Id); };
             _options.AddChild(button);
         }
         (_never.Visible, _never.Text, _onNever) = (cancel is not null, cancel?.Text ?? "", cancel?.Do);
+        PadBadge.On(_never, _never.Text == "Quit" ? null : JoyButton.B);
 
         // Wide enough for four cards or three buttons, and clear of the big preview on the left.
         var (columns, wide, tall) = cards ? (4, 182, 266) : (Math.Clamp(choices.Count, 1, 3), 314, 72);
@@ -215,8 +311,17 @@ public partial class Hud : CanvasLayer
         _choices.Show();
     }
 
-    private void EndChoice()
+    /// <summary>Shows cards to look at, with nothing to choose.</summary>
+    public void Look(string title, IReadOnlyList<Choice> cards)
     {
+        Choose(title, cards, _ => { }, ("Close", () => { }));
+        _looking = true;
+    }
+
+    /// <summary>Takes a list away unanswered.</summary>
+    public void EndChoice()
+    {
+        _looking = false;
         _choices.Hide();
         Pointed = null;
         foreach (var old in _options.GetChildren()) { _options.RemoveChild(old); old.QueueFree(); }
@@ -252,12 +357,70 @@ public partial class Hud : CanvasLayer
         var tween = _banner.CreateTween();
         tween.TweenProperty(_banner, "modulate", color, 0.16);
         tween.Parallel().TweenProperty(_banner, "scale", Vector2.One, 0.28).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Expo);
+        _ribbon.Material.Set("shader_parameter/tint", color);
+        tween.Parallel().TweenProperty(_ribbon.Material, "shader_parameter/open", 1f, 0.3).From(0f).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Cubic);
         if (stay) return;
         tween.TweenInterval(0.42);
         tween.TweenProperty(_banner, "modulate", new Color(color, 0), 0.25);
+        tween.Parallel().TweenProperty(_ribbon.Material, "shader_parameter/open", 0f, 0.25);
     }
 
-    public void HideBanner() => _banner.Modulate = Colors.Transparent;
+    /// <summary>Behind the last banner: golden rays and gold leaf for a win, or a cold dark with falling ash.</summary>
+    public void Finale(bool won)
+    {
+        var light = _finale.Material;
+        light.Set("shader_parameter/won", won ? 1f : 0f);
+        _finale.Show();
+        _finale.CreateTween().TweenProperty(light, "shader_parameter/amount", 1f, won ? 0.6 : 1.4).From(0f);
+        var size = GetViewport().GetVisibleRect().Size;
+        _falling = new()
+        {
+            Amount = won ? 90 : 60, Lifetime = won ? 4 : 7, Preprocess = won ? 0 : 1, Position = new(size.X / 2, -20),
+            EmissionShape = CpuParticles2D.EmissionShapeEnum.Rectangle, EmissionRectExtents = new(size.X / 2, 10),
+            Direction = Vector2.Down, Spread = 25, Gravity = new(0, won ? 60 : 12), InitialVelocityMin = 40, InitialVelocityMax = won ? 190 : 90,
+            AngularVelocityMin = -220, AngularVelocityMax = 220, AngleMax = 360, ScaleAmountMin = won ? 4 : 2, ScaleAmountMax = won ? 9 : 5,
+            ColorInitialRamp = (won
+                ? new Gradient { Offsets = [0, 0.5f, 1], Colors = [new("fff0b0"), new("e0a83a"), new("a86e1c")] }
+                : new Gradient { Offsets = [0, 1], Colors = [new(0.55f, 0.56f, 0.62f, 0.7f), new(0.25f, 0.25f, 0.3f, 0.6f)] }).Kept(),
+        };
+        _finale.AddChild(_falling);
+    }
+
+    /// <summary>Below the last banner: the cards that changed hands for good.</summary>
+    public void ShowSpoils(Texture2D[] won, Texture2D[] gone)
+    {
+        // As big as fits beside each other, clear of the buttons on the right.
+        var wide = Math.Min(150, 700f / Math.Max(1, won.Length + gone.Length));
+        foreach (var (text, color, cards) in new[] { ("Yours to keep", new Color("ffd98a"), won), ("Lost for good", new("ff9a80"), gone) })
+        {
+            if (cards.Length == 0) continue;
+            var group = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            var heading = Text(24, HorizontalAlignment.Center);
+            (heading.Text, heading.Modulate) = (text, color);
+            var row = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
+            foreach (var card in cards)
+                row.AddChild(new TextureRect
+                {
+                    Texture = card, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                    CustomMinimumSize = new(wide, wide * 1.4f), MouseFilter = Control.MouseFilterEnum.Ignore,
+                });
+            group.AddChild(heading);
+            group.AddChild(row);
+            _spoils.AddChild(group);
+        }
+        _spoils.Modulate = Colors.Transparent;
+        _spoils.CreateTween().TweenProperty(_spoils, "modulate", Colors.White, 0.35);
+    }
+
+    public void HideBanner()
+    {
+        _banner.Modulate = Colors.Transparent;
+        _ribbon.Material.Set("shader_parameter/open", 0f);
+        _finale.Hide();
+        _falling?.QueueFree();
+        _falling = null;
+    }
+
     public void Say(string text) => _spell.Text = text;
 
     /// <summary>Says which ability triggered and what it does. Stays until <see cref="HideTrigger"/>.</summary>
@@ -276,7 +439,23 @@ public partial class Hud : CanvasLayer
 
     public void HideTrigger() => _trigger.Hide();
 
-    public void ShowPhase(string who, string phase) => _phase.Text = $"{(who == "p" ? "Your turn" : "Opponent's turn")}, " + phase switch
+    /// <summary>What there is to say about a duel that is being played. Null when it is over and gone.</summary>
+    public void ShowDuel(DuelView? view)
+    {
+        _log.Visible = view is not null;
+        (_rule.Text, _ruleText.Text) = (view?.Rule?.Name ?? "", view?.Rule?.Text ?? "");
+        _turn = view?.Turn ?? 0;
+        if (view is null) _phase.Text = "";
+        else ShowPhase(view.Active, view.Phase);
+    }
+
+    public void ShowTurn(int turn, string who)
+    {
+        _turn = turn;
+        ShowPhase(who, "UNTAP");
+    }
+
+    public void ShowPhase(string who, string phase) => _phase.Text = $"Turn {_turn}, {(who == "p" ? "yours" : "theirs")}: " + phase switch
     {
         "UNTAP" or "UPKEEP" or "DRAW" => "beginning",
         "MAIN_1" => "first main phase",
@@ -287,9 +466,17 @@ public partial class Hud : CanvasLayer
         _ => "combat",
     };
 
-    public void Preview(Texture2D? face)
+    /// <param name="right">On the right side of the screen, for a card that it would cover on the left.</param>
+    public void Preview(Texture2D? face, bool right = false)
     {
-        if (face is not null) _preview.Texture = face;
+        if (face is not null)
+        {
+            _preview.Texture = face;
+            _preview.AnchorLeft = _preview.AnchorRight = right ? 1 : 0;
+            (_preview.OffsetLeft, _preview.OffsetRight) = right ? (-318, -18) : (18, 318);
+            // Higher up there, to stay clear of the buttons.
+            (_preview.OffsetTop, _preview.OffsetBottom) = right ? (-326, 94) : (-236, 184);
+        }
         _preview.Modulate = _preview.Modulate with { A = Mathf.MoveToward(_preview.Modulate.A, face is null ? 0 : 1, (float)GetProcessDeltaTime() * 9) };
     }
 
@@ -355,6 +542,8 @@ public partial class Hud : CanvasLayer
         button.AddThemeStyleboxOverride("disabled", Box(color.Darkened(0.45f), new("5d4a2c"), 12, 10));
         var focus = Box(Colors.Transparent, new("fff0c0"), 12, 10);
         (focus.DrawCenter, focus.ShadowSize) = (false, 0);
+        // Wide enough to be found at once on the small screen of a Steam Deck.
+        focus.SetBorderWidthAll(4);
         button.AddThemeStyleboxOverride("focus", focus);
         button.AddThemeColorOverride("font_disabled_color", new("9a8c74"));
         return button;

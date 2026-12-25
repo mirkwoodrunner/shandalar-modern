@@ -9,7 +9,7 @@ namespace ShandalarModern;
 
 /// <summary>
 /// Checks the controls by using them. Given a decision, it moves, clicks and drags the mouse as a
-/// player would, then fails if the duel understood anything else.
+/// player would, then fails if the duel understood anything else. <see cref="PadCheck"/> does the same with a gamepad.
 /// </summary>
 public partial class MouseCheck : Node
 {
@@ -24,65 +24,102 @@ public partial class MouseCheck : Node
     public async Task Pick(string id)
     {
         await Frames(3);
-        await Click(OnChoice(id));
+        await Choose(id);
     }
+
+    private readonly HashSet<string> _piles = [];
+
+    /// <summary>Looks through a graveyard and closes it again. That must not count as an answer.</summary>
+    private async Task LookThrough(Waiting ask, Task<PlayerAction> answer)
+    {
+        if (ask.Kind is not ("main" or "attack" or "block") || Board.View is not { } view) return;
+        foreach (var (who, pile) in new[] { ("p", view.You.Graveyard), ("o", view.Opponent.Graveyard) })
+        {
+            // A card on top that can be used is used instead.
+            if (pile.Length < 2 || ask.Playable.Any(o => o.Iid == pile[^1].Iid) || !_piles.Add(who)) continue;
+            await Reach(pile[^1].Iid);
+            if (!Hud.Choosing || pile.Any(c => Hud.FindChoice(c.Iid) is null)) throw new InvalidOperationException($"{GetType().Name} does not see the graveyard of {who}");
+            await Choose(pile[0].Iid);
+            if (!Hud.Choosing) throw new InvalidOperationException("A card in a graveyard could be chosen");
+            await Press("Close");
+            if (Hud.Choosing || answer.IsCompleted) throw new InvalidOperationException("Closing the graveyard did something else");
+            GD.Print($"Looked through the graveyard of {who}, {pile.Length} cards");
+        }
+    }
+
+    /// <summary>Does what else can be done during a duel. True if that ended it.</summary>
+    protected virtual Task<bool> Other(Waiting ask) => Task.FromResult(false);
 
     public async Task<PlayerAction> Give(PlayerAction wanted, Waiting ask, Task<PlayerAction> answer)
     {
         await Frames(3);
+        if (await Other(ask)) return await answer;
+        await LookThrough(ask, answer);
         switch (wanted.Type)
         {
             case "play": await Play(wanted, ask.Playable.First(o => o.Iid == wanted.Iid)); break;
             case "attack":
-                if (wanted.Iids!.Length == ask.Attackers.Length && ask.Attackers.Length > 1) await Click(On("Attack with all"));
-                else foreach (var iid in wanted.Iids) await Click(On(Card(iid)));
-                await Click(On(wanted.Iids.Length == 0 ? "No attack" : $"Attack with {wanted.Iids.Length}"));
+                if (wanted.Iids!.Length == ask.Attackers.Length && ask.Attackers.Length > 1) await Press("Attack with all");
+                else foreach (var iid in wanted.Iids) await Tap(iid);
+                await Press(wanted.Iids.Length == 0 ? "No attack" : $"Attack with {wanted.Iids.Length}");
                 break;
             case "band":
-                foreach (var iid in wanted.Iids!) await Click(On(Card(iid)));
-                await Click(On(wanted.Iids.Length == 0 ? "No band" : "Band together"));
+                foreach (var iid in wanted.Iids!) await Tap(iid);
+                await Press(wanted.Iids.Length == 0 ? "No band" : "Band together");
                 break;
             case "block":
                 foreach (var (blocker, attacker) in wanted.Blocks!)
                 {
-                    if (_plays++ % 2 == 0) { await Click(On(Card(blocker))); await Click(On(Card(attacker))); }
+                    if (!Drags || _plays++ % 2 == 0) { await Tap(blocker); await Tap(attacker); }
                     else await Drag(On(Card(blocker)), On(Card(attacker)));
                 }
-                await Click(On(wanted.Blocks.Count == 0 ? "No blocks" : "Confirm blocks"));
+                await Press(wanted.Blocks.Count == 0 ? "No blocks" : "Confirm blocks");
                 break;
-            case "choose": await Click(OnChoice(wanted.Id!)); break;
+            case "choose": await Choose(wanted.Id!); break;
             case "discard":
-                foreach (var iid in wanted.Iids!) await Click(On(Card(iid)));
-                await Click(On("Discard"));
+                foreach (var iid in wanted.Iids!) await Tap(iid);
+                await Press("Discard");
                 break;
             default:
-                await Click(On(wanted.Type switch { "keep" => "Keep", "mulligan" => "Mulligan", "pass" => PlayerInput.PassLabel(ask), "toCombat" => "Attack", _ => "End turn" }));
+                await Press(wanted.Type switch { "keep" => "Keep", "mulligan" => "Mulligan", "pass" => PlayerInput.PassLabel(ask), "toCombat" => "Attack", _ => "End turn" });
                 break;
         }
         await Frames(2);
-        if (!answer.IsCompleted) throw new InvalidOperationException($"The mouse could not give this answer: {Describe(wanted)} ({Where(wanted.Iid)} on {Where(wanted.Target)})");
+        if (!answer.IsCompleted) throw new InvalidOperationException($"{GetType().Name} could not give this answer: {Describe(wanted)} ({Where(wanted.Iid)} on {Where(wanted.Target)})");
         var given = await answer;
-        if (Describe(given) != Describe(wanted)) throw new InvalidOperationException($"Wanted {Describe(wanted)} but the duel understood {Describe(given)}");
+        if (given.Type != "forfeit" && Describe(given) != Describe(wanted)) throw new InvalidOperationException($"Wanted {Describe(wanted)} but the duel understood {Describe(given)}");
         return given;
     }
 
     private async Task Play(PlayerAction wanted, PlayOption option)
     {
         var card = Card(wanted.Iid!);
-        var drag = card.Zone == Zone.Hand && _plays++ % 2 == 0;
+        var drag = Drags && card.Zone == Zone.Hand && _plays++ % 2 == 0;
         var aims = option.NeedsAim(Board.View!);
         if (drag && aims) await Drag(On(card), On(wanted.Target!, true));
         else if (drag) await Drag(On(card), GetViewport().GetVisibleRect().Size * new Vector2(0.45f, 0.45f));
         else
         {
-            await Click(On(card));
-            if (aims) await Click(On(wanted.Target!, true));
+            await Tap(card.Iid);
+            if (aims) await Tap(wanted.Target!);
         }
-        if (option.TargetsGraveyard(Board.View!)) await Click(OnChoice(wanted.Target!));
+        if (option.TargetsGraveyard(Board.View!)) await Choose(wanted.Target!);
         if (option.MaxX is null) return;
-        while (Hud.X > wanted.X) await Click(On("-"));
-        await Click(On("Cast for"));
+        while (Hud.X > wanted.X) await Press("-");
+        await Press("Cast for");
     }
+
+    // -- What a gamepad does differently -------------------------------------------------------------------------
+
+    protected virtual bool Drags => true;
+    /// <summary>Uses a card, or a player as a target.</summary>
+    protected virtual Task Tap(string target) => Click(On(target, true));
+    /// <summary>Uses a card that is not needed for anything.</summary>
+    protected virtual Task Reach(string iid) => Click(On(Card(iid)));
+    /// <summary>Presses a button on the screen.</summary>
+    protected virtual Task Press(string button) => Click(On(button));
+    /// <summary>Picks from a list.</summary>
+    protected virtual Task Choose(string id) => Click(OnChoice(id));
 
     private string Where(string? iid) => Board.Find(iid) is { } card ? $"{card.Data?.Name} in {card.Zone} at {On(card)}, topmost there: {Topmost(On(card))}" : iid ?? "nothing";
     private string Topmost(Vector2 at)
@@ -140,7 +177,7 @@ public partial class MouseCheck : Node
         GetViewport().PushInput(@event);
     }
 
-    private async Task Frames(int count)
+    protected async Task Frames(int count)
     {
         for (var i = 0; i < count; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     }

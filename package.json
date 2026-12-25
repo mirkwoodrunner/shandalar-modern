@@ -18,7 +18,8 @@
     "learn:check": "node scripts/learn-check.js",
     "godot:bundle": "node scripts/godot-bundle.mjs",
     "godot:test": "dotnet test godot/ShandalarModern.sln",
-    "godot:export": "node scripts/godot-export.mjs"
+    "godot:export": "node scripts/godot-export.mjs",
+    "godot:release": "node scripts/godot-release.mjs"
   },
   "dependencies": {
     "phaser": "^4.2.1",

@@ -21,7 +21,7 @@ import { COLORS, MAGE_NAMES } from '../engine/MapGenerator.js';
 import { ARCHETYPES } from '../data/cards.js';
 import DIFFICULTIES, { ARTIFACT_RARITY_MAP, RARITY_WEIGHTS, generateStartingDeck } from '../data/difficulties.js';
 import { createOverworld } from './overworld.js';
-import { CARDS, POOL } from './cardPool.js';
+import { CARDS, poolFor } from './cardPool.js';
 import { createDungeon } from './dungeon.js';
 import { createPlaces } from './campaignPlaces.js';
 import { createThreats } from './campaignThreats.js';
@@ -67,13 +67,16 @@ export function createCampaign() {
   /** Tells the host that a place looks different now, or has just become known. */
   const changed = tile => run.found.push(world.placeOn(tile));
 
+  /** Every card this campaign can hand out. */
+  const pool = () => poolFor(run.ante);
+  const ofRarity = rarity => pool().filter(c => c.rarity === rarity);
   const collect = (card, how) => {
     run.binder.push(card.id);
     say(how ?? `${card.name} joins your collection.`, 'good');
   };
 
   const world = createOverworld({
-    shopPool: POOL,
+    shopPool: pool,
     cost(tile) {
       const { id, moveC } = tile.terrain;
       if ((id === 'MOUNTAIN' && has('dwarven_pick')) || (id === 'SWAMP' && has('amulet_of_swampwalk'))) return 1;
@@ -86,7 +89,7 @@ export function createCampaign() {
 
   const campaign = {
     get run() { return run; },
-    world, roll, pick, say, has, owns, show, close, tilesOf, changed, collect, challenge, progress, finish,
+    world, roll, pick, say, has, owns, show, close, tilesOf, changed, pool, ofRarity, collect, challenge, progress, finish,
     life: tier => DIFFICULTIES[run.difficulty].tierLife[Math.min(tier - 1, 2)],
     bossLife: () => DIFFICULTIES[run.difficulty].bossBase + run.defeated.length * DIFFICULTIES[run.difficulty].bossPerKill,
     alive: () => COLORS.filter(c => !run.defeated.includes(c)),
@@ -113,14 +116,14 @@ export function createCampaign() {
   function startingDeck(color, difficulty, seed) {
     const restore = installSeededRandom(seed ^ 0x2545f491);
     let deck;
-    try { deck = generateStartingDeck(color, difficulty, seed); } finally { restore(); }
+    try { deck = generateStartingDeck(color, difficulty, seed, run.ante); } finally { restore(); }
     const count = {};
     return deck.map(id => {
       const card = CARDS.get(id);
       let chosen = id;
-      if (unsupportedCards([card]).length) {
+      if (unsupportedCards([card], run.ante).length) {
         const weight = c => RARITY_WEIGHTS[c.color ? c.rarity : ARTIFACT_RARITY_MAP[c.rarity]] ?? 0;
-        const same = POOL.filter(c => c.color === card.color && weight(c) && (count[c.id] ?? 0) < 4);
+        const same = pool().filter(c => c.color === card.color && weight(c) && (count[c.id] ?? 0) < 4);
         let left = run.random() * same.reduce((sum, c) => sum + weight(c), 0);
         chosen = (same.find(c => (left -= weight(c)) < 0) ?? same[0]).id;
       }
@@ -156,7 +159,8 @@ export function createCampaign() {
 
   /**
    * Opens the window before a duel.
-   * foe: { deck, name, tier or life, flavor?, color?, mod?, ownLife? }.
+   * foe: { deck, name, tier or life, flavor?, color?, mod?, ownLife?, ante? }. An ante of false means this
+   * duel is never for ante, whatever the campaign is played for.
    * outcome: the name of what the result changes, and its arguments. Without a flee there is no way
    * around it. flee: the name and arguments of what buying them off does, or [] if that is nothing.
    */
@@ -168,6 +172,7 @@ export function createCampaign() {
       price: flee ? Math.max(5, tier * 15 + roll(10)) : 0,
       flavor: foe.flavor ?? FLAVOR[ARCHETYPES[deck].strategy] ?? 'A dangerous adversary.',
       color: foe.color ?? ARCHETYPES[deck].color[0],
+      ante: run.ante && foe.ante !== false,
     }, outcome, flee);
   }
 
@@ -180,6 +185,8 @@ export function createCampaign() {
         ...(mod ? [`${mod.name}. ${mod.desc}`] : []),
         ...(tier && has('orb_of_knowing') ? [`Tier ${tier}.`] : []),
         `You have ${foe.ownLife ?? run.you.life} life. They have ${life}.`,
+        ...(foe.ante ? ['You play for ante. Each side stakes a card, and the winner keeps both.'] : []),
+        ...(run.ante && !foe.ante ? [`Nothing is at stake here.${deckFor(foe).length < run.deck.length ? ' Your ante cards stay out of your deck.' : ''}`] : []),
         ...(flee ? [] : ["There is no way out of this one."]),
       ],
       choices: [
@@ -200,13 +207,16 @@ export function createCampaign() {
     };
   }
 
+  /** Ante cards say themselves that they leave the deck when nobody plays for ante. */
+  const deckFor = foe => run.deck.filter(id => foe.ante || !CARDS.get(id).anteOnly);
+
   function fight(foe, outcome) {
     close();
     run.outcome = outcome;
     run.duel = {
       seed: roll(2 ** 31), opponent: foe.deck, opponentLife: foe.life,
-      playerDeck: [...run.deck], life: foe.ownLife ?? run.you.life, binderIds: [...run.binder], castleMod: foe.mod,
-      handBonus: owns('focus') ? 1 : 0,
+      playerDeck: deckFor(foe), life: foe.ownLife ?? run.you.life, binderIds: [...run.binder], castleMod: foe.mod,
+      handBonus: owns('focus') ? 1 : 0, ante: Boolean(foe.ante),
     };
   }
 
@@ -222,7 +232,7 @@ export function createCampaign() {
     const amulet = color === 'R';
     if (amulet) run.you.redAmulets++;
     say(`Victory. You find ${gold} gold${amulet ? ' and a red amulet' : ''}.`, 'good');
-    show('reward', pick(POOL.filter(c => c.color === color)), campaign.clue());
+    show('reward', pick(pool().filter(c => c.color === color)), campaign.clue());
     threats.newcomer();
   }
 
@@ -236,6 +246,23 @@ export function createCampaign() {
         ...(dungeon ? [{ id: 'clue', label: `Find ${dungeon.dungeonData.name}`, do() { campaign.reveal(dungeon); close(); } }] : []),
       ],
     };
+  }
+
+  /**
+   * Who owns which cards after a duel for ante (Section 26). yours and theirs are the two stakes. gained and
+   * lost are cards that a card in the duel has given a new owner for good, whoever won. All are card ids.
+   */
+  function settle(won, { yours, theirs, gained, lost }) {
+    const names = ids => ids.map(id => CARDS.get(id).name).join(', ');
+    const prizes = [...gained, ...(won ? theirs : [])];
+    run.binder.push(...prizes);
+    const gone = [...lost, ...(won ? [] : yours)].filter(id => {
+      const pile = [run.deck, run.binder].find(cards => cards.includes(id));
+      pile?.splice(pile.indexOf(id), 1);
+      return pile;
+    });
+    if (prizes.length) say(`Yours to keep: ${names(prizes)}.`, 'good');
+    if (gone.length) say(`Lost for good: ${names(gone)}.`, 'bad');
   }
 
   const pages = { over, encounter, reward, ...places.pages };
@@ -274,13 +301,13 @@ export function createCampaign() {
     current: () => run,
     world,
 
-    /** Starts a journey: { seed, color, difficulty }. Returns the map and the first view. */
+    /** Starts a journey: { seed, color, difficulty, ante }. Returns the map and the first view. */
     start(setupJson) {
-      const { seed, color = 'R', difficulty = 'APPRENTICE' } = JSON.parse(setupJson);
+      const { seed, color = 'R', difficulty = 'APPRENTICE', ante = false } = JSON.parse(setupJson);
       if (!START_GOLD[color] || !DIFFICULTIES[difficulty]) throw new Error(`Unknown start: ${color}, ${difficulty}`);
       const life = DIFFICULTIES[difficulty].startingLife;
       run = {
-        random: createSeededRandom(seed ^ 0x1b873593), difficulty,
+        random: createSeededRandom(seed ^ 0x1b873593), difficulty, ante: ante === true,
         you: { color, life, maxLife: life, gold: START_GOLD[color], gems: 0, redAmulets: 0 },
         deck: [], binder: [], magics: [], relics: [], quest: null, delivery: null,
         defeated: [], saved: 0, cleared: 0, links: { W: 0, U: 0, B: 0, R: 0, G: 0 },
@@ -305,6 +332,8 @@ export function createCampaign() {
       places.refresh();
       // Saves from before dungeons could be walked don't have it.
       run.below ??= 0;
+      // Nor were those from before ante played for it.
+      run.ante ??= false;
       campaign.dungeon.resume();
       return journey();
     },
@@ -340,16 +369,18 @@ export function createCampaign() {
       return result();
     },
 
-    /** The duel is over: { won, life }. A duel that broke down has no won, and changes nothing. */
+    /** The duel is over: { won, life, ante? }. See settle for the ante. A duel that broke down has no won, and changes nothing. */
     finishDuel(resultJson) {
       if (!run.duel) throw new Error('No duel was started.');
-      const { won, life } = JSON.parse(resultJson);
+      const { won, life, ante } = JSON.parse(resultJson);
+      const staked = run.duel.ante;
       run.duel = null;
       if (won != null) {
         // One life would only lead to the next defeat.
         run.you.life = won ? Math.max(1, life) : Math.ceil(run.you.maxLife / 2);
         if (won) progress('duel_wins');
         call(outcomes, run.outcome, won);
+        if (staked && ante) settle(won, ante);
       } else if (run.dungeon) campaign.dungeon.remove(run.outcome[1]); // Or they would meet again at once.
       world.rest();
       return result();

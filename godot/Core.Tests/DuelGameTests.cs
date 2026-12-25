@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using ShandalarModern.Duel;
@@ -30,6 +31,29 @@ public class DuelGameTests
     {
         var seen = await PlayOut(await _game.BeginAsync(Setup(seed)));
         Assert.That(seen, Is.SupersetOf(new[] { "turn", "draw", "land", "tap", "untap", "cast", "resolve", "hit", "life", "over" }));
+    }
+
+    /// <summary>With every card that plays with the ante, for cheap, so that they do get played.</summary>
+    [Test]
+    public async Task A_whole_duel_for_ante_plays_through([Range(1, 10)] int seed)
+    {
+        string[] ante = ["contract_from_below", "darkpact", "demonic_attorney", "rebirth", "bronze_tablet", "tempest_efreet", "jeweled_bird"];
+        string[] deck = [.. Enumerable.Repeat(ante, 4).SelectMany(c => c), .. Enumerable.Repeat("city_of_brass", 12), .. Enumerable.Repeat("sol_ring", 8)];
+        // A blue deck too, which steals creatures.
+        var step = await _game.BeginAsync(new() { Seed = seed, PlayerDeck = deck, Opponent = seed % 2 == 0 ? "WHITE_WEENIE" : "BOSS_BLUE", Ante = true, Life = 60 });
+        Assert.That((step.View.Ante!.Yours.Length, step.View.Ante.Theirs.Length), Is.EqualTo((1, 1)));
+        await PlayOut(step);
+    }
+
+    [Test]
+    public async Task A_duel_can_be_given_up_and_can_be_read_back()
+    {
+        var step = await _game.BeginAsync(Setup(3) with { CastleMod = System.Text.Json.JsonSerializer.SerializeToElement(new { name = "Inferno", desc = "It burns." }) });
+        Assert.That(step.View.Rule, Is.EqualTo(new DuelRule("Inferno", "It burns.")));
+        Assert.That(step.Log[^1], Is.EqualTo(new LogLine("p", "Turn 1, your turn", true)));
+        step = await _game.ActAsync(new("forfeit"));
+        Assert.That((step.Waiting?.Kind, step.View.Winner), Is.EqualTo(("over", "o")));
+        Assert.That(step.Log.Select(l => l.Text), Is.EqualTo(new[] { "You give up.", "You lose." }));
     }
 
     private async Task<HashSet<string>> PlayOut(DuelStep step)

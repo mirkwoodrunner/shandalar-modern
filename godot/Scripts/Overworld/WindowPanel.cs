@@ -32,6 +32,8 @@ public partial class WindowPanel : Control
     /// <summary>What is open, or null.</summary>
     public MapWindow? Open { get; private set; }
     public Button? Find(string id) => _buttons.GetValueOrDefault(id);
+    /// <summary>The way out that costs nothing, if there is one.</summary>
+    private Button? Out => new[] { "back", "leave", "stop" }.Select(Find).FirstOrDefault(b => b is { Disabled: false });
 
     public override void _Ready()
     {
@@ -80,6 +82,8 @@ public partial class WindowPanel : Control
             _buttons.TryAdd(choice.Id, button);
         }
 
+        if (Out is { } way) PadBadge.On(way, JoyButton.B);
+
         _scroll.Visible = window.Cards.Length > 0;
         var columns = Math.Clamp(window.Cards.Length, 1, 5);
         var rows = window.Cards.Length == 0 ? 0 : Math.Min(2, (window.Cards.Length + columns - 1) / columns);
@@ -95,6 +99,13 @@ public partial class WindowPanel : Control
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, again ? scrolled : 0);
     }
 
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (Open is null || !@event.IsActionPressed("ui_cancel") || Out is not { } way) return;
+        GetViewport().SetInputAsHandled();
+        way.EmitSignal(BaseButton.SignalName.Pressed);
+    }
+
     /// <summary>
     /// Where the focus goes after an answer: the same button again, or whatever took its place if it
     /// is gone, or the way out. Never another offer, so a second press doesn't buy something else.
@@ -104,6 +115,12 @@ public partial class WindowPanel : Control
         if (Find(answer) is { Disabled: false } same) return same;
         if (Find(answer) is null && spot >= 0 && _faces.Count > 0 && _faces[Math.Min(spot, _faces.Count - 1)].Button is { Disabled: false } card) return card;
         return _choices.GetChildren().Cast<Button>().LastOrDefault(b => !b.Disabled);
+    }
+
+    /// <summary>Changes what the lines of the open window say and nothing else, so the buttons can still be pressed.</summary>
+    public void Retell(string[] lines)
+    {
+        foreach (var (label, line) in _lines.GetChildren().Cast<Label>().Zip(lines)) label.Text = line;
     }
 
     /// <summary>Shows a card's face once it has been painted.</summary>

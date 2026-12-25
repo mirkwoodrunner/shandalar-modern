@@ -3,6 +3,74 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-24)
+- **Godot duels have four things only the web game had** -- Giving up (in the settings, with a warning first), looking through
+  both graveyards, a duel log, and the castle's rule and the turn number on the screen. All of it works with the gamepad, see
+  `docs/GODOT_GAMEPAD.md`. Giving up counts as a loss, see `docs/SYSTEMS.md` Section 34.5.
+  - The log is written by `src/session/duelLog.js` from the events the host already gets, so it never says more than the player may see.
+  - Checks: `@engine` Vitest 1979 passed and its 2 known Windows line ending failures, `@overworld` 129 passed, C# tests 108
+    passed. `--engine-check`, `--walk=check` and `--tour` (land 7) pass, and so do whole duels by mouse and by gamepad (seed 2),
+    which now also open the graveyards, and with the gamepad the log. `--give-up` passes at a decision, with a list open and while nobody asks.
+    Giving up was not tried inside a campaign. `test:audit` and the browser specs were not run. Not tried on a Steam Deck.
+- **The Godot editor and the export work again** -- The editor had hung while a failing USB stick was plugged in, and starts in 8
+  seconds without it. The builds for Windows and the Steam Deck export, with licenses and the two summoned models. The exported Windows
+  game passes `--engine-check`, `--tour` and a whole duel by gamepad.
+- **Version 0.4.1 of the Godot game** -- Everything since 0.4.0: gamepad, duel effects, title screen, settings, ante, fewer
+  enemies, the four duel features above and the licenses. The release script asks GitHub for both old file lists before it
+  builds, because GitHub closed the connection during the first build. Checked before publishing: a copy of 0.4.0 updated itself
+  to 0.4.1 with every file right, and then passed `--engine-check`, `--tour`, a duel by gamepad and `--give-up=main`.
+- **Godot campaigns take fewer duels** -- At most 18 enemies on the map at the start instead of 40. In automatic campaigns that
+  win 60% of their duels, the typical count fell from 68 duels to 54, and 12 of 12 were still won, as before. Those that win
+  45% still take about 74, but won 12 of 12 instead of 7. The win rate is an assumption, so this says nothing about how hard
+  the duels are. See `docs/SYSTEMS.md` Section 34.3.
+  - Also measured: never defending a town wins as often. Attacks at twice the pace lost 3 of 12, so they stay as they are.
+  - Checks: `@engine` Vitest 1972 passed and its 2 known Windows line ending failures, `@overworld` 129 passed, C# tests 107
+    passed. `--engine-check`, `--walk=check` (lands 7 and 9) and `--tour` (land 7) pass.
+- **Godot campaigns can be played for ante** -- A new campaign asks, and "No" is the default. Both stakes lie face up on the
+  table, go to the winner in the end, and change the deck and the collection for good. All 7 ante cards work. Jeweled Bird
+  needed a fix in `DuelCore.js`, which the owner approved. See `docs/SYSTEMS.md` Section 34.9 and `docs/MECHANICS_INDEX.md`, GODOT-ANTE-1.
+- **The Godot game has settings** -- Full screen and duel speed (normal, fast, very fast), from the title screen, the map's menu
+  and during a duel. They are kept in `user://settings.cfg`. The checks ignore that file.
+  - Checks for both: `@engine` Vitest 1971 passed and its 2 known Windows line ending failures, `@overworld` 128 passed,
+    `@learn` and `@premodern` 252 passed and the 1 known time zone failure. C# tests 107 passed, 11 of them new.
+    `--engine-check`, whole duels by mouse and by gamepad (seed 2) and `--tour` (land 7) pass. `--walk=check` passes on lands 7
+    and 9, and with ante four lost duels took exactly four cards from the deck. `test:audit` and the browser specs were not
+    run. Not tried on a Steam Deck or in an exported build.
+  - `--walk=check` with `--save` had failed since the title screen, because it looked for the old start screen. Fixed.
+- **The Godot build carries the licenses of all its parts** -- Version 0.4.0 went out without them. The export now writes a
+  `licenses` folder and fails if a library has no license. See `docs/GODOT_UPDATES.md`.
+  - Checks: tried on the 0.4.0 builds for Windows and the Steam Deck, and with a made-up library without a license. C# tests
+    96 passed. No new export yet, because the Godot editor hangs. No Vitest run, because nothing under `src/` changed.
+- **The Godot game has a title screen** -- The player's wizard looks over the evening sea at the five castles, all made of the
+  map's own models. The menu says whose campaign "Continue" goes on with, and the view turns to the castle of the color you
+  point at. The castles match the save (the owner's wish): those of defeated mages are dark ruins, as on the map.
+  - The difficulty texts come from `src/data/difficulties.js` through a new generated file, `start.json`.
+  - Checks: C# tests 95 passed, 6 of them new. `--engine-check`, a whole duel by mouse and by gamepad (seed 2) and
+    `--walk=check` (land 7) pass. `--tour` (land 7) passes, and now also covers the five colors, the warning before starting
+    over and a broken save. 1.6 ms per frame on the owner's PC. Not tried on a Steam Deck or in an exported build. No Vitest
+    run, because nothing under `src/` changed.
+- **Big moments in Godot duels look big** -- Power or damage of 4 or more, X of 4 or more, sweepers and the end of the duel get
+  magic circles, light in the joints of the table, scorch marks and shaking. Everything else stays quiet (the owner's decision).
+  The loser's life total explodes. Each family of creatures arrives in its own way, such as bones for skeletons, grave dirt for
+  zombies, fire for dragons and its own element for an elemental. Humans have nothing (the owner's decision). The table takes on
+  the color of each player's lands. Purely visual, and nothing under `src/` changed.
+  - Serra Angel and Shivan Dragon rise out of their card as 3D models when cast (the owner's wish). She raises her sword and fades
+    away. It shakes its head left and right and breathes fire. The duel waits until they fade, about two seconds.
+  - Checks: C# tests 89 passed. `--engine-check`, a whole duel by mouse and by gamepad (seed 2), `--walk=check` and `--tour`
+    (land 7) pass. 2.4 ms per frame on the owner's PC, 3.3 ms in the slowest second. Not tried on a Steam Deck or in an exported
+    build. The two models were converted by a script, because the Godot editor hung. No Vitest run, because nothing under `src/` changed.
+- **The whole Godot game can be played with a gamepad** -- Duels, the start screen, windows and the map, with the button for
+  each action shown while the gamepad is in use. Before this no button could be pressed with a gamepad, because Godot
+  leaves A and B unassigned. See `docs/GODOT_GAMEPAD.md`.
+  - Also fixed: opening the map's menu during an automatic save could end the visit and show the start screen.
+  - Checks: 5 different duels played entirely by gamepad (`--autoplay=pad`), with every kind of decision among them. The
+    menus and the map by gamepad on 7 lands (`--tour`). A whole duel by mouse (seed 2), `--walk=check` (land 7) and
+    `--engine-check` pass, and 89 C# tests. Not tried on a Steam Deck. No Vitest run, because nothing under `src/` changed.
+- **The Godot game updates itself** -- The start screen shows the version, and offers a newer one from GitHub Releases. It
+  downloads only the files that changed, checks them against a signed list, and can go back to the version before. Taken over
+  from Golem Factory. See `docs/GODOT_UPDATES.md`.
+  - Checks: C# tests 89 passed, 34 of them new. An installed Windows build updated itself from a folder of releases through its
+    buttons, passed `--engine-check` in the new version, and went back to exactly the old files. Not tried on a Steam Deck.
+    No Vitest run, because nothing under `src/` changed.
 - **14 cards whose triggers did nothing have their rules** -- Hypnotic Specter, Su-Chi, Erg Raiders, Fungusaur, Whirling
   Dervish, Verduran Enchantress, Mana Crypt, Sea Serpent, Dandan, Unstable Mutation, Thicket Basilisk, Paralyze, Sandals of
   Abdallah and War Barge. Owner approved. See `docs/MECHANICS_INDEX.md`, TRIGGER-CARDS-1.

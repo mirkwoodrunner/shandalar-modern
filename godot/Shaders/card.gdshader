@@ -11,6 +11,7 @@ uniform float radius = 0.055;
 uniform float dim = 0.0;
 uniform vec4 flash : source_color = vec4(1.0, 1.0, 1.0, 0.0);
 uniform float burn = 0.0;
+uniform float gleam = 0.0; // A band of light crosses the card while this goes from 0 to 1.
 uniform vec3 burn_color : source_color = vec3(1.0, 0.45, 0.1);
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -41,6 +42,11 @@ void fragment() {
 	color *= 1.0 - dim * 0.5;
 	ALBEDO = mix(color, flash.rgb, flash.a) * 0.54;
 	EMISSION = color * 0.32 + flash.rgb * flash.a * 1.2 + burn_color * glow * 5.0;
+	if (gleam > 0.0 && gleam < 1.0) {
+		float band = (UV.x * 0.62 + UV.y * 0.38 - gleam * 1.7 + 0.35) * 7.0;
+		vec3 sheen = 0.55 + 0.45 * cos(vec3(0.0, 2.1, 4.2) + band * 1.6);
+		EMISSION += mix(vec3(1.0, 0.95, 0.82), sheen, 0.4) * exp(-band * band) * (0.22 + dot(color, vec3(0.33)) * 0.8);
+	}
 	ROUGHNESS = 0.55;
 	SPECULAR = 0.25;
 	if (!FRONT_FACING) NORMAL = -NORMAL;

@@ -25,9 +25,10 @@ import { CARD_DB } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
 import {
   abilitiesOf, aimsAtStack, angelsOnCall, EXTRA_COSTS, landwalksOf, mostXOf, otherLandwalks, sacrificesFor, spellMoments, spellTargets,
-  unsupportedCards, worthStopping,
+  stakeOf, unsupportedCards, worthStopping,
 } from './cardSupport.js';
-import { duelEvents, duelView, faceOf } from './duelView.js';
+import { duelLog, turnHeading } from './duelLog.js';
+import { duelEvents, duelView, faceOf, zonesOf } from './duelView.js';
 import { abilityMana, planPayment, tapActions } from './mana.js';
 
 // Phases in which the AI may act with nothing on the stack. The player gets a stop wherever a card is worth one.
@@ -175,6 +176,10 @@ export function createDuelFlow(host) {
   let riverSides = {};
   // The moments at which the player has answered about Guardian Angel.
   let angelsAsked = new Set();
+  // The player has given up. DuelCore knows nothing of that, so its state stays as it was.
+  let gaveUp = false;
+  // What the duel log calls each card, as it was when it was last in play.
+  let cards = new Map();
 
   const state = () => host.current();
   const endingTurn = () => endedTurn === state().turn;
@@ -184,14 +189,25 @@ export function createDuelFlow(host) {
     const after = host.apply(action);
     // A refused action still writes to the log. That is not the duel moving on.
     const moved = Object.keys(after).some(key => key !== 'log' && after[key] !== before[key]);
-    if (moved) events.push(...duelEvents(before, after));
-    return moved;
+    if (!moved) return false;
+    const searched = before.pendingTutor && !after.pendingTutor;
+    events.push(...duelEvents(before, after).map(e => (searched && e.type === 'draw' && e.from === 'lib' ? { ...e, searched } : e)));
+    remember();
+    return true;
   }
 
-  function result(waiting) {
-    const out = JSON.stringify({ events: mergeAttacks(events), view: duelView(state()), waiting });
+  function remember() {
+    for (const [iid, { who, zone, card }] of zonesOf(state())) {
+      if (zone === 'bf' || zone === 'stack' || !cards.has(iid)) cards.set(iid, { name: card.name, who, creature: isCre(card) });
+    }
+  }
+
+  function result(waiting, before = []) {
+    const shown = mergeAttacks(events);
+    const view = duelView(state());
+    const log = [...before, ...duelLog(shown, cards, gaveUp ? null : state().over)];
     events = [];
-    return out;
+    return JSON.stringify({ events: shown, view: gaveUp ? { ...view, winner: 'o' } : view, waiting, log });
   }
 
   // -- Paying ------------------------------------------------------------------
@@ -240,6 +256,8 @@ export function createDuelFlow(host) {
   function abilityOption(card, s, sorcerySpeed) {
     const uses = [];
     for (const ability of abilitiesOf(card, s, sorcerySpeed)) {
+      // Bronze Tablet takes what the opponent owns, not what they have stolen.
+      if (ability.effect === 'bronzeTabletExchange' && !(ability.targets = ability.targets.filter(iid => !owned.has(iid))).length) continue;
       const cost = applyCostTax(ability.cost, card, s, true);
       const maxX = ability.mostX == null ? null : mostX(cost, ability.mostX, card.iid, ability.xMana);
       if (maxX !== 0 && affords(cost, 0, card.iid)) uses.push({ ...ability, card, cost, maxX });
@@ -475,6 +493,12 @@ export function createDuelFlow(host) {
           apply({ type: 'RIVER_SIDES', who: 'p', sides: riverSides });
           riverSides = {};
         },
+      };
+    }
+    if (s.pendingAnteExchange?.caster === 'p') {
+      return {
+        title: 'Darkpact: take which card back from the ante?', options: [...s.pendingAnteExchange.cards.map(cardOption), option('', 'None')],
+        answer: iid => apply(iid ? { type: 'RESOLVE_ANTE_EXCHANGE', iid } : { type: 'DECLINE_ANTE_EXCHANGE' }),
       };
     }
     if (s.pendingTransmuteSacrifice?.caster === 'p') {
@@ -925,13 +949,18 @@ export function createDuelFlow(host) {
     over: [],
   };
 
+  /** The cards the player owns, by iid. DuelCore only knows who controls a card. */
+  let owned = new Set();
+
   /** What the duel is waiting for, without moving it on. Only valid once next() has said it is waiting. */
   let waiting = null;
 
   return {
     begin(setupJson) {
       host.start(setupJson);
-      const unsupported = unsupportedCards([...state().p.lib, ...state().p.hand]);
+      const deck = [...state().p.lib, ...state().p.hand, ...stakeOf(state(), 'p')];
+      const unsupported = unsupportedCards(deck, state().anteEnabled);
+      owned = new Set(deck.map(c => c.iid));
       if (unsupported.length) throw new Error(`This deck has cards that aren't supported yet: ${unsupported.join(', ')}.`);
       events = [];
       endedTurn = null;
@@ -941,16 +970,21 @@ export function createDuelFlow(host) {
       sphereMana = 0;
       riverSides = {};
       angelsAsked = new Set();
+      gaveUp = false;
+      cards = new Map();
       mulliganOpen = true;
       waiting = null;
       // The AI decides on its opening hand now, while DuelCore still allows it.
       const redraw = aiDecide(state()).some(a => a.type === 'MULLIGAN');
       host.apply({ type: redraw ? 'MULLIGAN' : 'MULLIGAN_KEEP', who: 'o' });
-      return result(null);
+      remember();
+      const stakes = ['p', 'o'].flatMap(who => stakeOf(state(), who).map(card => ({ type: 'ante', who, card })));
+      return result(null, [...duelLog(stakes, cards), turnHeading(state().turn, state().active)]);
     },
 
     /** Plays on until something happens worth showing, or the player has to choose. */
     next() {
+      if (gaveUp) return result({ kind: 'over' });
       for (let i = 0; i < MAX_STEPS; i++) {
         waiting = step();
         if (waiting || events.length) return result(waiting);
@@ -960,6 +994,15 @@ export function createDuelFlow(host) {
 
     act(actionJson) {
       const { type, ...choice } = JSON.parse(actionJson);
+      // The one thing a player may do at any time.
+      if (type === 'forfeit') {
+        if (gaveUp || state().over) throw new Error('This duel is over.');
+        gaveUp = true;
+        waiting = null;
+        events.push({ type: 'over', winner: 'o' });
+        return result({ kind: 'over' }, [{ who: 'p', text: 'You give up.' }]);
+      }
+      if (gaveUp) throw new Error('This duel is over.');
       if (!waiting || !ANSWERS[waiting.kind].includes(type)) throw new Error(`Nothing is asking for ${type}.`);
       ACTIONS[type](choice);
       waiting = null;

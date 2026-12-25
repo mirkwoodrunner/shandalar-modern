@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Godot;
 using ShandalarModern.Duel;
@@ -8,17 +9,20 @@ using ShandalarModern.Overworld;
 namespace ShandalarModern;
 
 /// <summary>
-/// The start screen, and the way in and out of everything behind it.
+/// The title screen, and the way in and out of everything behind it.
 /// <code>
 /// -- --engine-check   open the engine check instead
 /// -- --walk           go straight to the map (see MapScene)
 /// -- --continue       go on with the saved campaign
 /// -- --duel           go straight to the duel. Any argument of DuelScene does the same
+/// -- --tour           go through the menus and the map with a gamepad (see PadTour). Needs --save
+/// -- --update=check   update the game unattended (see UpdatePanel)
 /// </code>
 /// </summary>
 public partial class Main : Node
 {
-    private readonly Hud _hud = new();
+    private readonly TitleScreen _title = new();
+    private UpdatePanel? _updates;
     private Node? _open;
     private MapScene? _map;
     private CampaignFile? _store;
@@ -39,64 +43,104 @@ public partial class Main : Node
             GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Scenes/EngineCheck.tscn");
             return;
         }
-        AddChild(_hud);
+        GameSettings.Load();
+        AddChild(new Pad());
+        AddChild(_title);
         // The checks must never touch the player's own campaign.
         var walk = Argument("walk") is not null;
-        _store = Argument("save") is { Length: > 0 } file ? new(file) : walk ? null : new(ProjectSettings.GlobalizePath("user://campaign.json"));
+        var tour = Argument("tour") is not null;
+        _store = Argument("save") is { Length: > 0 } file ? new(file) : walk || tour ? null : new(ProjectSettings.GlobalizePath("user://campaign.json"));
         if (Argument("continue") is not null && _store is not null) Walk(null);
-        else if (walk) Walk(new(Seed(), Argument("color") ?? "R", Argument("difficulty") ?? "APPRENTICE"));
+        else if (walk) Walk(new(Seed(), Argument("color") ?? "R", Argument("difficulty") ?? "APPRENTICE", Argument("ante") is not null));
         else if (new[] { "duel", "autoplay", "you", "opponent", "from-turn" }.Any(a => Argument(a) is not null)) Duel();
         else Menu();
+        if (tour) AddChild(new PadTour { Start = _title, Updates = _updates! });
+        if (Argument("update") == "check") AddChild(new UpdateCheck { Panel = _updates! });
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
         if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.F11 })
-        {
-            var full = DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen;
-            DisplayServer.WindowSetMode(full ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
-        }
+            GameSettings.FullScreen = !GameSettings.FullScreen;
     }
 
-    private void Menu() => Menu("Where to?", _store?.Exists == true);
+    private void Menu() => Menu("");
 
-    private void Menu(string question, bool saved)
+    /// <param name="trouble">Why the player is back here, if something went wrong. Then the save can't be continued.</param>
+    private void Menu(string trouble)
     {
         _open?.QueueFree();
         _open = null;
-        Choice[] first = saved ? [new("continue", "Continue", Color: new("3f6b2f"))] : [];
-        Ask(question, [.. first, new("walk", "New campaign", Color: new("3f5a6b")), new("duel", "Duel", Color: new("a4481f"))],
-            id =>
+        if (_updates is null) AddChild(_updates = new() { Opened = open => _title.Locked = open });
+        _updates.Show();
+        var exists = _store?.Exists == true;
+        var saved = exists ? _store!.Look() : null;
+        _title.Open(saved?.Defeated ?? []);
+        TitleChoice[] first = exists && trouble.Length == 0 ? [new("continue", "Continue", saved is null ? "" : Describe(saved))] : [];
+        _title.Ask(trouble, "", [.. first, new("walk", "New campaign"), new("duel", "Duel"), new("settings", "Settings"), new("quit", "Quit")], id =>
+        {
+            switch (id)
             {
-                if (id == "continue") Walk(null);
-                else if (id == "duel") Duel();
-                else if (_store?.Exists == true) Ask("This ends the campaign you have saved.", [new("new", "Start over", Color: new("a4481f"))], _ => NewJourney(), ("Back", Menu));
-                else NewJourney();
-            }, ("Quit", () => GetTree().Quit()));
+                case "continue": Walk(null); break;
+                case "duel": Duel(); break;
+                case "settings": Settings(); break;
+                case "quit": GetTree().Quit(); break;
+                case "walk" when exists: _title.Ask("Start over?", "This ends the campaign you have saved.", [new("new", "Start over")], _ => NewJourney(), Menu); break;
+                default: NewJourney(); break;
+            }
+        });
     }
 
-    private void Ask(string question, Choice[] choices, Action<string> picked, (string, Action) back)
+    private void Settings()
     {
-        _hud.Show();
-        _hud.Loading("");
-        _hud.Choose(question, choices, picked, back);
+        _title.Locked = true;
+        // Its button would open the updates over the settings.
+        _updates!.Hide();
+        SettingsPanel.Open(this, () => { _updates.Show(); _title.Locked = false; });
+    }
+
+    private static string Describe(SavedCampaign saved)
+    {
+        var level = Difficulties.FirstOrDefault(d => d.Id == saved.Difficulty)?.Name ?? saved.Difficulty;
+        var mages = saved.Defeated.Length switch { 0 => "", 1 => ", 1 mage defeated", var n => $", {n} mages defeated" };
+        return $"{Magics.FirstOrDefault(m => m.Color == saved.Color).Name} {level}, {saved.Life} of {saved.MaxLife} life{mages}{(saved.Ante ? ", for ante" : "")}";
     }
 
     private static int Seed() => Argument("seed") is { } wanted ? wanted.ToInt() : (int)(GD.Randi() % 1_000_000) + 1;
 
-    private void NewJourney()
-    {
-        Choice Magic(string color, string name) => new(color, name, Color: CardFaces.Tint(color).Darkened(0.35f));
-        Ask("Choose your magic", [Magic("W", "White"), Magic("U", "Blue"), Magic("B", "Black"), Magic("R", "Red"), Magic("G", "Green")],
-            color => Ask("How hard should it be?",
-                [new("APPRENTICE", "Apprentice"), new("MAGICIAN", "Magician"), new("SORCERER", "Sorcerer"), new("WIZARD", "Wizard")],
-                difficulty => Walk(new(Seed(), color, difficulty)), ("Back", NewJourney)),
-            ("Back", Menu));
-    }
+    private static readonly (string Color, string Name, string Motto)[] Magics =
+    [
+        ("W", "White", "The light of justice guides your blade."),
+        ("U", "Blue", "Knowledge is the mightiest spell of all."),
+        ("B", "Black", "Power demands sacrifice, others' or yours."),
+        ("R", "Red", "Strike first. Strike hard. Ask questions never."),
+        ("G", "Green", "The land itself rises to answer your call."),
+    ];
+
+    private sealed record Difficulty(string Id, string Name, string Description, int Life);
+    private sealed record StartData(Difficulty[] Difficulties);
+    private static readonly Difficulty[] Difficulties =
+        JsonSerializer.Deserialize<StartData>(EngineFiles.Read("start.json"), JsonSerializerOptions.Web)!.Difficulties;
+
+    private void NewJourney() => _title.Ask("Choose your magic", "Five mages vie for dominion, and Arzakon waits beyond the barrier.",
+        [.. Magics.Select(m => new TitleChoice(m.Color, m.Name, m.Motto, m.Color))],
+        AskDifficulty, Menu);
+
+    private void AskDifficulty(string color) => _title.Ask("How hard should it be?", "",
+        [.. Difficulties.Select(d => new TitleChoice(d.Id, d.Name, $"{d.Description} {d.Life} life."))],
+        difficulty => AskAnte(color, difficulty), NewJourney, color);
+
+    private void AskAnte(string color, string difficulty) => _title.Ask("Play for ante?", "This holds for the whole campaign. Some rare cards only turn up when you do.",
+        [
+            new("safe", "No", "Your cards are yours, whoever wins."),
+            new("ante", "Yes", "Each side stakes a card, and the winner keeps both."),
+        ],
+        id => Walk(new(Seed(), color, difficulty, id == "ante")), () => AskDifficulty(color), color);
 
     private void Open(Node scene)
     {
-        _hud.Hide();
+        _title.Close();
+        _updates?.Hide();
         AddChild(_open = scene);
     }
 
@@ -105,7 +149,7 @@ public partial class Main : Node
     {
         var map = Held.Load<PackedScene>("res://Scenes/Overworld.tscn").Instantiate<MapScene>();
         (map.Setup, map.Store, map.Left, map.Fight) = (setup, _store, Menu, duel => Fight(map, duel));
-        map.Refused = () => Menu("This version can't open your saved campaign", saved: false);
+        map.Refused = () => Menu("This version can't open your saved campaign");
         Open(_map = map);
     }
 
@@ -117,7 +161,7 @@ public partial class Main : Node
     {
         var result = new TaskCompletionSource<DuelResult>();
         var duel = Held.Load<PackedScene>("res://Scenes/Duel.tscn").Instantiate<DuelScene>();
-        (duel.Setup, duel.Finished, duel.Unattended) = (setup, result.SetResult, Argument("walk") is { Length: > 0 });
+        (duel.Setup, duel.Finished, duel.Unattended) = (setup, result.SetResult, Argument("walk") is { Length: > 0 } || Argument("tour") is not null);
         map.Away = true;
         RemoveChild(map);
         AddChild(_open = duel);

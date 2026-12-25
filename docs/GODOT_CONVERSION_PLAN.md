@@ -131,6 +131,7 @@ adjustments to the duel, not yet listed.
 - You play Red Burn against White Weenie on a 3D table. Every moment in section 5a is animated.
 - `src/session/duelFlow.js` runs the turn and stops when the player has something to decide.
   `duelView.js` works out what happened by comparing the state before and after each engine action.
+  `duelLog.js` puts that into words for the duel log, never with more than the player may see.
   DuelCore needed no change, so G3's engine event addition may not be needed either.
 - Cards use the old border look (owner, 2026-12-22), painted by `CardFaces.cs` and
   `old_frame.gdshader`. No scan is used, and each
@@ -179,11 +180,11 @@ with each AI deck.
   the player. Unspent mana is shown, because it burns.
 - Bands: after attackers are declared, the duel asks for one band at a time (`band` in `duelFlow.js`).
 - Auras lie under the right side of what they enchant (`attachedTo` in the view, `LayAuras` in `Board.cs`).
-- 737 of the 744 cards, with everything they ask for (`cardSupport.test.js` plays each one). `cardSupport.js` says what
+- All 744 cards (the last 7 came with ante), with everything they ask for (`cardSupport.test.js` plays each one). `cardSupport.js` says what
   each effect may be aimed at and when it is worth a stop.
 - No engine event addition was needed. `duelView.js` also finds countered spells and stolen permanents.
 
-**Still to do:** ante with the 7 cards for it, and gamepad.
+**Built 2026-12-24:** gamepad (`docs/GODOT_GAMEPAD.md`) and ante (`docs/SYSTEMS.md` Section 34.9).
 
 **Rules code fixed (owner approved, 2026-12-23):** Fireball, Orcish Artillery, Animate Dead, Power Sink,
 Mana Vault, and the AI's Birds of Paradise. See `docs/MECHANICS_INDEX.md`, "Rules Fixes for Six Cards".
@@ -244,7 +245,9 @@ seconds) lost the campaign in 22 seconds, so they come far less often. Both stil
 
 ### G5. Everything else (after G6)
 - **Walkable dungeons.** Built 2026-12-23. Rules in `docs/SYSTEMS.md` Section 34.8.
-- Title, settings. Deck editing and difficulty came with G4.
+- **Updates from the start screen.** Built 2026-12-24. See `docs/GODOT_UPDATES.md`.
+- **Title screen and settings.** Built 2026-12-24. The settings are full screen and duel speed, and wait for a volume.
+- Sound. Deck editing and difficulty came with G4.
 
 **Done when** a full campaign can be won in one sitting.
 
@@ -256,8 +259,21 @@ seconds) lost the campaign in 22 seconds, so they come far less often. Both stil
 **Done when** quitting and reopening continues the same campaign.
 
 ### G7. Cutover
-- Parity playtest, then decide what happens to the web game.
+- **Compared with the web game, 2026-12-24.** The 15 recorded duels end in the same state in Godot as in Node. The campaign
+  and the screens were compared by reading both, not by playing the web game. Every place, quest, relic and World Magic is
+  there. The table lists what the web game has and Godot doesn't. Rules that differ on purpose are in `docs/SYSTEMS.md`, Section 34.
+- Play a whole campaign in Godot, then decide what happens to the web game.
 - Update `CLAUDE.md`, `SYSTEMS.md`, `ENGINE_CONTRACT_SPEC.md` and `gdd.md`.
+
+| Only in the web game | In Godot |
+|---|---|
+| Search, color filter and sorting in the deck window | Sorted by cost, in groups |
+| Chronicle of the journey | News fades after about 8 seconds |
+| Relics carry over to the next campaign | Each campaign starts without |
+| Score with points at the end | Totals without points |
+| Switching ante and food off during a campaign, and three rulesets | Ante is chosen at the start, food is always on, and the rules are Classic |
+| The two stakes in the window before a duel | They are shown when the duel starts |
+| A name for the player, sandbox, Learn Mode, phone layout | None of these |
 
 ## 6. Out of scope
 

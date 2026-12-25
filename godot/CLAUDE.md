@@ -37,6 +37,14 @@ Setup on Windows and the next steps are in `docs/LOCAL_SETUP.md`.
   shaders load with `Held.Load`, or stay in a static field. Otherwise .NET frees them on its own thread, and the game
   crashes now and then (`Held.cs`).
 - The map and a duel each have their own engine. `Main.Fight` carries the setup in and the result out.
+- The game updates itself from GitHub Releases (`docs/GODOT_UPDATES.md`). Once new files are in place, nothing can be loaded from
+  the pack, so an update only runs on a page the player can't leave. Publishing a release is the owner's decision.
+- Everything must work with the gamepad alone (`Scripts/Pad/`, `docs/GODOT_GAMEPAD.md`). A button that can be reached with the
+  D-pad needs `FocusMode.All`. Any other needs a gamepad button of its own, shown with `PadBadge.On`. In duels
+  `PlayerInput.Pad.cs` moves between cards, and both ways of playing end in the same methods.
+- Effects in duels are rare on purpose, or they lose their impact. `Director.Big` says from when on something gets the full show.
+  A creature's arrival is one short effect for its family (`Effects.Creatures.cs`), and Humans have none.
+  Serra Angel and Shivan Dragon rise out of their card as models (`Effects.Summons.cs`, the owner's wish). The duel waits until they fade.
 - `generated/` is built from `src/` and git-ignored. Don't edit it.
 
 ## Commands
@@ -47,8 +55,11 @@ Run from the repo root after `npm install`. `GODOT` is the path to the Godot 4.7
 npm run godot:test                          # C# tests, including the 15 parity games
 npm run godot:bundle                        # rebuild generated/ by hand (the C# build does it when src/ changes)
 npm run godot:export -- windows             # or deck, into godot/build/<target>/
+npm run godot:release -- 0.4.1              # both builds, signed, into godot/build/release/. Publishes nothing
 "$GODOT" --headless --path godot -- --engine-check    # full check inside Godot, exits 0 or 1
 "$GODOT" --headless --path godot --fixed-fps 30 -- --autoplay=mouse --seed=2   # a whole duel by mouse, exits 0 or 1
+"$GODOT" --headless --path godot --fixed-fps 30 -- --autoplay=pad --seed=2     # the same by gamepad
+"$GODOT" --headless --path godot --fixed-fps 30 -- --tour --seed=7 --save=some/file.json   # menus and map by gamepad, starts a campaign in that file and breaks it in the end
 "$GODOT" --headless --path godot --fixed-fps 30 -- --walk=check --seed=7       # walk to four places, fight on the way, exits 0 or 1
 # the same with --save=some/file.json also leaves and continues, and goes through a dungeon if it hears of one
 npx vitest run --tags-filter engine         # covers src/session/ too

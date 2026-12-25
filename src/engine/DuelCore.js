@@ -4693,14 +4693,22 @@ case "rebirthAnte": {
 }
 case "jeweledBirdAnte": {
   // Adapted from Card-Forge/forge (j/jeweled_bird.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
+  // "If you do": a Bird that has left the battlefield since can't be anted, and nothing else happens.
+  if (!ns[caster].bf.some(c => c.iid === card.iid)) {
+    ns = dlog(ns, `${card.name} is no longer in play, so it can't be anted.`, "effect");
+    break;
+  }
   const extraKey = caster === 'p' ? 'anteExtraP' : 'anteExtraO';
   const anteScalarKey = caster === 'p' ? 'anteP' : 'anteO';
   const oldStake = [...(ns[anteScalarKey] ? [ns[anteScalarKey]] : []), ...ns[extraKey]];
+  // By way of exile, so that it leaves the battlefield like any other card and its Auras fall off.
+  ns = zMove(ns, card.iid, caster, caster, "exile");
+  const bird = ns[caster].exile.find(c => c.iid === card.iid);
   ns = {
     ...ns,
-    [caster]: { ...ns[caster], gy: [...ns[caster].gy, ...oldStake] },
+    [caster]: { ...ns[caster], exile: ns[caster].exile.filter(c => c !== bird), gy: [...ns[caster].gy, ...oldStake] },
     [anteScalarKey]: null,
-    [extraKey]: [card],
+    [extraKey]: [bird],
   };
   ns = drawD(ns, caster, 1);
   ns = dlog(ns, `${card.name}: ${caster} antes it, discards the rest of their ante, and draws a card.`, "effect");

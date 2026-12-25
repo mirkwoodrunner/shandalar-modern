@@ -133,6 +133,7 @@ const TARGETS = {
   noncreatureArtifact: (s, card) => permanents(s, card, c => isArt(c) && !isCre(c)),
   blackPermanent: (s, card) => permanents(s, card, c => c.color === 'B'),
   ownPermanent: (s, card) => permanents(s, card, isMine),
+  opponentsNontoken: (s, card) => permanents(s, card, c => !isMine(c) && !c.isToken),
   // Sleight of Mind needs a color word that means something in this engine.
   colorWorded: (s, card) => permanents(s, card, c => colorWordsOf(c).length > 0),
   unenchanted: (s, card) => permanents(s, card, c => !c.enchantments?.length),
@@ -256,6 +257,7 @@ const SPELLS = {
     'fetchBasicToBf', 'transmute', 'addManaFromSacrificedValue', 'globalTypeEffect', 'sphereTrigger',
     'jihadETB', 'psychicAllergyETB', 'lichETB', 'shapeshifterETB', 'primalClayChoice', 'moldDemonETB',
     'hazezonTamarEtb', 'guardianBeast', 'callFromTheGrave', 'whimsy',
+    'contractFromBelow', 'darkpactExchange', 'demonicAttorney', 'rebirthAnte',
   ], 'none'),
 };
 // Instants among those still get their stops.
@@ -336,6 +338,9 @@ const ABILITIES = {
   preventLandDestructionOnce: 'land s',
 
   tawnosCoffinExile: 'creature abse',
+  bronzeTabletExchange: 'opponentsNontoken e',
+  tempestEfreetExchange: 'none e',
+  jeweledBirdAnte: 'none e',
   safeHavenExile: 'ownCreature bs',
   fightTargets: 'ownCreature e',
   desertPing: 'attackedNow d',
@@ -398,6 +403,9 @@ const beforeTheyAttack = s => s.active === 'o'
   && PHASE_SEQUENCE.indexOf(s.phase) < PHASE_SEQUENCE.indexOf(PHASE.COMBAT_ATTACKERS);
 const attackingMe = (s, where) => theyAttack(s) && s.o.bf.some(c => attacks(c, s) && where(c));
 
+/** Everything a player has staked in this duel: the card from before it, and what was added since. */
+export const stakeOf = (s, w) => (w === 'p' ? [s.anteP, ...s.anteExtraP] : [s.anteO, ...s.anteExtraO]).filter(Boolean);
+
 /** Effects that would do nothing, or aren't allowed, unless this holds. They aren't offered then. */
 const ONLY_IF = {
   fog: (_, s) => fighting(s),
@@ -444,6 +452,10 @@ const ONLY_IF = {
   removeDoomCounter: card => card.counters?.DOOM > 0,
   deepWater: (_, s) => !s.p.deepWater,
   callFromTheGrave: (_, s) => [...s.p.gy, ...s.o.gy].some(isCre),
+  darkpactExchange: (_, s) => s.p.lib.length > 0 && stakeOf(s, 'p').length > 0,
+  // Both ante on their own, and only when it gains them life.
+  rebirthAnte: (_, s) => ['p', 'o'].some(w => s[w].life < 20 && s[w].lib.length > 0),
+  tempestEfreetExchange: (_, s) => s.o.life > 10 || s.o.hand.length > 0,
 };
 
 /** Effects that only undo harm. In reply to something, they are worth a stop only when it would hurt. */
@@ -515,8 +527,10 @@ export function worthStopping({ card, effect, moments }, s) {
 
 // -- What the flow asks for -------------------------------------------------------
 
-export function unsupportedCards(cards) {
+/** The names of cards that can't be played here. Ante cards may only be in a deck that is played for ante. */
+export function unsupportedCards(cards, ante = false) {
   return [...new Set(cards.filter(card => {
+    if (card.anteOnly && !ante) return true;
     if (card.activated && !(card.activated.effect in ABILITIES)) return true;
     if (card.activatedAbilities?.some(a => !(a.effect in ABILITIES))) return true;
     if (card.additionalCost && !(card.additionalCost.type in EXTRA_COSTS)) return true;

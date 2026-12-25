@@ -23,12 +23,23 @@ public partial class Director : Node
 
     public required Board Board { get; init; }
     public required Effects Effects { get; init; }
+    public required Ambience Ambience { get; init; }
     public required Hud Hud { get; init; }
     public required TargetArrow Arrow { get; init; }
     public required Dictionary<string, Medallion> Players { get; init; }
 
+    /// <summary>
+    /// From this much power or damage on, something gets the full show. Everything below stays quiet, because an
+    /// effect that comes with every play says nothing.
+    /// </summary>
+    private const int Big = 4;
+
+    private static bool IsGrand(StackItem item) => item.X >= Big || item.Card is { Creature: true, BasePower: >= Big }
+        || item.Card.Id is "wrath_of_god" or "armageddon" or "balance" or "time_walk";
+
     private Task Pause(float seconds) => Effects.Pause(seconds);
-    private static Color LightOf(CardView card) => card.Color switch { "R" => Fire, "W" => Holy, _ => CardFaces.Tint(card.Color) };
+    private static string KindOf(CardView card) => Effects.KindOf(card);
+    private static Color LightOf(CardView card) => Effects.LightOf(KindOf(card));
     private Vector3 Spot(string? target) => target is "p" or "o" ? Players[target].GlobalPosition + Vector3.Up * 0.3f
         : Board.Find(target)?.Centre ?? Vector3.Zero;
 
@@ -43,13 +54,15 @@ public partial class Director : Node
             {
                 case "turn":
                     Hud.Banner(e.Who == "p" ? "Your Turn" : "Opponent's Turn", e.Who == "p" ? new("ffb36b") : new("cfd8ee"));
-                    Hud.ShowPhase(e.Who!, "UNTAP");
+                    Hud.ShowTurn(e.Turn, e.Who!);
+                    Ambience.Turn(e.Who);
                     await Pause(0.45f);
                     break;
                 case "phase": Phase(e); break;
                 case "tap": Tap(e.Iids, true); break;
                 case "untap": Tap(e.Iids, false); await Pause(0.18f); break;
                 case "draw": await Draw(e, i + 1 < events.Length && events[i + 1].Type == "draw"); break;
+                case "ante": await Stake(e); break;
                 case "land": await Land(e); break;
                 case "enter": await Enter(e); break;
                 case "cast": await Cast(e.Item!); break;
@@ -58,7 +71,12 @@ public partial class Director : Node
                 case "control": await ChangeSides(e); break;
                 case "attack":
                     Board.Attacking.UnionWith(e.Iids);
-                    foreach (var iid in e.Iids) Board.Find(iid)?.Pop();
+                    foreach (var iid in e.Iids)
+                    {
+                        if (Board.Find(iid) is not { } attacker) continue;
+                        attacker.Pop();
+                        if (attacker.Data is { Power: >= Big, Flying: false }) Effects.Dust(attacker.Centre);
+                    }
                     Board.Layout();
                     await Pause(0.34f);
                     break;
@@ -76,7 +94,7 @@ public partial class Director : Node
                 case "leave": await Leave(e.Left); break;
                 case "discard": await Discard(e); break;
                 case "stats": await Stats(e); break;
-                case "over": await Pause(0.7f); break;
+                case "over": await Over(step.View); break;
             }
         }
         Board.Sync(step.View);
@@ -84,8 +102,32 @@ public partial class Director : Node
         // While the player thinks about a reply, the card beside the table is enough. The panel would cover a life total.
         if (step.Waiting is not null || step.View.Stack.Length == 0) Hud.HideTrigger();
         foreach (var (who, life) in new[] { ("p", step.View.You.Life), ("o", step.View.Opponent.Life) }) Players[who].SetLife(life);
-        Hud.ShowPhase(step.View.Active, step.View.Phase);
+        Hud.ShowDuel(step.View);
+        Ambience.Lands(step.View);
+        Ambience.Turn(step.View.Winner is null ? step.View.Active : null);
         Hud.ShowMana(step.View.You.Mana);
+    }
+
+    /// <summary>The life total of whoever lost blows up.</summary>
+    private async Task Over(DuelView end)
+    {
+        var winner = end.Winner;
+        Ambience.Turn(null);
+        if (winner is null) { await Pause(0.7f); return; }
+        var loser = Players[winner == "p" ? "o" : "p"];
+        var at = loser.GlobalPosition + Vector3.Up * 0.3f;
+        await Pause(0.2f);
+        loser.Strain(0.5f);
+        await Pause(0.5f);
+        loser.Break();
+        Effects.Explode(at, loser.Color);
+        await Pause(1);
+        var stake = Board.Cards.Where(c => c.Zone == Zone.Ante && c.Who != winner).ToList();
+        if (stake.Count == 0) return;
+        foreach (var card in stake) Board.Put(card, Zone.Ante, winner);
+        Board.Layout();
+        foreach (var card in stake) card.Fly(0.7f, 1.4f);
+        await Pause(0.8f);
     }
 
     private void Phase(DuelEvent e)
@@ -118,13 +160,25 @@ public partial class Director : Node
         await Pause(another ? 0.09f : 0.3f);
     }
 
+    /// <summary>Somebody stakes a card, face up.</summary>
+    private async Task Stake(DuelEvent e)
+    {
+        var card = Board.Find(e.Card!.Iid) ?? Board.Add(e.Card.Iid, e.Who!, Zone.Ante, e.Card);
+        card.SetFace(Board.Faces, e.Card);
+        if (e.From is "lib") card.Place(Board.LibraryTop(e.Who!));
+        Board.Put(card, Zone.Ante, e.Who);
+        Board.Layout();
+        card.Fly(0.6f, 1.4f);
+        await Pause(0.45f);
+    }
+
     private async Task Land(DuelEvent e)
     {
         var card = Board.Find(e.Card!.Iid) ?? Board.Add(e.Card.Iid, e.Who!, Zone.Hand, e.Card);
         card.SetFace(Board.Faces, e.Card);
         Board.Put(card, Zone.Battlefield, e.Who);
         Board.Layout();
-        card.Fly(0.38f, 1.1f, landed: () => Effects.Slam(card.Home.Origin, 0.5f, LandLight(e.Card)));
+        card.Fly(0.38f, 1.1f, landed: () => Effects.Slam(card.Home.Origin, 0.5f, LightOf(e.Card)));
         await Pause(0.42f);
     }
 
@@ -137,9 +191,6 @@ public partial class Director : Node
         card.Fly(0.4f);
         await Pause(0.4f);
     }
-
-    private static Color LandLight(CardView land) =>
-        land.Subtype.Contains("Mountain") ? Fire : land.Subtype.Contains("Plains") ? Holy : CardFaces.Tint(land.Color);
 
     // -- Spells -------------------------------------------------------------------------------------------
 
@@ -166,7 +217,7 @@ public partial class Director : Node
         {
             // Whatever taps for its own ability isn't paying for it.
             if (iid == item.Card.Iid || Board.Find(iid) is not { Data: { } land } source) continue;
-            Effects.Mana(source.Centre, () => IsInstanceValid(card) ? card.Centre : source.Centre, LandLight(land), delay);
+            Effects.Mana(source.Centre, () => IsInstanceValid(card) ? card.Centre : source.Centre, LightOf(land), delay);
             delay += 0.035f;
         }
         _paying.Clear();
@@ -177,6 +228,7 @@ public partial class Director : Node
             return;
         }
         if (item.Ability) { await Pause(0.24f); return; }
+        if (IsGrand(item)) Effects.Seal(card, KindOf(item.Card));
         Hud.Say(item.Who == "o" ? $"Opponent casts {item.Card.Name}{(item.X is { } x ? $" for {x}" : "")}" : "");
         await Pause(0.36f);
         if (item.Targets.Length > 0) Arrow.Point(card.Centre, Spot(item.Targets[0]), LightOf(item.Card));
@@ -201,6 +253,7 @@ public partial class Director : Node
         Hud.HideTrigger();
         _announced = null;
         if (Board.Find(NodeId(item)) is not { } card) return;
+        Effects.Unseal(card);
         if (item.Ability)
         {
             var user = Board.Find(item.Card.Iid)?.Centre ?? card.Centre;
@@ -212,7 +265,7 @@ public partial class Director : Node
         {
             var data = item.Card;
             // The biggest creatures get an entrance. Everyone else just lands hard.
-            var grand = data is { Creature: true, BasePower: >= 4 };
+            var grand = data is { Creature: true, BasePower: >= Big };
             if (grand)
             {
                 Effects.Flash(card.Centre, LightOf(data), 3.4f, 0.5f);
@@ -223,15 +276,19 @@ public partial class Director : Node
             // An Aura goes straight to the permanent it was cast on.
             if (data.Subtype.Contains("Aura")) card.AttachedTo = item.Targets.FirstOrDefault();
             Board.Layout();
+            if (grand) Effects.Circle(card.Home.Origin, KindOf(data), 4.2f, 1.5f);
             card.Fly(grand ? 0.46f : 0.38f, grand ? 2.4f : 1.2f, landed: () =>
             {
-                Effects.Slam(card.Home.Origin, data.Creature ? data.BasePower : 1, LightOf(data));
+                Effects.Slam(card.Home.Origin, Mathf.Max(1, data.Creature ? data.BasePower : 1), LightOf(data));
+                var known = data.Creature && Effects.Arrive(card.Home.Origin, data);
                 if (!grand) return;
+                if (!known) Effects.Bloom(card.Home.Origin, KindOf(data), 2);
+                card.Gleam();
                 Effects.Flash(card.Home.Origin + Vector3.Up * 0.5f, LightOf(data), 4.2f, 0.6f);
                 Effects.Burst(card.Home.Origin, LightOf(data), 60, 5, 0.16f, 0.9f, -2);
                 if (data.Color == "R") Effects.Heat(1.2f);
             });
-            await Pause(grand ? 0.85f : 0.46f);
+            await Pause(grand ? 0.85f + Effects.Wait(data) : 0.46f);
             return;
         }
 
@@ -282,7 +339,9 @@ public partial class Director : Node
         var blue = new Color("7fd0ff");
         Hud.Say("");
         Arrow.Visible = false;
-        Effects.Flash(card.Centre, blue, 2.6f, 0.4f);
+        Effects.Unseal(card);
+        Effects.Flash(card.Centre, blue, 1.5f, 0.35f);
+        Effects.Shatter(card.Centre, new("bfe8ff"), 20, 2.6f);
         Effects.Number(card.Centre, "Countered", blue, 0.24f);
         card.SetBurnColor(blue);
         if (item.Ability) Board.Remove(card);
@@ -304,6 +363,7 @@ public partial class Director : Node
     private void Vanish(CardNode card, string who, string? to, Color color)
     {
         Effects.Burst(card.Centre, color, 26, 2, 0.1f, 0.5f, 1.5f);
+        card.SetBurnColor(color);
         var tween = card.CreateTween();
         tween.TweenProperty(card, "Burn", 1f, 0.32);
         tween.TweenCallback(Callable.From(() =>
@@ -345,6 +405,7 @@ public partial class Director : Node
             tween.TweenProperty(attacker, "Nudge", -away.Normalized() * 0.28f + Vector3.Up * 0.3f, 0.10 + weight * 0.05).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Quad);
             tween.TweenProperty(attacker, "Nudge", away * Mathf.Max(0.35f, 1 - 0.75f / Mathf.Max(0.1f, away.Length())), 0.10).SetEase(Tween.EaseType.In).SetTrans(Tween.TransitionType.Cubic);
             await ToSignal(tween, Tween.SignalName.Finished);
+            if (clash.Any(h => h.Source == attacker.Iid && h.Amount >= Big)) Effects.Streak(attacker.Home.Origin, attacker.Centre, LightOf(attacker.Data!));
             foreach (var hit in clash) Strike(hit);
             var back = attacker.CreateTween();
             back.TweenInterval(0.05);
@@ -359,7 +420,10 @@ public partial class Director : Node
     {
         var at = Spot(hit.Target);
         var source = Board.Find(hit.Source)?.Data;
-        Effects.Impact(at, hit.Amount, source is { Color: "W" } ? Holy : Fire);
+        var from = Board.Find(hit.Source)?.Centre;
+        var kind = source is null ? "R" : KindOf(source);
+        Effects.Impact(at, hit.Amount, Effects.LightOf(kind));
+        if (hit.Combat && hit.Amount >= Big) Effects.Slash(at, from is { } start ? at - start : Vector3.Forward, Effects.LightOf(kind), hit.Amount);
         Effects.Number(at, $"-{hit.Amount}", new("ff5b3e"), 0.85f + Mathf.Min(hit.Amount, 10) * 0.05f);
         if (hit.Target is "p" or "o")
         {
@@ -404,6 +468,7 @@ public partial class Director : Node
             dying = true;
             var died = gone.To == "gy";
             Effects.Burst(card.Centre, died ? Fire : Holy, 26, 1.4f, 0.09f, 0.8f, 1.8f, 0, new(0.5f, 0.05f, 0.4f));
+            if (died && card.Data is { Creature: true, BasePower: >= Big }) Effects.Wisp(card.Centre);
             card.SetBurnColor(died ? new(1, 0.42f, 0.1f) : new(1, 0.95f, 0.75f));
             var tween = card.CreateTween();
             tween.TweenProperty(card, "Burn", 1f, 0.46);

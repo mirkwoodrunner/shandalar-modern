@@ -6,7 +6,7 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { TERRAIN } from '../../engine/MapGenerator.js';
-import { createOverworld, BODY, ENEMY_PACE, PACE, SAFE_START, SLICE } from '../overworld.js';
+import { createOverworld, BODY, ENEMY_PACE, MOST_ENEMIES, PACE, SAFE_START, SLICE } from '../overworld.js';
 
 let world;
 let now;
@@ -53,6 +53,15 @@ describe('@engine @overworld Real-time overworld', () => {
       const castles = world.current().tiles.flat().filter(t => t.structure === 'CASTLE');
       expect(castles.map(t => t.castleData.color).sort().join('')).toBe('BGRUW');
       expect(castles.filter(t => t.terrain === TERRAIN.WATER)).toEqual([]);
+    }
+  });
+
+  it('starts with no more enemies than the limit, on every land', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      start(seed);
+      const { length } = world.current().enemies;
+      expect(length, `land ${seed}`).toBeLessThanOrEqual(MOST_ENEMIES);
+      expect(length, `land ${seed}`).toBeGreaterThan(MOST_ENEMIES / 2);
     }
   });
 

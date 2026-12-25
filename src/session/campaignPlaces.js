@@ -8,7 +8,7 @@ import {
   WORLD_MAGICS, pickMonster,
 } from '../engine/MapGenerator.js';
 import { isCre, isLand } from '../engine/DuelCore.js';
-import { CARDS, POOL, ofRarity } from './cardPool.js';
+import { CARDS } from './cardPool.js';
 import { TRUCE } from './campaignThreats.js';
 
 export const QUESTS = [
@@ -73,7 +73,7 @@ function wayTo(from, to) {
 const without = (ids, id) => ids.filter((_, i) => i !== ids.indexOf(id));
 
 export function createPlaces(campaign, threats) {
-  const { world, roll, pick, say, has, owns, show, close, tilesOf, changed, collect, challenge, progress } = campaign;
+  const { world, roll, pick, say, has, owns, show, close, tilesOf, changed, pool, ofRarity, collect, challenge, progress } = campaign;
   const run = () => campaign.run;
   const you = () => campaign.run.you;
 
@@ -89,7 +89,7 @@ export function createPlaces(campaign, threats) {
     const goods = stock.filter(c => c.color !== tile.manaLink);
     if (has('haggler_coin')) {
       const seed = [...name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
-      for (const offset of [0, 1]) goods.push(POOL[(seed * 31 + offset * 17) % POOL.length]);
+      for (const offset of [0, 1]) goods.push(pool()[(seed * 31 + offset * 17) % pool().length]);
     }
     return goods;
   }
@@ -271,7 +271,7 @@ export function createPlaces(campaign, threats) {
       lines: [`${mage}'s garrison holds the town by force. Nobody dares to trade with you.`],
       choices: [
         { id: 'liberate', label: 'Liberate the town', tone: 'fight', do: () => challenge(
-          minion(tile, tile.manaLink, `${mage}'s Garrison`), ['liberate', tile]) },
+          { ...minion(tile, tile.manaLink, `${mage}'s Garrison`), ante: false }, ['liberate', tile]) },
         leave(),
       ],
     };
@@ -378,7 +378,7 @@ export function createPlaces(campaign, threats) {
     kind: 'arzakon', title: 'Arzakon', lines: ['Arzakon commands all five colors. The final battle for Shandalar begins when you are ready.', 'You fight him with 20 life, however hurt you are.'],
     choices: [
       { id: 'challenge', label: 'Face Arzakon', tone: 'fight', do: () => challenge(
-        { deck: 'FIVE_COLOR_BOMB', name: 'Arzakon', flavor: 'The final battle for Shandalar.', life: campaign.bossLife(), ownLife: 20 },
+        { deck: 'FIVE_COLOR_BOMB', name: 'Arzakon', flavor: 'The final battle for Shandalar.', life: campaign.bossLife(), ownLife: 20, ante: false },
         ['arzakon']) },
       leave('Not yet'),
     ],
@@ -393,7 +393,7 @@ export function createPlaces(campaign, threats) {
         data.hasGuardian
           ? { id: 'guardian', label: 'Fight the guardian', tone: 'fight', do() {
             const { archKey } = pickMonster(2, run().random);
-            challenge({ deck: archKey, name: `${data.name} Guardian`, tier: 2 }, ['guardian', tile], []);
+            challenge({ deck: archKey, name: `${data.name} Guardian`, tier: 2, ante: false }, ['guardian', tile], []);
           } }
           : { id: 'search', label: 'Search the ruins', do() {
             data.looted = true;
@@ -402,7 +402,7 @@ export function createPlaces(campaign, threats) {
             you().gold += gold;
             say(`You find ${gold} gold.`, 'good');
             const rarity = { C: 3, U: 2, R: 1 };
-            collect(pick(POOL.flatMap(c => Array(rarity[c.rarity] ?? 0).fill(c))));
+            collect(pick(pool().flatMap(c => Array(rarity[c.rarity] ?? 0).fill(c))));
             close();
           } },
         leave(),
@@ -579,7 +579,7 @@ export function createPlaces(campaign, threats) {
         if (!exists) continue;
         // A mana link would strengthen a mage (Section 26.5), so the player gets a favor instead.
         townData.errand = { ...quest, rewardType: quest.rewardType === 'manalink' ? pick(Object.keys(FAVORS)) : quest.rewardType };
-        if (quest.rewardType === 'card') townData.errand.card = pick(POOL).id;
+        if (quest.rewardType === 'card') townData.errand.card = pick(pool()).id;
       }
     },
 

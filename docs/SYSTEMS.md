@@ -3600,7 +3600,8 @@ step rules in Sections 7, 23 and 27. Lives in `src/session/overworld.js`.
 
 ## 34.3 Enemies
 
-- Placed as on the web: at most 40, tier by distance from the middle of the map.
+- Placed as on the web, tier by distance from the middle of the map, but at most 18 at the start instead of 40. With 40,
+  a campaign took about 70 duels, half of them on the road.
 - They move one tile per 0.6 seconds on any terrain, never onto water or a structure.
 - Within two tiles, counted across and down, they walk straight at the player. Otherwise they
   wander tile by tile, with a 30% chance to wait 0.6 seconds instead.
@@ -3628,11 +3629,12 @@ on past 20 minutes (12 lands).
 - The world and the duel run apart. A duel starts from a setup the campaign writes, and only who won
   and the player's remaining life come back. A duel that breaks down counts for nothing.
 - The hosted duel can't play every card yet (`src/session/cardSupport.js`). Those cards never appear in
-  this campaign. In a starting deck, each is replaced by a random card of the same color, picked with
+  this campaign, and neither do ante cards unless it is played for ante (Section 34.9). In a starting deck, each is replaced by a random card of the same color, picked with
   the same rarity weights.
 - A red amulet drops from an enemy playing a red deck, as on the web.
 - Life above the maximum, gained in a duel, is kept. A lost duel leaves half the maximum life, rounded up.
   On the web it leaves 1.
+- A duel can be given up at any time. It counts as lost, and a stake goes to the opponent.
 
 ## 34.6 Towns, castles and other places
 
@@ -3698,5 +3700,19 @@ differ or were open:
 - The six dungeon modifiers have no effect in a duel, on the web or here, so the window doesn't mention them.
 - Losing a duel leads back to the land with half the maximum life. What was found stays with the player.
 - The dungeon is saved with everything in it (Section 34.7).
+
+## 34.9 Ante
+
+Section 26 applies. The player chooses it for the whole campaign when it starts, and it is off unless they do. These
+points differ or were open:
+
+- These duels are never for ante: liberating a town (Section 25.4), the guardian of a ruin, and Arzakon. The window
+  before the duel says whether something is at stake.
+- Every duel in a dungeon is for ante.
+- In a duel without ante, the ante cards in the deck stay out of it, as their text says.
+- A staked card that is no longer in the deck is taken from the collection.
+- With ante, the ante cards can turn up in the starting deck, as rewards and in shops.
+- Darkpact may be declined. Bronze Tablet can't target a permanent the player owns and the opponent has stolen.
+- A duel that breaks down takes nothing. A save from before ante is played without it.
 
 # End of SYSTEMS v1.11

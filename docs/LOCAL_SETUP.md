@@ -29,7 +29,7 @@ setx GODOT "C:\path\to\Godot_v4.7.2-stable_mono_win64_console.exe"
 Open a new PowerShell window, so it knows `GODOT`, and go back to the folder. Then build and check:
 
 ```powershell
-npm run godot:test                                     # builds everything, 55 tests should pass
+npm run godot:test                                     # builds everything, 89 tests should pass
 & $env:GODOT --headless --path godot --import          # once per copy
 & $env:GODOT --headless --path godot -- --engine-check
 $LASTEXITCODE                                          # 0 means it passed
@@ -49,7 +49,7 @@ npm run godot:export -- windows
 npm run godot:export -- deck
 ```
 
-Builds land in `godot/build/`. All other commands are in `godot/CLAUDE.md`.
+Builds land in `godot/build/`. To give players a new version, see `docs/GODOT_UPDATES.md`. All other commands are in `godot/CLAUDE.md`.
 
 ## 3. Windows traps
 
@@ -74,7 +74,7 @@ Builds land in `godot/build/`. All other commands are in `godot/CLAUDE.md`.
 
 **Check on real machines first.** Neither has been done, and G1 in the plan still waits for it.
 1. Run the Windows build. Play one duel and walk the map.
-2. Run the Steam Deck build on the Deck. Duels need a mouse or the trackpad. Gamepad buttons on the map are untested.
+2. Run the Steam Deck build on the Deck. The whole game can be played with the gamepad. The buttons are in `docs/GODOT_GAMEPAD.md`.
 
 **Then play, and note what feels wrong.** These numbers are first guesses:
 
@@ -90,7 +90,7 @@ Builds land in `godot/build/`. All other commands are in `godot/CLAUDE.md`.
 1. **Dungeon modifiers.** The six in the map data do nothing in a duel. Making them work needs edits to `DuelCore.js`,
    which the owner has to approve.
 2. **Duel adjustments.** Bugs found by playing are fixed. Any other wishes for how it looks and feels are still open.
-3. **The rest of G3.** 737 of 744 cards can appear. The other 7 are for ante. Ante and gamepad play in duels are missing.
+3. **The rest of G3.** 737 of 744 cards can appear. The other 7 are for ante. Ante is missing.
 4. **Sound.** There is none yet.
 
 The campaign is saved in `%APPDATA%\Godot\app_userdata\Shandalar Modern\campaign.json`.

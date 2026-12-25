@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using ShandalarModern.Duel;
 using ShandalarModern.Scripting;
@@ -106,7 +107,17 @@ public sealed record WindowCard(string Id, string Card, string? Label = null, bo
 public sealed record WindowChoice(string Id, string Label, bool Off = false, string? Tone = null);
 
 /// <param name="Won">Null if the duel broke down, which then counts for nothing.</param>
-public sealed record DuelResult(bool? Won, int? Life);
+public sealed record DuelResult(bool? Won, int? Life, AnteResult? Ante = null);
+
+/// <summary>What was at stake, as card ids. What becomes of it is decided in src/session/campaign.js.</summary>
+public sealed record AnteResult(string[] Yours, string[] Theirs, string[] Gained, string[] Lost)
+{
+    public static AnteResult? Of(AnteView? ante)
+    {
+        static string[] Ids(CardView[] cards) => [.. cards.Select(c => c.Id)];
+        return ante is null ? null : new(Ids(ante.Yours), Ids(ante.Theirs), Ids(ante.Gained), Ids(ante.Lost));
+    }
+}
 
 public sealed record Journey
 {
@@ -132,7 +143,8 @@ public sealed record WalkInput
 
 /// <param name="Color">The player's magic: W, U, B, R or G.</param>
 /// <param name="Difficulty">APPRENTICE, MAGICIAN, SORCERER or WIZARD.</param>
-public sealed record JourneySetup(int Seed, string Color = "R", string Difficulty = "APPRENTICE");
+/// <param name="Ante">Duels are played for cards.</param>
+public sealed record JourneySetup(int Seed, string Color = "R", string Difficulty = "APPRENTICE", bool Ante = false);
 
 /// <summary>One journey, run by <c>src/session/campaign.js</c>.</summary>
 public sealed class OverworldGame(string bundle, Action<string, string>? log = null) : IDisposable

@@ -68,9 +68,10 @@ beforeEach(() => {
 afterEach(() => host.end());
 
 describe('@engine Card support', () => {
-  it('refuses only ante cards', () => {
-    const refused = CARD_DB.filter(c => unsupportedCards([c]).length);
-    expect(refused.filter(c => !c.anteOnly).map(c => c.id)).toEqual([]);
+  it('refuses only ante cards, and none with ante', () => {
+    const refused = ante => CARD_DB.filter(c => unsupportedCards([c], ante).length).map(c => c.id);
+    expect(refused(false)).toEqual(CARD_DB.filter(c => c.anteOnly).map(c => c.id));
+    expect(refused(true)).toEqual([]);
   });
 
   describe('paying', () => {

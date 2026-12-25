@@ -37,7 +37,9 @@ public partial class PlayerInput : Node
     public Task<PlayerAction> Ask(Waiting ask)
     {
         _answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _ask = ask;
+        // What the gamepad pointed at may be of no use for a different question.
+        if (ask.Kind != _asked) _spot = null;
+        (_ask, _asked) = (ask, ask.Kind);
         _picked.Clear();
         Refresh();
         return _answer.Task;
@@ -53,6 +55,16 @@ public partial class PlayerInput : Node
         Hud.Clear();
         Glow();
         answer?.TrySetResult(action);
+    }
+
+    /// <summary>Gives the duel up, if it is asking something. If not, there is nothing here to take back.</summary>
+    public void Forfeit()
+    {
+        if (_answer is null) return;
+        Hud.CancelX();
+        Hud.EndChoice();
+        Board.Held = null;
+        Answer(new("forfeit"));
     }
 
     // -- Prompts --------------------------------------------------------------------------------------------
@@ -188,8 +200,10 @@ public partial class PlayerInput : Node
 
     public override void _Process(double delta)
     {
+        if (Pad.InUse && !Hud.Locked) MoveSpot(delta);
+        ShowSpot();
         var mouse = _mouse;
-        var card = GetViewport().GuiGetHoveredControl() is null ? CardAt(mouse) : null;
+        var card = Pad.InUse ? Board.Find(_spot) : GetViewport().GuiGetHoveredControl() is null ? CardAt(mouse) : null;
         _hoveredFor = card == _hovered ? _hoveredFor + (float)delta : 0;
         _hovered = card;
 
@@ -200,8 +214,8 @@ public partial class PlayerInput : Node
             Board.Layout();
         }
         // Only while the player is deciding, so it never hides what is happening.
-        var show = _answer is not null && card is { Data: not null } && card.Zone is Zone.Battlefield or Zone.Graveyard && _hoveredFor > 0.22f && _aiming is null;
-        Hud.Preview(Hud.Pointed ?? (show ? Board.Faces[card!.Data!.Id].Full : null));
+        var show = _answer is not null && card is { Data: not null } && card.Zone is Zone.Battlefield or Zone.Graveyard or Zone.Ante && _hoveredFor > 0.22f && _aiming is null;
+        Hud.Preview(Hud.Pointed ?? (show ? Board.Faces[card!.Data!.Id].Full : null), show && Hud.Pointed is null && (card!.Zone == Zone.Ante || OnTheLeft(card)));
 
         if (_pressed is { Zone: Zone.Hand } held && Option(held) is { } option && mouse.DistanceTo(_pressedAt) > DragStarts)
         {
@@ -216,11 +230,11 @@ public partial class PlayerInput : Node
         }
         if (_aiming is not null && Board.Find(_aiming.Iid) is { } source && !Hud.PickingX)
         {
-            var target = TargetAt(mouse);
+            var target = Pad.InUse ? _spot : TargetAt(mouse);
             Arrow.Point(source.Centre, target is null ? OnTable(mouse) : target is "p" or "o" ? Players[target].GlobalPosition + Vector3.Up * 0.3f : Board.Find(target)!.Centre,
                 target is null ? new("b06a4a") : CanTarget);
         }
-        else if (_blocker is not null) Arrow.Point(_blocker.Centre, OnTable(mouse), CanPlay);
+        else if (_blocker is not null) Arrow.Point(_blocker.Centre, Pad.InUse && Board.Find(_spot) is { } attacker ? attacker.Centre : OnTable(mouse), CanPlay);
     }
 
     private bool InPlay(Vector2 mouse) => mouse.Y < GetViewport().GetVisibleRect().Size.Y * 0.74f;
@@ -245,10 +259,15 @@ public partial class PlayerInput : Node
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (_answer is null) return;
+        if (_answer is null || Hud.Locked) return;
         if (Hud.Choosing)
         {
-            if (@event is InputEventKey { Pressed: true, Keycode: Key.Escape } or InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }) Hud.CancelChoice();
+            if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }) Hud.CancelChoice();
+            return;
+        }
+        if (@event is InputEventJoypadButton { Pressed: true } button)
+        {
+            Press(button.ButtonIndex);
             return;
         }
         switch (@event)
@@ -276,14 +295,16 @@ public partial class PlayerInput : Node
             return;
         }
         (_pressed, _pressedAt) = (BlockAt(at), at);
-        if (_ask.Kind == "block" && _pressed is not null && _blocker is null && _ask.Blocks.ContainsKey(_pressed.Iid))
-        {
-            // Picking up a creature that already blocks frees it.
-            Board.Blocks.Remove(_pressed.Iid);
-            Board.Layout();
-            _blocker = _pressed;
-            Refresh();
-        }
+        if (_ask.Kind == "block" && _pressed is not null && _blocker is null && _ask.Blocks.ContainsKey(_pressed.Iid)) PickUp(_pressed);
+    }
+
+    /// <summary>Takes a creature to block with. One that already blocks is free again.</summary>
+    private void PickUp(CardNode blocker)
+    {
+        Board.Blocks.Remove(blocker.Iid);
+        Board.Layout();
+        _blocker = blocker;
+        Refresh();
     }
 
     private void Release(Vector2 at)
@@ -302,30 +323,48 @@ public partial class PlayerInput : Node
                 if (clicked || (pressed.Zone == Zone.Hand && InPlay(at))) Play(option, pressed);
                 else PutBack();
                 break;
-            case "attack" when clicked && pressed is not null && _ask.Attackers.Contains(pressed.Iid):
-                Toggle(pressed.Iid);
-                if (!Board.Attacking.Remove(pressed.Iid)) Board.Attacking.Add(pressed.Iid);
-                Board.Layout();
-                Refresh();
-                break;
-            case "band" when clicked && pressed is not null && (_picked.Contains(pressed.Iid) || _ask.CanJoin(_picked, pressed.Iid)):
-                Toggle(pressed.Iid);
-                Refresh();
-                break;
             // The click that picked the blocker up doesn't choose an attacker too.
-            case "block" when _blocker is not null && !(clicked && pressed == _blocker) && BlockAt(at) is { } attacker && attacker != _blocker:
-                if (_ask.Blocks[_blocker.Iid].Contains(attacker.Iid)) Board.Blocks[_blocker.Iid] = attacker.Iid;
-                StopBlocking();
-                break;
+            case "block" when _blocker is not null && !(clicked && pressed == _blocker) && BlockAt(at) is { } attacker && attacker != _blocker: Block(attacker); break;
             case "block" when _blocker is not null && !clicked: StopBlocking(); break;
-            case "discard" when clicked && pressed is { Zone: Zone.Hand } && (_picked.Contains(pressed.Iid) || _picked.Count < _ask.Count):
-                Toggle(pressed.Iid);
-                Refresh();
-                break;
+            case "attack" or "band" or "discard" when clicked && pressed is not null && CanToggle(pressed): Toggle(pressed); break;
+            default: if (clicked && pressed is not null) LookThrough(pressed); break;
         }
     }
 
-    private void Toggle(string iid) { if (!_picked.Remove(iid)) _picked.Add(iid); }
+    /// <summary>Shows a whole graveyard, the newest card first.</summary>
+    private void LookThrough(CardNode card)
+    {
+        if (card.Zone != Zone.Graveyard || _aiming is not null || _blocker is not null) return;
+        var pile = card.Who == "p" ? Board.View!.You.Graveyard : Board.View!.Opponent.Graveyard;
+        var title = $"{(card.Who == "p" ? "Your" : "Your opponent's")} graveyard, {pile.Length} card{(pile.Length == 1 ? "" : "s")}";
+        Hud.Look(title, [.. pile.Reverse().Select(c => new Choice(c.Iid, c.Name, Board.Faces[c.Id].Full))]);
+    }
+
+    private bool CanToggle(CardNode card) => _ask.Kind switch
+    {
+        "attack" => _ask.Attackers.Contains(card.Iid),
+        "band" => _picked.Contains(card.Iid) || _ask.CanJoin(_picked, card.Iid),
+        "discard" => card is { Zone: Zone.Hand, Who: "p" } && (_picked.Contains(card.Iid) || _picked.Count < _ask.Count),
+        _ => false,
+    };
+
+    /// <summary>Picks a card for what is asked, or puts it back.</summary>
+    private void Toggle(CardNode card)
+    {
+        if (!_picked.Remove(card.Iid)) _picked.Add(card.Iid);
+        if (_ask.Kind == "attack")
+        {
+            if (!Board.Attacking.Remove(card.Iid)) Board.Attacking.Add(card.Iid);
+            Board.Layout();
+        }
+        Refresh();
+    }
+
+    private void Block(CardNode attacker)
+    {
+        if (_ask.Blocks[_blocker!.Iid].Contains(attacker.Iid)) Board.Blocks[_blocker.Iid] = attacker.Iid;
+        StopBlocking();
+    }
 
     private void StopBlocking()
     {
@@ -368,6 +407,8 @@ public partial class PlayerInput : Node
 
     private void Cancel()
     {
+        // Back to the card it was about.
+        _spot = _aiming?.Iid ?? _blocker?.Iid ?? _spot;
         Hud.CancelX();
         _aiming = null;
         _pressed = null;
