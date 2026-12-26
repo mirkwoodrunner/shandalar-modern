@@ -3,38 +3,42 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-25)
+- **Version 0.4.3 of the Godot game** -- Everything since 0.4.2: many cards that now work as printed, art without waiting, large
+  text without art, updates in the menu, and 15% less enemy life. Checked before publishing: a copy of the published 0.4.2 updated
+  itself to 0.4.3 with every file right, fetched and painted all cards on its first start, and passed `--engine-check`, `--tour`,
+  `--walk=check`, `--ascent=check` and duels by mouse and gamepad. Not tried on a Steam Deck.
 - **Cards without waiting, the updates by gamepad, and weaker enemies** -- Godot only. The game fetches and paints every card once, ahead of time, and then needs no connection. Cards without art show
   large rules text, and Settings can turn the art off. Updates are in the menu of the start screen. Enemies in the campaign and the Ascent have 15% less life. See `docs/MECHANICS_INDEX.md`, CARD-ART-1 and
-  STRENGTH-1. Not in a published version yet.
+  STRENGTH-1. Published in 0.4.3.
   - Checks: `@engine` and `@overworld` Vitest pass except PROT-20 (a known Windows failure). `@learn` and `@premodern` 252 passed and the known time zone failure, `learn:check` 0 errors. C# 130 passed.
     `--engine-check`, duels by mouse (27) and gamepad (28), `--tour` (12), `--walk=check` (7) and `--ascent=check` (28, black) pass. An exported copy updated itself by gamepad through the menu. A first duel
     with an empty folder was tried with and without a connection. Nothing was tried on a Steam Deck. No browser tests and no `test:audit`, because the web game doesn't use any of this.
 - **Two-Headed Giant of Foriys blocks two, and the opponents are measured** -- In every mode, with the mouse and the gamepad in Godot. The same fights show how much stronger the opponents are than
-  in 0.4.2: the Ascent's mages lose 61% of them instead of 71%. See `docs/MECHANICS_INDEX.md`, TWO-BLOCKS-1 and STRENGTH-1. Not in a published version yet. No balance numbers were changed.
+  in 0.4.2: the Ascent's mages lose 61% of them instead of 71%. See `docs/MECHANICS_INDEX.md`, TWO-BLOCKS-1 and STRENGTH-1. Published in 0.4.3. No balance numbers were changed.
   - Checks: `@engine` and `@overworld` Vitest pass except PROT-20 (a known Windows failure) and the known random case of `AI.sim`. `@learn` and `@premodern` 252 passed and the known time zone
     failure, `learn:check` 0 errors. C# 130 passed, after one failure while the PC was busy. `--engine-check`, duels by mouse (25) and gamepad (26), a duel with the Giant by both, `--tour` (11),
     `--walk=check` (7) and `--ascent=check` (27, green) pass. Browser: 7 combat spec files. 8 of the 10 failures are in tests that fail on the version before as well or can't reach Scryfall,
     and `banding-core` passed when repeated. `test:audit` was not run.
 - **Combat, upkeeps and untapping as printed** -- In every mode. Blocked attackers stay blocked, damage wears off at the end of the turn, cards of several colors have
   each of them, the player chooses what untaps under Winter Orb, only black mana pays for
-  Drain Life's X, the AI winds up its Clockwork Beast, and about 40 cards were corrected. See `docs/MECHANICS_INDEX.md`, COMBAT-1. Not in a published version yet.
+  Drain Life's X, the AI winds up its Clockwork Beast, and about 40 cards were corrected. See `docs/MECHANICS_INDEX.md`, COMBAT-1. Published in 0.4.3.
   - Checks: `@engine` and `@overworld` Vitest pass except PROT-20 (a known Windows failure), the known random case of `AI.sim`, and a time limit in `campaign.test.js` while the PC was
     busy (it passes alone). `@learn` and `@premodern` 252 passed and the known time zone failure, `learn:check` 0 errors. C# 129 passed. `--engine-check`, duels by mouse (21, 23) and
     gamepad (22, 24), `--tour` (9, 10), `--walk=check` (7) and `--ascent=check` (25, 26) pass. Browser: the related spec files. The failures are listed in `docs/TEST_AUDIT_LOG.md`, or come and go on the
     version before as well (`titanias-song`, `duel-controller` E2E-CAST-03, Conversion in `stub-batch-rd-conv-stasis`). `test:audit` was not run.
 - **About 45 cards as printed** -- In every mode. Costs, sizes, blocking, damage and abilities, the world rule, and Kudzu. See `docs/MECHANICS_INDEX.md`, CARD-TEXT-1.
-  Not in a published version yet.
+  Published in 0.4.3.
   - Checks: `@engine` and `@overworld` Vitest pass except PROT-20 (a known Windows failure), the known random case of `AI.sim`, and a time limit in `campaign.test.js` while the PC was busy.
     `@learn` and `@premodern` 252 passed and the known time zone failure. C# 129 passed, after one failure on the first run that didn't come back. `--engine-check`, duels by mouse (19) and
     gamepad (20), `--tour` (8), `--walk=check` (7) and `--ascent=check` (24, red) pass. Browser: 5 spec files, 49 failures in the two files that `docs/TEST_AUDIT_LOG.md` lists. `test:audit` was not run.
 - **The opponents use their creatures** -- In every mode. The AI regenerates, taps Royal Assassin and Prodigal Sorcerer, pumps Shivan Dragon, and casts Drain Life and
-  Berserk. Vampire Bats, Fire Drake, Dragon Whelp and Merfolk Assassin work as printed. See `docs/MECHANICS_INDEX.md`, AI-ABILITIES-1. Not in a published version yet.
+  Berserk. Vampire Bats, Fire Drake, Dragon Whelp and Merfolk Assassin work as printed. See `docs/MECHANICS_INDEX.md`, AI-ABILITIES-1. Published in 0.4.3.
   - Checks: `@engine` and `@overworld` Vitest pass except the 2 known Windows failures, and the known random case of `AI.sim`. `@learn` and `@premodern` 252 passed and the known time zone
     failure. C# tests 129 passed. `--engine-check`, duels by mouse (seed 19) and gamepad (seed 20), `--tour` (8), `--walk=check` (7) and `--ascent=check` (seed 24, red) pass.
     Browser: 8 spec files, only the 30 failures already in `docs/TEST_AUDIT_LOG.md`, and a Stasis test that timed out once and passed on the second run. `test:audit` was not run.
 - **Control, owners and Auras** -- In every mode. Control Magic and Steal Artifact give back what they took, Animate Dead works as printed, cards go to
   their owner's graveyard, prevented damage sets nothing off, and Resurrection returns the chosen creature. 14 corrections in all, see
-  `docs/MECHANICS_INDEX.md`, CONTROL-1. Not in a published version yet.
+  `docs/MECHANICS_INDEX.md`, CONTROL-1. Published in 0.4.3.
   - Checks: `@engine` and `@overworld` Vitest 2274 passed, 45 of them new, and the 2 known Windows line ending failures. `@learn` and `@premodern`
     252 passed and the known time zone failure, `learn:check` 0 errors. C# tests 129 passed. `--engine-check`, duels by mouse (seed 15) and gamepad
     (seed 16), `--tour` (7), `--walk=check` (7) and `--ascent=check` (seed 23, blue) pass. `test:audit` was not run.
@@ -56,14 +60,14 @@
     before: the walker gets stuck at a town on its way to the dungeon. In the browser, `copy-and-modal-choice` and `first-strike-combat` pass, and
     `layer-engine` and `sandbox-targeting-modals` fail only where the commit before does. `test:audit` was not run.
 - **Copies have every printed ability, and Kird Ape is 1/1 without a Forest** -- In every mode. Owner approved the changes to
-  `DuelCore.js` and `layers.js`. Not in a published version yet. See `docs/MECHANICS_INDEX.md`, COPY-1.
+  `DuelCore.js` and `layers.js`. Published in 0.4.3. See `docs/MECHANICS_INDEX.md`, COPY-1.
   - Checks: `@engine` and `@overworld` Vitest 2147 passed, 13 of them new, and the 2 known Windows line ending failures. The campaign test "the same
     journey" ran out of its 5 s while the PC was busy, and passed alone. `@learn` and `@premodern` 252 passed and the known time
     zone failure, `learn:check` 0 errors. C# tests 129 passed. `--engine-check`, duels by mouse (seed 2) and gamepad (seed 3),
     `--tour`, `--walk=check` (land 7) and `--ascent=check` (seed 21, black) pass. In the browser, `copy-and-modal-choice` and
     `first-strike-combat` pass, and `layer-engine` has its 2 known failures. `test:audit` was not run.
 - **Shrinking creatures die at once, copies of lords are lords, and Drowned and Diabolic Machine regenerate** -- In every mode. Owner
-  approved the changes to `cards.js` and `DuelCore.js`. Not in a published version yet. See `docs/MECHANICS_INDEX.md`, LORDS-2, also for what is still open.
+  approved the changes to `cards.js` and `DuelCore.js`. Published in 0.4.3. See `docs/MECHANICS_INDEX.md`, LORDS-2, also for what is still open.
   - Checks: `@engine` and `@overworld` Vitest 2135 passed, 16 of them new, and the 2 known Windows line ending failures. `@learn` and
     `@premodern` 252 passed and the known time zone failure, `learn:check` 0 errors. C# tests 129 passed. `--engine-check`, duels by
     mouse (seed 2) and gamepad (seed 3), `--walk=check` (land 7) and `--ascent=check` (seed 21, black) pass. In the browser,
@@ -71,7 +75,7 @@
     `batch1a-desert-landwalk` have the 10 failures they also have on `main`. `test:audit` was not run.
   - The campaign test "the same journey" takes 1.3 s of its 5 s, and can run out of time when the PC is busy.
 - **Lord of Atlantis, Zombie Master and Sedge Troll do what their text says** -- In every mode. Owner approved the changes to
-  `cards.js`, `layers.js` and `DuelCore.js`. Not in a published version yet. See `docs/MECHANICS_INDEX.md`, LORDS-1.
+  `cards.js`, `layers.js` and `DuelCore.js`. Published in 0.4.3. See `docs/MECHANICS_INDEX.md`, LORDS-1.
   - Checks: `@engine` and `@overworld` Vitest 2119 passed, 24 of them new, and the 2 known Windows line ending failures. `@learn` and
     `@premodern` 252 passed and the known time zone failure. C# tests 129 passed. `--engine-check`, duels by mouse (seed 2) and gamepad
     (seed 3), `--walk=check` (land 7) and `--ascent=check` (seed 21, black) pass. `layer-engine` and `batch1a-desert-landwalk` in the
