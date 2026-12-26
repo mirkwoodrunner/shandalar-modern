@@ -7438,3 +7438,27 @@ Settings has "Card art". Off shows the text cards all the time and downloads not
 
 Measured on the development PC: 748 pictures in 20 seconds, all cards painted in 65 seconds with no frame over 32 ms after the start. The cards of a first duel take 0.4 seconds where they took 1.2, and
 where they had to be downloaded they took over half a second each. Shops show their cards after 0.07 to 0.2 seconds.
+
+## AI-CARDS-1: what the AI knows about cards, and the enemies' decks (2026-12-26)
+
+Owner approved the edits to `AI.js`, `DuelCore.js` and `cards.js`. The AI often held cards forever, or cast them at the wrong moment or target. What it knows about each kind of card is now in
+`src/engine/aiCards.js`. That file is read-only like `AI.js`: it looks at the state and returns choices.
+
+| What | Where |
+|---|---|
+| Whose permanent an Aura or a removal spell should go on | `permanentTargets`, `spellTargets` |
+| Cards that hit both sides (Balance, Wrath of God, Hurricane, Winds of Change) are cast only when they hurt the player more | `SPELLS`, `SWEEP` |
+| What else a spell needs when it is cast, such as the word Magical Hack should change | `castExtras` |
+| The size of X: enough for a kill that is worth it, or for the player's last life. Otherwise the AI keeps the spell | `chooseX` |
+| Abilities of artifacts, creatures and lands | `planAbility`, `planBoost` |
+| Answers to a card's question, such as a color or a land type | `chooseOption`, used by `aiChoice` in `src/session/duelFlow.js` |
+| The most valuable set of cards for the mana, without cards it would only hold. Urgent cards come first when it is about to lose | `selectBestCards`, `selectPlayableCards`, `helpsNow` (`AI.js`) |
+| Removal is kept for more than small creatures, unless the AI is under pressure | `AI.js` |
+| Attacks: takes even trades, but keeps blockers home if the counterattack would kill it | `planAttack`, `keepBlockersHome` |
+| Blocks: two creatures together stop a big attacker | `planBlock` |
+| A damage shield goes against the most dangerous source | `DuelCore.js` |
+
+- **Decks:** 20 new entries in `ARCHETYPES`, from `PEGASUS_CAVALRY` to `SUMMONER`, for the 15 map enemies and 5 henchmen (`MONSTER_TABLE`, `HENCHMAN_TABLE`). `from` names the original deck. They differ
+  from the originals where a card isn't in the game or where a deck was too weak or too strong. Dungeons take their foes from the same tables (`pickFoe`). The 15 older decks stay for saves, town guests,
+  garrisons and the mages. The Ascent's rewards still come from the older decks only (`proven` in `src/session/ascent.js`).
+- **Tests:** `tests/scenarios/ai-card-knowledge.test.js`.

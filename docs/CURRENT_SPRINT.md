@@ -3,6 +3,13 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-26)
+- **The AI knows more cards, and the enemies have decks close to the original game's** -- see `docs/MECHANICS_INDEX.md`, AI-CARDS-1. The 15 map enemies and 5 henchmen each have their own deck. The owner approved the
+  edits to the protected files.
+  - Balance: the computer played every enemy deck against the five mage decks, which a simple script played, at 20 life each. With the original lists it won 15% before the AI work and 22% after. The final decks
+    won 33% (tier 1), 53% (tier 2), 55% (tier 3) and 57% (henchmen) of 237 duels. The 8 decks the enemies had before went from 49% to 59% with the same AI. The mages play better too.
+  - Where you pick a deck, you now see one color at a time, and the buttons have the color of the deck (`ColorTabs.cs`). L1 and R1 change the color on a gamepad.
+  - Checks: C# 170 passed. Vitest `engine || overworld` 2805 passed, 3 failed: PROT-20 (a known Windows failure), and "same journey" and "is deterministic" on time limits while the PC was busy (both pass alone).
+    `--engine-check`, `--tour`, and `--autoplay` by mouse and pad exit 0 with the final code, `--walk=check` and `--ascent=check` before the last deck changes and the color row. Not run: Playwright, `test:audit`, a Steam Deck.
 - **New things to do in towns** -- Godot only. Guests at the inn play for a bet, innkeepers tell rumors, each shop has a color it sells cheaper, and some visits bring a market day, a feast or a thief. The owner approved
   the rules and starting numbers (`docs/SYSTEMS.md`, Section 34.6). The square shows market stalls or garlands on such a day. Duels at the inn have a taproom as their battlefield (`INN`, `godot/Models/Inn`).
   The six guests and the thief are people with models of their own, because the owner wants no models of map enemies in towns. So each mage also has a soldier of their own now, who guards a town they hold and

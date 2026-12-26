@@ -344,6 +344,7 @@ a trigger condition above is explicitly met.
 
 src/engine/DuelCore.js       — sole GameState mutation authority
 src/engine/AI.js             — read-only AI planner; outputs GameAction[]
+src/engine/aiCards.js        — what the AI knows about each kind of card (read-only, used by AI.js)
 src/engine/cardHandlers.js   — card effect resolution (called by DuelCore)
 src/engine/phases.js         — phase constants and sequence
 src/engine/MapGenerator.js   — overworld map generation

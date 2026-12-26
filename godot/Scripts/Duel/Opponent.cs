@@ -26,6 +26,11 @@ public partial class Opponent : Node3D
         ["BOSS_WHITE"] = "Delenia", ["BOSS_BLUE"] = "Xylos", ["BOSS_BLACK"] = "Mortis", ["BOSS_RED"] = "Karag", ["BOSS_GREEN"] = "Sylvara", ["FIVE_COLOR_BOMB"] = "Arzakon",
         ["WHITE_WEENIE"] = "High Priest", ["BLUE_CONTROL"] = "Thought Invoker", ["BLUE_TEMPO"] = "Tidal Sorcerer", ["BLACK_REANIMATOR"] = "Necromancer", ["BLACK_CONTROL"] = "Shadow Specter",
         ["RED_BURN"] = "War Mage", ["RED_AGGRO"] = "Goblin Raider", ["GREEN_STOMPY"] = "Summoner", ["ARTIFACT_CONTROL"] = "Iron Sentinel",
+        ["PEGASUS_CAVALRY"] = "Pegasus Cavalry", ["KNIGHT_OF_THE_KEEP"] = "Knight of the Keep", ["HOLY_CRUSADER"] = "Holy Crusader", ["HIGH_PRIEST"] = "High Priest",
+        ["REEF_DANCER"] = "Reef Dancer", ["TIDAL_SORCERER"] = "Tidal Sorcerer", ["XYLOSS_AGENT"] = "Xylos's Agent", ["THOUGHT_INVOKER"] = "Thought Invoker",
+        ["RISEN_ZOMBIE"] = "Risen Zombie", ["SHADOW_SPECTER"] = "Shadow Specter", ["MORTISS_SHADE"] = "Mortis's Shade", ["NECROMANCER"] = "Necromancer",
+        ["GOBLIN_RAIDER"] = "Goblin Raider", ["MOUNTAIN_OGRE"] = "Mountain Ogre", ["FIRE_GIANT"] = "Fire Giant", ["WAR_MAGE"] = "War Mage",
+        ["FOREST_SPIDER"] = "Forest Spider", ["ELDER_DRUID"] = "Elder Druid", ["ANCIENT_WURM"] = "Ancient Wurm", ["SUMMONER"] = "Summoner",
     };
 
     /// <summary>Everybody with a model.</summary>

@@ -17,6 +17,7 @@
 import AI, {
   aiDecide, buildTapActions, chooseBandingDamageOrder, chooseCopyTarget, chooseGYCardReturn, chooseLegendRuleKeep, chooseRiverDivide,
 } from '../engine/AI.js';
+import { chooseOption } from '../engine/aiCards.js';
 import {
   abyssTargets, applyCostTax, canBlockDuel, canBlockTwo, canPay, colorWordsOf, erhnamTargets, getBF, hasColor, hasKw, isArt, isCre, isInst, isLand, isLandOf, pitVictims, xManaOf,
 } from '../engine/DuelCore.js';
@@ -449,7 +450,7 @@ export function createDuelFlow(host) {
     }
     const pick = choice.kind === 'legendRuleChoice' ? chooseLegendRuleKeep
       : choice.kind === 'gyCardChoice' ? chooseGYCardReturn
-        : /DamageOrder$/.test(choice.kind) ? chooseBandingDamageOrder : () => choice.options[0].id;
+        : /DamageOrder$/.test(choice.kind) ? chooseBandingDamageOrder : chooseOption;
     return apply({ type: 'RESOLVE_CHOICE', optionId: pick(choice, s) });
   }
 

@@ -7,7 +7,7 @@
 //   checkLOS(grid, x0, y0, x1, y1) ? boolean
 //   bresenham(x0, y0, x1, y1) ? [{x,y}]
 
-import { DUNGEON_ARCHETYPES, MONSTER_TABLE, makeRng } from './MapGenerator.js';
+import { MONSTER_TABLE, makeRng, pickMonster } from './MapGenerator.js';
 
 // --- CONSTANTS ----------------------------------------------------------------
 
@@ -16,39 +16,16 @@ const DUNGEON_H = 16;
 
 const mkId = () => Math.random().toString(36).slice(2, 9);
 
-// Map color ? archetype keys for weighted selection
-const COLOR_ARCH_MAP = {
-  W: ['WHITE_WEENIE'],
-  U: ['BLUE_CONTROL', 'BLUE_TEMPO'],
-  B: ['BLACK_REANIMATOR', 'BLACK_CONTROL'],
-  R: ['RED_BURN', 'RED_AGGRO'],
-  G: ['GREEN_STOMPY'],
-};
-
-// Build archKey ? monster names from MONSTER_TABLE (imported)
-const ARCH_NAMES = {};
-Object.values(MONSTER_TABLE).forEach(monsters => {
-  monsters.forEach(m => {
-    if (!ARCH_NAMES[m.archKey]) ARCH_NAMES[m.archKey] = [];
-    if (!ARCH_NAMES[m.archKey].includes(m.name)) ARCH_NAMES[m.archKey].push(m.name);
-  });
-});
-ARCH_NAMES['ARTIFACT_CONTROL'] = ['Iron Sentinel', 'Clockwork Guardian'];
+// Who lives in a dungeon. Most come from the land of its color, and a machine can be anywhere.
+const NATIVES = { W: MONSTER_TABLE.PLAINS, U: MONSTER_TABLE.ISLAND, B: MONSTER_TABLE.SWAMP, R: MONSTER_TABLE.MOUNTAIN, G: MONSTER_TABLE.FOREST };
+const MACHINES = ['Iron Sentinel', 'Clockwork Guardian'].map(name => ({ name, archKey: 'ARTIFACT_CONTROL' }));
 
 // --- HELPERS ------------------------------------------------------------------
 
-function pickArch(rng, domColor) {
-  const dominated = COLOR_ARCH_MAP[domColor] || [];
-  if (dominated.length && rng() < 0.6) {
-    return dominated[Math.floor(rng() * dominated.length)];
-  }
-  return DUNGEON_ARCHETYPES[Math.floor(rng() * DUNGEON_ARCHETYPES.length)];
-}
-
-function pickName(rng, archKey, tier) {
-  const names = ARCH_NAMES[archKey] || ['Dungeon Denizen'];
-  const idx = Math.min(tier - 1, names.length - 1);
-  return names[idx] || names[0];
+function pickFoe(rng, domColor, tier) {
+  const ofTier = list => list[Math.min(tier, list.length) - 1];
+  if (NATIVES[domColor] && rng() < 0.6) return ofTier(NATIVES[domColor]);
+  return rng() < 1 / 9 ? ofTier(MACHINES) : pickMonster(tier, rng);
 }
 
 function pickHp(rng, tier) {
@@ -225,13 +202,13 @@ export function generateDungeon(dungeonData, rngSeed) {
       for (let e = 0; e < count; e++) {
         const pos = freePos(rng, room, taken);
         if (!pos) continue;
-        const archKey = pickArch(rng, domColor);
+        const { archKey, name } = pickFoe(rng, domColor, tier);
         entities.push({
           id: mkId(), type: 'ENEMY',
           x: pos.x, y: pos.y,
           defeated: false, collected: false,
           archKey,
-          name: pickName(rng, archKey, tier),
+          name,
           hp: pickHp(rng, tier),
           tier,
           roomIndex: roomIdx,

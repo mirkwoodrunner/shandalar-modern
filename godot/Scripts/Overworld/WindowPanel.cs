@@ -23,6 +23,7 @@ public partial class WindowPanel : Control
     private readonly CardBar _bar = new();
     private readonly ScrollContainer _scroll = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsVertical = SizeFlags.ExpandFill, FollowFocus = true };
     private readonly VBoxContainer _cards = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+    private readonly ColorTabs _tabs = new();
     private readonly HFlowContainer _choices = new() { Alignment = FlowContainer.AlignmentMode.Center };
     private readonly TextureRect _preview = new() { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore, Visible = false };
     private readonly Dictionary<string, Button> _buttons = [];
@@ -40,6 +41,8 @@ public partial class WindowPanel : Control
     public Button? Find(string id) => _buttons.GetValueOrDefault(id);
     /// <summary>What the player searches the cards with, if this window lets them.</summary>
     public CardBar Bar => _bar;
+    /// <summary>The colors above a list of decks.</summary>
+    public ColorTabs Tabs => _tabs;
     /// <summary>The cards on show, in their order.</summary>
     public IEnumerable<string> Shown => _faces.Select(f => f.Card.Card);
     /// <summary>The player searched, so other cards are on show.</summary>
@@ -59,7 +62,7 @@ public partial class WindowPanel : Control
         _lines.AddThemeConstantOverride("separation", 2);
         Space(_choices);
         _scroll.AddChild(_cards);
-        foreach (var part in new Control[] { _title, _rule, _lines, _bar, _scroll, _choices }) column.AddChild(part);
+        foreach (var part in new Control[] { _title, _rule, _lines, _bar, _tabs, _scroll, _choices }) column.AddChild(part);
         _box.AddChild(column);
         Hud.Pin(this, _box, 0.5f, 0.5f, 0.5f, 0.5f, 0, 0, 0, 0);
         BuildTown();
@@ -73,6 +76,7 @@ public partial class WindowPanel : Control
             if (GetViewport().GuiGetFocusOwner() is null) ToCards();
         };
         _bar.Typed += ToCards;
+        _tabs.Changed += () => { Sort(); _offered.FirstOrDefault(b => b.Visible && !b.Disabled)?.GrabFocus(); };
         Hide();
     }
 
@@ -113,6 +117,9 @@ public partial class WindowPanel : Control
         if (!again) _bar.Reset();
         Fill();
         foreach (var choice in window.Choices) _choices.AddChild(Offer(choice));
+        // It starts with the color of the deck that is chosen now.
+        _tabs.Open((window.Choices.FirstOrDefault(c => c.Off && c.Color is not null) ?? window.Choices.FirstOrDefault(c => c.Color is not null))?.Color);
+        Sort();
 
         _scroll.Visible = window.Cards.Length + window.Rows.Length > 0;
         var columns = Math.Clamp(window.Cards.Length, 1, 5);
@@ -120,7 +127,9 @@ public partial class WindowPanel : Control
         var wide = Math.Max(740, columns * (CardSize.X + 12) + 90);
         // The cards leave room for the big one on the left, and any window in a town for the keeper.
         var shift = window.Cards.Length > 0 || Square is not null && window.Town?.Keeper is not null ? 150 : 0;
-        var buttonRows = Mathf.CeilToInt(window.Choices.Length * 222f / (wide - 60));
+        // Room for the color with the most decks, so the window keeps its size.
+        var buttons = window.Choices.Count(c => c.Color is null) + ColorTabs.Most(window.Choices.Select(c => c.Color));
+        var buttonRows = Mathf.CeilToInt(buttons * 222f / (wide - 60)) + (_tabs.Visible ? 1 : 0);
         var tall = Math.Min(760, 140 + window.Lines.Length * 30 + (_bar.Visible ? 60 : 0) + rows * (CardSize.Y + 12) + window.Rows.Length * 34 + buttonRows * 66);
         (_box.OffsetLeft, _box.OffsetRight, _box.OffsetTop, _box.OffsetBottom) = (-wide / 2 + shift, wide / 2 + shift, -tall / 2, tall / 2);
         Show();
@@ -132,7 +141,7 @@ public partial class WindowPanel : Control
     /// <summary>A button for a choice, not in its place yet.</summary>
     private Button Offer(WindowChoice choice)
     {
-        var button = Pick(choice.Id, choice.Off, choice.Tone switch { "fight" => new("a4481f"), "leave" => new("3a3440"), _ => new("3f5a6b") });
+        var button = Pick(choice.Id, choice.Off, choice.Color is { } color ? ColorTabs.Shade(color) : choice.Tone switch { "fight" => new("a4481f"), "leave" => new("3a3440"), _ => new("3f5a6b") });
         (button.Text, button.CustomMinimumSize) = (choice.Label, new(210, 54));
         _offered.Add(button);
         _buttons.TryAdd(choice.Id, button);
@@ -146,7 +155,13 @@ public partial class WindowPanel : Control
         // Where a card can be taken, the first button turns them all down. One press too many must not do that.
         if (!again && Open!.Kind == "reward" && _faces.FirstOrDefault(f => !f.Card.Fixed && !f.Button.Disabled).Button is { } first) first.GrabFocus();
         // The same goes for scrolls to read before a fight.
-        else (again ? Next(at!, spot) : Find(Open!.Choices.FirstOrDefault(c => c.Tone == "fight" && !c.Off)?.Id ?? "") ?? _offered.FirstOrDefault(b => !b.Disabled))?.GrabFocus();
+        else (again ? Next(at!, spot) : Find(Open!.Choices.FirstOrDefault(c => c.Tone == "fight" && !c.Off)?.Id ?? "") ?? _offered.FirstOrDefault(b => b.Visible && !b.Disabled))?.GrabFocus();
+    }
+
+    /// <summary>Shows only the decks of the chosen color.</summary>
+    private void Sort()
+    {
+        foreach (var choice in Open!.Choices) if (Find(choice.Id) is { } button) button.Visible = _tabs.Shows(choice.Color);
     }
 
     /// <summary>The focus goes to the first card, or to the way out if there is none.</summary>
@@ -200,7 +215,7 @@ public partial class WindowPanel : Control
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (Open is not null && _bar.Visible && _bar.Press(@event))
+        if (Open is not null && (_bar.Visible && _bar.Press(@event) || _box.Visible && _tabs.Press(@event)))
         {
             GetViewport().SetInputAsHandled();
             return;

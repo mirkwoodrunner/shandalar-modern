@@ -62,7 +62,7 @@ Setup on Windows and the next steps are in `docs/LOCAL_SETUP.md`.
 Run from the repo root after `npm install`. `GODOT` is the path to the Godot 4.7.2 **mono** binary.
 
 ```sh
-npm run godot:test                          # C# tests, including the 15 parity games
+npm run godot:test                          # C# tests, including the 35 parity games
 npm run godot:bundle                        # rebuild generated/ by hand (the C# build does it when src/ changes)
 npm run godot:export -- windows             # or deck, into godot/build/<target>/
 npm run godot:release -- 0.4.1              # both builds, signed, into godot/build/release/. Publishes nothing

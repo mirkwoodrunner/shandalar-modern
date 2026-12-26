@@ -427,11 +427,15 @@ function resolveDamageShieldChoice(ns, card, caster, tgtC, redirectToCreatureIid
   }
   // SIMPLIFICATION: no UI exists for the opponent to browse this picker (same
   // convention as other "no UI to choose which X" auto-decides in this file,
-  // e.g. sacArt/sacCre above); the opponent auto-chooses the first legal
+  // e.g. sacArt/sacCre above); the opponent auto-chooses the most dangerous
   // source instead of opening pendingDamageShieldChoice (which only the human
   // player's screens render).
   if (caster === 'o') {
-    const chosen = pool[0];
+    // Not one it has a shield against already: a spell that is about to hit it, then the strongest unblocked attacker.
+    const shielded = ns.turnState.damageShields?.o ?? [];
+    const danger = c => (c.controller !== 'p' || shielded.some(e => e.chosenSourceIid === c.iid) ? 0
+      : ns.stack.some(i => i.card.iid === c.iid) ? 100 : c.attacking ? (isBlocked(ns, c.iid) ? 0 : 1) + getPow(c, ns) : 0);
+    const chosen = pool.reduce((a, b) => (danger(b) > danger(a) ? b : a));
     if (tgtC) {
       const entry = { mode: 'redirect', chosenSourceIid: chosen.iid, redirectToPlayer: caster, shieldSourceIid: card.iid, shieldSourceName: card.name };
       ns = { ...ns, turnState: { ...ns.turnState, creatureDamageShields: { ...ns.turnState.creatureDamageShields, [tgtC.iid]: [...(ns.turnState.creatureDamageShields?.[tgtC.iid] || []), entry] } } };

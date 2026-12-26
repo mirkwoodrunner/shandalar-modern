@@ -7,7 +7,7 @@ using ShandalarModern.Duel;
 namespace ShandalarModern;
 
 /// <summary>One thing in a list to pick from. With a face it is shown as that card.</summary>
-public sealed record Choice(string Id, string Label, Texture2D? Face = null, int Copies = 1, Color? Color = null);
+public sealed record Choice(string Id, string Label, Texture2D? Face = null, int Copies = 1, string? Color = null);
 
 /// <summary>Everything flat on the screen: buttons, prompts, the turn banner and the card preview.</summary>
 public partial class Hud : CanvasLayer
@@ -44,6 +44,7 @@ public partial class Hud : CanvasLayer
     private readonly Label _question = Text(30, HorizontalAlignment.Center);
     private readonly ScrollContainer _scroll = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
     private readonly HFlowContainer _options = new() { Alignment = FlowContainer.AlignmentMode.Center, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+    private readonly ColorTabs _tabs = new();
     private readonly Button _never = Action(19, new("3a3440"));
     private readonly Button _settings = Action(16, new("241d29"));
     private readonly Button _log = Action(16, new("241d29"));
@@ -203,8 +204,9 @@ public partial class Hud : CanvasLayer
         _never.CustomMinimumSize = new(200, 46);
         _never.FocusMode = Control.FocusModeEnum.All;
         _never.Pressed += () => { var no = _onNever; EndChoice(); no?.Invoke(); };
-        foreach (var c in new Control[] { _question, _scroll, _never }) column.AddChild(c);
+        foreach (var c in new Control[] { _question, _tabs, _scroll, _never }) column.AddChild(c);
         _choices.AddChild(column);
+        _tabs.Changed += () => { Sort(); if (Pad.InUse) _options.GetChildren().Cast<Control>().FirstOrDefault(c => c.Visible)?.GrabFocus(); };
         Pin(root, _choices, 0.5f, 0.5f, 0.5f, 0.5f, 0, 0, 0, 0);
     }
 
@@ -225,7 +227,7 @@ public partial class Hud : CanvasLayer
     {
         // Without this the gamepad would have nowhere to start from.
         if (Visible && Choosing && !_locked && Pad.InUse && GetViewport().GuiGetFocusOwner() is null)
-            _options.GetChildren().Cast<Control>().FirstOrDefault()?.GrabFocus();
+            _options.GetChildren().Cast<Control>().FirstOrDefault(c => c.Visible)?.GrabFocus();
     }
 
     public override void _UnhandledInput(InputEvent @event)
@@ -241,6 +243,11 @@ public partial class Hud : CanvasLayer
         {
             GetViewport().SetInputAsHandled();
             Log?.Invoke();
+            return;
+        }
+        if (Choosing && _tabs.Press(@event))
+        {
+            GetViewport().SetInputAsHandled();
             return;
         }
         // Nobody should quit the game by going back once too often.
@@ -273,16 +280,18 @@ public partial class Hud : CanvasLayer
 
     /// <summary>Asks the player to pick one thing from a list of cards or plain buttons.</summary>
     /// <param name="cancel">A way out, or null if they have to choose.</param>
-    public void Choose(string question, IReadOnlyList<Choice> choices, Action<string> picked, (string Text, Action Do)? cancel = null)
+    /// <param name="tab">The color to start with, if they pick from one color at a time.</param>
+    public void Choose(string question, IReadOnlyList<Choice> choices, Action<string> picked, (string Text, Action Do)? cancel = null, string? tab = null)
     {
         EndChoice();
         _question.Text = question;
         var cards = choices.Any(c => c.Face is not null);
         foreach (var choice in choices)
         {
-            var button = Action(cards ? 19 : 21, choice.Color ?? new("3a3440"));
+            var button = Action(cards ? 19 : 21, choice.Color is { } color ? ColorTabs.Shade(color) : new("3a3440"));
             button.Text = choice.Label;
             button.SetMeta("id", choice.Id);
+            if (choice.Color is not null) button.SetMeta("color", choice.Color);
             button.CustomMinimumSize = cards ? new(168, 252) : new(300, 58);
             button.MouseFilter = Control.MouseFilterEnum.Pass; // So the wheel still scrolls the list.
             button.FocusMode = Control.FocusModeEnum.All;
@@ -303,12 +312,21 @@ public partial class Hud : CanvasLayer
 
         // Wide enough for four cards or three buttons, and clear of the big preview on the left.
         var (columns, wide, tall) = cards ? (4, 182, 266) : (Math.Clamp(choices.Count, 1, 3), 314, 72);
-        var rows = Math.Min((choices.Count + columns - 1) / columns, cards ? 2 : 6);
-        var size = new Vector2(Math.Max(560, Math.Min(choices.Count, columns) * wide + 80), rows * tall + (cancel is null ? 130 : 200));
+        var count = tab is null ? choices.Count : ColorTabs.Most(choices.Select(c => c.Color));
+        var rows = Math.Min((count + columns - 1) / columns, cards ? 2 : 6);
+        _tabs.Open(tab);
+        Sort();
+        var size = new Vector2(Math.Max(560, Math.Min(choices.Count, columns) * wide + 80), rows * tall + (cancel is null ? 130 : 200) + (tab is null ? 0 : 62));
         (_choices.OffsetLeft, _choices.OffsetRight, _choices.OffsetTop, _choices.OffsetBottom) =
             (-size.X / 2 + (cards ? 130 : 0), size.X / 2 + (cards ? 130 : 0), -size.Y / 2, size.Y / 2);
         _scroll.ScrollVertical = 0;
         _choices.Show();
+    }
+
+    private void Sort()
+    {
+        foreach (var button in _options.GetChildren().Cast<Button>()) button.Visible = _tabs.Shows(button.HasMeta("color") ? button.GetMeta("color").AsString() : null);
+        _scroll.ScrollVertical = 0;
     }
 
     /// <summary>Shows cards to look at, with nothing to choose.</summary>

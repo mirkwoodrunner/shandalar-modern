@@ -186,8 +186,8 @@ public partial class DuelScene : Node3D
         if (_autoplay && _mouse is null) return unattended;
         _hud.Loading("");
         var picked = new TaskCompletionSource<string>();
-        var choices = decks.Select(d => new Choice(d.Id, d.Name, Color: d.Color.Length > 1 ? new("7d6426") : CardFaces.Tint(d.Color).Darkened(0.35f)));
-        _hud.Choose(question, [.. choices], id => picked.TrySetResult(id), ("Back", () => Left?.Invoke()));
+        var choices = decks.Select(d => new Choice(d.Id, d.Name, Color: d.Color));
+        _hud.Choose(question, [.. choices], id => picked.TrySetResult(id), ("Back", () => Left?.Invoke()), decks.First(d => d.Id == unattended).Color);
         if (_mouse is not null) await _mouse.Pick(unattended);
         return await picked.Task;
     }

@@ -85,7 +85,7 @@ describe('@engine Scenario: the AI casts enchantments when they help', () => {
   });
 
   it('keeps a card it has no rule for', () => {
-    expect(first(board({ oHand: [real('paralyze')], oBf: [...lands('B', 1), mine('bear')], pBf: [yours('ogre')] }))).toBeUndefined();
+    expect(first(board({ oHand: [real('seeker')], oBf: [...lands('W', 4), mine('bear')], pBf: [yours('ogre')] }))).toBeUndefined();
     expect(first(board({ oHand: [real('relic_barrier')], oBf: lands('R', 2) }))).toBeUndefined();
   });
 });

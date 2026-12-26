@@ -53,7 +53,7 @@ Steam, choose the Gamepad template.
 | A | Move the card between the deck and the collection, or switch a color on or off |
 | Y | Letters to search with. B closes them |
 | X | Sort by cost, name or type |
-| L1, R1 | Show the deck, the collection or both |
+| L1, R1 | Show the deck, the collection or both. In a list of decks, the previous or next color |
 | B | Close the window |
 
 The window where you sell cards has the same search, without L1 and R1.
