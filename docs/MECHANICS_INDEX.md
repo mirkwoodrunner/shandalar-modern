@@ -7462,6 +7462,14 @@ Owner approved the edits to `AI.js`, `DuelCore.js` and `cards.js`. The AI often 
   from the originals where a card isn't in the game or where a deck was too weak or too strong. Dungeons take their foes from the same tables (`pickFoe`). The 15 older decks stay for saves, town guests,
   garrisons and the mages. The Ascent's rewards still come from the older decks only (`proven` in `src/session/ascent.js`).
 - **Tests:** `tests/scenarios/ai-card-knowledge.test.js`.
+- **Five cards of the original decks that the AI had no use for** (2026-12-26). It can now play every card of all 55 original decks
+  that is in the game, with their abilities, Hurr Jackal's too (`cantRegenTarget`). Only Prismatic Dragon's random color goes unused.
+  - Helm of Chatzuk gives banding to a small attacker that shields the best one, and they attack in a band (`bandLeader`, `shelters` in `AI.js`), or to a blocker, so that the AI divides the damage (`grantBandingEOT`).
+    It is rarely worth it: the engine deals lethal damage to each member before the next, so a 1/1 takes 1 damage off the other. The printed rule allows all of the damage on one of them (CR 702.22j, k).
+  - Lifelace and the other Laces turn an attacker or a spell into the color of the AI's Circle of Protection, save a target from a spell that looks at colors, and give Northern Paladin and the like something to destroy (`lace`).
+  - Jade Monolith takes the damage for a good creature if the AI has the life for it. The engine now picks the source that fights that creature, not one that attacks the AI (`resolveDamageShieldChoice`).
+  - Candelabra of Tawnos untaps lands that give more than one mana, for a card out of reach (`planBoost`).
+  - Helm of Chatzuk is back in `GOBLIN_RAIDER`, Lifelace and Circle of Protection: Green in `SUMMONER`. Both decks are as strong as before: 41 of 83 duels against 39 of 84, and 80 of 193 against 84 of 193.
 - **Ball Lightning** is now sacrificed at the beginning of the end step, as printed, in whoever's turn it is. Before, it stayed until later. It is a trigger on `ON_END_STEP` with the effect `sacrificeSelf`, so it
   uses the stack. The AI casts it only before its attack and when at least half of the damage gets through (`strikesNow`), always attacks with it, and doesn't count on it as a blocker (`isFleeting`).
   Tests: `tests/scenarios/ball-lightning-end-step.test.js`.

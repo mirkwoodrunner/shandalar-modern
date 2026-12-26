@@ -488,3 +488,97 @@ describe('@engine AI card knowledge: found by playing whole duels', () => {
     expect(aiDecide(s).filter(a => a.type === 'DECLARE_ATTACKER').map(a => a.iid)).toEqual(['o-ball_lightning']);
   });
 });
+
+describe('@engine AI card knowledge: cards of the original decks that it had no use for', () => {
+  const attack = { phase: PHASE.COMBAT_ATTACKERS };
+  const giants = over => ({ mana: 'R', o: [mine('helm_of_chatzuk'), mine('monss_goblin_raiders'), mine('hill_giant')], p: [yours('hill_giant')], ...over });
+
+  it('Helm of Chatzuk gives banding to a small attacker, and it shields the best one', () => {
+    const s = at(giants());
+    expect(first(s)).toMatchObject({ ...using('helm_of_chatzuk'), tgt: 'o-monss_goblin_raiders' });
+    const plan = aiDecide({ ...played(s), ...attack });
+    expect(plan.filter(a => a.type === 'DECLARE_ATTACKER').map(a => a.iid).sort()).toEqual(['o-hill_giant', 'o-monss_goblin_raiders']);
+    expect(plan.find(a => a.type === 'FORM_BAND')?.iids.sort()).toEqual(['o-hill_giant', 'o-monss_goblin_raiders']);
+  });
+
+  it('Helm of Chatzuk stays unused if nothing threatens the best attacker, or if the band would not save it', () => {
+    expect(first(at(giants({ p: [] })))).toBeUndefined();
+    expect(first(at(giants({ p: [yours('grizzly_bears')] })))).toBeUndefined();
+    expect(first(at(giants({ p: [yours('craw_wurm')] })))).toBeUndefined();
+    expect(first(at(giants({ o: [mine('helm_of_chatzuk'), mine('hill_giant')] })))).toBeUndefined();
+  });
+
+  it('Helm of Chatzuk lets the AI choose which of its blockers takes the damage', () => {
+    // The Wurm would rather kill the Angel than the Treefolk.
+    const blocks = id => at({ mana: 'R', active: 'p', ...inFight, o: [mine('helm_of_chatzuk'), mine('serra_angel'), mine(id)], p: [yours('craw_wurm', { toughness: 9, power: 5 })],
+      fights: [['p-craw_wurm', 'o-serra_angel'], ['p-craw_wurm', `o-${id}`]] });
+    expect(first(blocks('grizzly_bears'))).toBeUndefined(); // The Bears die first anyway.
+    expect(first(blocks('ironroot_treefolk'))).toMatchObject(using('helm_of_chatzuk'));
+  });
+
+  it('Lifelace turns an attacker green for a Circle of Protection', () => {
+    const s = (over = {}) => at({ hand: ['lifelace'], mana: 'GG', active: 'p', ...inFight, o: [mine('circle_of_protection_green')], p: [yours('serra_angel')], fights: [['p-serra_angel']], ...over });
+    expect(first(s())).toMatchObject({ ...using('lifelace'), tgt: 'p-serra_angel' });
+    const laced = { ...played(s()), priorityWindow: true };
+    expect(first(laced)).toMatchObject(using('circle_of_protection_green'));
+    expect(played(laced).turnState.damageShields.o.map(e => e.chosenSourceIid)).toEqual(['p-serra_angel']);
+    expect(first(s({ mana: 'G' }))).toBeUndefined();
+    expect(first(s({ o: [] }))).toBeUndefined();
+    expect(first(s({ p: [yours('craw_wurm')], fights: [['p-craw_wurm']] }))).toMatchObject(using('circle_of_protection_green'));
+  });
+
+  it('casts a Circle of Protection for the Lifelace in its hand', () => {
+    const s = hand => at({ hand, mana: 'WW', theirs: 'RR' });
+    expect(first(s(['circle_of_protection_green', 'lifelace']))).toMatchObject(using('circle_of_protection_green'));
+    expect(first(s(['circle_of_protection_green']))).toBeUndefined();
+  });
+
+  const aimedAt = (id, spell, over) => ({ ...at({ active: 'p', o: [mine(id)], ...over }), stack: [{ id: 'spell', card: yours(spell), caster: 'p', targets: [`o-${id}`], xVal: 1 }] });
+  it('a Lace saves a creature from a spell that looks at colors', () => {
+    const terror = aimedAt('serra_angel', 'terror', { hand: ['deathlace'], mana: 'B' });
+    expect(first(terror)).toMatchObject({ ...using('deathlace'), tgt: 'o-serra_angel' });
+    expect(onBoard(played(terror), 'o-serra_angel')).toBeDefined();
+    const blast = aimedAt('shivan_dragon', 'blue_elemental_blast', { hand: ['lifelace'], mana: 'G' });
+    expect(onBoard(played(blast), 'o-shivan_dragon')).toBeDefined();
+    expect(first(aimedAt('serra_angel', 'terror', { hand: ['lifelace'], mana: 'G' }))).toBeUndefined();
+    expect(first(aimedAt('serra_angel', 'swords_to_plowshares', { hand: ['deathlace'], mana: 'B' }))).toBeUndefined();
+  });
+
+  it('Jade Monolith takes the damage for a good creature, if the AI has the life for it', () => {
+    const fight = (over = {}, id = 'serra_angel') => at({ mana: 'WW', active: 'p', ...inFight, o: [mine('jade_monolith'), mine(id)], p: [yours('craw_wurm')], fights: [['p-craw_wurm', `o-${id}`]], ...over });
+    expect(first(fight())).toMatchObject({ ...using('jade_monolith'), tgt: 'o-serra_angel' });
+    const after = played(fight());
+    expect(after.turnState.creatureDamageShields['o-serra_angel']).toMatchObject([{ chosenSourceIid: 'p-craw_wurm', redirectToPlayer: 'o' }]);
+    expect(first({ ...after, priorityWindow: true })).toBeUndefined();
+    expect(first(fight({ oLife: 9 }))).toBeUndefined();
+    expect(first(fight({}, 'grizzly_bears'))).toBeUndefined();
+    const bolt = aimedAt('hill_giant', 'lightning_bolt', { mana: 'W', o: [mine('jade_monolith'), mine('hill_giant')] });
+    const saved = played(bolt);
+    expect(onBoard(saved, 'o-hill_giant')).toBeDefined();
+    expect(saved.o.life).toBe(17);
+  });
+
+  it('Jade Monolith also guards its attacker against the creature that blocks it', () => {
+    const s = at({ mana: 'W', ...inFight, o: [mine('jade_monolith'), mine('serra_angel')], p: [yours('air_elemental'), yours('shivan_dragon')], fights: [['o-serra_angel', 'p-air_elemental']] });
+    expect(played(s).turnState.creatureDamageShields['o-serra_angel']?.[0].chosenSourceIid).toBe('p-air_elemental');
+  });
+
+  it('Hurr Jackal keeps what dies from regenerating', () => {
+    const s = id => at({ active: 'p', ...inFight, o: [mine('hurr_jackal'), mine('hill_giant')], p: [yours(id)], fights: [[`p-${id}`, 'o-hill_giant']] });
+    expect(first(s('drudge_skeletons'))).toMatchObject({ ...using('hurr_jackal'), tgt: 'p-drudge_skeletons' });
+    expect(first(s('grizzly_bears'))).toBeUndefined();
+    expect(first({ ...played(s('drudge_skeletons')), priorityWindow: true })).toBeUndefined();
+  });
+
+  it('Candelabra of Tawnos untaps lands that give two mana each', () => {
+    const s = (over = {}) => at({ hand: ['shivan_dragon'], mana: 'RR', o: [mine('candelabra_of_tawnos'), mine('mana_flare')], ...over });
+    expect(uses(s())[0]).toMatchObject({ ...using('candelabra_of_tawnos'), xVal: 2 });
+    const after = played(s());
+    expect(after.o.bf.filter(c => c.id === 'mountain' && !c.tapped)).toHaveLength(2);
+    expect(after.o.mana.R).toBe(2);
+    expect(onBoard(played(after), 'o-shivan_dragon')).toBeDefined();
+    expect(first(s({ o: [mine('candelabra_of_tawnos')] }))).toBeUndefined();
+    expect(first(at({ hand: ['candelabra_of_tawnos'], mana: 'RR', o: [mine('mana_flare')] }))).toMatchObject(using('candelabra_of_tawnos'));
+    expect(first(at({ hand: ['candelabra_of_tawnos'], mana: 'RR' }))).toBeUndefined();
+  });
+});

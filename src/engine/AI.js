@@ -227,6 +227,9 @@ const extraFrom = (land, mana, state) => [...state.p.bf, ...state.o.bf].filter(c
   + (land.enchantments ?? []).filter(e => e.mod?.wildGrowth).map(() => 'G').join('')
   + (isLandOf(land, 'Mountain') ? [...state.p.bf, ...state.o.bf].filter(c => c.id === 'gauntlet_of_might').map(() => 'R').join('') : '');
 
+/** All the mana the AI gets for tapping this land. */
+export const landMana = (land, state) => (land.produces?.[0] || 'C') + extraFrom(land, land.produces?.[0] || 'C', state);
+
 // Compute how much mana the AI can access (current pool + untapped lands).
 
 export function computeAvailableMana(state) {
@@ -1247,16 +1250,35 @@ const BAND_AGGRESSION_THRESHOLD = 0.8;
 // eats the 702.22h downside (one block now stops the whole group) for free.
 const BAND_VALUE_GAP_RATIO = 0.6;
 
+// Helm of Chatzuk gave this creature banding for the turn, so that it attacks in a band.
+const isBandLeader = c => Boolean(c.eotBuffs?.some(b => b.keywords?.includes(KEYWORDS.BANDING.id)));
+const isMuchLess = (a, b, state) => evaluateCreatureValue(a, state) + 40 <= evaluateCreatureValue(b, state);
+
+// Whether `leader` in a band keeps `best` alive: something could block `best` and kill it, but not after the leader
+// has taken its share of the damage (CR 702.22k).
+function shelters(leader, best, state) {
+  const foes = state.p.bf.filter(b => isCre(b) && !b.tapped && canBlockDuel(b, best, state.p.bf, state));
+  return leader !== best && isMuchLess(leader, best, state) && foes.some(b => foreseeFight(best, b, state).attDies)
+    && foes.every(b => getPow(b, state) - toughnessLeft(leader, state) < toughnessLeft(best, state));
+}
+
+/** Who should get banding before the attack to protect the best attacker, or null if nobody needs it. */
+export function bandLeader(attackers, state) {
+  if (attackers.some(c => hasKw(c, KEYWORDS.BANDING.id, state))) return null;
+  const best = bestBy(attackers, c => evaluateCreatureValue(c, state));
+  return leastValuable(attackers.filter(c => c.effect !== 'lordEffect' && shelters(c, best, state)), state);
+}
+
 // getBandFormationAction: decides whether the AI's already-declared attacker
 // set contains a CR 702.22c-legal, value-justified band to form, and if so
 // returns the FORM_BAND action for it (or null). Pure function -- reads
 // `state` and the attackerIds planAttack already committed to, mutates
 // nothing.
 function getBandFormationAction(state, profile, attackerIds) {
-  if (profile.aggression < BAND_AGGRESSION_THRESHOLD) return null;
   if (attackerIds.length < 2) return null;
 
   const attackers = attackerIds.map(iid => getBF(state, iid)).filter(Boolean);
+  if (profile.aggression < BAND_AGGRESSION_THRESHOLD && !attackers.some(isBandLeader)) return null;
   const bandingMembers = attackers.filter(c => hasKw(c, KEYWORDS.BANDING.id, state));
   if (!bandingMembers.length) return null;
 
@@ -1280,7 +1302,7 @@ function getBandFormationAction(state, profile, attackerIds) {
   const values = eligible.map(c => evaluateCreatureValue(c, state));
   const lo = Math.min(...values);
   const hi = Math.max(...values);
-  if (lo >= hi * BAND_VALUE_GAP_RATIO) return null; // evenly matched -- skip
+  if (lo >= hi * BAND_VALUE_GAP_RATIO && !eligible.some(isBandLeader)) return null; // evenly matched -- skip
 
   return { type: 'FORM_BAND', iids: eligible.map(c => c.iid) };
 }
@@ -1758,7 +1780,17 @@ function planAttack(state, profile) {
     }
   }
 
-  if (!allOut) keepBlockersHome(attackerIds, state);
+  // Whoever got banding for it goes with the best attacker, and neither goes without the other.
+  const leader = able.find(isBandLeader);
+  const best = leader && bestBy(able, c => evaluateCreatureValue(c, state));
+  if (!allOut && leader && shelters(leader, best, state)) {
+    const alone = [leader, best].filter(c => !attackerIds.includes(c.iid)).map(c => c.iid);
+    attackerIds.push(...alone);
+    keepBlockersHome(attackerIds, state);
+    if (![leader, best].every(c => attackerIds.includes(c.iid))) {
+      for (const iid of alone.filter(id => attackerIds.includes(id))) attackerIds.splice(attackerIds.indexOf(iid), 1);
+    }
+  } else if (!allOut) keepBlockersHome(attackerIds, state);
   if (!attackerIds.length) return passPlan(PHASE.COMBAT_ATTACKERS);
 
   const actions = [{ type: 'ATTACK', attackerIds, defenderId: 'player' }];

@@ -3,6 +3,8 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-26)
+- **Helm of Chatzuk, the Laces, Jade Monolith, Candelabra of Tawnos and Hurr Jackal** -- the AI can use them. Helm of Chatzuk and Lifelace are back in the Goblin Raider's and the Summoner's deck. See `docs/MECHANICS_INDEX.md`, AI-CARDS-1.
+  - Checks: C# 170 passed. Vitest `engine || overworld` 2828 passed, 2 failed: PROT-20 (a known Windows failure), and "same journey" on its time limit while the PC was busy (it passes alone). `--engine-check` and `--autoplay` by mouse and pad exit 0, before Hurr Jackal was added. Not run: Playwright, `test:audit`.
 - **Ball Lightning leaves on time** -- it is sacrificed at the beginning of the end step, as printed, and the AI plays it for that one attack. The owner asked for it. See `docs/MECHANICS_INDEX.md`, AI-CARDS-1.
 - **The AI knows more cards, and the enemies have decks close to the original game's** -- see `docs/MECHANICS_INDEX.md`, AI-CARDS-1. The 15 map enemies and 5 henchmen each have their own deck. The owner approved the
   edits to the protected files.

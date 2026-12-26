@@ -433,8 +433,13 @@ function resolveDamageShieldChoice(ns, card, caster, tgtC, redirectToCreatureIid
   if (caster === 'o') {
     // Not one it has a shield against already: a spell that is about to hit it, then the strongest unblocked attacker.
     const shielded = ns.turnState.damageShields?.o ?? [];
-    const danger = c => (c.controller !== 'p' || shielded.some(e => e.chosenSourceIid === c.iid) ? 0
-      : ns.stack.some(i => i.card.iid === c.iid) ? 100 : c.attacking ? (isBlocked(ns, c.iid) ? 0 : 1) + getPow(c, ns) : 0);
+    const onIt = tgtC ? ns.turnState.creatureDamageShields?.[tgtC.iid] ?? [] : [];
+    const fights = c => getEffectiveBlockers(ns, c.iid).some(b => b.iid === tgtC.iid) || getEffectiveBlockers(ns, tgtC.iid).some(b => b.iid === c.iid);
+    const danger = c => (c.controller !== 'p' || (tgtC ? onIt : shielded).some(e => e.chosenSourceIid === c.iid) ? 0
+      : ns.stack.some(i => i.card.iid === c.iid) ? 100
+      // For a creature, what counts is who fights it.
+      : tgtC ? (fights(c) ? getPow(c, ns) : 0)
+      : c.attacking ? (isBlocked(ns, c.iid) ? 0 : 1) + getPow(c, ns) : 0);
     const chosen = pool.reduce((a, b) => (danger(b) > danger(a) ? b : a));
     if (tgtC) {
       const entry = { mode: 'redirect', chosenSourceIid: chosen.iid, redirectToPlayer: caster, shieldSourceIid: card.iid, shieldSourceName: card.name };

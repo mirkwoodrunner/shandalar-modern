@@ -1227,7 +1227,7 @@ NECROMANCER: { name: "Rise of the Dead", color: "B", strategy: "midrange", profi
   drain_life: 3, raise_dead: 1, terror: 2, animate_dead: 3, bad_moon: 3, evil_presence: 1, necropolis_of_azar: 1, swamp: 22 }) },
 // Red
 GOBLIN_RAIDER: { name: "Goblin Warband", color: "R", strategy: "aggro", profileId: "KARAG", from: ["Goblin Warlord"], deck: listed({
-  goblin_balloon_brigade: 4, goblin_king: 4, goblin_polka_band: 4, keldon_warlord: 4, monss_goblin_raiders: 4, shatter: 2, tawnosss_weaponry: 4,
+  goblin_balloon_brigade: 4, goblin_king: 4, goblin_polka_band: 4, keldon_warlord: 4, monss_goblin_raiders: 4, shatter: 1, helm_of_chatzuk: 2, tawnosss_weaponry: 3,
   giant_strength: 4, immolation: 3, manabarbs: 2, orcish_oriflamme: 3, mountain: 22 }) },
 MOUNTAIN_OGRE: { name: "Stone and Fire", color: "R", strategy: "midrange", profileId: "KARAG", from: ["Troll Shaman"], deck: listed({
   dancing_scimitar: 2, gray_ogre: 2, hill_giant: 4, hurloon_minotaur: 2, shivan_dragon: 1, stone_giant: 4, uthden_troll: 4, lightning_bolt: 2, shatter: 2,
@@ -1250,7 +1250,7 @@ ANCIENT_WURM: { name: "Deadly Gaze", color: "G", strategy: "midrange", profileId
   desert_twister: 2, untamed_wilds: 1, regrowth: 1, sol_ring: 1, mox_emerald: 1, lure: 1, hurricane: 1, forest: 22 }) },
 SUMMONER: { name: "Forces of Nature", color: "G", strategy: "midrange", profileId: "SYLVARA", from: ["Summoner"], deck: listed({
   birds_of_paradise: 4, colossus_of_sardia: 1, craw_wurm: 3, force_of_nature: 3, llanowar_elves: 4, radjan_spirit: 1, serra_angel: 4, cockatrice: 3,
-  war_mammoth: 4, disenchant: 2, swords_to_plowshares: 3, giant_growth: 1, regrowth: 1, channel: 1, sol_ring: 1, hurricane: 2, forest: 15,
+  war_mammoth: 4, disenchant: 1, swords_to_plowshares: 2, lifelace: 2, circle_of_protection_green: 2, channel: 1, sol_ring: 1, hurricane: 2, forest: 15,
   plains: 7 }) },
 };
 

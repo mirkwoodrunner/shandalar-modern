@@ -22,7 +22,7 @@ import {
 import { PHASE } from './phases.js';
 import {
   evaluateCreatureValue, evaluateBoard, presence, buildTapActions, scoreThreat, selectLandToDestroy, canTarget, bestBy, toughnessLeft, isReady,
-  combats, ownFights, totalPower, combatOutcome, foreseeCombat, burnDamage, keepsCounterMana,
+  landMana, computeAvailableMana, bandLeader, combats, ownFights, totalPower, combatOutcome, foreseeCombat, burnDamage, keepsCounterMana,
 } from './AI.js';
 
 // --- LOOKING AT THE TABLE -----------------------------------------------------
@@ -68,13 +68,16 @@ function dying(state) {
   const item = top(state);
   if (item) {
     const damage = item.caster === 'p' ? burnDamage(item.card, item.xVal) ?? 0 : 0;
-    return creatures(state, 'o').filter(c => damage && item.targets?.includes(c.iid) && !isProtectedFromSource(c, item.card, state))
+    return creatures(state, 'o').filter(c => damage && item.targets?.includes(c.iid) && !isProtectedFromSource(c, item.card, state) && !isRedirected(c, item.card, state))
       .map(c => ({ c, missing: damage - toughnessLeft(c, state) - (c.damageShield || 0) + 1 })).filter(d => d.missing > 0);
   }
   if (!blocksMade(state)) return [];
   return ownFights(state).filter(f => !f.c.regenerating && foreseeCombat(f.c, f.foes, f.allies, state).some(r => r.blockerDies))
-    .map(f => ({ c: f.c, missing: totalPower(f.foes, state) - toughnessLeft(f.c, state) - (f.c.damageShield || 0) + 1 })).filter(d => d.missing > 0);
+    .map(f => ({ c: f.c, foes: f.foes.filter(foe => !isRedirected(f.c, foe, state)) }))
+    .map(f => ({ ...f, missing: totalPower(f.foes, state) - toughnessLeft(f.c, state) - (f.c.damageShield || 0) + 1 })).filter(d => d.missing > 0);
 }
+// Jade Monolith takes this creature's damage to `c` already.
+const isRedirected = (c, foe, state) => Boolean(state.turnState?.creatureDamageShields?.[c.iid]?.some(e => e.mode === 'redirect' && e.chosenSourceIid === foe.iid));
 
 // --- AURAS ON CREATURES -------------------------------------------------------
 
@@ -177,6 +180,10 @@ const colored = (state, who, color) => count(state, who, c => hasColor(c, color)
 const awakens = type => state => landsOf(state, 'o', type) >= 3 && landsOf(state, 'o', type) >= landsOf(state, 'p', type) + creatures(state, 'p').length;
 const facing = (state, color) => state.p.bf.some(c => hasColor(c, color) || (isLand(c) && (c.produces ?? []).includes(color)));
 
+// A creature worth paying life for.
+const WORTH_LIFE = 180;
+const richLands = state => state.o.bf.filter(c => isLand(c) && c.produces?.length && landMana(c, state).length > 1);
+
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
   castle: state => creatures(state, 'o').length >= 2,
@@ -220,13 +227,17 @@ const WHEN = {
   bottle_of_suleiman: state => state.o.life > 8,
   celestial_prism: true,
   conservator: true,
+  helm_of_chatzuk: state => creatures(state, 'o').length >= 2,
+  jade_monolith: state => state.o.life > 8 && creatures(state, 'o').some(c => value(c, state) >= WORTH_LIFE),
+  // It pays only with lands that give more than one mana each.
+  candelabra_of_tawnos: state => richLands(state).length >= 2,
   coral_helm: state => creatures(state, 'o').length >= 1,
   flying_carpet: state => creatures(state, 'o').length >= 1,
   tawnosss_wand: state => creatures(state, 'o').some(c => getPow(c, state) <= 2),
   tawnosss_weaponry: state => creatures(state, 'o').length >= 1,
   ...Object.fromEntries(['white', 'blue', 'black', 'red', 'green'].map(color => [`${color}_mana_battery`, true])),
   ...Object.fromEntries([['white', 'W'], ['blue', 'U'], ['black', 'B'], ['red', 'R'], ['green', 'G']]
-    .map(([name, color]) => [`circle_of_protection_${name}`, state => facing(state, color)])),
+    .map(([name, color]) => [`circle_of_protection_${name}`, state => facing(state, color) || state.o.hand.some(c => c.laceColor === color)])),
   circle_of_protection_artifacts: state => state.p.bf.some(isArt),
 };
 // A second one is worth the mana too.
@@ -407,7 +418,7 @@ const SPELLS = {
     return beforeAttack(state) && to ? first(bestBy(attackers(state).filter(c => walker(c) && canTarget(c, card, state)), c => getPow(c, state))) : null;
   },
   textSwapColor: (card, state) => first(state.o.bf.find(c => misworded(c, state) && canTarget(c, card, state))),
-  colorLace: () => null,
+  colorLace: lace,
 
   // Mana, only for something that needs it: see planBoost.
   drainPower: () => null,
@@ -420,6 +431,38 @@ const SPELLS = {
       && c.cmc - lands <= state.o.life - 8 && (isCre(c) || isArt(c))) ? [] : null;
   },
 };
+
+// Spells that only hit what has a certain color, or hasn't.
+const FAILS_AGAINST = {
+  destroyBlueOrCounter: color => color !== 'U',
+  destroyRedOrCounter: color => color !== 'R',
+};
+const HUNTS = { destroyBlack: 'B', destroyBlackCreature: 'B', destroyBlueCreature: 'U' };
+
+// Lifelace and the others. The new color lasts, so it is a spell to save something or to turn a card on.
+function lace(card, state) {
+  const color = card.laceColor;
+  const item = top(state);
+  if (item) {
+    // Out of reach of a spell that looks at colors: "destroy target nonblack creature".
+    const aim = item.caster === 'p' ? item.targets?.[0] : null;
+    const aimed = state.o.bf.find(c => c.iid === aim) ?? state.stack.find(i => i.id === aim && i.caster === 'o')?.card;
+    const fails = /nonBlack/i.test(item.card.restriction ?? '') ? color === 'B' : FAILS_AGAINST[item.card.effect]?.(color);
+    if (aimed && fails && !hasColor(aimed, color) && worthOf(aimed, state) >= 60) return [aim];
+  }
+  // A Circle of Protection stops it after that.
+  if (state.o.bf.some(c => c.damageShieldColors?.includes(color)) && richEnough(state, card.cmc + 1)) {
+    const hit = bestBy(incoming(state).filter(h => !hasColor(h.source, color)), h => h.damage);
+    if (hit && (hit.damage >= 3 || total(incoming(state)) >= state.o.life)) return [item?.card.iid === hit.source.iid ? item.id : hit.source.iid];
+  }
+  // Prey for Northern Paladin and the like.
+  if (ownMain(state) && creatures(state, 'o').some(c => HUNTS[c.activated?.effect] === color && isReady(c, state))) {
+    const prey = bestBy(creatures(state, 'p').filter(c => !hasColor(c, color) && canTarget(c, card, state) && value(c, state) >= WORTH_LIFE), c => value(c, state));
+    return first(prey);
+  }
+  return null;
+}
+const richEnough = (state, mana) => Object.values(computeAvailableMana(state)).reduce((a, b) => a + b, 0) >= mana;
 
 // Winter Blast and Word of Binding: every blocker out of the way of a real attack.
 function clearsTheWay(card, state, x) {
@@ -623,7 +666,45 @@ const ABILITIES = {
     return at(first(bestBy(grounded, c => value(c, state))));
   },
 
+  // Hurr Jackal: what is about to die could still regenerate.
+  cantRegenTarget(card, state) {
+    if (!blocksMade(state)) return null;
+    const saved = c => !c.cantRegenerateThisTurn && (c.regenerating || /regenerate/i.test(c.activated?.effect ?? '') || c.enchantments?.some(e => /regenerat/i.test(e.name ?? '')));
+    const doomed = ownFights(state).flatMap(({ c, foes, allies }) => foreseeCombat(c, foes, allies, state).filter(r => r.attDies).map(r => r.foe))
+      .filter(c => saved(c) && canTarget(c, card, state));
+    return at(first(bestBy(doomed, c => value(c, state))));
+  },
+  // Helm of Chatzuk. The AI attacks in a band with whoever got it (planAttack), or divides the damage among its blockers.
+  grantBandingEOT(card, state) {
+    if (beforeAttack(state)) return at(first(bandLeader(attackers(state).filter(c => canTarget(c, card, state)), state)));
+    if (state.active !== 'p' || !blocksMade(state)) return null;
+    const saved = combats(state).filter(f => f.blockers.length > 1 && !f.blockers.some(b => hasKw(b, KEYWORDS.BANDING.id, state))).map(({ att, blockers }) => {
+      const lost = order => {
+        let left = getPow(att, state);
+        return order.reduce((sum, b) => {
+          const needs = toughnessLeft(b, state);
+          const dies = left >= needs;
+          left = Math.max(0, left - needs);
+          return sum + (dies ? value(b, state) : 0);
+        }, 0);
+      };
+      // The attacker kills as many as it can. With banding, the least valuable takes the damage first.
+      const theirs = lost([...blockers].sort((a, b) => toughnessLeft(a, state) - toughnessLeft(b, state) || (b.cmc || 0) - (a.cmc || 0)));
+      return { b: blockers.find(b => canTarget(b, card, state)), gain: theirs - lost([...blockers].sort((a, b) => value(a, state) - value(b, state))) };
+    });
+    const best = bestBy(saved, s => s.gain);
+    return best?.gain >= 20 ? at(first(best.b)) : null;
+  },
+
   // Prevention
+  // Jade Monolith: the AI takes the damage instead of the creature.
+  chooseDamageShieldSourceForTarget(card, state) {
+    const item = top(state);
+    const cost = d => (item ? burnDamage(item.card, item.xVal) : Math.max(...d.foes.map(foe => getPow(foe, state))));
+    const best = bestBy(dying(state).filter(d => value(d.c, state) >= WORTH_LIFE && canTarget(d.c, card, state)
+      && cost(d) >= d.missing && state.o.life - total(incoming(state)) - cost(d) >= 6), d => value(d.c, state));
+    return best ? { targets: [best.c.iid], urgent: true } : null;
+  },
   preventDamage1Any: preventOne,
   preventDamage1Creature: (card, state) => (dying(state).length ? preventOne(card, state) : null),
   preventDamage2Self: (card, state) => (total(incoming(state)) >= 2 && (state.active === 'p' || top(state)) ? {} : null),
@@ -711,8 +792,8 @@ export function planBoost(state, wanted) {
   };
   const options = [];
   // `cost` is paid from other sources first, and whatever floats after that is ignored.
-  const add = (action, mana, own, waits) => action
-    && options.push({ action, waits, after: plus(tapped(state, new Set([...(action._tapActions ?? []).map(a => a.iid), ...own])), mana) });
+  const add = (action, mana, own, waits, spent = true) => action
+    && options.push({ action, waits, after: plus(tapped(state, new Set([...(spent ? (action._tapActions ?? []).map(a => a.iid) : []), ...own])), mana) });
 
   for (const card of state.o.bf) {
     for (const ability of [card.activated, ...(card.activatedAbilities ?? [])]) {
@@ -724,6 +805,14 @@ export function planBoost(state, wanted) {
       } else if (ability.effect === 'batteryMana') {
         const xVal = (card.counters?.CHARGE || 0) + 1;
         add(use(card, ability, state, { xVal }), card.batteryColor.repeat(xVal), [card.iid], false);
+      } else if (ability.effect === 'untapXLands') {
+        // Candelabra of Tawnos: tap all lands that give more than one mana, pay X with one from each, and untap them.
+        const rich = richLands(state).filter(c => !c.tapped);
+        const mana = rich.map(c => landMana(c, state).slice(1)).join('');
+        if (rich.length > 1) {
+          add({ type: 'ACTIVATE_ABILITY', sourceId: card.iid, targets: [], xVal: rich.length,
+            _tapActions: rich.map(c => ({ type: 'TAP_LAND', who: 'o', iid: c.iid, mana: c.produces[0] })) }, mana, [card.iid], true, false);
+        }
       } else if (ability.effect === 'untapLand') {
         const land = state.o.bf.find(c => isLand(c) && c.tapped && c.produces?.length);
         if (land) add(use(card, ability, state, { targets: [land.iid] }), land.produces[0], [card.iid], true);
