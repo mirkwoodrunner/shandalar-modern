@@ -37,6 +37,7 @@ public partial class MapScene : Node3D, IJourney
     private Figure _you = null!;
     private Camera3D _camera = null!;
     private Cave? _cave;
+    private TownSquare? _square;
     private Godot.Environment _air = null!;
     private Godot.Environment _daylight = null!;
     private OverworldGame? _game;
@@ -203,7 +204,8 @@ public partial class MapScene : Node3D, IJourney
         _looking = _looking.Lerp(_you.Position, ease);
         if (!_stopped && Pad.Zoom is not 0 and var push) _zoomWanted = Mathf.Clamp(_zoomWanted * Mathf.Exp(-push * 1.4f * (float)delta), 7, 20);
         _zoom = Mathf.Lerp(_zoom, _zoomWanted, ease);
-        PlaceCamera();
+        if (_square is not null) _square.Aim(_camera, (float)delta);
+        else PlaceCamera();
     }
 
     private async void Ask(Func<Task<MapView>> question)
@@ -252,6 +254,12 @@ public partial class MapScene : Node3D, IJourney
                 if (_closing.IsCancellationRequested) return;
             }
             else _views.Add(view);
+            // A duel is over the picture of the town, and leads back there or not.
+            if (view.Duel is null && (view.Window?.Town is null ? _square is not null : _square?.Fits(view.Window) != true))
+            {
+                await _hud.Change(() => Visit(view.Window));
+                if (_closing.IsCancellationRequested) return;
+            }
             if (view.Dungeon is { } dungeon) _cave!.Show(dungeon, _you.Position, atOnce: false);
             _land.Reveal(view.Opened);
             foreach (var place in view.Found)
@@ -350,6 +358,26 @@ public partial class MapScene : Node3D, IJourney
         PlaceCamera();
     }
 
+    /// <summary>Goes into the town of this window, or back out on the land.</summary>
+    private void Visit(MapWindow? window)
+    {
+        _square?.QueueFree();
+        _square = null;
+        if (window?.Town is { } town) AddChild(_square = new() { Town = town, Services = TownSquare.ServicesOf(window) });
+        _hud.Window.Square = _square;
+        _hud.Inside = _square is not null;
+        var (inside, dark) = (_square is not null, _square?.Town.Held is not null);
+        (_land.Visible, _scenery.Visible, _you.Visible, _marker.Visible) = (!inside, !inside, !inside, false);
+        foreach (var figure in _enemies.Values) figure.Visible = !inside;
+        _air.BackgroundColor = _square?.Far ?? _daylight.BackgroundColor;
+        // Under a mage it is always evening.
+        (_air.AmbientLightColor, _air.AmbientLightEnergy) = dark ? (new("7c78b0"), 0.42f) : (_daylight.AmbientLightColor, _daylight.AmbientLightEnergy);
+        (GetNode<DirectionalLight3D>("Sun").LightEnergy, GetNode<DirectionalLight3D>("Sun").LightColor) = dark ? (0.7f, new Color("c8a8d8")) : (1.3f, new Color(1, 0.9f, 0.74f));
+        (_camera.Fov, _camera.Near) = inside ? (40, 0.1f) : (32, 1);
+        if (inside) _square!.Aim(_camera, 1);
+        else PlaceCamera();
+    }
+
     private Vector3 On(double x, double y) => _cave is null ? _land.On(x, y) : new((float)x, 0, (float)y);
 
     private void Draw()
@@ -365,6 +393,7 @@ public partial class MapScene : Node3D, IJourney
             {
                 _enemies[enemy.Id] = figure = new() { Who = enemy.Name, Color = CardFaces.Tint(enemy.Color) };
                 AddChild(figure);
+                figure.Visible = _square is null;
             }
             Set(figure, before.GetValueOrDefault(enemy.Id, enemy), enemy, part);
         }
@@ -373,7 +402,7 @@ public partial class MapScene : Node3D, IJourney
             _enemies[id].QueueFree();
             _enemies.Remove(id);
         }
-        _marker.Visible = to.Goal is not null;
+        _marker.Visible = to.Goal is not null && _square is null;
         if (to.Goal is { } goal) _marker.Position = On(goal.X, goal.Y) + new Vector3(0, 0.03f, 0);
         _hud.Where(to.Place, to.Ground);
         PointTo(to.Target);
@@ -390,7 +419,7 @@ public partial class MapScene : Node3D, IJourney
     /// <summary>Marks where the player has promised to go: over the place, or at the edge of the screen on the way there.</summary>
     private void PointTo(Place? target)
     {
-        if (target is null || _cave is not null) { _hud.Point(null, 0, default, default); return; }
+        if (target is null || _cave is not null || _square is not null) { _hud.Point(null, 0, default, default); return; }
         var there = On(target.X + 0.5, target.Y + 0.5);
         var way = new Vector2(there.X - _you.Position.X, there.Z - _you.Position.Z);
         var top = there + new Vector3(0, target.Kind == "CASTLE" ? 1.75f : 0.75f, 0);

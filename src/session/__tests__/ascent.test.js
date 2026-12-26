@@ -659,7 +659,7 @@ describe('@engine @overworld The Ascent', () => {
       run().left = 3;
       expect(view.window.choices.map(c => c.id).filter(id => id.startsWith('read:mist') || id === 'read:silence')).toEqual([]);
       const { duel } = choose('fight');
-      expect(duel).toMatchObject({ opponent: 'FIVE_COLOR_BOMB', field: 'CASTLE', fieldColor: null });
+      expect(duel).toMatchObject({ opponent: 'FIVE_COLOR_BOMB', foe: 'Arzakon', field: 'CASTLE', fieldColor: null });
       expect(JSON.parse(ascent.finishDuel('{}')).window.title).toBe('Arzakon');
       choose('fight');
       finish(false, 0);

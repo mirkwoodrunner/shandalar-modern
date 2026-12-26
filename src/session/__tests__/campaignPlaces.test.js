@@ -6,10 +6,11 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createCampaign } from '../campaign.js';
-import { QUESTS, cardPrice, sellPrice } from '../campaignPlaces.js';
+import { BETS, EVENT, QUESTS, cardPrice, sellPrice, specialtyOf } from '../campaignPlaces.js';
 import { ATTACK, FOOD, TRUCE } from '../campaignThreats.js';
 import { CARDS, poolFor } from '../cardPool.js';
 import { deckFaces } from '../duelView.js';
+import { GUESTS } from '../townFolk.js';
 
 let campaign;
 beforeEach(() => { campaign = createCampaign(); start(7); });
@@ -25,9 +26,11 @@ const of = kind => world().tiles.flat().filter(t => t.structure === kind);
 const ids = window => window.choices.map(c => c.id);
 const news = view => view.news.map(n => n.text).join(' ');
 
-/** Stands the player on this place and lets them arrive. Nobody else is about. */
-function visit(tile) {
+/** Stands the player on this place and lets them arrive. Nobody else is about, and nothing special is going on in a town. */
+function visit(tile, quiet = true) {
   world().enemies = [];
+  // What is going on in a town would get in the way of what most of these are about.
+  if (quiet && tile.townData) tile.townData.settled = 1e9;
   campaign.world.jump(tile);
   world().visited = null;
   return pass(1);
@@ -68,9 +71,10 @@ describe('@engine @overworld Campaign places', () => {
       run().you.gold = 1000;
       const { window } = choose('shop');
       expect(window.cards).toHaveLength(tile.townData.stock.length);
-      const card = tile.townData.stock[0];
-      expect(window.cards[0]).toMatchObject({ card: card.id, off: false, label: `${cardPrice(card)} gold` });
-      const after = choose('buy0');
+      const i = tile.townData.stock.findIndex(c => c.color !== specialtyOf(tile));
+      const card = tile.townData.stock[i];
+      expect(window.cards[i]).toMatchObject({ card: card.id, off: false, label: `${cardPrice(card)} gold` });
+      const after = choose(`buy${i}`);
       expect(after.you).toMatchObject({ gold: 1000 - cardPrice(card), binder: 1 });
       expect(after.window.kind).toBe('shop');
       run().you.gold = 0;
@@ -78,7 +82,7 @@ describe('@engine @overworld Campaign places', () => {
     });
 
     it('buys only cards outside the deck, one at a time', () => {
-      visit(town());
+      visit(of('TOWN').find(t => !t.manaLink && specialtyOf(t) !== 'R'));
       run().binder = ['lightning_bolt', 'lightning_bolt'];
       expect(choose('sell').window.cards).toEqual([expect.objectContaining({
         id: 'lightning_bolt', copies: 2, about: expect.objectContaining({ name: 'Lightning Bolt', colors: 'R', kind: 'instant', cost: 1 }) })]);
@@ -100,13 +104,256 @@ describe('@engine @overworld Campaign places', () => {
     it('heals for 3 gold a life, half as much again under a mage', () => {
       const tile = town();
       visit(tile);
+      choose('inn');
       Object.assign(run().you, { life: 11, gold: 100 });
       expect(choose('rest').you).toMatchObject({ life: 20, gold: 73 });
       run().you.life = 11;
+      choose('back');
       choose('leave');
       tile.manaLink = 'U';
       visit(tile);
+      choose('inn');
       expect(choose('rest').you).toMatchObject({ life: 20, gold: 73 - 41 });
+    });
+
+    it.each([['PLAINS', 'W'], ['ISLAND', 'U'], ['SWAMP', 'B'], ['MOUNTAIN', 'R'], ['FOREST', 'G']])('in the %s deals in its own color', (land, color) => {
+      const tile = town();
+      tile.terrain = { ...tile.terrain, id: land };
+      expect(specialtyOf(tile)).toBe(color);
+      const own = poolFor(false).filter(c => c.color === color);
+      const other = poolFor(false).find(c => c.color.length > 1 && c.color.includes(color)) ?? poolFor(false).find(c => c.color !== color);
+      tile.townData.stock = [...own, other];
+      visit(tile);
+      run().you.gold = 1e6;
+      const { window } = choose('shop');
+      expect(window.cards.map(c => c.label)).toEqual([...own.map(c => `${Math.round(cardPrice(c) * 0.8)} gold`), `${cardPrice(other)} gold`]);
+      expect(choose('buy0').you.gold).toBe(1e6 - Math.round(cardPrice(own[0]) * 0.8));
+      choose('back');
+      run().binder = [...own, other].map(c => c.id);
+      const paid = new Map(choose('sell').window.cards.map(c => [c.id, parseInt(c.label, 10)]));
+      expect(paid.get(other.id)).toBe(sellPrice(other));
+      for (const card of own) {
+        expect(paid.get(card.id)).toBe(Math.max(1, Math.round(cardPrice(card) * 0.48)));
+        // Nobody gets rich by carrying a card across the shop.
+        expect(paid.get(card.id)).toBeLessThan(Math.round(cardPrice(card) * 0.8));
+      }
+      const { gold } = run().you;
+      expect(choose(own[0].id).you.gold).toBe(gold + paid.get(own[0].id));
+    });
+
+    describe('at the inn', () => {
+      const night = (tile = town()) => {
+        visit(tile);
+        choose('inn');
+        Object.assign(run().you, { life: 11, gold: 100 });
+        return choose('rest');
+      };
+
+      it('tells whoever stays the night one new thing', () => {
+        const heard = { place: 0, mage: 0 };
+        for (let seed = 1; seed <= 40; seed++) {
+          start(seed);
+          const before = new Set(world().opened);
+          const view = night();
+          const told = view.window.lines[0];
+          const shown = view.found.filter(p => ['TOWN', 'RUIN', 'CASTLE'].includes(p.kind));
+          if (/on your map now/.test(told)) {
+            heard.place++;
+            const place = shown.at(-1);
+            const tile = world().tiles[place.y][place.x];
+            expect(before.has(tile)).toBe(false);
+            expect(world().opened.has(tile)).toBe(true);
+            expect(told.toLowerCase()).toContain(place.name.toLowerCase());
+          } else {
+            heard.mage++;
+            expect(told).toMatch(/(Delenia|Xylos|Mortis|Karag|Sylvara) is arming.* about \d+ seconds/);
+          }
+          expect(view.found.some(p => p.kind === 'DUNGEON')).toBe(false);
+        }
+        expect(heard.place).toBeGreaterThan(heard.mage);
+        expect(heard.mage).toBeGreaterThan(0);
+      });
+
+      it('names the mage whose turn comes first', () => {
+        for (const row of world().tiles) for (const t of row) if (t.structure) world().opened.add(t);
+        const told = night().window.lines[0];
+        const [, seconds] = told.match(/about (\d+) seconds/);
+        const from = world().time;
+        choose('back');
+        choose('leave');
+        const next = campaign.save && JSON.parse(campaign.save()).state.threats.rolls;
+        const first = Object.keys(next).reduce((a, b) => (next[b] < next[a] ? b : a));
+        expect(told).toContain({ W: 'Delenia', U: 'Xylos', B: 'Mortis', R: 'Karag', G: 'Sylvara' }[first]);
+        expect(Math.abs(next[first] - seconds)).toBeLessThanOrEqual(10);
+        expect(from).toBe(world().time);
+      });
+
+      it('has nothing to tell those who are rested', () => {
+        visit(town());
+        expect(choose('inn').window.choices.find(c => c.id === 'rest')).toMatchObject({ off: true, label: 'You are rested' });
+      });
+
+      describe('with a guest', () => {
+        const sit = (who = 1, tile = town({ guest: { who } })) => {
+          const { window } = visit(tile);
+          expect(window.choices.find(c => c.id === 'inn').label).toBe('Inn, a guest wants to play');
+          choose('inn');
+          return { tile, view: choose('guest') };
+        };
+
+        it.each([[true, 1], [false, -1]])('plays once for the bet, and gives the life back (won: %s)', (won, sign) => {
+          const { tile } = sit();
+          Object.assign(run().you, { life: 4, gold: 35 });
+          const { duel } = choose('bet20');
+          expect(duel).toMatchObject({ field: 'INN', foe: 'Huntress', opponent: 'GREEN_STOMPY', life: run().you.maxLife, ante: false });
+          const after = finish(won, won ? 13 : 0);
+          expect(after.you).toMatchObject({ life: 4, gold: 35 + sign * 20 });
+          expect(after.window.kind).toBe('inn');
+          expect(ids(after.window)).toEqual(['rest', 'back']);
+          expect(tile.townData.guest).toBeNull();
+          expect(choose('back').window.choices.find(c => c.id === 'inn').label).toBe('Inn');
+          // Not after coming back to the game either.
+          expect(JSON.parse(campaign.resume(campaign.save())).view.window.choices.find(c => c.id === 'inn').label).toBe('Inn');
+        });
+
+        it('takes only bets the player can pay', () => {
+          sit();
+          run().you.gold = 25;
+          expect(BETS).toEqual([10, 20, 30]);
+          expect(() => choose('bet30')).toThrow('can be chosen');
+          expect(choose('back').window.kind).toBe('inn');
+        });
+
+        it('changes nothing if the duel breaks down', () => {
+          const { tile } = sit();
+          choose('bet10');
+          const { you } = JSON.parse(campaign.finishDuel(JSON.stringify({ won: null, life: 0 })));
+          expect(you).toMatchObject({ life: 20, gold: 40 });
+          expect(tile.townData.guest).toEqual({ who: 1 });
+        });
+
+        it('never plays for ante', () => {
+          start(7, { ante: true });
+          const { view } = sit();
+          expect(view.window.cards ?? []).toEqual([]);
+          expect(choose('bet10').duel.ante).toBe(false);
+        });
+
+        it('waits in every town, the same one after loading, also in an older save', () => {
+          const who = () => of('TOWN').map(t => t.townData.guest.who);
+          const all = who();
+          expect(all.every(i => GUESTS[i])).toBe(true);
+          expect(new Set(all).size).toBeGreaterThan(3);
+          campaign.resume(campaign.save());
+          expect(who()).toEqual(all);
+          for (const t of of('TOWN')) delete t.townData.guest;
+          campaign.resume(campaign.save());
+          expect(who().every(i => GUESTS[i])).toBe(true);
+        });
+      });
+    });
+
+    describe('has something going on', () => {
+      /** Comes to a town in which this happens. */
+      function find(kind) {
+        for (let seed = 1; seed < 200; seed++) {
+          start(seed);
+          const tile = town();
+          const view = visit(tile, false);
+          if (tile.townData.event?.kind === kind) return { tile, view };
+        }
+        throw new Error('It never happened.');
+      }
+
+      it('about one time in five, and each kind about as often', () => {
+        const seen = {};
+        const visits = 1500;
+        const [tile] = [town()];
+        for (let i = 0; i < visits; i++) {
+          run().you.gold = 40;
+          run().page = null;
+          world().time += EVENT.lasts;
+          visit(tile, false);
+          const kind = tile.townData.event?.kind ?? 'nothing';
+          seen[kind] = (seen[kind] ?? 0) + 1;
+        }
+        expect((visits - seen.nothing) / visits).toBeGreaterThan(0.16);
+        expect((visits - seen.nothing) / visits).toBeLessThan(0.24);
+        for (const kind of ['market', 'feast', 'thief']) expect(seen[kind]).toBeGreaterThan(visits * 0.045);
+      });
+
+      it('that is the same for whoever comes right back', () => {
+        const { tile } = find('feast');
+        for (let i = 0; i < 30; i++) {
+          run().page = null;
+          visit(tile, false);
+          expect(tile.townData.event).toEqual({ kind: 'feast' });
+        }
+        const quiet = of('TOWN').find(t => t !== tile && !t.manaLink);
+        quiet.townData.settled = world().time + 5;
+        for (let i = 0; i < 30; i++) {
+          run().page = null;
+          visit(quiet, false);
+          expect(quiet.townData.event).toBeUndefined();
+        }
+      });
+
+      it('on market day: two more cards in the shop', () => {
+        const { tile, view } = find('market');
+        expect(view.window).toMatchObject({ kind: 'town', town: { event: 'market' } });
+        expect(view.window.lines.join(' ')).toContain('market day');
+        run().you.gold = 1000;
+        const { cards } = choose('shop').window;
+        expect(cards).toHaveLength(tile.townData.stock.length + EVENT.cards);
+        choose(cards.at(-1).id);
+        expect(run().binder).toEqual([tile.townData.event.cards[1].id]);
+        const again = JSON.parse(campaign.resume(campaign.save())).view.window.cards;
+        expect(again.map(c => c.card)).toEqual(cards.map(c => c.card));
+      });
+
+      it('on a feast: a night for nothing', () => {
+        find('feast');
+        Object.assign(run().you, { life: 3, gold: 0 });
+        expect(choose('inn').window.choices[0]).toMatchObject({ label: 'Rest, free tonight', off: false });
+        expect(choose('rest').you).toMatchObject({ life: 20, gold: 0 });
+      });
+
+      it.each([[true, 40], [false, 25]])('when a thief comes: a duel for 15 gold (won: %s)', (won, gold) => {
+        const { tile, view } = find('thief');
+        expect(view).toMatchObject({ you: { gold: 25 }, window: { kind: 'thief' } });
+        expect(ids(view.window)).toEqual(['chase', 'forget']);
+        expect(choose('chase').duel).toMatchObject({ foe: 'Cutpurse', life: 20, ante: false });
+        const after = finish(won, 12);
+        expect(after.you).toMatchObject({ gold, life: won ? 12 : 10 });
+        expect(after.window.kind).toBe('town');
+        expect(tile.townData.event).toBeNull();
+      });
+
+      it('and a thief can be let go', () => {
+        const { tile } = find('thief');
+        const after = choose('forget');
+        expect(after).toMatchObject({ you: { gold: 25 }, window: { kind: 'town' } });
+        run().page = null;
+        expect(visit(tile, false)).toMatchObject({ you: { gold: 25 }, window: { kind: 'town' } });
+      });
+
+      it('but no thief for those with nothing to steal, and nothing at all under a mage', () => {
+        const tile = town();
+        for (let i = 0; i < 300; i++) {
+          run().page = null;
+          run().you.gold = EVENT.stolen - 1;
+          world().time += EVENT.lasts;
+          visit(tile, false);
+          expect(tile.townData.event?.kind).not.toBe('thief');
+        }
+        tile.townData.event = { kind: 'feast' };
+        tile.manaLink = 'U';
+        run().page = null;
+        const { window } = visit(tile, false);
+        expect(window.town.event).toBeUndefined();
+        run().you.life = 11;
+        expect(choose('inn').window.choices[0].label).toBe('Rest, 41 gold');
+      });
     });
 
     it('has a sage who knows dungeons and World Magics', () => {

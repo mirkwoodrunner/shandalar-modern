@@ -116,6 +116,14 @@ export function createThreats(campaign) {
       id, color, minion, town: tile.townData.name, x: tile.x, y: tile.y, left: Math.max(0, left),
     })),
 
+    /** The living mage whose turn comes first, and in how many seconds, or null. A truce counts. */
+    next() {
+      const colors = Object.keys(state.rolls);
+      if (!colors.length) return null;
+      const color = colors.reduce((a, b) => (state.rolls[b] < state.rolls[a] ? b : a));
+      return { color, seconds: state.truce + state.rolls[color] };
+    },
+
     on: tile => state.attacks.find(a => a.tile === tile),
     end(attack) { state.attacks = state.attacks.filter(a => a !== attack); },
     seize,

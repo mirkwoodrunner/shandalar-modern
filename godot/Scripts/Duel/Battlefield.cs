@@ -11,7 +11,7 @@ namespace ShandalarModern;
 public partial class Battlefield : Node3D
 {
     /// <summary>The ground, in the order of ground.gdshader. Anything else is the plain stone table.</summary>
-    public static readonly string[] Kinds = ["PLAINS", "FOREST", "SWAMP", "MOUNTAIN", "ISLAND", "CASTLE", "DUNGEON"];
+    public static readonly string[] Kinds = ["PLAINS", "FOREST", "SWAMP", "MOUNTAIN", "ISLAND", "CASTLE", "DUNGEON", "INN"];
 
     /// <param name="Sun">Its color and strength.</param>
     /// <param name="Air">The light from everywhere, and its strength.</param>
@@ -29,13 +29,14 @@ public partial class Battlefield : Node3D
         ["ISLAND"] = new("fff0cf", 1.45f, "93bcd6", 0.66f, [("Plants/plant_palm_1", 6, 4f), ("Plants/plant_palm_2", 6, 3.8f), ("Plants/plant_bush_1", 5, 2.8f), ("Plants/plant_grass_1", 12, 3f), ("Plants/plant_rock_2", 4, 3.4f)]),
         ["CASTLE"] = new("ffe2c0", 0.95f, "8f88b0", 0.50f, []),
         ["DUNGEON"] = new("9fc0d2", 0.62f, "5f8a9c", 0.62f, [("Plants/plant_mushroom_1", 6, 3f), ("Plants/plant_pebble_1", 12, 3.4f)]),
+        ["INN"] = new("ffdcb4", 0.72f, "9d93a0", 0.58f, []),
     };
 
     private static readonly StandardMaterial3D Painted = new() { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.88f, MetallicSpecular = 0.3f };
     private static readonly ShaderMaterial Leafy = new() { Shader = Held.Load<Shader>("res://Shaders/leaves.gdshader") };
     private static ImageTexture? _clouds;
 
-    private readonly List<(OmniLight3D Light, float Energy, Node3D Flame, float Phase)> _fires = [];
+    private readonly List<(OmniLight3D Light, float Energy, Node3D? Flame, float Phase)> _fires = [];
     private float _time;
 
     /// <summary>One of <see cref="Kinds"/>, or null for the plain table.</summary>
@@ -89,6 +90,7 @@ public partial class Battlefield : Node3D
         foreach (var (model, count, size) in look.Things) Scatter(model, count, size, ref i);
         if (Kind == "CASTLE") Hall();
         if (Kind == "DUNGEON") Vault();
+        if (Kind == "INN") Taproom();
     }
 
     private Color Livery => Color switch
@@ -158,6 +160,35 @@ public partial class Battlefield : Node3D
         }
     }
 
+    /// <summary>
+    /// The taproom of an inn: the fire behind whoever plays against the player, the bar across from it, and the tables
+    /// pushed aside to make room. The camera looks down, so there are no walls to see.
+    /// </summary>
+    private void Taproom()
+    {
+        void Put(string model, float x, float z, float turn, float size = 1)
+        {
+            if (Mesh($"Inn/inn_{model}") is { } mesh) Stand(mesh, new(x, 0, z), size, Mathf.DegToRad(turn));
+        }
+        Put("counter", -5.2f, -5.2f, 0);
+        Put("hearth", 6.1f, -4.95f, 0, 0.9f);
+        foreach (var (x, z, size, light) in new[] { (6.1f, -5.12f, 1.15f, 2.2f), (5.74f, -5.22f, 0.8f, 0), (6.48f, -5.2f, 0.9f, 0) }) Fire(new(x, 0.12f, z), new("ff9a48"), light, brazier: null, size);
+        Put("cat", 3.35f, -4.45f, 25);
+        // At the sides, but clear of every place where the Board puts cards.
+        Put("table_long", -Edge(-2) + 0.1f, -2, 90);
+        Put("table_round", -Edge(2.4f) - 0.85f, 2.4f, 55);
+        Put("casks", Edge(2.7f) + 0.35f, 2.7f, -90);
+        foreach (var (x, z) in new[] { (-Edge(-2), -2), (-Edge(2.4f) - 0.4f, 2.4f), (-4.5f, -4.6f) }) Glow(new(x, 1.7f, z), new("ffbe70"), 0.9f, 4);
+    }
+
+    /// <summary>The light of a candle, without the candle.</summary>
+    private void Glow(Vector3 at, Color color, float energy, float range)
+    {
+        var light = new OmniLight3D { Position = at, LightColor = color, OmniRange = range, OmniAttenuation = 1.3f, LightEnergy = energy };
+        AddChild(light);
+        _fires.Add((light, energy, null, at.X * 3 + at.Z));
+    }
+
     private MeshInstance3D Stand(Mesh mesh, Vector3 at, float size = 1, float turn = 0)
     {
         var node = new MeshInstance3D { Mesh = mesh, MaterialOverride = Painted, Position = at, Scale = Vector3.One * size, Rotation = new(0, turn, 0) };
@@ -175,16 +206,18 @@ public partial class Battlefield : Node3D
         AddChild(banner);
     }
 
-    private void Fire(Vector3 at, Color color, float energy, bool brazier)
+    /// <param name="brazier">False for a torch, and null for a fire that has its own place.</param>
+    private void Fire(Vector3 at, Color color, float energy, bool? brazier, float size = 1)
     {
         var node = new Node3D { Position = at };
         AddChild(node);
-        var flame = new Node3D { Position = new(0, brazier ? 0.62f : 0.35f, 0) };
-        if (brazier) node.AddChild(new MeshInstance3D { Mesh = new Sculptor().Cone(0, 0.5f, 0.1f, 0.07f, new("33393e"), 8).Cone(0.45f, 0.2f, 0.16f, 0.36f, new("4a4038"), 10, new("ff8a3a")).Finish(Painted).Kept() });
-        else if (Mesh("Cave/cave_torch") is { } torch) node.AddChild(new MeshInstance3D { Mesh = torch, MaterialOverride = Painted, Scale = Vector3.One * 3 });
+        var flame = new Node3D { Position = new(0, brazier switch { true => 0.62f, false => 0.35f, _ => 0.2f }, 0) };
+        if (brazier is true) node.AddChild(new MeshInstance3D { Mesh = new Sculptor().Cone(0, 0.5f, 0.1f, 0.07f, new("33393e"), 8).Cone(0.45f, 0.2f, 0.16f, 0.36f, new("4a4038"), 10, new("ff8a3a")).Finish(Painted).Kept() });
+        else if (brazier is false && Mesh("Cave/cave_torch") is { } torch) node.AddChild(new MeshInstance3D { Mesh = torch, MaterialOverride = Painted, Scale = Vector3.One * 3 });
         node.AddChild(flame);
-        if (Mesh("Cave/cave_flame") is { } fire) flame.AddChild(new MeshInstance3D { Mesh = fire, Scale = Vector3.One * 3.2f, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        if (Mesh("Cave/cave_flame") is { } fire) flame.AddChild(new MeshInstance3D { Mesh = fire, Scale = Vector3.One * 3.2f * size, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         var light = new OmniLight3D { Position = new(0, 1.3f, 0.7f), LightColor = color, OmniRange = 6.5f, OmniAttenuation = 1.3f, LightEnergy = energy };
+        light.Visible = energy > 0;
         node.AddChild(light);
         _fires.Add((light, energy, flame, at.X * 3));
     }
@@ -206,7 +239,7 @@ public partial class Battlefield : Node3D
         {
             var flicker = 1 + 0.10f * Mathf.Sin(_time * 8.1f + phase) + 0.07f * Mathf.Sin(_time * 13.3f + phase * 2);
             light.LightEnergy = energy * flicker;
-            flame.Scale = new(1, flicker, 1);
+            if (flame is not null) flame.Scale = new(1, flicker, 1);
         }
     }
 }

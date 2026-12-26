@@ -1,7 +1,7 @@
 shader_type spatial;
 // The land a duel is fought on, seen from above. Dark and calm enough that the cards on it stay easy to read.
 #include "res://Shaders/circle.gdshaderinc"
-uniform int kind = 1; // 1 plains, 2 forest, 3 swamp, 4 mountain, 5 island, 6 castle, 7 dungeon.
+uniform int kind = 1; // 1 plains, 2 forest, 3 swamp, 4 mountain, 5 island, 6 castle, 7 dungeon, 8 inn.
 uniform sampler2D clouds : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 livery : source_color = vec3(0.4, 0.1, 0.1); // The carpet of the castle.
 varying vec3 world;
@@ -140,6 +140,31 @@ void fragment() {
 		rough = mix(rough, 0.95, cloth);
 		height = mix(height, 0.045 + weave * 0.004, cloth);
 		gap = mix(gap, figure * 0.5 + gold * 0.8, cloth);
+	} else if (kind == 8) {
+		// Inn: floorboards that generations have walked on, darker where the ale was spilled.
+		float row = floor(p.y / 0.62), along = p.x + hash2(vec2(row, 3.0)).x * 7.0;
+		float board = floor(along / 4.6);
+		vec2 at = vec2(fract(along / 4.6) * 4.6, fract(p.y / 0.62) * 0.62), who = hash2(vec2(row, board) + 11.0);
+		float edge = min(min(at.y, 0.62 - at.y), min(at.x, 4.6 - at.x));
+		float joint = smoothstep(0.004, 0.022, edge);
+		float grain = rich(vec2(p.x * 0.55 + who.x * 9.0, p.y * 7.5 + who.y * 5.0)), fibre = rich(vec2(p.x * 1.6, p.y * 26.0) + who * 7.0);
+		float knot = length((at - vec2(1.0 + who.x * 2.6, 0.16 + who.y * 0.3)) * vec2(0.55, 1.0));
+		float rings = (0.5 + 0.5 * sin(knot * 95.0)) * smoothstep(0.13, 0.02, knot) * step(0.45, who.x);
+		color = mix(vec3(0.062, 0.041, 0.026), vec3(0.122, 0.084, 0.054), who.y * 0.6 + grain * 0.5) * (0.62 + fibre * 0.62);
+		color *= 1.0 - rings * 0.45;
+		float worn = smoothstep(0.42, 0.70, broad);
+		color = mix(color, color * 1.28 + 0.008, worn * 0.7);
+		// What mugs left behind, now and then.
+		vec2 spot = floor(p / 2.7), off = hash2(spot + 40.0);
+		float mug = length(p - (spot + 0.25 + off * 0.5) * 2.7);
+		float spilled = (smoothstep(0.022, 0.006, abs(mug - 0.17)) * (0.35 + fine) + smoothstep(0.17, 0.12, mug) * 0.25) * step(0.62, off.x);
+		color *= 1.0 - clamp(spilled, 0.0, 1.0) * 0.42;
+		vec2 nail = vec2(min(at.x, 4.6 - at.x) - 0.11, abs(at.y - 0.31) - 0.17);
+		float iron = smoothstep(0.024, 0.016, length(nail));
+		color = mix(color * (0.18 + joint * 0.82), vec3(0.030, 0.028, 0.030), iron);
+		rough = mix(0.72, 0.46, worn) - spilled * 0.10 + (1.0 - joint) * 0.2;
+		height = joint * 0.035 + fibre * 0.010 + who.x * 0.012 - rings * 0.004;
+		gap = (1.0 - joint) * 0.9;
 	} else {
 		// Dungeon: old cobbles, never dry, with moss between them.
 		vec3 stone = cells(p * vec2(0.95, 1.15) + (soft(p * 0.8) - 0.5) * 0.3);

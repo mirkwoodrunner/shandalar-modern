@@ -10,6 +10,8 @@ public sealed record DuelSetup
 {
     public required int Seed { get; init; }
     public required string Opponent { get; init; }
+    /// <summary>Who the opponent is, by name. Changes nothing but the look.</summary>
+    public string? Foe { get; init; }
     public string[]? PlayerDeck { get; init; }
     public string? PlayerArchetype { get; init; }
     public string? Ruleset { get; init; }

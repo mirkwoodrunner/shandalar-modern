@@ -121,7 +121,20 @@ public sealed record MapWindow
     /// <summary>A list to read, which can be long.</summary>
     public WindowRow[] Rows { get; init; } = [];
     public WindowChoice[] Choices { get; init; } = [];
+    /// <summary>The town this happens in, for windows in towns.</summary>
+    public TownView? Town { get; init; }
 }
+
+/// <param name="Land">PLAINS, FOREST, SWAMP, MOUNTAIN or ISLAND.</param>
+/// <param name="Held">The color of the mage who controls it.</param>
+/// <param name="Keeper">Who the player is talking to in this window, if anybody.</param>
+/// <param name="Event">What is going on there: market, feast, or nothing.</param>
+/// <param name="Guest">The name of a guest at the inn, if the player talks to them instead of the keeper.</param>
+public sealed record TownView(string Name, string Land, string? Held = null, Keeper? Keeper = null, string? Event = null, string? Guest = null);
+
+/// <param name="Service">Whose building it is: shop, inn, sage, market, gems or guild.</param>
+/// <param name="Who">A name and a trade.</param>
+public sealed record Keeper(string Service, string Who, string Says);
 
 /// <param name="Card">The card's id in the card database.</param>
 /// <param name="Off">Shown, but not to be had right now.</param>
@@ -141,7 +154,8 @@ public sealed record WindowRow(string Text, string Note = "", string? Tone = nul
 public sealed record CardAbout(string Name, string Colors, string Kind, int Cost, string Text, string? Pile = null);
 
 /// <param name="Tone">fight, leave, or null.</param>
-public sealed record WindowChoice(string Id, string Label, bool Off = false, string? Tone = null);
+/// <param name="Keeper">Who does this for the player, in a town.</param>
+public sealed record WindowChoice(string Id, string Label, bool Off = false, string? Tone = null, Keeper? Keeper = null);
 
 /// <param name="Won">Null if the duel broke down, which then counts for nothing.</param>
 public sealed record DuelResult(bool? Won, int? Life, AnteResult? Ante = null);

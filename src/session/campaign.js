@@ -110,7 +110,7 @@ export function createCampaign() {
 
   const campaign = {
     get run() { return run; },
-    world, roll, pick, say, has, owns, show, close, tilesOf, changed, pool, ofRarity, collect, challenge, progress, finish,
+    world, roll, pick, say, has, owns, show, close, tilesOf, changed, pool, ofRarity, collect, challenge, fight, deckFor: foe => deckFor(foe), progress, finish,
     life: tier => Math.round(DIFFICULTIES[run.difficulty].tierLife[Math.min(tier - 1, 2)] * ENEMY_LIFE),
     bossLife: () => Math.round((DIFFICULTIES[run.difficulty].bossBase + run.defeated.length * DIFFICULTIES[run.difficulty].bossPerKill) * ENEMY_LIFE),
     alive: () => COLORS.filter(c => !run.defeated.includes(c)),
@@ -235,7 +235,7 @@ export function createCampaign() {
   /** Ante cards say themselves that they leave the deck when nobody plays for ante. */
   const deckFor = foe => run.deck.filter(id => foe.ante || !CARDS.get(id).anteOnly);
 
-  /** Where a duel is fought: underground, in a mage's castle, or on the land the player stands on. For looks only. */
+  /** Where a duel is fought: underground, in a mage's castle, at an inn, or on the land the player stands on. For looks only. */
   function fieldOf({ mod, field, color }) {
     if (run.dungeon) return { field: 'DUNGEON' };
     if (mod || field) return { field: field ?? 'CASTLE', fieldColor: field ? undefined : color };
@@ -246,7 +246,7 @@ export function createCampaign() {
   /** The setup of the duel with them. */
   const duelWith = foe => ({
     // An encounter in an older save has no seed yet.
-    seed: foe.seed ?? roll(2 ** 31), opponent: foe.deck, opponentLife: foe.life,
+    seed: foe.seed ?? roll(2 ** 31), opponent: foe.deck, foe: foe.name, opponentLife: foe.life,
     playerDeck: deckFor(foe), life: foe.ownLife ?? run.you.life, binderIds: [...run.binder], castleMod: foe.mod,
     handBonus: owns('focus') ? 1 : 0, ante: Boolean(foe.ante), ruleset: run.ruleset,
     ...fieldOf(foe),

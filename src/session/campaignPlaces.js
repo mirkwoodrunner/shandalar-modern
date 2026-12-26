@@ -10,6 +10,8 @@ import {
 import { isArt, isCre, isEnch, isInst, isLand } from '../engine/DuelCore.js';
 import { CARDS } from './cardPool.js';
 import { TRUCE } from './campaignThreats.js';
+import { createSeededRandom } from './seededRandom.js';
+import { EVENTS, GUESTS, THIEF, keeperOf, townLines } from './townFolk.js';
 
 export const QUESTS = [
   { title: 'Trial by Combat', desc: 'Win 3 duels anywhere in Shandalar.', gold: 50, condition: { type: 'duel_wins', target: 3 } },
@@ -54,6 +56,18 @@ const isBasic = card => /basic/i.test(`${card.type} ${card.subtype}`) || /^(Plai
 export const cardPrice = c => Math.round((c.cmc || 1) * 8 + (c.rarity === 'R' ? 32 : c.rarity === 'U' ? 12 : 0));
 export const sellPrice = c => Math.max(1, Math.round(cardPrice(c) * 0.4));
 
+/** What a guest at an inn plays for, in gold. */
+export const BETS = [10, 20, 30];
+/** How much cheaper a card shop sells cards of its land's color, and how much more it pays for them. */
+export const SPECIAL = 0.2;
+const COLOR_OF = { PLAINS: 'W', ISLAND: 'U', SWAMP: 'B', MOUNTAIN: 'R', FOREST: 'G' };
+const COLOR_NAMES = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
+/** The color a town deals in, from the land it lies in. */
+export const specialtyOf = tile => COLOR_OF[tile.terrain.id];
+/** What something is going on costs or pays: how likely, for how many seconds a town stays as it is, and the rest. */
+export const EVENT = { chance: 0.2, lasts: 120, cards: 2, stolen: 15 };
+
+const cap = text => text[0].toUpperCase() + text.slice(1);
 const relicOf = color => Object.keys(RELICS).find(id => RELICS[id].from === color);
 
 const byCost = (a, b) => (isLand(a) - isLand(b)) || (a.cmc - b.cmc) || a.name.localeCompare(b.name);
@@ -84,7 +98,7 @@ function wayTo(from, to) {
 const without = (ids, id) => ids.filter((_, i) => i !== ids.indexOf(id));
 
 export function createPlaces(campaign, threats) {
-  const { world, roll, pick, say, has, owns, show, close, tilesOf, changed, pool, ofRarity, collect, challenge, progress } = campaign;
+  const { world, roll, pick, say, has, owns, show, close, tilesOf, changed, pool, ofRarity, collect, challenge, fight, progress } = campaign;
   const run = () => campaign.run;
   const you = () => campaign.run.you;
 
@@ -93,6 +107,16 @@ export function createPlaces(campaign, threats) {
   const spend = gold => { you().gold -= gold; };
 
   // -- Towns ---------------------------------------------------------------------
+
+  /** What is going on in a town. Nobody celebrates under a mage. */
+  const happening = tile => (tile.manaLink ? null : tile.townData.event ?? null);
+
+  /** For hosts that show the town itself: which one it is, and who the player is talking to, if anybody. */
+  const scene = (tile, service, visitor) => ({
+    name: tile.townData.name, land: tile.terrain.id, held: tile.manaLink ?? undefined, event: happening(tile)?.kind, keeper: (service && keeperOf(tile, service)) ?? undefined, guest: visitor,
+  });
+  /** What the keeper says, as the first line of their window. */
+  const greeting = (tile, service) => { const { who, says } = keeperOf(tile, service); return `${who.split(',')[0]}: "${says}"`; };
 
   /** Everything this town sells, with the prices. */
   function shelf(tile) {
@@ -103,8 +127,15 @@ export function createPlaces(campaign, threats) {
       const seed = [...name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
       for (const offset of [0, 1]) goods.push(pool()[(seed * 31 + offset * 17) % pool().length]);
     }
+    if (happening(tile)?.kind === 'market') goods.push(...tile.townData.event.cards.filter(c => run().ante || !c.anteOnly));
     return goods;
   }
+
+  /** A shop deals in the color of its land, and only in cards of that color alone. */
+  const special = (tile, card) => card.color === specialtyOf(tile);
+  const priceIn = tile => card => Math.round(cardPrice(card) * (special(tile, card) ? 1 - SPECIAL : 1));
+  const paysIn = tile => card => (special(tile, card) ? Math.max(1, Math.round(cardPrice(card) * 0.4 * (1 + SPECIAL))) : sellPrice(card));
+  const trade = tile => COLOR_NAMES[specialtyOf(tile)];
 
   const wares = (cards, price) => cards.map((card, i) => ({
     id: `buy${i}`, card: card.id, label: `${price(card)} gold`, off: you().gold < price(card),
@@ -113,7 +144,7 @@ export function createPlaces(campaign, threats) {
 
   const shop = tile => {
     const owned = rarity => run().binder.filter(id => CARDS.get(id).rarity === rarity);
-    const trade = (id, count, from, to, label) => ({
+    const swap = (id, count, from, to, label) => ({
       id, label, off: owned(from).length < count,
       do() {
         for (const card of owned(from).slice(0, count)) run().binder = without(run().binder, card);
@@ -121,11 +152,12 @@ export function createPlaces(campaign, threats) {
       },
     });
     return {
-      kind: 'shop', title: `${tile.townData.name}, card shop`, lines: [`You have ${you().gold} gold.`],
-      cards: wares(shelf(tile), cardPrice),
+      kind: 'shop', title: `${tile.townData.name}, card shop`, town: scene(tile, 'shop'),
+      lines: [greeting(tile, 'shop'), `You have ${you().gold} gold. ${cap(trade(tile))} cards cost ${SPECIAL * 100}% less here.`],
+      cards: wares(shelf(tile), priceIn(tile)),
       choices: [
-        trade('commons', 3, 'C', 'U', 'Trade 3 commons for an uncommon'),
-        trade('uncommons', 5, 'U', 'R', 'Trade 5 uncommons for a rare'),
+        swap('commons', 3, 'C', 'U', 'Trade 3 commons for an uncommon'),
+        swap('uncommons', 5, 'U', 'R', 'Trade 5 uncommons for a rare'),
         back('town', tile),
       ],
     };
@@ -135,30 +167,136 @@ export function createPlaces(campaign, threats) {
     const price = card => Math.round(cardPrice(card) * 1.5);
     const rares = tile.townData.stock.filter(c => c.rarity === 'R' && (run().ante || !c.anteOnly));
     return {
-      kind: 'shop', title: `${tile.townData.name}, black market`,
-      lines: ["Don't ask where these came from.", rares.length ? `You have ${you().gold} gold.` : 'No rare goods today.'],
+      kind: 'shop', title: `${tile.townData.name}, black market`, town: scene(tile, 'market'),
+      lines: [greeting(tile, 'market'), rares.length ? `You have ${you().gold} gold.` : 'No rare goods today.'],
       cards: wares(rares, price), choices: [back('town', tile)],
     };
   };
 
   const sell = tile => ({
-    kind: 'sell', title: 'Sell cards',
-    lines: [run().binder.length ? `You have ${you().gold} gold. Only cards outside your deck are for sale.` : 'Every card you own is in your deck.'],
+    kind: 'sell', title: 'Sell cards', town: scene(tile, 'sell'),
+    lines: [greeting(tile, 'sell'), run().binder.length ? `You have ${you().gold} gold. Only cards outside your deck are for sale. ${cap(trade(tile))} cards sell for ${SPECIAL * 100}% more here.` : 'Every card you own is in your deck.'],
     cards: stacks(run().binder).map(({ card, copies }) => ({
-      id: card.id, card: card.id, copies, label: `${sellPrice(card)} gold`, about: aboutOf(card),
+      id: card.id, card: card.id, copies, label: `${paysIn(tile)(card)} gold`, about: aboutOf(card),
       do() {
         run().binder = without(run().binder, card.id);
-        you().gold += sellPrice(card);
-        say(`Sold ${card.name} for ${sellPrice(card)} gold.`);
+        you().gold += paysIn(tile)(card);
+        say(`Sold ${card.name} for ${paysIn(tile)(card)} gold.`);
       },
     })),
     choices: [back('town', tile)],
   });
 
+  // -- The inn ---------------------------------------------------------------------
+
+  /** What a night costs. */
+  function night(tile) {
+    if (happening(tile)?.kind === 'feast') return 0;
+    return Math.ceil(Math.max(0, you().maxLife - you().life) * 3 * (tile.manaLink ? 1.5 : 1));
+  }
+
+  /** Something the innkeeper has heard. Dungeons are the sage's business. */
+  function rumor(tile) {
+    const { opened } = world.current();
+    const places = ['TOWN', 'RUIN', 'CASTLE'].map(kind => tilesOf(kind).filter(t => !opened.has(t) && !t.castleData?.defeated && !t.ruinData?.looted));
+    const next = threats.next();
+    const known = [
+      ...places.filter(list => list.length).map(list => () => {
+        const place = pick(list);
+        world.chart(place);
+        changed(place);
+        return `${cap(world.placeOn(place).name)} lies ${wayTo(tile, place)}. It is on your map now.`;
+      }),
+      ...(next ? [() => `${MAGE_NAMES[next.color]} is arming. If a town is attacked next, look to them, in about ${Math.max(10, Math.round(next.seconds / 10) * 10)} seconds on the road.`] : []),
+    ];
+    return known.length ? pick(known)() : 'Nothing new on the road. For once.';
+  }
+
+  const inn = (tile, heard) => {
+    const { life, maxLife, gold } = you();
+    const [tired, cost] = [life < maxLife, night(tile)];
+    const { guest: visitor } = tile.townData;
+    return {
+      kind: 'inn', title: `${tile.townData.name}, inn`, town: scene(tile, 'inn'),
+      lines: [
+        heard ? `${keeperOf(tile, 'inn').who.split(',')[0]}: "${heard}"` : greeting(tile, 'inn'),
+        ...(visitor ? [`A guest looks for somebody to play: ${GUESTS[visitor.who].name}.`] : []),
+        `You have ${gold} gold and ${life} of ${maxLife} life. Whoever stays the night hears what is new.`,
+      ],
+      choices: [
+        { id: 'rest', label: !tired ? 'You are rested' : cost ? `Rest, ${cost} gold` : 'Rest, free tonight', off: !tired || gold < cost, do() {
+          spend(cost);
+          you().life = maxLife;
+          say(`You sleep well. ${maxLife} life.`, 'good');
+          const news = rumor(tile);
+          say(news);
+          show('inn', tile, news);
+        } },
+        ...(visitor ? [{ id: 'guest', label: `Sit down with the ${GUESTS[visitor.who].name}`, do: () => show('guest', tile) }] : []),
+        back('town', tile),
+      ],
+    };
+  };
+
+  /** A friendly game: both sides start fresh, and only gold changes hands. */
+  const guest = tile => {
+    const { name, deck, tier, color, says } = GUESTS[tile.townData.guest.who];
+    const foe = { deck, name, color, tier, life: campaign.life(tier), ownLife: you().maxLife, ante: false, field: 'INN' };
+    return {
+      kind: 'guest', title: name, color, town: scene(tile, 'inn', name),
+      lines: [
+        `"${says}"`,
+        `The winner takes the other's bet. You play with ${foe.ownLife} life against ${foe.life}, and afterwards you have as much as before.`,
+        `They play only once.${campaign.deckFor(foe).length < run().deck.length ? ' Your ante cards stay out of your deck.' : ''}`,
+        `You have ${you().gold} gold.`,
+      ],
+      choices: [
+        ...BETS.map(bet => ({ id: `bet${bet}`, label: `Bet ${bet} gold`, tone: 'fight', off: you().gold < bet, do: () => fight(foe, ['guest', tile, bet, you().life]) })),
+        back('inn', tile),
+      ],
+    };
+  };
+
+  /** Somebody has taken the player's gold. They can be caught. */
+  const thief = tile => {
+    const { gold } = tile.townData.event;
+    const foe = { deck: 'RED_AGGRO', name: THIEF, color: 'R', tier: 1, life: campaign.life(1), ante: false };
+    return {
+      kind: 'thief', title: 'Stop, thief!', color: 'R',
+      lines: [
+        EVENTS.thief.replace('%s', gold),
+        `You see who it was. You have ${you().life} life. They have ${foe.life}.`,
+        `If you win, the gold is yours again.${campaign.deckFor(foe).length < run().deck.length ? ' Your ante cards stay out of your deck.' : ''}`,
+      ],
+      choices: [
+        { id: 'chase', label: 'Give chase', tone: 'fight', do: () => fight(foe, ['thief', tile]) },
+        { id: 'forget', label: 'Let them go', tone: 'leave', do() { tile.townData.event = null; show('town', tile); } },
+      ],
+    };
+  };
+
+  /** Now and then something is going on. A town stays as it is for a while, so it does not help to come back at once. */
+  function look(tile) {
+    const { townData: data } = tile;
+    const { time } = world.current();
+    if (tile.manaLink || time < (data.settled ?? 0)) return;
+    data.settled = time + EVENT.lasts;
+    data.event = null;
+    if (campaign.run.random() >= EVENT.chance) return;
+    const kind = pick(['market', 'feast', ...(you().gold >= EVENT.stolen ? ['thief'] : [])]);
+    data.event = { kind };
+    if (kind === 'market') data.event.cards = Array.from({ length: EVENT.cards }, () => pick(pool()));
+    if (kind === 'thief') {
+      data.event.gold = EVENT.stolen;
+      spend(EVENT.stolen);
+    }
+    say(kind === 'thief' ? `A thief takes ${EVENT.stolen} gold from you.` : EVENTS[kind], kind === 'thief' ? 'bad' : 'good');
+  }
+
   const gems = tile => {
     const deal = (id, cost, label, act) => ({ id, label: `${label}, ${cost} gems`, off: you().gems < cost, do() { you().gems -= cost; act(); } });
     return {
-      kind: 'gems', title: 'Gem trader', lines: ['I deal only in the rarest currency.', `You have ${you().gems} gems. Dungeons hold more.`],
+      kind: 'gems', title: 'Gem trader', town: scene(tile, 'gems'), lines: [greeting(tile, 'gems'), `You have ${you().gems} gems. Dungeons hold more.`],
       choices: [
         deal('rare', 3, 'A rare card', () => collect(pick(ofRarity('R')))),
         deal('life', 5, '5 more life', () => { you().maxLife += 5; you().life += 5; }),
@@ -174,7 +312,7 @@ export function createPlaces(campaign, threats) {
     const unknown = WORLD_MAGICS.filter(m => !has(m.id));
     const hidden = tilesOf('DUNGEON').some(t => !t.dungeonData.clued);
     return {
-      kind: 'sage', title: 'Sage', lines: ['The sage knows where dungeons lie, and teaches World Magics.', `You have ${you().gold} gold.`],
+      kind: 'sage', title: 'Sage', town: scene(tile, 'sage'), lines: [greeting(tile, 'sage'), 'The sage knows where dungeons lie, and teaches World Magics.', `You have ${you().gold} gold.`],
       choices: [
         { id: 'clue', label: `Dungeon clue, ${free ? 'free' : '25 gold'}`, off: !hidden || you().gold < price, do() {
           spend(price);
@@ -227,7 +365,7 @@ export function createPlaces(campaign, threats) {
         if (!world.current().opened.has(goal)) world.chart(goal);
       } });
     }
-    return { kind: 'guild', title: 'Guild hall', lines: lines.length ? lines : ['No work today.'], choices: [...choices, back('town', tile)] };
+    return { kind: 'guild', title: 'Guild hall', town: scene(tile, 'guild'), lines: [greeting(tile, 'guild'), ...(lines.length ? lines : ['No work today.'])], choices: [...choices, back('town', tile)] };
   };
 
   function deliver() {
@@ -250,11 +388,12 @@ export function createPlaces(campaign, threats) {
   const town = tile => {
     const { townData: data, manaLink: held } = tile;
     const { life, maxLife, gold } = you();
-    const rest = Math.ceil(Math.max(0, maxLife - life) * 3 * (held ? 1.5 : 1));
     return {
-      kind: 'town', title: data.name, color: held ?? undefined,
+      kind: 'town', title: data.name, color: held ?? undefined, town: scene(tile),
       lines: [
-        held ? `${MAGE_NAMES[held]} controls this town. Prices are up and wares are missing.` : 'A waypoint in Shandalar.',
+        ...townLines(tile),
+        ...(held ? [`${MAGE_NAMES[held]} controls this town. Prices are up and wares are missing.`] : []),
+        ...(EVENTS[happening(tile)?.kind] ? [EVENTS[happening(tile).kind]] : []),
         `You have ${gold} gold and ${life} of ${maxLife} life.`,
       ],
       choices: [
@@ -262,25 +401,21 @@ export function createPlaces(campaign, threats) {
           minion(tile, held, `${MAGE_NAMES[held]}'s minion`), ['reclaim', tile], []) }] : []),
         { id: 'shop', label: 'Card shop', do: () => show('shop', tile) },
         { id: 'sell', label: 'Sell cards', do: () => show('sell', tile) },
-        { id: 'rest', label: rest ? `Rest, ${rest} gold` : 'You are rested', off: !rest || gold < rest, do() {
-          spend(rest);
-          you().life = maxLife;
-          say(`You sleep well. ${maxLife} life.`, 'good');
-        } },
+        { id: 'inn', label: data.guest ? 'Inn, a guest wants to play' : 'Inn', do: () => show('inn', tile) },
         ...(data.hasSage && !held ? [{ id: 'sage', label: 'Sage', do: () => show('sage', tile) }] : []),
         ...(data.hasBlackMarket ? [{ id: 'market', label: 'Black market', do: () => show('market', tile) }] : []),
         ...(you().gems ? [{ id: 'gems', label: 'Gem trader', do: () => show('gems', tile) }] : []),
         ...(data.offer || data.errand || run().quest ? [{ id: 'guild', label: 'Guild hall', do: () => show('guild', tile) }] : []),
         leave(),
-      ],
+      ].map(choice => ({ ...choice, keeper: keeperOf(tile, choice.id) ?? undefined })),
     };
   };
 
   const conquered = tile => {
     const mage = MAGE_NAMES[tile.manaLink];
     return {
-      kind: 'conquered', title: tile.townData.name, color: tile.manaLink,
-      lines: [`${mage}'s garrison holds the town by force. Nobody dares to trade with you.`],
+      kind: 'conquered', title: tile.townData.name, color: tile.manaLink, town: scene(tile),
+      lines: [townLines(tile)[1], `${mage}'s garrison holds the town by force. Nobody dares to trade with you.`],
       choices: [
         { id: 'liberate', label: 'Liberate the town', tone: 'fight', do: () => challenge(
           { ...minion(tile, tile.manaLink, `${mage}'s Garrison`), ante: false }, ['liberate', tile]) },
@@ -311,6 +446,22 @@ export function createPlaces(campaign, threats) {
       threats.free(tile);
       run().saved++;
       say(`${name} is free. The people cheer.`, 'good');
+    },
+    /** The player's life is what it was before the game. */
+    guest(won, tile, bet, life) {
+      const { name } = GUESTS[tile.townData.guest.who];
+      tile.townData.guest = null;
+      you().life = life;
+      you().gold += won ? bet : -bet;
+      say(won ? `You win ${bet} gold from the ${name}.` : `The ${name} wins ${bet} gold from you.`, won ? 'good' : 'bad');
+      show('inn', tile);
+    },
+    thief(won, tile) {
+      const { gold } = tile.townData.event;
+      tile.townData.event = null;
+      if (won) you().gold += gold;
+      say(won ? `You have your ${gold} gold back.` : 'The thief gets away.', won ? 'good' : 'bad');
+      show('town', tile);
     },
     defend(won, tile) {
       const attack = threats.on(tile);
@@ -576,21 +727,32 @@ export function createPlaces(campaign, threats) {
         challenge(minion(tile, attack.color, attack.minion), ['defend', tile], ['callOff', tile]);
         return true;
       }
+      look(tile);
+      if (happening(tile)?.kind === 'thief') { show('thief', tile); return true; }
     }
     const page = pageOf(tile);
     if (page) show(...page);
     return Boolean(page);
   }
 
+  /** One guest for each town that never had one. Drawn on the side, so that the rest of the journey stays as its seed has it. */
+  function invite() {
+    const random = createSeededRandom(run().random.state() ^ 0x2f6e2b1);
+    for (const { townData } of tilesOf('TOWN')) {
+      if (townData.guest === undefined) townData.guest = { who: Math.floor(random() * GUESTS.length) };
+    }
+  }
+
   return {
     arrive,
     find,
     take,
-    pages: { town, shop, market, sell, gems, sage, guild, conquered, castle, victory, arzakon, ruin, dungeon, chest, stairs, deck, magic },
+    pages: { town, shop, market, sell, inn, guest, thief, gems, sage, guild, conquered, castle, victory, arzakon, ruin, dungeon, chest, stairs, deck, magic },
     outcomes,
 
-    /** Decides what each guild hall offers. A town has one if the map gave it a quest. */
+    /** Decides what each guild hall offers, and who waits at the inns. A town has a guild hall if the map gave it a quest. */
     settle() {
+      invite();
       for (const { townData } of tilesOf('TOWN')) {
         const { quest } = townData;
         if (quest?.conditionType !== 'delivery') { if (quest) townData.offer = pick(QUESTS); continue; }
@@ -605,6 +767,7 @@ export function createPlaces(campaign, threats) {
 
     /** Quests in an older save follow the rules of this version. One that is already done stays done. */
     refresh() {
+      invite();
       const rules = quest => QUESTS.find(q => q.title === quest?.title);
       for (const { townData } of tilesOf('TOWN')) townData.offer = rules(townData.offer) ?? townData.offer;
       const { quest } = run();

@@ -20,6 +20,7 @@ public partial class WalkCheck : Node
     public required MapScene Map { get; init; }
     private int _picture;
     private int _fights;
+    private int _guests;
     private bool _beenBelow;
     private readonly HashSet<string> _done = [];
     /// <summary>The campaign as it was left, for the check that goes on with it.</summary>
@@ -124,8 +125,9 @@ public partial class WalkCheck : Node
         await Picture();
         var open = window.Choices.Concat(window.Cards.Select(c => new WindowChoice(c.Id, "", c.Off || c.Fixed))).Where(c => !c.Off).Select(c => c.Id).ToList();
         var pick = Wanted(window, open).FirstOrDefault(open.Contains) ?? open[0];
+        if (window.Kind == "town" && _done.Add($"{window.Title} signs")) await Signs(window);
         _done.Add($"{window.Title} {pick}");
-        if (pick == "fight") _fights++;
+        if (pick is "fight" or "chase") _fights++;
         GD.Print($"{window.Title}, {pick}. {string.Join(" ", window.Lines)}");
         // A card can be further down the list.
         var button = Map.Window.Find(pick)!;
@@ -135,6 +137,30 @@ public partial class WalkCheck : Node
         Click(button.GetGlobalRect().GetCenter());
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         if (Map.Window.Open == window) throw new InvalidOperationException($"Clicking {pick} did nothing");
+    }
+
+    /// <summary>The signs of a town are all in sight, and the D-pad finds each one that is open.</summary>
+    private async Task Signs(MapWindow window)
+    {
+        // The town comes out of the dark first, and the camera may still move.
+        for (var until = Time.GetTicksMsec() + 1200; Time.GetTicksMsec() < until;) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await Picture();
+        var buttons = window.Choices.Select(c => (c.Label, Button: Map.Window.Find(c.Id)!)).ToArray();
+        var screen = GetViewport().GetVisibleRect();
+        foreach (var (label, button) in buttons)
+        {
+            var place = button.GetGlobalRect();
+            if (!screen.Encloses(place)) throw new InvalidOperationException($"{label} is off the screen in {window.Title}");
+            if (buttons.Any(b => b.Button != button && b.Button.GetGlobalRect().Intersects(place))) throw new InvalidOperationException($"Something covers {label} in {window.Title}");
+        }
+        var found = new HashSet<Control>();
+        var next = new Queue<Control>([GetViewport().GuiGetFocusOwner()]);
+        while (next.TryDequeue(out var at))
+        {
+            if (!found.Add(at)) continue;
+            foreach (var side in Enum.GetValues<Side>()) if (at.FindValidFocusNeighbor(side) is { } beside) next.Enqueue(beside);
+        }
+        if (buttons.FirstOrDefault(b => !b.Button.Disabled && !found.Contains(b.Button)) is { Label: { } lost }) throw new InvalidOperationException($"The D-pad does not reach {lost} in {window.Title}");
     }
 
     /// <summary>What to do in a window, best first. In each town that is one round through its card shop.</summary>
@@ -149,6 +175,12 @@ public partial class WalkCheck : Node
         "town" when !_done.Contains($"{window.Title} sell") => ["sell"],
         "shop" when open[^1].StartsWith("buy") && !_done.Contains($"{window.Title} {open[^1]}") => [open[^1]],
         "sell" when !_done.Contains($"{window.Title} {open[^1]}") => [open[^1]],
+        "town" when !_done.Contains($"{window.Title} inn") => ["inn"],
+        "inn" when !_done.Contains($"{window.Title} rest") && open.Contains("rest") => ["rest"],
+        // One game with a guest is enough.
+        "inn" when open.Contains("guest") && _guests == 0 => ["guest"],
+        "guest" => _guests++ == 0 ? ["bet10", "back"] : ["back"],
+        "thief" => _fights >= 2 ? ["forget"] : ["chase"],
         "ruin" => ["search", "leave"],
         "reward" => ["card"],
         _ => ["back", "leave"],

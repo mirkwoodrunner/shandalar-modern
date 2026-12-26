@@ -275,6 +275,12 @@ describe('@overworld What the player can change on the way', () => {
     expect(read(campaign.choose('fight')).duel).toMatchObject({ ruleset: 'MODERN', ante: true });
   });
 
+  it('says who a duel is against, for the figure on the table', () => {
+    begin();
+    campaign.current().page = ['encounter', { deck: 'BLACK_REANIMATOR', name: "Mortis's Shade", life: 9 }, ['road', 'B'], null];
+    expect(choose('fight').duel).toMatchObject({ opponent: 'BLACK_REANIMATOR', foe: "Mortis's Shade" });
+  });
+
   it('says what land a duel is fought on', () => {
     begin();
     const run = campaign.current();

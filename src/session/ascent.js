@@ -259,7 +259,7 @@ export function createAscent() {
         const deck = [...run.deck];
         if (foe.first) deck.splice(deck.indexOf(foe.first), 1);
         run.duel = {
-          seed: foe.seed, opponent: foe.deck, opponentLife: foe.life, playerDeck: deck, life: run.you.life, binderIds: [],
+          seed: foe.seed, opponent: foe.deck, foe: foe.name, opponentLife: foe.life, playerDeck: deck, life: run.you.life, binderIds: [],
           ...(foe.first && { hand: [foe.first] }), castleMod: foe.mod ?? undefined, handBonus: (owns('focus') ? 1 : 0) + (owns('crown') ? 2 : 0) + (foe.extra ?? 0), ante: false, ruleset: run.ruleset,
           field: here().kind === 'castle' ? 'CASTLE' : here().kind === 'lair' ? 'DUNGEON' : LANDS[colorOf()], fieldColor: run.final ? null : colorOf(),
         };

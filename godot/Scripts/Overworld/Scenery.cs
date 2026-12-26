@@ -18,6 +18,7 @@ public partial class Scenery : Node3D
     private const float Size = 0.25f; // The models of places are four units wide for one tile.
 
     private readonly Dictionary<int, (Place Place, Node3D Node)> _places = [];
+    private readonly List<Node3D> _sails = [];
     private Land _land = null!;
 
     /// <summary>A number from 0 to 1 that is always the same for the same spot. For looks only.</summary>
@@ -107,7 +108,16 @@ public partial class Scenery : Node3D
         return Model(kind.Split('_')[0]).Kept();
     }
 
-    private static Node3D? Load(string file) =>
+    /// <summary>Plants of one kind at these spots, for a town.</summary>
+    public static MultiMeshInstance3D Many(string kind, int form, List<Transform3D> spots)
+    {
+        var many = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = Shape($"{kind}_{(Forms(kind) == 1 ? 1 : form + 1)}"), InstanceCount = spots.Count }.Kept();
+        for (var i = 0; i < spots.Count; i++) many.SetInstanceTransform(i, spots[i]);
+        return new() { Multimesh = many, MaterialOverride = Stiff(kind) ? Painted : Leafy };
+    }
+
+    /// <summary>The model from a file, or null without one.</summary>
+    public static Node3D? Load(string file) =>
         ResourceLoader.Exists($"res://Models/{file}.glb") ? Held.Load<PackedScene>($"res://Models/{file}.glb")?.Instantiate<Node3D>() : null;
 
     private static IEnumerable<MeshInstance3D> Meshes(Node node) => node.FindChildren("*", "MeshInstance3D", owned: false).Cast<MeshInstance3D>();
@@ -183,31 +193,47 @@ public partial class Scenery : Node3D
     }
 
     /// <summary>The model of a place from its file, or null without one. Every castle has its own, and its own way to fall apart.</summary>
-    private static Node3D? Modeled(Place place)
+    private Node3D? Modeled(Place place)
     {
-        var model = Load("Places/" + place.Kind switch
+        // Towns are built the way their land asks for.
+        var land = _land.TerrainAt(place.X, place.Y) is "FOREST" or "ISLAND" or "SWAMP" or "MOUNTAIN" ? _land.TerrainAt(place.X, place.Y).ToLowerInvariant() : "plains";
+        var model = Load(place.Kind == "TOWN" ? $"Towns/town_{land}_{(int)(Chance(place.X, place.Y, 60) * 2) + 1}" : "Places/" + place.Kind switch
         {
             "CASTLE" => "castle_" + place.Color switch { "W" => "white", "U" => "azure", "B" => "shadow", "R" => "fire", _ => "root" } + (place.Done ? "_fallen" : ""),
-            "TOWN" => $"town_{(int)(Chance(place.X, place.Y, 60) * 3) + 1}",
             "RUIN" => "ruin_" + Ruin(place),
             _ => "dungeon_gate",
         });
         if (model is null) return null;
         model.Scale = Vector3.One * Size;
+        _sails.AddRange(model.FindChildren("*_Sails", owned: false).Cast<Node3D>());
         if (place is not { Kind: "TOWN", Held: { } mage }) return model;
         // Under a mage the town goes dark, and only their banners have color.
         foreach (var mesh in Meshes(model)) mesh.MaterialOverride = Dark;
         foreach (var x in new[] { -0.2f, 0.2f })
         {
-            if (Load("Places/mage_banner") is not { } banner) break;
+            if (Banner(mage) is not { } banner) break;
             // On the outer side of its pole, so that the visitor in the middle stays in view.
             banner.Position = new Vector3(x, 0, 0.1f) / Size;
             banner.Scale = new(Mathf.Sign(x), 1, 1);
-            foreach (var mesh in Meshes(banner).Where(m => m.Name.ToString().EndsWith("Cloth")))
-                mesh.MaterialOverride = new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.9f, AlbedoColor = CardFaces.Tint(mage), CullMode = BaseMaterial3D.CullModeEnum.Disabled }.Kept();
             model.AddChild(banner);
         }
         return model;
+    }
+
+    /// <summary>What a mage raises over a town they hold.</summary>
+    public static Node3D? Banner(string mage)
+    {
+        if (Load("Places/mage_banner") is not { } banner) return null;
+        foreach (var mesh in Meshes(banner).Where(m => m.Name.ToString().EndsWith("Cloth")))
+            mesh.MaterialOverride = new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.9f, AlbedoColor = CardFaces.Tint(mage), CullMode = BaseMaterial3D.CullModeEnum.Disabled }.Kept();
+        return banner;
+    }
+
+    public override void _Process(double delta)
+    {
+        // The windmills turn. A town that changed hands was built anew, without the old sails.
+        _sails.RemoveAll(sails => !IsInstanceValid(sails));
+        foreach (var sails in _sails) sails.RotateObjectLocal(Vector3.Back, (float)delta * 0.45f);
     }
 
     /// <summary>What is left of a ruin goes by its name.</summary>

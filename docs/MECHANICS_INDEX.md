@@ -6974,6 +6974,7 @@ Godot only. Rules: `docs/SYSTEMS.md` Section 34.
 | Time slices, walking, fog, enemies | `src/session/overworld.js` | `src/session/__tests__/overworld.test.js` |
 | Player, starting deck, meetings, duel results, rewards | `src/session/campaign.js` | `src/session/__tests__/campaign.test.js` |
 | Towns, castles, ruins, dungeons, quests, deck, World Magics | `src/session/campaignPlaces.js` | `src/session/__tests__/campaignPlaces.test.js` |
+| Inn guests, rumors, shop specialties, town events | pages `inn`, `guest`, `thief` and `look` in `src/session/campaignPlaces.js`, `GUESTS` in `townFolk.js`, `Taproom` in `godot/Scripts/Duel/Battlefield.cs`, `TownSquare.cs` | `src/session/__tests__/campaignPlaces.test.js`, `townFolk.test.js`, `-- --walk=check` |
 | Walkable dungeons | `src/session/dungeon.js`, `walking.js`, pages in `campaignPlaces.js`, `godot/Scripts/Overworld/Cave.cs` | `src/session/__tests__/dungeon.test.js`, `OverworldGameTests.cs` |
 | Saving the campaign | `src/session/campaignSave.js`, `save` and `resume` in `campaign.js`, `godot/Core/Overworld/CampaignFile.cs` | `src/session/__tests__/campaignSave.test.js`, `OverworldGameTests.cs` |
 | Where a quest leads, one payment for each guild hall | `goal`, `refresh` and `guild` in `src/session/campaignPlaces.js`, `Point` in `godot/Scripts/Overworld/MapHud.cs`, names in `Scenery.cs` | `src/session/__tests__/campaignPlaces.test.js`, `-- --walk=check` |

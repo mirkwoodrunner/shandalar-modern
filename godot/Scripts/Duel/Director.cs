@@ -32,7 +32,7 @@ public partial class Director : Node
     /// From this much power or damage on, something gets the full show. Everything below stays quiet, because an
     /// effect that comes with every play says nothing.
     /// </summary>
-    private const int Big = 4;
+    public const int Big = 4;
 
     private static bool IsGrand(StackItem item) => item.X >= Big || item.Card is { Creature: true, BasePower: >= Big }
         || item.Card.Id is "wrath_of_god" or "armageddon" or "balance" or "time_walk";
@@ -77,6 +77,7 @@ public partial class Director : Node
                         attacker.Pop();
                         if (attacker.Data is { Power: >= Big, Flying: false }) Effects.Dust(attacker.Centre);
                     }
+                    if (e.Iids.Any(iid => Board.Find(iid) is { Who: "o", Data.Power: >= Big })) Players["o"].Body?.Strike();
                     Board.Layout();
                     await Pause(0.34f);
                     break;
@@ -116,6 +117,7 @@ public partial class Director : Node
         if (winner is null) { await Pause(0.7f); return; }
         var loser = Players[winner == "p" ? "o" : "p"];
         var at = loser.GlobalPosition + Vector3.Up * 0.3f;
+        if (winner == "o") Players["o"].Body?.Triumph();
         await Pause(0.2f);
         loser.Strain(0.5f);
         await Pause(0.5f);
@@ -228,7 +230,11 @@ public partial class Director : Node
             return;
         }
         if (item.Ability) { await Pause(0.24f); return; }
-        if (IsGrand(item)) Effects.Seal(card, KindOf(item.Card));
+        if (IsGrand(item))
+        {
+            Effects.Seal(card, KindOf(item.Card));
+            if (item.Who == "o") Players["o"].Body?.Cast();
+        }
         Hud.Say(item.Who == "o" ? $"Opponent casts {item.Card.Name}{(item.X is { } x ? $" for {x}" : "")}" : "");
         await Pause(0.36f);
         if (item.Targets.Length > 0) Arrow.Point(card.Centre, Spot(item.Targets[0]), LightOf(item.Card));
