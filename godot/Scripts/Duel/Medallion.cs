@@ -22,6 +22,8 @@ public partial class Medallion : Node3D
     public required string Who { get; init; }
     public required Color Color { get; init; }
     public int Life { get; private set; } = 20;
+    /// <summary>Whoever stands behind this life total, if anybody is to be seen.</summary>
+    public Opponent? Body { get; set; }
 
     public override void _Ready()
     {
@@ -54,6 +56,7 @@ public partial class Medallion : Node3D
     {
         if (!instantly && life != Life)
         {
+            if (life < Life) Body?.Flinch(Life - life);
             _life.Modulate = life < Life ? new("ff5a43") : new("8dff8a");
             var tween = CreateTween().SetParallel();
             tween.TweenProperty(_life, "scale", Vector3.One * 1.5f, 0.08);
@@ -71,7 +74,11 @@ public partial class Medallion : Node3D
         CreateTween().TweenMethod(Callable.From((float amount) => _strain = amount), 0f, 1f, seconds).SetEase(Tween.EaseType.In).SetTrans(Tween.TransitionType.Quad);
 
     /// <summary>Nothing is left of it. The next duel puts it back.</summary>
-    public void Break() => Visible = false;
+    public void Break()
+    {
+        Visible = false;
+        Body?.Fall();
+    }
 
     public void Glow(Color? color)
     {

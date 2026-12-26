@@ -246,7 +246,7 @@ export function createCampaign() {
   /** The setup of the duel with them. */
   const duelWith = foe => ({
     // An encounter in an older save has no seed yet.
-    seed: foe.seed ?? roll(2 ** 31), opponent: foe.deck, opponentLife: foe.life,
+    seed: foe.seed ?? roll(2 ** 31), opponent: foe.deck, foe: foe.name, opponentLife: foe.life,
     playerDeck: deckFor(foe), life: foe.ownLife ?? run.you.life, binderIds: [...run.binder], castleMod: foe.mod,
     handBonus: owns('focus') ? 1 : 0, ante: Boolean(foe.ante), ruleset: run.ruleset,
     ...fieldOf(foe),

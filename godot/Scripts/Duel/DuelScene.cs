@@ -23,6 +23,7 @@ namespace ShandalarModern;
 /// -- --ante           play for ante, as a campaign can
 /// -- --rules=MODERN   play by another ruleset
 /// -- --field=SWAMP    fight there (see Battlefield). CASTLE:U is the blue mage's
+/// -- --foe=Mortis     fight against this one, by the name on the map (see Opponent)
 /// -- --you=RED_BURN --opponent=BOSS_BLUE   skip the deck screen
 /// -- --hand=mountain,shivan_dragon   start with these cards, on top of the deck
 /// </code>
@@ -263,6 +264,10 @@ public partial class DuelScene : Node3D
         _ambience.Table = Lay(field, owner);
         var board = new Board { Faces = CardFaces.Shared, Camera = _camera };
         AddChild(board);
+        // Whoever the player fights stands behind their cards.
+        var body = new Opponent { Who = Opponent.NameOf(Argument("foe") ?? setup.Foe, setup.Opponent) };
+        AddChild(body);
+        _players["o"].Body = body;
         var director = new Director { Board = board, Effects = _effects, Ambience = _ambience, Hud = _hud, Arrow = _arrow, Players = _players };
         var input = new PlayerInput { Board = board, Hud = _hud, Arrow = _arrow, Players = _players };
         AddChild(director);
@@ -330,7 +335,8 @@ public partial class DuelScene : Node3D
         _hud.HideBanner();
         _hud.ShowDuel(_view = null);
         _input = null;
-        foreach (var node in new Node[] { input, director, board }) node.QueueFree();
+        _players["o"].Body = null;
+        foreach (var node in new Node[] { input, director, board, body }) node.QueueFree();
         return await again.Task;
     }
 

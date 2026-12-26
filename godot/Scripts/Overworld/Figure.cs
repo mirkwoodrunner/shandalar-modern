@@ -11,6 +11,7 @@ public partial class Figure : Node3D
     private readonly Node3D _body = new();
     private readonly System.Collections.Generic.List<(Node3D Limb, float Phase, float Reach, float Lean)> _limbs = [];
     private readonly System.Collections.Generic.List<(Node3D Part, Vector3 Axis, float Speed, float Phase, float Reach)> _sways = [];
+    private Node3D? _spins;
     private bool _floats;
     private bool _glides;
     private float _stride;
@@ -185,6 +186,21 @@ public partial class Figure : Node3D
                 if (!Model("war_mage", Steps(0.08f, 0.06f, 0.25f, 0.12f, -0.02f))) goto default;
                 Sway("Fire", Vector3.Up, 6, 0, 0.3f);
                 break;
+            case "Delenia" or "Xylos" or "Mortis":
+                if (!Model(Who.ToLowerInvariant(), Steps(0.04f, 0.04f))) goto default;
+                Boots();
+                Sway("Glow", Who == "Xylos" ? Vector3.Up : Vector3.Right, Who == "Xylos" ? 0.7f : 1.3f, 0, Who == "Xylos" ? 1.2f : 0.09f);
+                break;
+            case "Karag":
+                if (!Model("karag", Steps(0.05f, 0.1f, 0.22f))) goto default;
+                break;
+            case "Sylvara":
+                if (!Model("sylvara", Steps(0.03f, 0.04f))) goto default;
+                break;
+            case "Arzakon":
+                if (!Model("fivefold", Steps(0.03f, 0.03f))) goto default;
+                _spins = _body.FindChild("*_Crystals", owned: false) as Node3D;
+                break;
             case "Reef Dancer":
                 if (Model("reef_dancer"))
                 {
@@ -300,6 +316,7 @@ public partial class Figure : Node3D
         {
             part.Rotation = axis * reach * (speed == 0 ? Mathf.Sin(_stride + phase) * _pace : Mathf.Sin(_time * speed + phase));
         }
+        if (_spins is not null) _spins.Rotation = new(0, 0, _time * 0.25f);
         foreach (var (limb, phase, reach, lean) in _limbs)
         {
             // A wurm's rings heave instead of swinging.

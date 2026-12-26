@@ -1,0 +1,96 @@
+using System.Collections.Generic;
+using Godot;
+
+namespace ShandalarModern;
+
+/// <summary>
+/// Whoever the player fights, standing on the far side of the table between their hand and their library. The same
+/// figure as on the map. It only looks alive: nothing here knows or changes anything about the duel.
+/// </summary>
+public partial class Opponent : Node3D
+{
+    // Between the end of their row of artifacts and their library, with room up to the edge of the picture.
+    private static readonly Vector3 Spot = new(5.0f, 0.02f, -2.72f);
+    private const float Lean = -50, Widest = 2.3f;
+
+    /// <summary>How tall each one is drawn. Everybody not listed is as tall as a grown human.</summary>
+    private static readonly Dictionary<string, float> Heights = new()
+    {
+        ["Arzakon"] = 2.4f, ["Fire Giant"] = 2.4f, ["Mountain Ogre"] = 2.2f, ["Ancient Wurm"] = 2.2f, ["Sylvara"] = 2.35f, ["Mortis"] = 2.25f, ["Pegasus Cavalry"] = 1.7f,
+        ["Forest Spider"] = 1.2f, ["Goblin Raider"] = 1.45f, ["Risen Zombie"] = 1.7f, ["Reef Dancer"] = 1.8f,
+    };
+
+    /// <summary>Who stands for a deck when nobody with a figure of their own plays it.</summary>
+    private static readonly Dictionary<string, string> Players = new()
+    {
+        ["BOSS_WHITE"] = "Delenia", ["BOSS_BLUE"] = "Xylos", ["BOSS_BLACK"] = "Mortis", ["BOSS_RED"] = "Karag", ["BOSS_GREEN"] = "Sylvara", ["FIVE_COLOR_BOMB"] = "Arzakon",
+        ["WHITE_WEENIE"] = "High Priest", ["BLUE_CONTROL"] = "Thought Invoker", ["BLUE_TEMPO"] = "Tidal Sorcerer", ["BLACK_REANIMATOR"] = "Necromancer", ["BLACK_CONTROL"] = "Shadow Specter",
+        ["RED_BURN"] = "War Mage", ["RED_AGGRO"] = "Goblin Raider", ["GREEN_STOMPY"] = "Summoner", ["ARTIFACT_CONTROL"] = "Iron Sentinel",
+    };
+
+    /// <summary>Everybody with a model.</summary>
+    private static readonly HashSet<string> Known =
+    [
+        "Delenia", "Xylos", "Mortis", "Karag", "Sylvara", "Arzakon", "High Priest", "Thought Invoker", "Necromancer", "War Mage", "Summoner", "Pegasus Cavalry", "Knight of the Keep",
+        "Holy Crusader", "Forest Spider", "Elder Druid", "Ancient Wurm", "Risen Zombie", "Shadow Specter", "Mortis's Shade", "Goblin Raider", "Mountain Ogre", "Fire Giant", "Reef Dancer",
+        "Tidal Sorcerer", "Xylos's Agent", "Iron Sentinel", "Clockwork Guardian",
+    ];
+
+    private Node3D _lean = null!;
+
+    public required string Who { get; init; }
+
+    /// <summary>The figure for an opponent. A mage's garrison or the guardian of a ruin has none, so their deck decides.</summary>
+    public static string NameOf(string? foe, string deck) => foe is not null && Known.Contains(foe) ? foe : Players.GetValueOrDefault(deck, "High Priest");
+
+    public override void _Ready()
+    {
+        Position = Spot;
+        // The camera looks down on the table, so they lean back to be seen from the front.
+        AddChild(_lean = new() { RotationDegrees = new(Lean, 0, 0) });
+        var figure = new Figure { Who = Who, Color = new("5a4a78"), Facing = new(-0.3f, 1) };
+        var size = new Node3D();
+        _lean.AddChild(size);
+        size.AddChild(figure);
+        var box = Room(figure);
+        size.Scale = Vector3.One * Mathf.Min(Heights.GetValueOrDefault(Who, 2.1f) / box.End.Y, Widest / box.Size.X);
+    }
+
+    /// <summary>The space a figure takes up, without what circles around it.</summary>
+    private static Aabb Room(Node3D figure)
+    {
+        Aabb? all = null;
+        foreach (var node in figure.FindChildren("*", "MeshInstance3D", owned: false))
+        {
+            var mesh = (MeshInstance3D)node;
+            if (mesh.Name.ToString().EndsWith("Crystals")) continue;
+            var at = mesh.Transform;
+            for (var up = mesh.GetParent<Node3D>(); ; up = up.GetParent<Node3D>())
+            {
+                at = up.Transform * at;
+                if (up == figure) break;
+            }
+            var part = at * mesh.GetAabb();
+            all = all?.Merge(part) ?? part;
+        }
+        return all ?? new(Vector3.Zero, Vector3.One);
+    }
+
+    /// <summary>Losing life makes them recoil, a lot of it more than a little.</summary>
+    public void Flinch(int damage)
+    {
+        var back = Mathf.Min(4 + damage * 1.6f, 16);
+        var tween = CreateTween();
+        tween.TweenProperty(_lean, "rotation_degrees", new Vector3(Lean - back, 0, back * 0.35f), 0.09).SetEase(Tween.EaseType.Out);
+        tween.TweenProperty(_lean, "rotation_degrees", new Vector3(Lean, 0, 0), 0.5).SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
+    }
+
+    /// <summary>They have lost, and sink out of sight.</summary>
+    public void Fall()
+    {
+        var tween = CreateTween().SetParallel();
+        tween.TweenProperty(_lean, "rotation_degrees", new Vector3(-88, 0, 14), 0.8).SetEase(Tween.EaseType.In).SetTrans(Tween.TransitionType.Quad);
+        tween.TweenProperty(_lean, "scale", Vector3.One * 0.01f, 0.5).SetDelay(0.75);
+        tween.Chain().TweenProperty(this, "visible", false, 0);
+    }
+}

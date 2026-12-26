@@ -3,6 +3,12 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-25)
+- **The opponent stands at the table** -- Godot only. In every duel the opponent's figure stands between their artifacts and their library. They recoil when they lose life and fall when they
+  lose. The five mages and Arzakon have new models of our own design (`godot/Models/delenia`, `xylos`, `mortis`, `karag`, `sylvara`, `fivefold`, about 18,000 to 22,000 triangles). The setup of a duel
+  now carries the opponent's name as `foe`, for looks only. Whoever has no figure, such as a garrison or a ruin's guardian, gets the one for their deck (`Opponent.cs`). Not in a published version yet.
+  - Checks: `src/session` Vitest 484 passed. `@engine` and `@overworld` pass except PROT-20 (a known Windows failure) and a time limit in `campaign.test.js` while the PC was busy (it passes alone).
+    C# 130 passed. `--engine-check`, duels by mouse (31) and gamepad (32), `--tour` (13), `--walk=check` (7) and `--ascent=check` (29) pass. All 28 figures were looked at on the table. No browser tests
+    and no `test:audit`, because the web game doesn't show any of this. Nothing was tried on a Steam Deck.
 - **Version 0.4.3 of the Godot game** -- Everything since 0.4.2: many cards that now work as printed, art without waiting, large
   text without art, updates in the menu, and 15% less enemy life. Checked before publishing: a copy of the published 0.4.2 updated
   itself to 0.4.3 with every file right, fetched and painted all cards on its first start, and passed `--engine-check`, `--tour`,
