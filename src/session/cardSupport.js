@@ -7,7 +7,7 @@
 // the start instead of getting stuck halfway through a duel.
 
 import {
-  colorWordsOf, counterColorOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isProtectedFromSource, isSort, isUsedUp, ownAbility,
+  allBlocks, colorWordsOf, counterColorOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isProtectedFromSource, isSort, isUsedUp, ownAbility,
 } from '../engine/DuelCore.js';
 import { PHASE, PHASE_SEQUENCE } from '../engine/phases.js';
 import { KEYWORDS } from '../data/keywords.js';
@@ -22,7 +22,7 @@ const isMine = c => c.controller === 'p';
 const flies = (c, s) => hasKw(c, KEYWORDS.FLYING.id, s);
 const attacks = (c, s) => s.attackers.includes(c.iid);
 const blocks = (c, s) => c.iid in s.blockers && Boolean(c.blocking); // `blockers` keeps those that have left combat.
-const isBlocked = (c, s) => Object.values(s.blockers).includes(c.iid);
+const isBlocked = (c, s) => allBlocks(s).some(([, attId]) => attId === c.iid);
 /** Is a fight going on, with the attackers known and the damage still to come? */
 const fighting = s => s.attackers.length > 0 && s.phase.startsWith('COMBAT')
   && PHASE_SEQUENCE.indexOf(s.phase) < PHASE_SEQUENCE.indexOf(PHASE.COMBAT_DAMAGE);

@@ -128,6 +128,8 @@ public partial class PadCheck : MouseCheck
     protected override async Task Tap(string target)
     {
         await Frames(2);
+        // The first button of all only shows where the gamepad points.
+        if (Input.Spot is null) { await Press(this, JoyButton.DpadDown); await Frames(2); }
         // Half of the time by direction, which can get stuck between cards. The shoulder buttons reach everything.
         var way = new System.Collections.Generic.List<string> { Input.Spot ?? "" };
         if (_taps++ % 2 == 0)

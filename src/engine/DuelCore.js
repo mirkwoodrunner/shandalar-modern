@@ -1221,7 +1221,8 @@ if (fromZone === 'bf' && tz !== 'bf' && !opts.suppressLeaveEvent) {
       cardId: iid,
       previousController: fw,
       blockingId: card.blocking || null,
-      blockedByIds: [...moved.p.bf, ...moved.o.bf].filter(x => x.blocking === iid).map(x => x.iid),
+      ...(card.blocking && s.alsoBlocks?.[iid] && { alsoBlockingId: s.alsoBlocks[iid] }),
+      blockedByIds: [...moved.p.bf, ...moved.o.bf].filter(x => x.blocking && (x.blocking === iid || s.alsoBlocks?.[x.iid] === iid)).map(x => x.iid),
     } });
   }
   moved = processTriggerQueue(moved);
@@ -5047,8 +5048,7 @@ case "sewersOfEstark": {
     ns = { ...ns, [tgtC.controller]: { ...ns[tgtC.controller], bf: ns[tgtC.controller].bf.map(c =>
       c.iid === tgtC.iid ? { ...c, preventCombatDamageDealt: true } : c
     ) } };
-    const atkC = getBF(ns, tgtC.blocking);
-    if (atkC) {
+    for (const atkC of [tgtC.blocking, ns.alsoBlocks?.[tgtC.iid]].map(iid => getBF(ns, iid)).filter(Boolean)) {
       ns = { ...ns, [atkC.controller]: { ...ns[atkC.controller], bf: ns[atkC.controller].bf.map(c =>
         c.iid === atkC.iid ? { ...c, preventCombatDamageDealt: true } : c
       ) } };
@@ -5096,7 +5096,7 @@ case "preventCombatDamageDealtPumpByCMC": {
 // preventCombatDamageDealt flag on BOTH sides.
 case "feintTapBlockersPreventDamage": {
   if (!tgtC || !tgtC.attacking) { ns = dlog(ns, `${card.name} fizzles -- no legal attacking creature target.`, "effect"); break; }
-  const blockerIids = Object.entries(ns.blockers).filter(([, atkId]) => atkId === tgtC.iid).map(([blId]) => blId);
+  const blockerIids = allBlocks(ns).filter(([, atkId]) => atkId === tgtC.iid).map(([blId]) => blId);
   for (const w of ['p', 'o']) {
     ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => {
       if (c.iid === tgtC.iid) return { ...c, preventCombatDamageDealt: true };
@@ -5873,6 +5873,16 @@ function getBandMemberIds(ns, attId) {
   return ns.attackers.filter(id => getBF(ns, id)?.bandId === att.bandId);
 }
 
+// Two-Headed Giant of Foriys: "This creature can block an additional creature each combat." The first creature that
+// it blocks is in `blockers`, like everybody's, and the second one in `alsoBlocks`, which only exists if there is one.
+export const canBlockTwo = card => /this creature can block an additional creature/i.test(card.text ?? '') && !card.abilitiesLost;
+
+/** The attackers that this creature was declared to block, also if it has left combat since. */
+export const blocksOf = (state, blId) => [state.blockers?.[blId], state.alsoBlocks?.[blId]].filter(Boolean);
+
+/** Every declared block, as [blocker, attacker]. */
+export const allBlocks = state => [...Object.entries(state.blockers ?? {}), ...Object.entries(state.alsoBlocks ?? {})];
+
 // getBlockerRecipients: every attacker iid that `bl` is currently blocking --
 // its own explicit single-value block assignment (extended to that
 // attacker's whole band, CR 702.22h/i), UNION, for a Blaze of Glory-flagged
@@ -5884,7 +5894,9 @@ function getBandMemberIds(ns, attId) {
 // get double-counted for that one attacker -- it's excluded from the BoG
 // half by the `explicit.includes(attId)` check.
 function getBlockerRecipients(ns, bl) {
-  const explicit = getBandMemberIds(ns, bl.blocking).filter(id => ns.attackers.includes(id));
+  const first = getBandMemberIds(ns, bl.blocking).filter(id => ns.attackers.includes(id));
+  const second = bl.blocking && ns.alsoBlocks?.[bl.iid];
+  const explicit = second ? [...new Set([...first, ...getBandMemberIds(ns, second).filter(id => ns.attackers.includes(id))])] : first;
   if (!bl.blocksAllAttackers) return explicit;
   const bogExtra = ns.attackers.filter(attId => {
     if (explicit.includes(attId)) return false;
@@ -5926,7 +5938,7 @@ export function getEffectiveBlockers(ns, attId) {
 // `blockers` still has those, except a Ydwen Efreet that lost its coin flip: what it blocked becomes unblocked.
 export function isBlocked(ns, attId) {
   const band = getBandMemberIds(ns, attId);
-  return Object.values(ns.blockers ?? {}).some(iid => band.includes(iid)) || getEffectiveBlockers(ns, attId).length > 0;
+  return allBlocks(ns).some(([, iid]) => band.includes(iid)) || getEffectiveBlockers(ns, attId).length > 0;
 }
 
 // Small helper: all permutations of a short array. Band/blocker-side recipient
@@ -6040,7 +6052,7 @@ function getNextBandingChoice(ns) {
   const seenBogBlockers = new Set();
   for (const w of ['p', 'o']) {
     for (const bl of ns[w].bf) {
-      if (!bl.blocksAllAttackers || seenBogBlockers.has(bl.iid)) continue;
+      if (!(bl.blocksAllAttackers || (bl.blocking && ns.alsoBlocks?.[bl.iid])) || seenBogBlockers.has(bl.iid)) continue;
       seenBogBlockers.add(bl.iid);
       const recipients = getBlockerRecipients(ns, bl);
       const key = bandBlockerChoiceKey(bl.iid);
@@ -6091,7 +6103,8 @@ function computeBandBlockerShares(ns) {
       for (const rid of order) {
         const rCard = getBF(ns, rid);
         const lethal = Math.max(0, getTou(rCard, ns) - (rCard?.damage || 0));
-        const share = Math.min(rem, lethal);
+        // The last one takes the rest: all of the damage is assigned (CR 510.1d).
+        const share = rid === order[order.length - 1] ? rem : Math.min(rem, lethal);
         shareMap[`${bl.iid}|${rid}`] = share;
         rem = Math.max(0, rem - share);
       }
@@ -6108,7 +6121,7 @@ if (!ns.attackers.length) return ns;
 
 if (ns.fogActive) {
 ns = dlog(ns, "Fog prevents all combat damage!", "effect");
-ns = { ...ns, turnState: { ...ns.turnState, foughtIids: [...(ns.turnState.foughtIids ?? []), ...ns.attackers, ...Object.keys(ns.blockers)], lastAttackers: ns.attackers }, attackers:[], blockers:{}, fogActive:false };
+ns = { ...ns, turnState: { ...ns.turnState, foughtIids: [...(ns.turnState.foughtIids ?? []), ...ns.attackers, ...Object.keys(ns.blockers)], lastAttackers: ns.attackers }, attackers:[], blockers:{}, ...(ns.alsoBlocks && { alsoBlocks: {} }), fogActive:false };
 for (const w of ["p","o"]) ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => ({ ...c, attacking:false, blocking:null })) } };
 return ns;
 }
@@ -6287,7 +6300,7 @@ if (!isBlocked(ns, attId)) {
 
 ns = checkDeath(ns);
 // The end of combat still has to know who fought (Clockwork Beast) and who attacked (Desert).
-ns = { ...ns, turnState: { ...ns.turnState, foughtIids: [...(ns.turnState.foughtIids ?? []), ...ns.attackers, ...Object.keys(ns.blockers)], lastAttackers: ns.attackers }, attackers:[], blockers:{} };
+ns = { ...ns, turnState: { ...ns.turnState, foughtIids: [...(ns.turnState.foughtIids ?? []), ...ns.attackers, ...Object.keys(ns.blockers)], lastAttackers: ns.attackers }, attackers:[], blockers:{}, ...(ns.alsoBlocks && { alsoBlocks: {} }) };
 for (const w of ["p","o"]) ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => ({ ...c, attacking:false, blocking:null })) } };
 return ns;
 }
@@ -6595,7 +6608,7 @@ if (s.phase === PHASE.COMBAT_BLOCKERS) {
       ? { ...c, keywords: c.keywords.filter(kw => kw !== KEYWORDS.DEFENDER.id), printedWords: { keywords: c.keywords, ...c.printedWords } } : c) } };
   }
   // Giant Badger, Wall of Dust and Murk Dwellers trigger once blocks are final, before the damage.
-  for (const [blId, attId] of Object.entries(s.blockers)) {
+  for (const [blId, attId] of allBlocks(s)) {
     const bl = getBF(ns, blId);
     const att = getBF(ns, attId);
     if (bl?.onBlock === 'grow') {
@@ -6610,7 +6623,7 @@ if (s.phase === PHASE.COMBAT_BLOCKERS) {
       ns = trigger(ns, { card: att, controller: att.controller, run: 'grow' }, { iid: attId, buff: { power: 2, scope: 'combat' }, message: `${att.name} gets +2/+0 until end of combat.` });
     }
     if (!att || !hasKw(att, KEYWORDS.RAMPAGE.id, ns)) continue;
-    const blockerCount = Object.values(s.blockers).filter(a => a === attId).length;
+    const blockerCount = allBlocks(s).filter(([, a]) => a === attId).length;
     if (blockerCount < 2) continue;
     const rampageN = (att.eotBuffs || []).find(b => typeof b.rampageBonus === 'number')?.rampageBonus ?? att.rampage ?? 0;
     if (!rampageN) continue;
@@ -6761,7 +6774,7 @@ const nx = ns.active === "p" ? "o" : "p";
 ns = { ...ns, active: nx };
 ns = dlog(ns, `-- Turn ${ns.turn + 1} — ${nx} --`, "phase");
 }
-ns = { ...ns, turn: ns.turn + 1, landsPlayed: 0, attackers: [], blockers: {}, spellsThisTurn: 0,
+ns = { ...ns, turn: ns.turn + 1, landsPlayed: 0, attackers: [], blockers: {}, ...(ns.alsoBlocks && { alsoBlocks: {} }), spellsThisTurn: 0,
   turnState: { ...ns.turnState, lastAttackers: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], combatDamageOrders: {} } };
 // Time Vault: "If you would begin your turn while this artifact is tapped,
 // you may skip that turn instead. If you do, untap this artifact."
@@ -8636,7 +8649,7 @@ function resolveTriggeredEffect(state, sourceCard, effect, payload) {
     // the time this trigger resolves). No regeneration check -- direct zMove.
     // Adapted from Card-Forge/forge (a/abu_jafar.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
     case 'destroyCombatPartners': {
-      const ids = [...(payload.blockedByIds || []), ...(payload.blockingId ? [payload.blockingId] : [])];
+      const ids = [...(payload.blockedByIds || []), ...[payload.blockingId, payload.alsoBlockingId].filter(Boolean)];
       let s = state;
       for (const id of ids) {
         const c = getBF(s, id);
@@ -10977,8 +10990,9 @@ case "DECLARE_BLOCKER": {
     if (filter === 'greenOrWhite') return hasColor(card, 'G') || hasColor(card, 'W');
     return false;
   };
-  const notAlreadyBlocking = ns2.blockers[action.blId] !== action.attId;
-  if (notAlreadyBlocking) {
+  const before = blocksOf(ns2, action.blId);
+  const already = before.includes(action.attId);
+  if (!already) {
     if (bl.blocksDestroyFilter && matchesDestroyFilter(att, bl.blocksDestroyFilter)) {
       ns2 = { ...ns2, turnState: { ...ns2.turnState, endOfCombatDestroy: [...(ns2.turnState.endOfCombatDestroy || []), att.iid] } };
     }
@@ -10990,10 +11004,15 @@ case "DECLARE_BLOCKER": {
       ns2 = { ...ns2, turnState: { ...ns2.turnState, endOfCombatSacrifice: [...(ns2.turnState.endOfCombatSacrifice || []), bl.iid] } };
     }
   }
-  const already = ns2.blockers[action.blId] === action.attId;
+  // Declaring the same block again takes it back. Another one replaces it, or comes second.
+  const [finalBlocking = null, second] = already ? before.filter(iid => iid !== action.attId)
+    : canBlockTwo(bl) ? [...before.slice(0, 1), action.attId] : [action.attId];
   const nb = { ...ns2.blockers };
-  if (already) delete nb[action.blId]; else nb[action.blId] = action.attId;
-  let finalBlocking = already ? null : action.attId;
+  if (finalBlocking) nb[action.blId] = finalBlocking; else delete nb[action.blId];
+  if (second || ns2.alsoBlocks?.[action.blId]) {
+    const { [action.blId]: _, ...others } = ns2.alsoBlocks ?? {};
+    ns2 = { ...ns2, alsoBlocks: second ? { ...others, [action.blId]: second } : others };
+  }
   let ns4 = { ...ns2, blockers: nb, [blSide]: { ...ns2[blSide], bf: ns2[blSide].bf.map(x => x.iid === action.blId ? { ...x, blocking: finalBlocking } : x) } };
   // Ydwen Efreet: "Whenever this creature blocks, flip a coin. If you lose the
   // flip, remove this creature from combat and it can't block this turn."

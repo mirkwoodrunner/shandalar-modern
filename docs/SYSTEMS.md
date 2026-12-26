@@ -257,6 +257,10 @@ Combat is resolved entirely by DuelCore:
 - An attacker that was blocked stays blocked, also when its blockers have left combat (`isBlocked`, CR 509.1h). Without
   trample it then deals no damage. A creature that Ydwen Efreet doesn't block after all is unblocked
 - A creature that regenerates leaves combat (CR 701.19)
+- A creature blocks one attacker. One that "can block an additional creature" can block two (`canBlockTwo`): declaring a
+  second attacker adds it, a third takes the second one's place, and declaring the same one again takes it back.
+  `state.blockers` has the first and `state.alsoBlocks` the second. `blocksOf` and `allBlocks` read both. Its controller
+  chooses the order in which it deals its damage, and the last one takes the rest (CR 510.1d)
 - Unblocked attackers deal damage directly to player
 - An attacker with several blockers kills as many as it can: it deals lethal damage to the one that needs the least,
   then to the next. Between equals, the one with the higher mana value comes first. This goes for both players.

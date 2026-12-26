@@ -7369,7 +7369,7 @@ Every card in `cards.js` was compared with `scryfall/shandalar-card-pool.json`: 
 - **Found on the way:** using any ability of Rock Hydra set its counters to 0. An ability that couldn't be paid for still tapped or sacrificed. A permanent cast from the
   hand had no `enterTs`. A card that left the battlefield kept what effects had done to it (`FORGOTTEN_ON_LEAVING`).
 
-**Not implemented:** Two-Headed Giant of Foriys can't block an additional creature, because `blockers` gives each blocker one attacker.
+Two-Headed Giant of Foriys followed later, see TWO-BLOCKS-1.
 
 **Tests:** `tests/scenarios/card-texts.test.js` (61) and nine in `cardSupport.test.js`. LAND-08 and LAND-P06 follow the new Kudzu.
 
@@ -7386,7 +7386,36 @@ Spec: `docs/SYSTEMS.md` Sections 6.6 and 6.8.
 - **Dragon Whelp** wasn't sacrificed after four uses. It shares Nalathni Dragon's rule.
 - **Merfolk Assassin** destroyed a tapped creature instead of one with islandwalk (`destroyIslandwalker`).
 
-The opponents got stronger by this. Nobody has measured how much harder the campaign and the Ascent are.
+The opponents got stronger by this. STRENGTH-1 has the measurements.
 
 **Tests:** `tests/scenarios/ai-regeneration.test.js` (17), `tests/scenarios/ai-creature-abilities.test.js` (15), one in `duelFlow.test.js`, and `tests/e2e/ai-creature-abilities.spec.ts`
 for the web's AI loop. `AI.sim.test.js` now resolves what the AI activates, as both duel loops do.
+
+## TWO-BLOCKS-1: Two-Headed Giant of Foriys blocks two creatures (2026-12-25)
+
+- **`DuelCore.js`:** `alsoBlocks` holds the second attacker of a blocker, beside `blockers` (`docs/SYSTEMS.md` Section 5.2). New exports: `canBlockTwo`, which reads the card's text, `blocksOf`
+  and `allBlocks`. `DECLARE_BLOCKER`, `getBlockerRecipients`, `isBlocked`, rampage, Giant Badger and the like, Abu Ja'far, Sewers of Estark and Feint count both blocks.
+- **Damage of a blocker with several attackers:** its controller chooses the order, as with Blaze of Glory. What was left over was lost. The last one takes it now.
+- **`AI.js`:** `planBlock` gives the Giant a second attacker if it survives both, or if the AI is in danger. No opponent has the card, so this only matters once one of them does.
+- **`src/session/`:** the block question has `twice`, the creatures that can block two. A block answer takes one attacker or a list, and events and the view always have lists.
+- **Godot:** after the first attacker the screen asks "Block a second attacker too?". A click on another blocker, Confirm, or B on the gamepad leaves it at one. The two attackers stand side by side
+  with the Giant between them. `--hand=` starts a check duel with given cards.
+- **Web:** clicking a second attacker adds it. The board draws no line for the second one.
+
+**Tests:** `tests/scenarios/two-headed-giant.test.js` (15), and `A_two_headed_giant_blocks_two_attackers` in `DuelGameTests.cs`.
+
+## STRENGTH-1: how much stronger the opponents are than in 0.4.2 (2026-12-25)
+
+The same 1055 fights were played with the code of 0.4.2 (`b8b1c9f`) and with the new code: same seeds, decks and life. A script played the player's side, the same way in both. It plays sensibly but
+not cleverly, so only the difference means something, not how often it wins. A person wins more.
+
+| Fights | Count | 0.4.2 | New | New, enemies with 15% less life |
+|---|---|---|---|---|
+| Campaign, starting decks on the road and full decks against mages | 480 | 23% | 16% | 21% |
+| Ascent, except mages | 425 | 87% | 83% | 85% |
+| Ascent, mages | 150 | 71% | 61% | 68% |
+| Ascent, the last mage | 30 | 53% | 33% | 47% |
+
+Of 60 whole Ascents without levels, the script finished 5 in 0.4.2 and 2 now, and it beat 2.4 mages on average, now 1.8. The first act is as easy as before. The difference grows with each act.
+
+All of it together: better play by the AI, and cards that work as printed for both sides. Which part does how much wasn't measured, nor the ascension levels. No numbers of the game were changed.

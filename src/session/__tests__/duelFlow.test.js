@@ -177,7 +177,7 @@ describe('@engine Duel flow', () => {
     expect(untilAsked().waiting).toEqual({ kind: 'attack', attackers: ['small'] });
     act({ type: 'attack', iids: ['small'] });
     const { events, view } = untilAsked();
-    expect(events).toContainEqual({ type: 'block', blocks: { big: 'small' } });
+    expect(events).toContainEqual({ type: 'block', blocks: { big: ['small'] } });
     expect(events.filter(e => e.type === 'hit').map(e => [e.source, e.target]).sort()).toEqual([['big', 'small'], ['small', 'big']]);
     expect(view.opponent.life).toBe(20);
   });

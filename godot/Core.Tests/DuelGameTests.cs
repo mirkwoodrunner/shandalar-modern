@@ -94,6 +94,28 @@ public class DuelGameTests
     }
 
     [Test]
+    public async Task A_two_headed_giant_blocks_two_attackers()
+    {
+        const string giant = "two_headed_giant_of_foriys";
+        var step = await _game.BeginAsync(new()
+        {
+            Seed = 5, PlayerArchetype = "RED_BURN", Opponent = "GREEN_STOMPY", Hand = [giant, "mountain", "mountain", "mountain", "mountain", "mountain"],
+        });
+        PlayerAction? twice = null;
+        while (twice is null && step.Waiting?.Kind != "over")
+        {
+            var answer = step.Waiting is null ? null : Autoplayer.Choose(step);
+            if (step.Waiting is { Kind: "block", Twice.Length: > 0 }) twice = answer;
+            step = answer is null ? await _game.NextAsync() : await _game.ActAsync(answer);
+        }
+        Assert.That(twice, Is.Not.Null, "The Giant never got the chance.");
+        var attackers = twice!.Blocks!.Values.Single(b => b.Length > 1);
+        Assert.That(step.Events.Single(e => e.Type == "block").Blocks.Values, Has.Some.EqualTo(attackers));
+        Assert.That(step.View.Battlefield.Single(c => c.Id == giant).Blocking, Is.EqualTo(attackers));
+        Assert.That(step.Log.Select(l => l.Text), Has.Some.Match("Two-Headed Giant of Foriys blocks .+ and .+"));
+    }
+
+    [Test]
     public void Only_one_member_of_a_band_may_lack_banding()
     {
         var ask = new Waiting { Kind = "band", Attackers = ["hero", "pegasus", "giant", "lions"], Banding = ["hero", "pegasus"] };

@@ -18,7 +18,7 @@ import AI, {
   aiDecide, buildTapActions, chooseBandingDamageOrder, chooseCopyTarget, chooseGYCardReturn, chooseLegendRuleKeep, chooseRiverDivide,
 } from '../engine/AI.js';
 import {
-  abyssTargets, applyCostTax, canBlockDuel, canPay, colorWordsOf, erhnamTargets, getBF, hasColor, hasKw, isArt, isCre, isInst, isLand, isLandOf, pitVictims, xManaOf,
+  abyssTargets, applyCostTax, canBlockDuel, canBlockTwo, canPay, colorWordsOf, erhnamTargets, getBF, hasColor, hasKw, isArt, isCre, isInst, isLand, isLandOf, pitVictims, xManaOf,
 } from '../engine/DuelCore.js';
 import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { CARD_DB } from '../data/cards.js';
@@ -812,7 +812,8 @@ export function createDuelFlow(host) {
     }
     if (s.phase === PHASE.COMBAT_BLOCKERS) {
       const possible = blocks();
-      if (Object.keys(possible).length) return { kind: 'block', blocks: possible };
+      const twice = Object.keys(possible).filter(iid => possible[iid].length > 1 && canBlockTwo(getBF(s, iid)));
+      if (Object.keys(possible).length) return { kind: 'block', blocks: possible, ...(twice.length && { twice }) };
     } else if (aiActs() && (asking || state().stack.length)) {
       return null;
     }
@@ -956,9 +957,10 @@ export function createDuelFlow(host) {
     },
     block({ blocks: chosen }) {
       const able = blocks();
-      for (const [blId, attId] of Object.entries(chosen)) {
-        if (!able[blId]?.includes(attId)) throw new Error("That creature can't block it.");
-        apply({ type: 'DECLARE_BLOCKER', blId, attId });
+      for (const [blId, attIds] of Object.entries(chosen).map(([iid, at]) => [iid, [at].flat()])) {
+        if (!attIds.every(attId => able[blId]?.includes(attId))) throw new Error("That creature can't block it.");
+        if (attIds.length > (canBlockTwo(getBF(state(), blId)) ? 2 : 1) || new Set(attIds).size < attIds.length) throw new Error("That creature can't block that many.");
+        for (const attId of attIds) apply({ type: 'DECLARE_BLOCKER', blId, attId });
       }
       apply({ type: 'ADVANCE_PHASE' });
     },

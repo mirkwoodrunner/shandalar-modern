@@ -24,6 +24,7 @@ namespace ShandalarModern;
 /// -- --rules=MODERN   play by another ruleset
 /// -- --field=SWAMP    fight there (see Battlefield). CASTLE:U is the blue mage's
 /// -- --you=RED_BURN --opponent=BOSS_BLUE   skip the deck screen
+/// -- --hand=mountain,shivan_dragon   start with these cards, on top of the deck
 /// </code>
 /// </summary>
 public partial class DuelScene : Node3D
@@ -92,9 +93,10 @@ public partial class DuelScene : Node3D
             {
                 you ??= await PickDeck("Choose your deck", decks, "RED_BURN");
                 opponent ??= await PickDeck("Choose your opponent", decks, "WHITE_WEENIE");
-                await PrepareCards(you, opponent);
+                var hand = Argument("hand")?.Split(',') ?? [];
+                await PrepareCards([you, opponent, .. hand]);
                 GD.Print($"Duel seed {seed}, {you} against {opponent}");
-                var again = await PlayDuel(new() { Seed = seed++, PlayerArchetype = you, Opponent = opponent, Ante = Argument("ante") is not null, Ruleset = Ruleset });
+                var again = await PlayDuel(new() { Seed = seed++, PlayerArchetype = you, Opponent = opponent, Ante = Argument("ante") is not null, Ruleset = Ruleset, Hand = hand });
                 if (_autoplay) { GetTree().Quit(0); return; }
                 if (!again) (you, opponent) = (null, null);
             }

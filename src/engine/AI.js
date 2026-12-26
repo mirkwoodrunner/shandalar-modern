@@ -18,7 +18,7 @@ import { ARCHETYPES, getCardById } from '../data/cards.js';
 import KEYWORDS from '../data/keywords.js';
 import {
   isLand, isLandOf, isCre, isInst, isSort, isArt, isEnch, isPerm,
-  hasColor, getBF, getPow, getTou, canBlockDuel, getEffectiveBlockers, isBlocked,
+  hasColor, getBF, getPow, getTou, canBlockDuel, canBlockTwo, getEffectiveBlockers, isBlocked,
   parseMana, reflectedColor, xManaOf, hasKw, isProtectedFromSource, isUsedUp,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
@@ -1793,6 +1793,20 @@ function planBlock(state, profile) {
       if (!blocked.has(attId)) unblockedDamage -= ap;
       blocked.add(attId);
     }
+  }
+
+  // Two-Headed Giant of Foriys takes on a second attacker if it survives both, or if the AI is in danger.
+  for (const giant of available.filter(c => canBlockTwo(c) && alreadyBlocking.has(c.iid))) {
+    const first = blockActions.find(b => b.blockerId === giant.iid).attackerId;
+    const risk = getBandRiskPower(getBF(state, first), state);
+    const inDanger = state.o.life - unblockedDamage <= 4;
+    const second = bestBy(incomingAttackerIds.filter(id => !blocked.has(id)).map(id => getBF(state, id)).filter(att => att
+      && canBlockDuel(giant, att, state.o.bf, state)
+      && (inDanger || !foreseeFight(att, giant, state, risk + getBandRiskPower(att, state)).blockerDies)), att => getPow(att, state));
+    if (!second) continue;
+    blockActions.push({ type: 'BLOCK', blockerId: giant.iid, attackerId: second.iid });
+    blocked.add(second.iid);
+    unblockedDamage -= getPow(second, state);
   }
 
   if (!blockActions.length) return passPlan(PHASE.COMBAT_BLOCKERS);

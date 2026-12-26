@@ -3,6 +3,12 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-25)
+- **Two-Headed Giant of Foriys blocks two, and the opponents are measured** -- In every mode, with the mouse and the gamepad in Godot. The same fights show how much stronger the opponents are than
+  in 0.4.2: the Ascent's mages lose 61% of them instead of 71%. See `docs/MECHANICS_INDEX.md`, TWO-BLOCKS-1 and STRENGTH-1. Not in a published version yet. No balance numbers were changed.
+  - Checks: `@engine` and `@overworld` Vitest pass except PROT-20 (a known Windows failure) and the known random case of `AI.sim`. `@learn` and `@premodern` 252 passed and the known time zone
+    failure, `learn:check` 0 errors. C# 130 passed, after one failure while the PC was busy. `--engine-check`, duels by mouse (25) and gamepad (26), a duel with the Giant by both, `--tour` (11),
+    `--walk=check` (7) and `--ascent=check` (27, green) pass. Browser: 7 combat spec files. 8 of the 10 failures are in tests that fail on the version before as well or can't reach Scryfall,
+    and `banding-core` passed when repeated. `test:audit` was not run.
 - **Combat, upkeeps and untapping as printed** -- In every mode. Blocked attackers stay blocked, damage wears off at the end of the turn, cards of several colors have
   each of them, the player chooses what untaps under Winter Orb, only black mana pays for
   Drain Life's X, the AI winds up its Clockwork Beast, and about 40 cards were corrected. See `docs/MECHANICS_INDEX.md`, COMBAT-1. Not in a published version yet.

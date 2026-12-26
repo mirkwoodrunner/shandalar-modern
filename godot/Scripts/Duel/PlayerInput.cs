@@ -98,7 +98,7 @@ public partial class PlayerInput : Node
                     _picked.Count == 0 ? null : ("Cancel", () => { _picked.Clear(); Refresh(); }));
                 break;
             case "block":
-                Hud.Ask(_blocker is null ? "Choose blockers" : "Block which attacker?",
+                Hud.Ask(_blocker is null ? "Choose blockers" : BlocksOne ? "Block a second attacker too?" : "Block which attacker?",
                     (Board.Blocks.Count == 0 ? "No blocks" : "Confirm blocks", () => Answer(new("block") { Blocks = new(Board.Blocks) })));
                 break;
             case "discard":
@@ -140,7 +140,7 @@ public partial class PlayerInput : Node
             "attack" when _ask.Attackers.Contains(card.Iid) => CanPlay,
             "band" when _picked.Contains(card.Iid) => Chosen,
             "band" when _ask.CanJoin(_picked, card.Iid) => CanPlay,
-            "block" when _blocker is not null && _ask.Blocks[_blocker.Iid].Contains(card.Iid) => CanTarget,
+            "block" when CanBlock(card.Iid) => CanTarget,
             "block" when card == _blocker || Board.Blocks.ContainsKey(card.Iid) => Chosen,
             "block" when _ask.Blocks.ContainsKey(card.Iid) => CanPlay,
             "discard" when _picked.Contains(card.Iid) => CanTarget,
@@ -178,7 +178,7 @@ public partial class PlayerInput : Node
         if (_ask.Kind != "block" || top is null || !Board.Blocks.ContainsKey(top.Iid)) return top;
         var (from, along) = Ray(mouse);
         return Board.Cards
-            .Where(c => c.OnTable && (_blocker is null ? _ask.Blocks.ContainsKey(c.Iid) && !Board.Blocks.ContainsKey(c.Iid) : _ask.Blocks[_blocker.Iid].Contains(c.Iid)))
+            .Where(c => c.OnTable && (_blocker is null ? _ask.Blocks.ContainsKey(c.Iid) && !Board.Blocks.ContainsKey(c.Iid) : CanBlock(c.Iid)))
             .Where(c => c.Hit(from, along) is not null)
             .MinBy(c => c.Hit(from, along)) ?? top;
     }
@@ -295,8 +295,13 @@ public partial class PlayerInput : Node
             return;
         }
         (_pressed, _pressedAt) = (BlockAt(at), at);
-        if (_ask.Kind == "block" && _pressed is not null && _blocker is null && _ask.Blocks.ContainsKey(_pressed.Iid)) PickUp(_pressed);
+        if (_ask.Kind == "block" && _pressed is not null && (_blocker is null || BlocksOne && _pressed != _blocker) && _ask.Blocks.ContainsKey(_pressed.Iid)) PickUp(_pressed);
     }
+
+    /// <summary>The creature being placed blocks one attacker, and may block another.</summary>
+    private bool BlocksOne => _blocker is not null && Board.Blocks.ContainsKey(_blocker.Iid);
+    private bool CanBlock(string attacker) => _blocker is not null && _ask.Blocks[_blocker.Iid].Contains(attacker)
+        && !(Board.Blocks.TryGetValue(_blocker.Iid, out var blocked) && blocked.Contains(attacker));
 
     /// <summary>Takes a creature to block with. One that already blocks is free again.</summary>
     private void PickUp(CardNode blocker)
@@ -362,8 +367,11 @@ public partial class PlayerInput : Node
 
     private void Block(CardNode attacker)
     {
-        if (_ask.Blocks[_blocker!.Iid].Contains(attacker.Iid)) Board.Blocks[_blocker.Iid] = attacker.Iid;
-        StopBlocking();
+        var first = !BlocksOne;
+        if (CanBlock(attacker.Iid)) Board.Blocks[_blocker!.Iid] = [.. Board.Blocks.GetValueOrDefault(_blocker.Iid, []), attacker.Iid];
+        if (!(first && BlocksOne && _ask.Twice.Contains(_blocker!.Iid))) { StopBlocking(); return; }
+        Board.Layout();
+        Refresh();
     }
 
     private void StopBlocking()
@@ -407,8 +415,8 @@ public partial class PlayerInput : Node
 
     private void Cancel()
     {
-        // Back to the card it was about.
-        _spot = _aiming?.Iid ?? _blocker?.Iid ?? _spot;
+        // Back to the card it was about, unless that one is done.
+        _spot = BlocksOne ? null : _aiming?.Iid ?? _blocker?.Iid ?? _spot;
         Hud.CancelX();
         _aiming = null;
         _pressed = null;

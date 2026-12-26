@@ -20,6 +20,7 @@ Steam, choose the Gamepad template.
 | View button | The duel log. Up and down scroll it |
 
 - To block, press A on your creature, then A on the attacker.
+  Two-Headed Giant of Foriys can take a second attacker with another A. B leaves it at one.
 - For a spell with X, left and right change the number and A casts it.
 - A target choice starts on something of the opponent's. You come last.
 

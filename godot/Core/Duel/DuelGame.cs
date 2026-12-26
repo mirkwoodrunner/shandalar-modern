@@ -74,6 +74,8 @@ public sealed record Waiting
     public string[] Banding { get; init; } = [];
     /// <summary>Each creature that can block, with the attackers it can block.</summary>
     public Dictionary<string, string[]> Blocks { get; init; } = [];
+    /// <summary>Which of them can block two attackers.</summary>
+    public string[] Twice { get; init; } = [];
     public int Count { get; init; }
     /// <summary>For a choice: the question and what can be picked. For a discard: the card that causes it, if one does.</summary>
     public string Title { get; init; } = "";
@@ -113,7 +115,8 @@ public sealed record PlayerAction(string Type)
     public string? Target { get; init; }
     public int? X { get; init; }
     public string[]? Iids { get; init; }
-    public Dictionary<string, string>? Blocks { get; init; }
+    /// <summary>What each blocker blocks: one attacker, or two for those in <see cref="Waiting.Twice"/>.</summary>
+    public Dictionary<string, string[]>? Blocks { get; init; }
 }
 
 public sealed record DuelView(
@@ -170,7 +173,7 @@ public sealed record CardView
     public int Damage { get; init; }
     public bool Regenerating { get; init; }
     public bool Attacking { get; init; }
-    public string? Blocking { get; init; }
+    public string[] Blocking { get; init; } = [];
     /// <summary>Shared by the attackers of one band.</summary>
     public string? Band { get; init; }
     /// <summary>What this Aura enchants.</summary>
@@ -197,7 +200,7 @@ public sealed record DuelEvent
     /// <summary>Where a resolved card went: bf, gy, exile, hand, lib or gone. Null for an ability.</summary>
     public string? To { get; init; }
     public LeftCard[] Left { get; init; } = [];
-    public Dictionary<string, string> Blocks { get; init; } = [];
+    public Dictionary<string, string[]> Blocks { get; init; } = [];
     public string? Source { get; init; }
     public string? Target { get; init; }
     public int Amount { get; init; }
