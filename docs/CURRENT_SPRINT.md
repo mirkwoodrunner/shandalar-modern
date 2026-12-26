@@ -3,6 +3,15 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-25)
+- **Opponents move in duels** -- Godot only (`Figure.Gestures.cs`). They breathe and look around. They make a gesture for a grand spell, an attack with a creature of power 4 or more, a loss of 4 or more life,
+  and the end of the duel. Whoever loses falls over and sinks into the ground. Everything smaller passes without a gesture: four whole duels had 3 to 9 each. Nothing in the duel waits for a gesture.
+  - Checks: duels by mouse (31) and gamepad (32), `--tour` (13), `--walk=check` (7) and `--ascent=check` (29) pass. All 28 figures were looked at in each gesture, and a won duel was filmed to its end.
+    No Vitest and no C# tests, because neither `src/` nor `godot/Core` changed. Nothing was tried on a Steam Deck.
+- **Better walks on the map** -- Godot only. Everybody in a long robe now steps: the feet swing forward in the air and go back on the ground (`Figure.Boots`). The Elder Druid and the Tidal Sorcerer
+  got boots of their own for it, in place of the shoe tips that were part of the body. A wave runs through the coils of the Ancient Wurm (`slither.gdshader`), and its neck pumps. The Reef Dancer leans forward,
+  beats her tail and strokes with both arms at once, because both hands hold the trident.
+  - Checks: `--walk=check` (7), `--ascent=check` (29), `--tour` (13) and duels by mouse (31) and gamepad (32) pass. All 23 figures of the map were looked at while they walk. No Vitest and no C# tests,
+    because neither `src/` nor `godot/Core` changed. Nothing was tried on a Steam Deck.
 - **The opponent stands at the table** -- Godot only. In every duel the opponent's figure stands between their artifacts and their library. They recoil when they lose life and fall when they
   lose. The five mages and Arzakon have new models of our own design (`godot/Models/delenia`, `xylos`, `mortis`, `karag`, `sylvara`, `fivefold`, about 18,000 to 22,000 triangles). The setup of a duel
   now carries the opponent's name as `foe`, for looks only. Whoever has no figure, such as a garrison or a ruin's guardian, gets the one for their deck (`Opponent.cs`). Not in a published version yet.

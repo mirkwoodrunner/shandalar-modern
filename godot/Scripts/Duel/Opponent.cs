@@ -37,6 +37,7 @@ public partial class Opponent : Node3D
     ];
 
     private Node3D _lean = null!;
+    private Figure _figure = null!;
 
     public required string Who { get; init; }
 
@@ -48,7 +49,7 @@ public partial class Opponent : Node3D
         Position = Spot;
         // The camera looks down on the table, so they lean back to be seen from the front.
         AddChild(_lean = new() { RotationDegrees = new(Lean, 0, 0) });
-        var figure = new Figure { Who = Who, Color = new("5a4a78"), Facing = new(-0.3f, 1) };
+        var figure = _figure = new Figure { Alive = true, Who = Who, Color = new("5a4a78"), Facing = new(-0.3f, 1) };
         var size = new Node3D();
         _lean.AddChild(size);
         size.AddChild(figure);
@@ -76,21 +77,30 @@ public partial class Opponent : Node3D
         return all ?? new(Vector3.Zero, Vector3.One);
     }
 
-    /// <summary>Losing life makes them recoil, a lot of it more than a little.</summary>
+    /// <summary>A grand spell, or a strong attack. The small plays pass without a gesture, or it would mean nothing.</summary>
+    public void Cast() => _figure.Act(Figure.Gesture.Cast);
+    public void Strike() => _figure.Act(Figure.Gesture.Strike);
+    public void Triumph() => _figure.Act(Figure.Gesture.Triumph);
+
+    /// <summary>A heavy blow makes them recoil.</summary>
     public void Flinch(int damage)
     {
+        if (damage < Director.Big) return;
+        _figure.Act(Figure.Gesture.Hurt);
         var back = Mathf.Min(4 + damage * 1.6f, 16);
         var tween = CreateTween();
         tween.TweenProperty(_lean, "rotation_degrees", new Vector3(Lean - back, 0, back * 0.35f), 0.09).SetEase(Tween.EaseType.Out);
         tween.TweenProperty(_lean, "rotation_degrees", new Vector3(Lean, 0, 0), 0.5).SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
     }
 
-    /// <summary>They have lost, and sink out of sight.</summary>
+    /// <summary>They have lost: they hang their head, fall over and sink into the ground.</summary>
     public void Fall()
     {
-        var tween = CreateTween().SetParallel();
-        tween.TweenProperty(_lean, "rotation_degrees", new Vector3(-88, 0, 14), 0.8).SetEase(Tween.EaseType.In).SetTrans(Tween.TransitionType.Quad);
-        tween.TweenProperty(_lean, "scale", Vector3.One * 0.01f, 0.5).SetDelay(0.75);
-        tween.Chain().TweenProperty(this, "visible", false, 0);
+        _figure.Act(Figure.Gesture.Despair);
+        var tween = CreateTween();
+        tween.TweenInterval(0.45);
+        tween.TweenProperty(_lean, "rotation_degrees", new Vector3(-88, 0, 12), 0.7).SetEase(Tween.EaseType.In).SetTrans(Tween.TransitionType.Quad);
+        tween.TweenProperty(_lean, "position", new Vector3(0, -1.1f, 0), 1.1).SetEase(Tween.EaseType.In).SetTrans(Tween.TransitionType.Sine).SetDelay(0.25);
+        tween.TweenProperty(this, "visible", false, 0);
     }
 }

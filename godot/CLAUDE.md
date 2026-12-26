@@ -35,6 +35,7 @@ Setup on Windows and the next steps are in `docs/LOCAL_SETUP.md`.
 - A duel's setup names its `field`, and `Battlefield` builds it (`--field=SWAMP` or `CASTLE:U` to look at one).
 - `Opponent` stands behind the opponent's cards as the same `Figure` as on the map. The setup's `foe` names them, or else their deck decides (`--foe=Mortis` to look at one).
   It only looks alive, and nothing in the duel waits for it. Somebody new needs a case in `Figure` and a name in `Opponent.Known`.
+  Gestures (`Figure.Gestures.cs`) are for big moments only, from `Director.Big` on. Look at the hands: whoever holds something with both must move both arms as one.
 - In a dungeon (`src/session/dungeon.js`) the view has `dungeon`, and everybody's position is in there. `MapScene`
   then shows a `Cave` in the place of the `Land`. Both walk with `src/session/walking.js`.
 - The campaign must be able to save at any moment, so its state is data only. An open page is a name in `pages` and its
