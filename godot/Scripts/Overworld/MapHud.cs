@@ -71,6 +71,9 @@ public partial class MapHud : CanvasLayer
         Hud.Pin(root, _box, 0.5f, 0.5f, 0.5f, 0.5f, -170, -100, 170, 100);
     }
 
+    /// <summary>A town says its name itself, and the mages and hints for the road are of no use in there.</summary>
+    public bool Inside { set => (_place.Visible, _ground.Visible, _task.Visible, _mages.Visible, _hint.Visible) = (!value, !value, !value, !value, !value); }
+
     public void Where(Place? place, string ground)
     {
         _place.Text = place?.Name ?? ground;
@@ -271,7 +274,7 @@ public partial class MapHud : CanvasLayer
 
     public void Trouble(string message)
     {
-        _hint.Modulate = Colors.White;
+        (_hint.Visible, _hint.Modulate) = (true, Colors.White);
         _hint.Text = $"Something went wrong and the journey has to stop. {message}";
     }
 }

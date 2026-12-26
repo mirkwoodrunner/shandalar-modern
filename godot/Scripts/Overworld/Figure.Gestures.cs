@@ -12,7 +12,7 @@ namespace ShandalarModern;
 /// </summary>
 public partial class Figure
 {
-    public enum Gesture { Cast, Strike, Hurt, Triumph, Despair }
+    public enum Gesture { Cast, Strike, Hurt, Triumph, Despair, Greet }
 
     /// <summary>A part, and its turn at moments from 0 to 1.</summary>
     private sealed record Turn(string Part, params (float When, Vector3 Angle)[] Keys);
@@ -44,7 +44,7 @@ public partial class Figure
     {
         bool Holds(string arm, params string[] things) => Joint(arm) is { } node && node.GetChildren().Any(c => things.Length == 0 || things.Any(t => c.Name.ToString().EndsWith("_" + t)));
         foreach (var arm in new[] { "Arm_R", "Arm_L" })
-            if (Holds(arm, "Sword", "Spear", "Club", "Hammer", "Trident")) (_armed, _weapon) = (arm, true);
+            if (Holds(arm, "Sword", "Spear", "Axe", "Club", "Hammer", "Trident")) (_armed, _weapon) = (arm, true);
         if (!_weapon && Holds("Arm_L") && !Holds("Arm_R")) _armed = "Arm_L";
         _free = _armed == "Arm_R" ? "Arm_L" : "Arm_R";
         _shield = Holds(_free, "Shield");
@@ -90,6 +90,9 @@ public partial class Figure
                 // Her hand is up already. A little further, or the rune over it gets into her hair.
                 return ([new(_free, (0.45f, V(-0.3f, 0, side * 0.3f)), (0.75f, V(-0.28f, 0, side * 0.3f))),
                     new(_armed, (0.45f, V(-0.2f)), (0.75f, V(-0.18f))), new("Head", (0.45f, V(-0.1f)), (0.75f, V(-0.08f)))], 1.3f);
+            case ("Minstrel", Gesture.Cast or Gesture.Strike or Gesture.Triumph):
+                // Lifts the lute and sings to the ceiling.
+                return ([new("Arm_R", (0.3f, V(-0.3f)), (0.5f, V(-0.2f)), (0.75f, V(-0.3f))), new("Head", (0.3f, V(-0.2f)), (0.75f, V(-0.22f))), new("Whole", (0.3f, V(0, 0, 0.05f)), (0.6f, V(0, 0, -0.05f)), (1, V(0)))], 1.4f);
             case (_, Gesture.Cast) when _shield:
                 // The shield stays in front, and the weapon points to the sky.
                 return ([new(_armed, (0.45f, V(-0.9f)), (0.75f, V(-0.85f))), new(_free, (0.45f, V(-0.12f)), (0.75f, V(-0.1f))),
@@ -105,6 +108,9 @@ public partial class Figure
             case (_, Gesture.Strike):
                 // Points the way.
                 return ([new(_free, (0.3f, V(0.15f)), (0.5f, V(-0.6f, side * -0.15f)), (0.8f, V(-0.58f, side * -0.15f))), new("Head", (0.3f, V(0.05f)), (0.5f, V(0.06f))), new("Whole", (0.5f, V(0.08f)), (0.8f, V(0.07f)))], 1.1f);
+            case (_, Gesture.Greet):
+                // A nod. Hands can be full.
+                return ([new("Head", (0.35f, V(0.22f)), (0.6f, V(0.05f))), new("Whole", (0.35f, V(0.05f)))], 0.9f);
             case (_, Gesture.Hurt):
                 return ([new("Arm_R", (0.12f, V(-0.3f, 0, -0.16f)), (0.45f, V(-0.12f))), new("Arm_L", (0.12f, V(-0.3f, 0, 0.16f)), (0.45f, V(-0.12f))), new("Head", (0.12f, V(0.26f, 0.12f)), (0.5f, V(0.1f)))], 0.9f);
             case (_, Gesture.Triumph):
@@ -140,9 +146,9 @@ public partial class Figure
         Add("Head", new(breath * 0.018f, look * 0.3f, 0));
         if (!Who.StartsWith("Forest")) { Add("Arm_R", new(breath * 0.022f, 0, breath * -0.012f)); Add("Arm_L", new(breath * -0.022f, 0, breath * 0.012f)); }
         foreach (var turn in _gesture) Add(turn.Part, At(turn, now));
-        if (Who == "Reef Dancer" && Joint("Arm_R") is { } right && Joint("Arm_L") is { } left)
+        if (Who is "Reef Dancer" or "Minstrel" && Joint("Arm_R") is { } right && Joint("Arm_L") is { } left)
         {
-            // Both hands hold the trident. As long as the arms turn as one, neither lets go.
+            // Both hands hold the trident, or the lute. As long as the arms turn as one, neither lets go.
             var (a, b) = (right.Rotation.X, left.Rotation.X);
             right.Rotation = left.Rotation = new(Mathf.Abs(a) > Mathf.Abs(b) ? a : b, 0, 0);
         }

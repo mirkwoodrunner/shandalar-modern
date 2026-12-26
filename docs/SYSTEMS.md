@@ -3727,7 +3727,23 @@ on past 20 minutes (12 lands).
 ## 34.6 Towns, castles and other places
 
 Lives in `src/session/campaignPlaces.js` and `campaignThreats.js`. Prices, rewards and enemies are the web game's.
-These points differ or were open:
+These points differ or were open. The inn, specialties and town events exist only here:
+
+- Inn. Resting works as before. After each night there, the innkeeper tells one thing: where a town, a ruin
+  or a castle lies that the player doesn't know yet, which also puts it on the map, or which mage is likely to attack
+  next. Dungeons stay with the sage.
+- Guest. Each town has one guest who plays the player once, for a bet of 10, 20 or 30 gold. The winner gets the bet. The
+  player starts with full life and afterwards has as much as before, so losing costs only the bet. It is never for ante.
+  Who the guest is, is drawn once per town (`GUESTS` in `townFolk.js`, one deck each, tier 1 or 2). Older saves get
+  theirs when they are opened. A duel that breaks down leaves bet and guest as they were.
+- Specialty (`SPECIAL`). A shop sells cards of one color, that of its land, for 20% less, and pays 20% more for them. Cards
+  of several colors, artifacts and lands have the usual price.
+- Town events (`EVENT`). On arrival there is a 20% chance for one, all equally likely. Then the town stays as it is for
+  120 seconds, whether something happened or not. A town under a mage has none.
+  - Market day: the card shop has two extra cards.
+  - Feast: the night at the inn is free.
+  - Thief: takes 15 gold. The player can let them go, or fight a tier 1 duel to get the gold back. That duel costs life
+    like any other, but is never for ante. No thief comes to a player with less than 15 gold.
 
 - A place opens when the player reaches its middle. Walking through to somewhere else does not open it.
 - An attack shows its town on the map, even one nobody has seen.
@@ -3810,6 +3826,7 @@ later (Section 34.5). These points differ or were open:
 Only what a duel looks like. Nothing here changes a rule. A duel's setup names its `field`:
 
 - On the road: the land under the player, `PLAINS`, `FOREST`, `SWAMP`, `MOUNTAIN` or `ISLAND`.
+- `INN` against a guest at an inn (Section 34.6).
 - `CASTLE` at the five mages and Arzakon, with the mage's color in `fieldColor`. `DUNGEON` in dungeons.
 - A single duel takes the land of the opponent's color, and a plain table for decks of several colors or none.
 

@@ -34,6 +34,9 @@ public partial class Opponent : Node3D
         "Delenia", "Xylos", "Mortis", "Karag", "Sylvara", "Arzakon", "High Priest", "Thought Invoker", "Necromancer", "War Mage", "Summoner", "Pegasus Cavalry", "Knight of the Keep",
         "Holy Crusader", "Forest Spider", "Elder Druid", "Ancient Wurm", "Risen Zombie", "Shadow Specter", "Mortis's Shade", "Goblin Raider", "Mountain Ogre", "Fire Giant", "Reef Dancer",
         "Tidal Sorcerer", "Xylos's Agent", "Iron Sentinel", "Clockwork Guardian",
+        // In the towns
+        "Night Watchman", "Huntress", "Sea Captain", "Gravedigger", "Minstrel", "Blacksmith", "Cutpurse",
+        "Delenia's Guard", "Xylos's Guard", "Mortis's Guard", "Karag's Guard", "Sylvara's Guard",
     ];
 
     private Node3D _lean = null!;
@@ -41,8 +44,12 @@ public partial class Opponent : Node3D
 
     public required string Who { get; init; }
 
-    /// <summary>The figure for an opponent. A mage's garrison or the guardian of a ruin has none, so their deck decides.</summary>
-    public static string NameOf(string? foe, string deck) => foe is not null && Known.Contains(foe) ? foe : Players.GetValueOrDefault(deck, "High Priest");
+    /// <summary>The figure for an opponent. One soldier stands for all who hold a town for a mage. The guardian of a ruin has no figure, so their deck decides.</summary>
+    public static string NameOf(string? foe, string deck)
+    {
+        foe = foe?.Replace("'s Garrison", "'s Guard").Replace("'s minion", "'s Guard");
+        return foe is not null && Known.Contains(foe) ? foe : Players.GetValueOrDefault(deck, "High Priest");
+    }
 
     public override void _Ready()
     {

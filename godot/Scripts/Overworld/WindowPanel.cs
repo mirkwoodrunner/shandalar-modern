@@ -26,6 +26,7 @@ public partial class WindowPanel : Control
     private readonly HFlowContainer _choices = new() { Alignment = FlowContainer.AlignmentMode.Center };
     private readonly TextureRect _preview = new() { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore, Visible = false };
     private readonly Dictionary<string, Button> _buttons = [];
+    private readonly List<Button> _offered = [];
     private readonly List<(WindowCard Card, Button Button)> _faces = [];
     private Action<string>? _picked;
     private MapWindow? _last;
@@ -61,6 +62,7 @@ public partial class WindowPanel : Control
         foreach (var part in new Control[] { _title, _rule, _lines, _bar, _scroll, _choices }) column.AddChild(part);
         _box.AddChild(column);
         Hud.Pin(this, _box, 0.5f, 0.5f, 0.5f, 0.5f, 0, 0, 0, 0);
+        BuildTown();
         Hud.Pin(this, _preview, 0, 0.5f, 0, 0.5f, 22, -238, 340, 206);
         _bar.Changed += () =>
         {
@@ -85,45 +87,74 @@ public partial class WindowPanel : Control
         (_title.Text, _rule.Color) = (window.Title, accent);
         foreach (var part in new Node[] { _lines, _choices }) Empty(part);
         _buttons.Clear();
+        _offered.Clear();
+        var outside = Outside(window);
+        Square?.Talk(outside ? null : window.Town?.Keeper?.Service, window.Town?.Guest);
+        // The town stays in sight around its windows.
+        (_shade.Visible, _shade.Color) = (!outside, new(0.03f, 0.02f, 0.04f, Square is null ? 0.55f : 0.2f));
+        if (outside)
+        {
+            (_bar.Visible, _place, _settling) = (false, 0, 0);
+            Fill();
+            ShowTown(window);
+            Show();
+            Begin(again, at, spot);
+            // Back from a building, the player stands in front of it.
+            if (!again && Find(_visited ?? "") is { Disabled: false } visited) visited.GrabFocus();
+            _start = GetViewport().GuiGetFocusOwner();
+            return;
+        }
+        _town.Hide();
+        _box.Show();
 
         foreach (var line in window.Lines) _lines.AddChild(Line(line));
         _bar.Visible = window.Cards.Any(c => c.About is not null);
         _bar.Piled = window.Cards.Any(c => c.About?.Pile is not null);
         if (!again) _bar.Reset();
         Fill();
-        foreach (var choice in window.Choices)
-        {
-            var button = Pick(choice.Id, choice.Off, choice.Tone switch { "fight" => new("a4481f"), "leave" => new("3a3440"), _ => new("3f5a6b") });
-            (button.Text, button.CustomMinimumSize) = (choice.Label, new(210, 54));
-            _choices.AddChild(button);
-            _buttons.TryAdd(choice.Id, button);
-        }
-
-        if (Out is { } way) PadBadge.On(way, JoyButton.B);
+        foreach (var choice in window.Choices) _choices.AddChild(Offer(choice));
 
         _scroll.Visible = window.Cards.Length + window.Rows.Length > 0;
         var columns = Math.Clamp(window.Cards.Length, 1, 5);
         var rows = window.Cards.Length == 0 ? 0 : Math.Min(2, (window.Cards.Length + columns - 1) / columns);
         var wide = Math.Max(740, columns * (CardSize.X + 12) + 90);
-        // The cards leave room for the big one on the left.
-        var shift = window.Cards.Length > 0 ? 150 : 0;
+        // The cards leave room for the big one on the left, and any window in a town for the keeper.
+        var shift = window.Cards.Length > 0 || Square is not null && window.Town?.Keeper is not null ? 150 : 0;
         var buttonRows = Mathf.CeilToInt(window.Choices.Length * 222f / (wide - 60));
         var tall = Math.Min(760, 140 + window.Lines.Length * 30 + (_bar.Visible ? 60 : 0) + rows * (CardSize.Y + 12) + window.Rows.Length * 34 + buttonRows * 66);
         (_box.OffsetLeft, _box.OffsetRight, _box.OffsetTop, _box.OffsetBottom) = (-wide / 2 + shift, wide / 2 + shift, -tall / 2, tall / 2);
         Show();
-        // Where a card can be taken, the first button turns them all down. One press too many must not do that.
-        if (!again && window.Kind == "reward" && _faces.FirstOrDefault(f => !f.Card.Fixed && !f.Button.Disabled).Button is { } first) first.GrabFocus();
-        // The same goes for scrolls to read before a fight.
-        else (again ? Next(at!, spot) : Find(window.Choices.FirstOrDefault(c => c.Tone == "fight" && !c.Off)?.Id ?? "") ?? _choices.GetChildren().Cast<Button>().FirstOrDefault(b => !b.Disabled))?.GrabFocus();
+        Begin(again, at, spot);
         // The list only knows how long it is once it has been laid out, which takes a few frames.
         (_place, _settling, _start) = (again ? scrolled : 0, 4, GetViewport().GuiGetFocusOwner());
     }
 
+    /// <summary>A button for a choice, not in its place yet.</summary>
+    private Button Offer(WindowChoice choice)
+    {
+        var button = Pick(choice.Id, choice.Off, choice.Tone switch { "fight" => new("a4481f"), "leave" => new("3a3440"), _ => new("3f5a6b") });
+        (button.Text, button.CustomMinimumSize) = (choice.Label, new(210, 54));
+        _offered.Add(button);
+        _buttons.TryAdd(choice.Id, button);
+        if (button == Out) PadBadge.On(button, JoyButton.B);
+        return button;
+    }
+
+    /// <summary>Puts the focus where the player starts.</summary>
+    private void Begin(bool again, string? at, int spot)
+    {
+        // Where a card can be taken, the first button turns them all down. One press too many must not do that.
+        if (!again && Open!.Kind == "reward" && _faces.FirstOrDefault(f => !f.Card.Fixed && !f.Button.Disabled).Button is { } first) first.GrabFocus();
+        // The same goes for scrolls to read before a fight.
+        else (again ? Next(at!, spot) : Find(Open!.Choices.FirstOrDefault(c => c.Tone == "fight" && !c.Off)?.Id ?? "") ?? _offered.FirstOrDefault(b => !b.Disabled))?.GrabFocus();
+    }
+
     /// <summary>The focus goes to the first card, or to the way out if there is none.</summary>
-    private void ToCards() => (_faces.Select(f => f.Button).FirstOrDefault(b => !b.Disabled) ?? _choices.GetChildren().Cast<Button>().FirstOrDefault(b => !b.Disabled))?.GrabFocus();
+    private void ToCards() => (_faces.Select(f => f.Button).FirstOrDefault(b => !b.Disabled) ?? _offered.FirstOrDefault(b => !b.Disabled))?.GrabFocus();
 
     public override void _Process(double delta)
     {
+        if (Open is not null && _town.Visible) PlaceSigns();
         // While the letters are open, B only closes those.
         if (Open is not null && Out is { } way && PadBadge.Of(way) is null != _bar.Typing) PadBadge.On(way, _bar.Typing ? null : JoyButton.B);
         // The player is quicker, so the list follows them from here on.
@@ -189,7 +220,7 @@ public partial class WindowPanel : Control
     {
         if (Find(answer) is { Disabled: false } same) return same;
         if (Find(answer) is null && spot >= 0 && _faces.Count > 0 && _faces[Math.Min(spot, _faces.Count - 1)].Button is { Disabled: false } card) return card;
-        return _choices.GetChildren().Cast<Button>().LastOrDefault(b => !b.Disabled);
+        return _offered.LastOrDefault(b => !b.Disabled);
     }
 
     /// <summary>Changes what the lines of the open window say and nothing else, so the buttons can still be pressed.</summary>

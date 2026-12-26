@@ -32,12 +32,14 @@ Setup on Windows and the next steps are in `docs/LOCAL_SETUP.md`.
 - The Ascent (`src/session/ascent.js`, map in `ascentMap.js`) offers the host what the campaign does, plus `travel`. `AscentScene`
   draws the act as an island with paths, from the same `Land`, `Scenery` and `Figure`. Rules in `docs/SYSTEMS.md`, Section 35.
   Its numbers and ascension levels are in `ascentLevels.js`, the themes of its cards in `ascentThemes.js` (`--ascent --level=20` to try one).
-- A duel's setup names its `field`, and `Battlefield` builds it (`--field=SWAMP` or `CASTLE:U` to look at one).
+- A duel's setup names its `field`, and `Battlefield` builds it (`--field=SWAMP`, `INN` or `CASTLE:U` to look at one).
 - `Opponent` stands behind the opponent's cards as the same `Figure` as on the map. The setup's `foe` names them, or else their deck decides (`--foe=Mortis` to look at one).
   It only looks alive, and nothing in the duel waits for it. Somebody new needs a case in `Figure` and a name in `Opponent.Known`.
   Gestures (`Figure.Gestures.cs`) are for big moments only, from `Director.Big` on. Look at the hands: whoever holds something with both must move both arms as one.
 - In a dungeon (`src/session/dungeon.js`) the view has `dungeon`, and everybody's position is in there. `MapScene`
   then shows a `Cave` in the place of the `Land`. Both walk with `src/session/walking.js`.
+- A window in a town has `town` (name, land, who holds it), and its choices can have a `keeper`. `MapScene` then shows a `TownSquare`, and `WindowPanel.Town.cs` hangs the
+  buttons on the buildings. A new service needs a keeper in `src/session/townFolk.js` and a plot in `TownSquare.Plots`. Without them it is a button at the bottom. No models of map enemies in towns, also not as guests or thieves (the owner's wish). Models: `Models/Towns/town_<land>_<building>`.
 - The campaign must be able to save at any moment, so its state is data only. An open page is a name in `pages` and its
   arguments, and what a duel changes is a name in `outcomes` and its arguments. Raise `FORMAT` in `campaignSave.js`
   when old saves can no longer be read.

@@ -2,7 +2,25 @@
 
 ## Focus (priority order)
 
+## Completed (2026-12-26)
+- **New things to do in towns** -- Godot only. Guests at the inn play for a bet, innkeepers tell rumors, each shop has a color it sells cheaper, and some visits bring a market day, a feast or a thief. The owner approved
+  the rules and starting numbers (`docs/SYSTEMS.md`, Section 34.6). The square shows market stalls or garlands on such a day. Duels at the inn have a taproom as their battlefield (`INN`, `godot/Models/Inn`).
+  The six guests and the thief are people with models of their own, because the owner wants no models of map enemies in towns. So each mage also has a soldier of their own now, who guards a town they hold and
+  stands at the table in the fight for it (`Opponent.NameOf`).
+  - Balance: a simple script with starting decks won 38 of 144 duels against the guests, from 1 of 24 against GREEN_STOMPY to 12 of 24 against the tier 1 deck. It plays badly, so this only compares the
+    guests with each other. The numbers are as proposed.
+  - Checks: C# 130 passed. Vitest `engine || overworld` 2631 passed, 1 failed (PROT-20, fails on Windows before this change too). `--engine-check`, `--walk=check` with seeds 7 and 9, `--tour`, `--ascent=check` and
+    `--autoplay` by mouse and pad exit 0. Not run: Playwright, `test:audit`, a Steam Deck.
+
 ## Completed (2026-12-25)
+- **Towns to walk into** -- Godot only. A town opens as a 3D square (`TownSquare.cs`) instead of a box. Each service is a building with its keeper at the door, picked on the building or by its sign, with the mouse
+  or the gamepad. Every land has its own architecture: plains with a windmill, forest with a great tree, island with a lighthouse, swamp on stilts and mountain with a beacon. The towns on the map look the
+  same way (`godot/Models/Towns`, 57 models). Under a mage it is evening, with their banners and guards. Six townspeople have models of our own design. Each of the 30 town names has a story, and the
+  keepers have names and something to say (`src/session/townFolk.js`). Not in a published version yet.
+  - Checks: `src/session` Vitest 489 passed. `@engine` and `@overworld` pass except PROT-20 (a known Windows failure) and a time limit in `campaign.test.js` while the PC was busy (it passes in the session run).
+    C# 130 passed. `--walk=check` (7) with and without a save, `--tour` (13), `--ascent=check` (29), `--engine-check` and duels by mouse (31) and gamepad (32) pass. The walk now also checks in each town that all
+    signs are in sight and the D-pad reaches them. The five squares, a held and a conquered town, and all six keepers were looked at. No browser tests and no `test:audit`, because the web game doesn't
+    show any of this. Nothing was tried on a Steam Deck.
 - **Opponents move in duels** -- Godot only (`Figure.Gestures.cs`). They breathe and look around. They make a gesture for a grand spell, an attack with a creature of power 4 or more, a loss of 4 or more life,
   and the end of the duel. Whoever loses falls over and sinks into the ground. Everything smaller passes without a gesture: four whole duels had 3 to 9 each. Nothing in the duel waits for a gesture.
   - Checks: duels by mouse (31) and gamepad (32), `--tour` (13), `--walk=check` (7) and `--ascent=check` (29) pass. All 28 figures were looked at in each gesture, and a won duel was filmed to its end.

@@ -174,6 +174,12 @@ public partial class Figure : Node3D
                 }
                 Fighter(1.2f, new("a8803c"), new("c79a4a"), new("6b5230"), new("d8c08a"), shield: true);
                 break;
+            case "Shopkeeper" or "Innkeeper" or "Sage" or "Guildmaster" or "Smuggler" or "Gem Trader"
+                or "Night Watchman" or "Huntress" or "Sea Captain" or "Gravedigger" or "Minstrel" or "Blacksmith" or "Cutpurse"
+                or "Delenia's Guard" or "Xylos's Guard" or "Mortis's Guard" or "Karag's Guard" or "Sylvara's Guard":
+                // The people of the towns stay where they are, so nothing of them walks.
+                if (!Model(Who.ToLowerInvariant().Replace("'s", "").Replace(' ', '_'))) goto default;
+                break;
             case "High Priest":
                 if (!Model("high_priest", Steps(0.05f, 0.05f))) goto default;
                 Boots();
