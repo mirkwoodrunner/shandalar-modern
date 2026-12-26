@@ -1193,7 +1193,7 @@ alongside the other per-turn tracking arrays. It is populated immediately
 before the corresponding `zMove(..., "gy")` call at every explicit sacrifice
 site: the generic `sac`/`sacArt`/`sacCre` activated-ability cost handling in
 `ACTIVATE_ABILITY`, Lord of the Pit's upkeep devour, Ball Lightning's
-`sacrificeSelf` upkeep effect, the `sacrificeForMana` spell effect, and Ashnod's
+`sacrificeSelf` end step trigger, the `sacrificeForMana` spell effect, and Ashnod's
 Transmogrant's `CONFIRM_TRANSMUTE_SACRIFICE` handler. Marking happens on the
 state passed into `zMove()`, so it is already present by the time `zMove()`
 emits `ON_PERMANENT_LEAVES_BF`.

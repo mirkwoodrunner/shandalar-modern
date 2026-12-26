@@ -7374,7 +7374,6 @@ else if (others.length) ns = pitDevours(ns, weakestOf(ns, others));
 else ns = hurt(ns, w, 7, "Lord of the Pit", { sourceIid: c.iid, sourceType: inferSourceType(c) });
 break;
 }
-case "sacrificeSelf": if (ns.phase === PHASE.CLEANUP) { ns = { ...ns, turnState: { ...ns.turnState, sacrificedIids: [...(ns.turnState.sacrificedIids || []), c.iid] } }; ns = zMove(ns, c.iid, w, w, "gy"); } break;
 // "At the beginning of your upkeep, sacrifice this unless you pay <cost>."
 // The cost is the end of the name. Mana has just burned, so the player is
 // asked and can tap lands first, like Cosmic Horror below. The AI pays if it can.
@@ -8746,6 +8745,14 @@ function resolveTriggeredEffect(state, sourceCard, effect, payload) {
       if (!who) return state;
       return hurt(state, who, effect.amount, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: 'artifact', combat: false });
     }
+    // Ball Lightning: "At the beginning of the end step, sacrifice this creature."
+    // Nobody can sacrifice what they don't control, so nothing happens if somebody else took it since.
+    case 'sacrificeSelf': {
+      const who = payload.abilityController;
+      if (!state[who].bf.some(c => c.iid === sourceCard.iid)) return state;
+      const s = { ...state, turnState: { ...state.turnState, sacrificedIids: [...(state.turnState.sacrificedIids || []), sourceCard.iid] } };
+      return dlog(zMove(s, sourceCard.iid, who, who, "gy"), `${sourceCard.name} is sacrificed.`, 'death');
+    }
     // Khabál Ghoul: "put a +1/+1 counter for each creature that died this turn."
     // Adapted from Card-Forge/forge (k/khabal_ghoul.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
     case 'addCounterEqualToCreatureDeaths': {
@@ -9398,7 +9405,7 @@ function resolveTrigger(state, inst) {
     };
   }
 
-  return resolveTriggeredEffect(state, sourceCard, ability.effect, inst.eventPayload);
+  return resolveTriggeredEffect(state, sourceCard, ability.effect, { ...inst.eventPayload, abilityController: inst.controller });
 }
 
 function processTriggerQueue(state) {

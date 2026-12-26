@@ -365,6 +365,19 @@ function heldInMain(card, state) {
   return Boolean(hits) && sweptValue(state.p.bf.filter(hits), state) <= sweptValue(state.o.bf.filter(hits), state);
 }
 
+// Ball Lightning is gone at the end of the turn. It is a spell for one attack, and never a blocker.
+const isFleeting = c => Boolean(c.triggeredAbilities?.some(t => t.trigger.event === 'ON_END_STEP' && t.effect.type === 'sacrificeSelf'));
+
+// Whether such an attack does something now: at least half of its damage gets through, or it kills.
+function strikesNow(card, state, phase) {
+  if (phase !== PHASE.MAIN_1 || state.active !== 'o') return false;
+  const able = state.p.bf.filter(b => isCre(b) && !b.tapped && canBlockDuel(b, card, state.p.bf, state));
+  const power = getPow(card, state);
+  const past = able.some(b => hasKw(b, KEYWORDS.FIRST_STRIKE.id, state) && getPow(b, state) >= getTou(card, state)) ? 0
+    : power - Math.max(0, ...able.map(b => toughnessLeft(b, state)));
+  return past * 2 >= power || past >= state.p.life;
+}
+
 const isManaArtifact = c => isArt(c) && !isCre(c) && MANA_EFFECTS.has(c.activated?.effect)
   && ['T', 'T,sac'].includes(c.activated.cost);
 
@@ -608,6 +621,7 @@ export function selectPlayableCards(state, phase, wanted = null) {
     const isPermanentOk = isPerm(card) && !isCre(card) && stackEmpty && permanentTargets(card, state) !== null;
     if (!isSorceryOk && !isInstantOk && !isPermanentOk) continue;
     if (!isPerm(card) && heldInMain(card, state)) continue;
+    if (isFleeting(card) && !strikesNow(card, state, phase)) continue;
 
     if (card.castRestriction === 'beforeCombatDamage') {
       if (!BEFORE_COMBAT_DAMAGE_PHASES.has(phase)) continue;
@@ -675,7 +689,7 @@ const comingAttackers = state => state.p.bf.filter(c => isCre(c) && getPow(c, st
 const danger = (blockers, state) => damagePast(comingAttackers(state), blockers, state.o.bf, state);
 const isPressed = state => danger(state.o.bf.filter(c => isCre(c) && !c.tapped), state) * 2 >= state.o.life;
 const HELPS_NOW = new Set(['destroy', 'exileCreature', 'bounce', 'destroyTapped', 'wrathAll', 'addMana']);
-const helpsNow = (card, state) => isCre(card) || HELPS_NOW.has(card.effect) || Boolean(burnDamage(card, 1))
+const helpsNow = (card, state) => (isCre(card) && !isFleeting(card)) || HELPS_NOW.has(card.effect) || Boolean(burnDamage(card, 1))
   || (isManaArtifact(card) && card.cmc <= 1) || (isEnch(card) && /enchant creature/i.test(card.text ?? '') && comingAttackers(state).length > 0);
 
 // What the AI would pay for a card, with as much X as it wants to and can. Null if that is none.
@@ -1668,7 +1682,7 @@ const leastValuable = (creatures, state) => creatures.reduce((worst, c) => {
 // Takes attackers out of the list until the player's next attack wouldn't kill the AI. If it can't
 // be stopped anyway, everyone may go.
 function keepBlockersHome(attackerIds, state) {
-  const staying = ids => state.o.bf.filter(c => isCre(c) && !c.tapped && (!ids.includes(c.iid) || hasKw(c, KEYWORDS.VIGILANCE.id, state)));
+  const staying = ids => state.o.bf.filter(c => isCre(c) && !c.tapped && !isFleeting(c) && (!ids.includes(c.iid) || hasKw(c, KEYWORDS.VIGILANCE.id, state)));
   // A little to spare, for a burn spell or a pump.
   const safe = Math.min(state.o.life, Math.max(1, state.o.life - 2));
   const threat = ids => danger(staying(ids), state);
@@ -1681,8 +1695,9 @@ function keepBlockersHome(attackerIds, state) {
     return theirs <= 3 && theirs < turns(state.p.life, damagePast(ids.map(iid => getBF(state, iid)), untapped, state.p.bf, state));
   };
   let going = [...attackerIds];
-  while (going.length && (threat(going) >= safe || (losesRace(going) && threat(going) > threat([])))) {
-    const options = going.map(iid => ({ iid, left: threat(going.filter(id => id !== iid)), power: getPow(getBF(state, iid), state) }));
+  const couldStay = () => going.filter(iid => !isFleeting(getBF(state, iid)));
+  while (couldStay().length && (threat(going) >= safe || (losesRace(going) && threat(going) > threat([])))) {
+    const options = couldStay().map(iid => ({ iid, left: threat(going.filter(id => id !== iid)), power: getPow(getBF(state, iid), state) }));
     const best = options.reduce((a, b) => (b.left < a.left || (b.left === a.left && b.power < a.power) ? b : a));
     going = going.filter(id => id !== best.iid);
   }
@@ -1711,10 +1726,10 @@ function planAttack(state, profile) {
   const assassin = state.p.bf.some(c => c.activated?.effect === 'destroyTapped' && !c.tapped && !c.summoningSick);
 
   for (const att of able) {
-    if (assassin && !allOut && !hasKw(att, KEYWORDS.VIGILANCE.id, state) && through * 2 < state.p.life) continue;
+    if (assassin && !allOut && !isFleeting(att) && !hasKw(att, KEYWORDS.VIGILANCE.id, state) && through * 2 < state.p.life) continue;
     if (!allOut && worksByTapping(att) && getPow(att, state) < 2) continue;
     const blockers = blockersOf(att);
-    if (allOut || !blockers.length) {
+    if (allOut || !blockers.length || isFleeting(att)) {
       attackerIds.push(att.iid);
       continue;
     }

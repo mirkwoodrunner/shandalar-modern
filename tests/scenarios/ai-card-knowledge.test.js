@@ -472,4 +472,19 @@ describe('@engine AI card knowledge: found by playing whole duels', () => {
     expect(aiDecide(s([yours('royal_assassin')])).some(a => a.type === 'DECLARE_ATTACKER')).toBe(false);
     expect(aiDecide(s([yours('royal_assassin', { tapped: true })])).some(a => a.type === 'DECLARE_ATTACKER')).toBe(true);
   });
+
+  it('casts Ball Lightning for its one attack, not to keep it', () => {
+    const cast = over => first(at({ hand: ['ball_lightning'], mana: 'RRR', ...over }));
+    expect(cast({})).toMatchObject(using('ball_lightning'));
+    expect(cast({ p: [yours('grizzly_bears')] })).toMatchObject(using('ball_lightning'));
+    expect(cast({ phase: PHASE.MAIN_2 })).toBeUndefined();
+    expect(cast({ p: [yours('wall_of_stone')] })).toBeUndefined();
+    expect(cast({ p: [yours('white_knight')] })).toBeUndefined();
+    expect(cast({ p: [yours('wall_of_stone', { tapped: true })] })).toMatchObject(using('ball_lightning'));
+  });
+
+  it('always attacks with Ball Lightning, even when it has to defend itself', () => {
+    const s = at({ phase: PHASE.COMBAT_ATTACKERS, oLife: 3, o: [mine('ball_lightning', { summoningSick: true })], p: [yours('hill_giant'), yours('hill_giant', { iid: 'second' })] });
+    expect(aiDecide(s).filter(a => a.type === 'DECLARE_ATTACKER').map(a => a.iid)).toEqual(['o-ball_lightning']);
+  });
 });

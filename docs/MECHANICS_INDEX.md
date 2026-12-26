@@ -7462,3 +7462,6 @@ Owner approved the edits to `AI.js`, `DuelCore.js` and `cards.js`. The AI often 
   from the originals where a card isn't in the game or where a deck was too weak or too strong. Dungeons take their foes from the same tables (`pickFoe`). The 15 older decks stay for saves, town guests,
   garrisons and the mages. The Ascent's rewards still come from the older decks only (`proven` in `src/session/ascent.js`).
 - **Tests:** `tests/scenarios/ai-card-knowledge.test.js`.
+- **Ball Lightning** is now sacrificed at the beginning of the end step, as printed, in whoever's turn it is. Before, it stayed until later. It is a trigger on `ON_END_STEP` with the effect `sacrificeSelf`, so it
+  uses the stack. The AI casts it only before its attack and when at least half of the damage gets through (`strikesNow`), always attacks with it, and doesn't count on it as a blocker (`isFleeting`).
+  Tests: `tests/scenarios/ball-lightning-end-step.test.js`.
