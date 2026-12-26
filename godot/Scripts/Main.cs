@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Godot;
 using ShandalarModern.Duel;
 using ShandalarModern.Overworld;
+using ShandalarModern.Updates;
 
 namespace ShandalarModern;
 
@@ -30,6 +31,7 @@ public partial class Main : Node
     private Node? _journey;
     private bool _climbs;
     private string _name = "";
+    private CardStock? _stock;
     private CampaignFile? _store;
     private CampaignFile? _climb;
     private CampaignRecords? _records;
@@ -41,7 +43,15 @@ public partial class Main : Node
         return given is null ? null : given.Contains('=') ? given.Split('=', 2)[1] : "";
     }
 
-    public override void _Process(double delta) => Held.Sweep();
+    public override void _Process(double delta)
+    {
+        Held.Sweep();
+        if (_open is not null) return;
+        _title.Note = _stock?.Notice ?? "";
+        if (_updates?.Offer is { } offer && _title.FindChoice("updates") is { } entry && entry.Text != offer) entry.Text = offer;
+    }
+
+    private void Repaint() => _ = CardFaces.Shared.RepaintAsync(this);
 
     public override void _Ready()
     {
@@ -66,8 +76,11 @@ public partial class Main : Node
         else if (Argument("duel") == "sandbox") Duel(sandbox: true);
         else if (new[] { "duel", "autoplay", "you", "opponent", "from-turn" }.Any(a => Argument(a) is not null)) Duel();
         else Menu();
+        // Nothing may be loaded any more once an update is in place, and painting loads fonts and shaders.
+        AddChild(_stock = new() { First = Start.Opponents, Pace = () => _open is DuelScene || _updates?.Updater is { State: UpdateState.Downloading or UpdateState.GoingBack } or { Restart: true } ? 0 : _open is null ? 2 : 1 });
+        GameSettings.CardArtChanged += Repaint;
         if (tour) AddChild(new PadTour { Start = _title, Updates = _updates! });
-        if (Argument("update") == "check") AddChild(new UpdateCheck { Panel = _updates! });
+        if (Argument("update") == "check") AddChild(new UpdateCheck { Panel = _updates!, Start = _title });
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)
@@ -89,7 +102,7 @@ public partial class Main : Node
         var saved = exists ? _store!.Look() : null;
         _title.Open(saved?.Defeated ?? []);
         TitleChoice[] first = exists && trouble.Length == 0 ? [new("continue", "Continue", saved is null ? "" : Describe(saved))] : [];
-        _title.Ask(trouble, "", [.. first, new("walk", "New campaign", _records is { Best: > 0 and var best } ? $"Best score {best.ToString("N0", CultureInfo.InvariantCulture)}" : ""), new("ascent", "Ascent"), new("duel", "Duel"), new("settings", "Settings"), new("quit", "Quit")], id =>
+        _title.Ask(trouble, "", [.. first, new("walk", "New campaign", _records is { Best: > 0 and var best } ? $"Best score {best.ToString("N0", CultureInfo.InvariantCulture)}" : ""), new("ascent", "Ascent"), new("duel", "Duel"), new("settings", "Settings"), new("updates", "Updates"), new("quit", "Quit")], id =>
         {
             switch (id)
             {
@@ -97,6 +110,7 @@ public partial class Main : Node
                 case "ascent": AskAscent(); break;
                 case "duel": AskDuel(); break;
                 case "settings": Settings(); break;
+                case "updates": _updates!.OpenPage(); break;
                 case "quit": GetTree().Quit(); break;
                 case "walk" when exists: _title.Ask("Start over?", "This ends the campaign you have saved.", [new("new", "Start over")], _ => NewJourney(false), Menu); break;
                 default: NewJourney(false); break;
@@ -133,7 +147,7 @@ public partial class Main : Node
     private sealed record Difficulty(string Id, string Name, string Description, int Life);
     private sealed record Relic(string Id, string Name);
     private sealed record Ruleset(string Id, string Name, string Effect);
-    private sealed record StartData(Difficulty[] Difficulties, Relic[] Relics, Ruleset[] Rulesets, string[] Levels);
+    private sealed record StartData(Difficulty[] Difficulties, Relic[] Relics, Ruleset[] Rulesets, string[] Levels, string[] Opponents);
     private static readonly StartData Start = JsonSerializer.Deserialize<StartData>(EngineFiles.Read("start.json"), JsonSerializerOptions.Web)!;
     private static Difficulty[] Difficulties => Start.Difficulties;
 
@@ -264,6 +278,8 @@ public partial class Main : Node
             ((IJourney)_journey).End();
             _journey.Free();
         }
+        GameSettings.CardArtChanged -= Repaint;
+        FaceStore.Close();
         Held.Close();
     }
 

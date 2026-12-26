@@ -66,7 +66,7 @@ describe('@engine-card-scenarios-8 Scenario: upkeep-choice registry (Part 3)', (
 
   it("Ashnod's Battle Gear: activating the pump queues an optionalUntap choice next untap step while tapped with an active bonus", () => {
     const gear = makeArt('gear-1', { activated: { cost: '2,T', effect: 'pumpWhileTapped' }, pumpRequiresControl: true, pumpPower: 2, pumpToughness: -2 });
-    const bear = makeCreature('bear-1', { controller: 'p', power: 2, toughness: 2 });
+    const bear = makeCreature('bear-1', { controller: 'p', power: 2, toughness: 3 });
     const base = makeState({ phase: PHASE.MAIN_1, active: 'p', pBf: [gear, bear] });
     const state = { ...base, p: { ...base.p, mana: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 2 } } };
 
@@ -78,7 +78,7 @@ describe('@engine-card-scenarios-8 Scenario: upkeep-choice registry (Part 3)', (
     // Bonus applies immediately while tapped.
     const bearAfter = s2.p.bf.find(c => c.iid === 'bear-1');
     expect(getPow(bearAfter, s2)).toBe(4);
-    expect(getTou(bearAfter, s2)).toBe(0);
+    expect(getTou(bearAfter, s2)).toBe(1);
 
     // Advance through the rest of the turn to p's next untap step. Each
     // CLEANUP -> ADVANCE_PHASE transition flips the active player and lands on
@@ -100,7 +100,7 @@ describe('@engine-card-scenarios-8 Scenario: upkeep-choice registry (Part 3)', (
 
   it("declining to untap keeps Ashnod's Battle Gear tapped and its bonus active", () => {
     const gear = makeArt('gear-1', { tapped: true, whileTappedPump: { targetIid: 'bear-1', power: 2, toughness: -2 } });
-    const bear = makeCreature('bear-1', { controller: 'p', power: 2, toughness: 2 });
+    const bear = makeCreature('bear-1', { controller: 'p', power: 2, toughness: 3 });
     const base = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [gear, bear] });
     const state = { ...base, pendingUpkeepChoice: { cardName: gear.name, handlerKey: 'optionalUntap', iid: 'gear-1' } };
 

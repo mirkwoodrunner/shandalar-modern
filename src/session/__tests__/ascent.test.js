@@ -239,7 +239,7 @@ describe('@engine @overworld The Ascent', () => {
     run().you.gold = 500;
     travel(run().act.stops[0].next[0]);
     const { duel } = choose('fight');
-    expect(duel).toMatchObject({ handBonus: 1, opponentLife: 7 - 3 });
+    expect(duel).toMatchObject({ handBonus: 1, opponentLife: 6 - 3 });
     const { window, you } = finish(true, 5);
     expect(you.life).toBe(5 + NUMBERS.afterWin + 4);
     expect(window.cards).toHaveLength(NUMBERS.choice + 1);
@@ -251,7 +251,7 @@ describe('@engine @overworld The Ascent', () => {
     visit('camp');
     expect(choose('rest').you.life).toBe(30);
     visit('castle');
-    expect(choose('fight').duel.opponentLife).toBe(10 - 4);
+    expect(choose('fight').duel.opponentLife).toBe(9 - 4);
     expect(finish(true, 30).you).toMatchObject({ life: 34, maxLife: 34 });
     choose('skip');
     choose('skip');
@@ -296,11 +296,11 @@ describe('@engine @overworld The Ascent', () => {
       const { window } = choose('read:insight');
       expect(window.lines.join(' ')).toContain('2 more cards');
       expect(run().scrolls).toEqual(['fire']);
-      expect(choose('fight').duel).toMatchObject({ opponentLife: 7 - 5, handBonus: 2 });
+      expect(choose('fight').duel).toMatchObject({ opponentLife: 6 - 5, handBonus: 2 });
       finish(false, 0);
       choose('up');
       travel(run().act.stops[0].next[0]);
-      expect(choose('fight').duel).toMatchObject({ opponentLife: 7, handBonus: 0 });
+      expect(choose('fight').duel).toMatchObject({ opponentLife: 6, handBonus: 0 });
     });
 
     it('never leave an opponent without life', () => {
@@ -480,9 +480,9 @@ describe('@engine @overworld The Ascent', () => {
     it('keeps its promises, and asks its price', () => {
       owning('crown');
       const usual = life('castle').opponentLife;
-      expect([usual, run().duel.handBonus]).toEqual([18, 2]);
+      expect([usual, run().duel.handBonus]).toEqual([16, 2]);
       owning('mask');
-      expect([life('castle').opponentLife, run().left]).toEqual([Math.round(14 * 0.75), NUMBERS.defeats - 1]);
+      expect([life('castle').opponentLife, run().left]).toEqual([Math.round(12 * 0.75), NUMBERS.defeats - 1]);
       expect(owning('giant').you).toMatchObject({ maxLife: 45 });
       expect(visit('camp').window.choices.map(c => Boolean(c.off))).toEqual([true, false]);
       expect(owning('idol').you.maxLife).toBe(22);
@@ -596,7 +596,7 @@ describe('@engine @overworld The Ascent', () => {
 
     it('make every kind of opponent stronger', () => {
       const life = (level, kind) => meet(level, kind).duel.opponentLife;
-      expect([life(0, 'castle'), life(4, 'castle'), life(19, 'castle')]).toEqual([10, 14, 18]);
+      expect([life(0, 'castle'), life(4, 'castle'), life(19, 'castle')]).toEqual([9, 13, 17]);
       expect(life(3, 'lair') - life(0, 'lair')).toBe(3);
       expect(life(18, 'lair') - life(0, 'lair')).toBeGreaterThanOrEqual(6);
       expect(meet(7, 'lair').duel.castleMod).toBeUndefined();
@@ -689,7 +689,7 @@ describe('@engine @overworld The Ascent', () => {
     expect(view.score).toBeGreaterThan(1000);
     const bosses = seen.filter(v => v.duel?.field === 'CASTLE');
     expect(bosses.map(v => v.duel.fieldColor)).toEqual(run().order);
-    expect(bosses.map(v => v.duel.opponentLife + (v.relics.includes('scale') ? 4 : 0))).toEqual([10, 14, 18, 23, 29]);
+    expect(bosses.map(v => v.duel.opponentLife + (v.relics.includes('scale') ? 4 : 0))).toEqual([9, 12, 15, 20, 24]);
     expect(seen.filter(v => v.act.at === 0 && !v.window).every(v => v.you.life >= v.you.maxLife)).toBe(true);
   });
 

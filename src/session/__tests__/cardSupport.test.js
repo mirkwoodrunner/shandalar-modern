@@ -53,6 +53,8 @@ function start({ p = {}, o = {}, ...rest } = {}) {
   return untilAsked();
 }
 const now = () => host.current();
+/** Who was dealt how much. */
+const damageIn = events => events.filter(e => e.type === 'hit').map(e => [e.target, e.amount]);
 const inPlay = iid => [...now().p.bf, ...now().o.bf].find(c => c.iid === iid);
 const offer = (asked, iid) => asked.playable.find(o => o.iid === iid);
 const labels = asked => asked.options.map(o => o.label);
@@ -366,6 +368,11 @@ describe('@engine Card support', () => {
       expect(asked.kind).toBe('reply');
       play('reverse_polarity2');
       expect(now().p.life).toBe(16);
+    });
+
+    it('aims Merfolk Assassin at islandwalk, tapped or not', () => {
+      const asked = start({ p: { bf: ['merfolk_assassin'] }, o: { bf: ['segovian_leviathan', 'hill_giant'] } });
+      expect(offer(asked, 'merfolk_assassin').targets).toEqual(['segovian_leviathan']);
     });
 
     it('offers Simulacrum only after damage', () => {
@@ -783,8 +790,8 @@ describe('@engine Card support', () => {
     it('Uncle Istvan: takes nothing from creatures', () => {
       start({ active: 'o', phase: 'COMBAT_BLOCKERS', attackers: ['hill_giant'], p: { bf: ['uncle_istvan'] }, o: { bf: [card('hill_giant', 'o', { tapped: true })] } });
       act({ type: 'block', blocks: { uncle_istvan: 'hill_giant' } });
-      untilAsked();
-      expect([Boolean(inPlay('uncle_istvan')), inPlay('hill_giant').damage]).toEqual([true, 1]);
+      expect(damageIn(untilAsked().events)).toEqual([['hill_giant', 1]]);
+      expect(Boolean(inPlay('uncle_istvan'))).toBe(true);
     });
 
     describe('the last cards to get their rules', () => {
@@ -959,6 +966,39 @@ describe('@engine Card support', () => {
         expect(now().o.life).toBe(18);
       });
 
+      it('Zombie Master: other Zombies regenerate, and say so', () => {
+        start({ p: { bf: ['scathe_zombies', ...lands('swamp', 4)], hand: ['zombie_master'] } });
+        const asked = play('zombie_master');
+        expect(offer(asked, 'zombie_master')).toBeUndefined();
+        expect(text(asked.view, 'scathe_zombies')).toBe('({B}: Regenerate this permanent.)');
+        play('scathe_zombies');
+        expect([inPlay('scathe_zombies').regenerating, now().p.bf.filter(c => c.tapped).length]).toEqual([true, 4]);
+      });
+
+      it('Zombie Master: a Zombie with another ability has a choice', () => {
+        start({ p: { bf: ['boris_devilboon', ...lands('swamp', 6), ...lands('mountain', 1)], hand: ['zombie_master'] } });
+        play('zombie_master');
+        expect(labels(play('boris_devilboon'))).toEqual([
+          '2BR, T: Create a 1/1 black and red Demon creature token named Minor Demon.', 'B: Regenerate this permanent', 'Never mind',
+        ]);
+        choose('1');
+        expect([inPlay('boris_devilboon').regenerating, inPlay('boris_devilboon').tapped]).toEqual([true, false]);
+      });
+
+      it('Life Matrix can still go on a Zombie that only has an ability from Zombie Master', () => {
+        const given = { cost: 'B', effect: 'regenerate', description: '{B}: Regenerate this permanent', fromLord: true };
+        const asked = upkeep({ p: { bf: ['life_matrix', 'zombie_master', card('scathe_zombies', 'p', { activated: given }), 'walking_dead', ...lands('swamp', 6)] }, o: {} });
+        expect(offer(asked, 'life_matrix').targets.sort()).toEqual(['scathe_zombies', 'zombie_master']);
+        play('life_matrix', { target: 'scathe_zombies' });
+        expect(labels(play('scathe_zombies'))).toEqual(['Remove a matrix counter: Regenerate this creature', 'B: Regenerate this permanent', 'Never mind']);
+      });
+
+      it('Lord of Atlantis and Sedge Troll: the size on show counts their text', () => {
+        const { view } = start({ p: { bf: ['lord_of_atlantis', 'merfolk_of_the_pearl_trident', 'sedge_troll', 'swamp'] } });
+        const shown = id => { const c = view.battlefield.find(x => x.iid === id); return [c.power, c.toughness]; };
+        expect(['lord_of_atlantis', 'merfolk_of_the_pearl_trident', 'sedge_troll'].map(shown)).toEqual([[2, 2], [2, 2], [3, 3]]);
+      });
+
       it('Goblin Polka Band: taps X creatures at random, for red mana', () => {
         const asked = start({ p: { bf: ['goblin_polka_band', ...lands('plains', 2), ...lands('mountain', 3)] }, o: { bf: ['hill_giant', 'goblin_king'] } });
         expect(offer(asked, 'goblin_polka_band').maxX).toBe(3);
@@ -996,8 +1036,8 @@ describe('@engine Card support', () => {
         made = {};
         start({ active: 'o', phase: 'COMBAT_BLOCKERS', attackers: ['obsianus_golem'], p: { bf: ['argothian_pixies'] }, o: { bf: [card('obsianus_golem', 'o', { tapped: true })] } });
         act({ type: 'block', blocks: { argothian_pixies: 'obsianus_golem' } });
-        untilAsked();
-        expect([Boolean(inPlay('argothian_pixies')), inPlay('obsianus_golem').damage]).toEqual([true, 2]);
+        expect(damageIn(untilAsked().events)).toEqual([['obsianus_golem', 2]]);
+        expect(Boolean(inPlay('argothian_pixies'))).toBe(true);
       });
 
       it.each([[true, 14, 1], [false, 20, 0]])('Mijae Djinn: flips a coin to attack (%s)', (won, left, attackers) => {
@@ -1134,6 +1174,70 @@ describe('@engine Card support', () => {
         endOfTurn();
         expect(now().p.deepWater).toBe(false);
       });
+    });
+  });
+
+  describe('cards that were offered for the wrong thing or at the wrong time', () => {
+    const targetsOf = (asked, iid) => offer(asked, iid)?.targets ?? [];
+
+    it('Library of Alexandria: draws only with seven cards in hand', () => {
+      const seven = Array(7).fill('mox_ruby');
+      expect(offer(start({ p: { bf: ['library_of_alexandria'], hand: seven } }), 'library_of_alexandria')).toBeDefined();
+      made = {};
+      expect(offer(start({ p: { bf: ['library_of_alexandria'], hand: seven.slice(1) } }), 'library_of_alexandria')).toBeUndefined();
+    });
+
+    it('Relic Barrier: artifacts only', () => {
+      expect(targetsOf(start({ p: { bf: ['relic_barrier'] }, o: { bf: ['hill_giant', 'mox_ruby', 'forest'] } }), 'relic_barrier')).not.toContain('hill_giant');
+    });
+
+    it('Righteousness: not outside a fight', () => {
+      expect(offer(start({ p: { bf: ['plains', 'grizzly_bears'], hand: ['righteousness'] }, o: { bf: ['hill_giant'] } }), 'righteousness')).toBeUndefined();
+    });
+
+    it('Witch Hunter: a player with one ability, an opponent\'s creature with the other', () => {
+      const asked = start({ p: { bf: ['witch_hunter', 'grizzly_bears', ...lands('plains', 3)] }, o: { bf: ['hill_giant', 'black_knight'] } });
+      expect(targetsOf(asked, 'witch_hunter').sort()).toEqual(['hill_giant', 'o', 'p']);
+      play('witch_hunter', { target: 'hill_giant' });
+      expect([now().o.hand.at(-1).id, now().p.bf.filter(c => c.id === 'plains' && c.tapped)]).toEqual(['hill_giant', expect.objectContaining({ length: 3 })]);
+    });
+
+    it('Rocket Launcher: not on the turn it comes in', () => {
+      const fire = summoningSick => { made = {}; return offer(start({ p: { bf: [card('rocket_launcher', 'p', { summoningSick }), ...lands('forest', 2)] } }), 'rocket_launcher'); };
+      expect([fire(true), fire(false)]).toEqual([undefined, expect.anything()]);
+    });
+
+    it('Rag Man: only while the opponent has cards in hand', () => {
+      const asked = hand => { made = {}; return offer(start({ p: { bf: ['rag_man', ...lands('swamp', 3)] }, o: { hand } }), 'rag_man'); };
+      expect([asked([]), asked(['forest'])]).toEqual([undefined, expect.anything()]);
+    });
+
+    it('Gaea\'s Liege: a land that isn\'t a Forest', () => {
+      const asked = start({ p: { bf: ['gaea_liege', 'forest'] }, o: { bf: ['island', 'hill_giant'] } });
+      expect(targetsOf(asked, 'gaea_liege')).toEqual(['island']);
+      play('gaea_liege', { target: 'island' });
+      expect(inPlay('island').subtypeEff).toContain('Forest');
+    });
+
+    it('Rock Hydra: grows only in your upkeep', () => {
+      const hydra = () => card('rock_hydra', 'p', { counters: { P1P1: 3 } });
+      // There is nothing to choose between then.
+      start({ p: { bf: [hydra(), ...lands('mountain', 3)] } });
+      expect([play('rock_hydra').kind, inPlay('rock_hydra').damageShield]).toEqual(['main', 1]);
+      made = {};
+      start({ turn: 2, phase: 'END', active: 'o', p: { bf: [hydra(), ...lands('mountain', 3)], lib: cards(['forest', 'forest']) }, o: { lib: cards(['forest']) } });
+      const asked = play('rock_hydra');
+      expect([now().phase, labels(asked)]).toEqual(['UPKEEP', ['Prevent the next 1 damage to this creature this turn', 'Put a +1/+1 counter on this creature', 'Never mind']]);
+      choose(asked.options[1].id);
+      expect(inPlay('rock_hydra').counters.P1P1).toBe(4);
+    });
+
+    it('Kudzu: asks where it goes', () => {
+      start({ p: { bf: [card('kudzu', 'p', { enchantedLandIid: 'mountain' }), 'mountain', 'swamp'], hand: ['lightning_bolt'] }, o: { bf: ['island'] } });
+      const asked = play('lightning_bolt', { target: 'o' });
+      expect([asked.title, labels(asked)]).toEqual(['Kudzu ate a land. Where does it go?', ['Theirs: Island', 'Yours: Swamp', 'Nowhere']]);
+      choose('island');
+      expect([inPlay('kudzu').enchantedLandIid, inPlay('mountain'), now().o.life]).toEqual(['island', undefined, 17]);
     });
   });
 

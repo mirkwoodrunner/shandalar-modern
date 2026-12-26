@@ -339,7 +339,7 @@ describe('@engine @overworld Campaign places', () => {
       expect(after.mages.find(m => m.color === color).links).toBe(1);
       expect(ids(visit(tile).window)).toEqual(['liberate', 'leave']);
       expect(ids(choose('liberate').window)).toEqual(['fight']);
-      expect(choose('fight').duel.opponentLife).toBe(20);
+      expect(choose('fight').duel.opponentLife).toBe(17);
       expect(finish(true).mages.find(m => m.color === color).links).toBe(0);
       expect(tile).toMatchObject({ manaLink: null, townData: { conquered: false } });
       expect(visit(tile).window.kind).toBe('town');
@@ -397,7 +397,7 @@ describe('@engine @overworld Campaign places', () => {
       expect(visit(tile).window.kind).toBe('castle');
       expect(ids(choose('challenge').window)).toEqual(['fight']);
       const { duel } = choose('fight');
-      expect(duel).toMatchObject({ opponentLife: 20, castleMod: { name: "Death's Embrace" } });
+      expect(duel).toMatchObject({ opponentLife: 17, castleMod: { name: "Death's Embrace" } });
       expect(duel.opponent).toMatch(/^BOSS_/);
       const after = finish(true, 6);
       expect(after.you).toMatchObject({ life: 11, maxLife: 25 });

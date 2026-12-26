@@ -15,6 +15,7 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   duelReducer, resolveEff, destroyLand, makeCardInstance,
 } from '../../src/engine/DuelCore.js';
+import { getCardById } from '../../src/data/cards.js';
 import { PHASE } from '../../src/engine/phases.js';
 import {
   getEffectiveAbilityEffect, isCreatureOnlyTarget, isLandOnlyTarget,
@@ -138,9 +139,8 @@ describe('@engine-card-scenarios-6 Scenario: land destruction centralization -- 
     expect(SRC).not.toContain('ns = zMove(ns, c.iid, w, w, "gy");\n      ns = dlog(ns, "Erosion destroys the enchanted land.", "effect");');
     expect(SRC).not.toContain('const ns = zMove(s, choice.iid, owner, owner, "gy");\n      return dlog(ns, "Erosion destroys the enchanted land.", "effect");');
     expect(SRC).not.toContain('let s = zMove(state, hostIid, hostOwner, hostOwner, "gy");\n      return dlog(s, "Blight destroys the enchanted land.", \'effect\');');
-    // Kudzu's own non-land zMove calls (falls off / no lands remain) remain untouched.
-    expect(SRC).toContain('ns = zMove(ns, c.iid, w, w, "gy");\n    ns = dlog(ns, "Kudzu: not attached to a land — goes to graveyard.", "effect");');
-    expect(SRC).toContain('ns = zMove(ns, c.iid, w, w, "gy");\n    ns = dlog(ns, "Kudzu: no lands remain — goes to graveyard.", "effect");');
+    // Kudzu's own move to the graveyard is not a land's.
+    expect(SRC).toContain('return dlog(zMove(s, iid, w, w, "gy"), `${kudzu.name} has no land to grow on.`, "effect");');
   });
 
   it('LAND-09: getEffectiveAbilityEffect refactor does not change Jade Monolith\'s existing creature-only click restriction', () => {
@@ -221,22 +221,18 @@ describe('@engine-card-scenarios-6 Scenario: migrated raw-site parity', () => {
     expect(s1.p.bf.some(c => c.iid === 'i1')).toBe(true);
   });
 
-  it('LAND-P06: kudzuUpkeep -- enchanted land destroyed via destroyLand(); Kudzu-falls-off zMove is untouched', () => {
+  it('LAND-P06: kudzuSpread -- enchanted land destroyed via destroyLand(); an unattached Kudzu goes to the graveyard', () => {
     const host = makeLand('host-1', { name: 'Forest', controller: 'p' });
-    const kudzu = makeCreature('kudzu-1', { id: 'kudzu', name: 'Kudzu', type: 'Enchantment', upkeep: 'kudzuUpkeep', enchantedLandIid: 'host-1', controller: 'p' });
-    const base = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [host, kudzu] });
-    const s1 = duelReducer(base, { type: 'ADVANCE_PHASE' }); // UNTAP -> UPKEEP
-    expect(s1.p.bf.some(c => c.iid === 'host-1')).toBe(false);
-    expect(s1.p.gy.some(c => c.iid === 'host-1')).toBe(true);
+    const kudzu = { ...getCardById('kudzu'), iid: 'kudzu-1', enchantedLandIid: 'host-1', controller: 'p' };
+    const s1 = duelReducer(makeState({ active: 'p', pBf: [host, kudzu] }), { type: 'TAP_LAND', who: 'p', iid: 'host-1', mana: 'G' });
+    expect(s1.p.bf).toEqual([]);
+    expect(s1.p.gy.map(c => c.iid)).toEqual(['host-1', 'kudzu-1']);
     expect(s1.log.some(l => l.text === 'Kudzu destroys Forest.')).toBe(true);
 
-    // Kudzu-falls-off branch (unattached, no host found): unmigrated zMove untouched.
-    const kudzuAlone = makeCreature('kudzu-2', { id: 'kudzu', name: 'Kudzu', type: 'Enchantment', upkeep: 'kudzuUpkeep', enchantedLandIid: 'nonexistent', controller: 'p' });
-    const base2 = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [kudzuAlone] });
+    const base2 = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [{ ...kudzu, enchantedLandIid: 'nonexistent' }] });
     const s2 = duelReducer(base2, { type: 'ADVANCE_PHASE' });
-    expect(s2.p.bf.some(c => c.iid === 'kudzu-2')).toBe(false);
-    expect(s2.p.gy.some(c => c.iid === 'kudzu-2')).toBe(true);
-    expect(s2.log.some(l => l.text === 'Kudzu: not attached to a land — goes to graveyard.')).toBe(true);
+    expect(s2.p.bf).toEqual([]);
+    expect(s2.p.gy.map(c => c.iid)).toEqual(['kudzu-1']);
   });
 
   it('LAND-P07: Erosion, AI branch -- land destroyed when the AI can\'t/won\'t pay', () => {

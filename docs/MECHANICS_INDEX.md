@@ -1543,6 +1543,7 @@ creature_bond
 ### Implementation
 ```
 cards.js:    effect:"enchantCreature", mod:{creatureBond:true}
+DuelCore.js: zMove (since COMBAT-1, before that checkDeath): however the creature dies
 DuelCore.js: checkDeath scans dyingCard.enchantments BEFORE zMove strips them.
              Calls hurt(ns, w, tou, 'Creature Bond') for each creatureBond aura.
              tou read via getTou(dyingCard, ns) at time of death.
@@ -2509,7 +2510,7 @@ See `docs/SYSTEMS.md` Sections 18.6, 18.7, 18.8 for authoritative specs.
 
 **Effect:** `copyPermanentCharacteristics` (Layer 1 -- copiable-values snapshot, now a thin wrapper around the generalized `applyPermanentCopy` helper)
 
-**Handler:** `resolveEff` case `"copyPermanentCharacteristics"` in `DuelCore.js`. Calls `applyPermanentCopy(ns, card.iid, tgtC, { typeSuffix: 'Enchantment' })`, which looks up the target artifact's static definition via `CARD_DB.find(c => c.id === tgtC.id)` and returns printed values only (no counters, no enchantments, no eotBuffs). The case builds the entering permanent from those values plus entering-battlefield defaults and pushes it directly onto caster's bf; `RESOLVE_STACK`'s `alreadyOnBf` guard skips the normal ETB push so the original card object is never double-added. Fizzles (inert enchantment) when no legal artifact target exists. Throws if the target artifact has no CARD_DB entry. Behavior is unchanged from before the generalization (see `tests/scenarios/copy-mechanism-generalized.test.js` regression coverage).
+**Handler:** `resolveEff` case `"copyPermanentCharacteristics"` in `DuelCore.js`. Calls `enterAsCopy`, shared with Clone and Vesuvan Doppelganger, which calls `applyPermanentCopy` with `COPIERS`' `{ typeSuffix: 'Enchantment' }`. That looks up the target's static definition (`printedOf`) and returns printed values only (no counters, no enchantments, no eotBuffs). The case builds the entering permanent from those values plus entering-battlefield defaults and pushes it directly onto caster's bf; `RESOLVE_STACK`'s `alreadyOnBf` guard skips the normal ETB push so the original card object is never double-added. Fizzles (inert enchantment) when no legal artifact target exists. Throws if the target has no CARD_DB or TOKEN_DB entry. Behavior is unchanged from before the generalization (see `tests/scenarios/copy-mechanism-generalized.test.js` regression coverage).
 
 **cards.js entry:** `effect: "copyPermanentCharacteristics"`
 
@@ -2648,7 +2649,7 @@ Algorithm: each tile first lays down a full-tile base fill for its own tint (if 
 | `globalDebuffPower2EOT` | `marsh_gas` | Mirrors `globalDebuffPower1EOT` at -2/-0 |
 | `destroyAuraOnOwnCreature` | `miracle_worker` | Mirrors the existing `destroyLandAura` embedded-aura-record search pattern, restricted to `ns[caster].bf` creatures |
 | `scryTop3Reveal` | `natural_selection` | SIMPLIFICATION: reveals top 3 in the log; leaves library order unchanged (a legal choice of "any order") and offers no shuffle (also legal, since "may" permits declining) -- no reorder/shuffle-choice UI exists |
-| `bouncePermanentControlled` | `obelisk_of_undoing` | SIMPLIFICATION: this engine has no separate owner-vs-controller tracking, so "you both own and control" is modeled as "a permanent you control" |
+| `bouncePermanentControlled` | `obelisk_of_undoing` | Only a permanent without an `owner` field, which is one you both own and control |
 | `damage2Any` | `orcish_mechanics` | See `sacArt` cost token below |
 | `pumpBlockersToughness3EOT` | `piety` | Filters `c.blocking != null`, both sides |
 | `debuffTargetPower2EOT` | `pradesh_gypsies` | Mirrors existing `debuffTargetPower1EOT` at -2 |
@@ -5918,7 +5919,7 @@ src/data/cards.js              -- 5 new card entries appended in a batch block
   `BANDING` keyword per CR 702.22; no card in this pool grants "bands with
   other" separately, so stripping `BANDING` is the complete implementation
   at this engine's granularity).
-- **OBSERVATION, not fixed in this batch** -- while implementing
+- **OBSERVATION, fixed on 2026-12-25 (COMBAT-1)** -- while implementing
   `removeBandingEOT`, found that `layers.js`'s Layer 6 pass filters with
   `e.layer === 6` (number), but both `removeBandingEOT` and the pre-existing
   `removeFlying` case set `layerDef.layer` to the *string* `'6'`, so the
@@ -6242,8 +6243,8 @@ sorcery were targeted).
   mechanism in this engine. Same class of simplification as the
   Erhnam Djinn/Xenic Poltergeist "until your next upkeep" -> "until end of
   turn" precedent.
-- **Nova Pentacle** ("dealt to target creature of an opponent's choice")
-  auto-picks the first creature on the opponent's battlefield -- no
+- **Nova Pentacle** (replaced by a real choice on 2026-12-25, COMBAT-1: "dealt to target creature of an opponent's choice")
+  auto-picked the first creature on the opponent's battlefield -- no
   "opponent chooses a target for my spell" UI exists anywhere in this
   codebase (same convention as `sacArt`/`sacCre`'s no-picker auto-decide).
 
@@ -7132,8 +7133,7 @@ Owner approved the edits to `AI.js` and `DuelCore.js`.
 - **Defeat (Godot)** leaves half the maximum life, rounded up, instead of 1 (`finishDuel` in `campaign.js`). The web game still
   leaves 1.
 
-**Known gap:** Tranquility destroys no auras, because `destroyAllEnchantments` only looks at permanents of their own and
-auras live in `enchantments` on their creature.
+**Known gap then:** Tranquility destroyed no auras. It does since `zMove` frees the host of an aura that leaves.
 
 **Tests:** `ai-pump-and-sweepers.test.js`, `protection-blocking.test.js` and `spirit-link.test.js` in `tests/scenarios/`.
 Tests in `protection-artifact-ward.test.js`, `type-change-cards.test.js` and `moderate-m2-keywords.test.js` that expected the wrong blocking rule were turned
@@ -7183,8 +7183,7 @@ Owner asked for it. Edits to `DuelCore.js`, `cards.js` and `AI.js`. The web game
 - **Determinism:** `emitEvent` numbered triggers from the clock, and the number stayed in the state, so the same seeded duel
   could end with different fingerprints in Node and Godot. It now counts from 0. The Titania's Song emblem still stores
   `Date.now()` as its `enterTs`.
-- **Known gap:** Nicol Bolas, Marsh Viper and Pit Scorpion still trigger when their damage is prevented, because they listen
-  to `ON_DAMAGE_DEALT`, which is sent before prevention. Hypnotic Specter listens to `ON_PLAYER_DAMAGED`.
+- **Known gap then:** Nicol Bolas, Marsh Viper and Pit Scorpion triggered when their damage was prevented. Fixed in CONTROL-1.
 
 **Tests:** "Cards that had a trigger in their text only" in `src/session/__tests__/triggers.test.js`. TAP-14 in
 `tap-centralization.test.js` counted a line that Paralyze no longer needs.
@@ -7210,3 +7209,231 @@ Godot only. Rules: `docs/SYSTEMS.md` Sections 26 and 34.9. Owner approved the fi
 
 **Tests:** `src/session/__tests__/ante.test.js`, `tests/scenarios/ante-cards.test.js`, and duels with 28 ante cards in the deck in
 `godot/Core.Tests/DuelGameTests.cs`.
+
+---
+
+## LORDS-1: Lord of Atlantis, Zombie Master and Sedge Troll (2026-12-25)
+
+Their static abilities were in their text only. The owner approved the changes to the protected files.
+
+| Card | Now | Where |
+|---|---|---|
+| Lord of Atlantis | Other Merfolk get +1/+1 and islandwalk | `lordEffect` in `cards.js` |
+| Zombie Master | Other Zombies get swampwalk and "{B}: Regenerate" | `lordEffect` with `lordAbility` in `cards.js`, `givenAbility` in `layers.js`, `giveAbility` and `ACTIVATE_ABILITY` in `DuelCore.js` |
+| Sedge Troll | +1/+1 with a Swamp of its controller's, also a dual land or a land that became one | `collectEffects` in `layers.js` |
+
+- **Godot:** a Zombie shows the ability it was given below its text, and one with another ability asks which to use
+  (`givenAbility` in `cardSupport.js`, `notesOn` in `duelView.js`).
+- **Gaps found on the way:** closed the same day, see LORDS-2.
+
+**Tests:** `tests/scenarios/lords-and-sedge-troll.test.js`, and four in `src/session/__tests__/cardSupport.test.js`.
+
+## LORDS-2: shrinking creatures, copied lords, Drowned and Diabolic Machine (2026-12-25)
+
+All three are older than LORDS-1, which is how they were found. The owner approved the changes to the protected files.
+
+| Was wrong | Now | Where |
+|---|---|---|
+| A wounded creature that lost toughness without new damage lived until the next check for deaths | It dies after the action that shrank it. A Vesuvan Doppelganger that copies nothing, 0/0, too | `buryShrunken`, called by `duelReducer` |
+| Vesuvan Doppelganger and Dance of Many as a copy of a lord helped nobody | The copy is a lord, also Rohgahh of Kher Keep. One that becomes something else stops at once | `applyPermanentCopy`, `vesuvanRecopy` |
+| Drowned and Diabolic Machine had their regeneration in their text only | {B} and {3}: Regenerate | `activated` in `cards.js` |
+
+- **Cost:** the check takes about 0.05 ms per action with 10 permanents on each side, less than half of one `recomputeTypeEffects`.
+- **Gaps found on the way:** closed the same day, see COPY-1.
+
+**Tests:** `tests/scenarios/shrinking-creatures-and-copied-lords.test.js`. Boards in four older test files held creatures that
+should have been dead, and now have realistic sizes.
+
+## COPY-1: copies have every printed ability, and Kird Ape's size (2026-12-25)
+
+Found with LORDS-2. The owner approved the changes to `DuelCore.js` and `layers.js`.
+
+| Was wrong | Now | Where |
+|---|---|---|
+| Copies by Vesuvan Doppelganger, Dance of Many and Copy Artifact lacked protection, triggered abilities, counters they enter with, entering tapped, and many rules of single cards | They have everything that is printed | `applyPermanentCopy`, `enteringCopy` in `DuelCore.js` |
+| A Doppelganger that changed again would have kept such things from its old form | They go | `withoutPrinted` in `DuelCore.js` |
+| Kird Ape was 1/2 without a Forest | 1/1 | `forestBonusTou` in `layers.js` |
+
+- **Gaps found on the way:** closed the same day, see COPY-2.
+
+**Tests:** `tests/scenarios/copies-have-every-printed-ability.test.js`, which compares a copy of every creature with a printed toughness above 0
+with its card, field by field.
+
+## COPY-2: copies enter and die as cards do (2026-12-25)
+
+Found with COPY-1. The owner approved closing the gaps, in `DuelCore.js` and `cardHandlers.js`. The behavior follows the official rulings of
+Clone, Vesuvan Doppelganger and Primal Clay. The spec is in `docs/SYSTEMS.md` Section 18.6.
+
+| Was wrong | Now | Where |
+|---|---|---|
+| A copy of Hazezon Tamar, Mold Demon, Primal Clay or Shapeshifter did nothing as it entered | It does what the card does. The copy of a flying Primal Clay flies and picks a form of its own | `enterEffect`, `copyValues` |
+| Clone had its own code: no counters to enter with, and it took over tapping, regeneration and the like | It is a copy like the others | `COPIERS`, `enterAsCopy`; its entry in `cardHandlers.js` is gone |
+| A Doppelganger that copied a token crashed the duel | It copies the token | `printedOf` |
+| A Clone of a token counted as a token, so the card vanished when it left | It is a card | `applyPermanentCopy` |
+| A Clone of a Doppelganger, had it used the shared code, would have lost the blue and the upkeep ability | It has both | `copyValues` |
+| A copy that left the battlefield lay in the graveyard, hand or exile as the copied card | It is its own card again, and still does what the copied card does as it dies or leaves | `ownCard` and `lastForm` in `zMove`, `findLeftBattlefieldCard` |
+| So a Clone came back with Animate Dead as its old form | Its controller picks what it copies | `askWhatToCopy` |
+
+- **Gaps found on the way:** closed the same day, see DEATH-1.
+
+**Tests:** `tests/scenarios/copies-enter-and-die-as-cards-do.test.js`, and `src/session/__tests__/copies.test.js` for the Godot duel.
+
+## DEATH-1: creatures die however they get to the graveyard (2026-12-25)
+
+Found with COPY-2. The owner approved the changes to `DuelCore.js`.
+
+| Was wrong | Now | Where |
+|---|---|---|
+| "When this creature dies" happened only for damage or toughness 0, not for a creature that was destroyed (Terror, Shatter, Wrath of God) or sacrificed. Rukh Egg, Onulet, Cyclopean Mummy, Personal Incarnation, Abu Ja'far, Soul Net, Sengir Vampire | It always happens, once | `zMove` sends `ON_CREATURE_DIES`; `checkDeath`, Venom and Berserk no longer do |
+| It also happened for a creature that was exiled instead of dying (Disintegrate, Whippoorwill) | It doesn't | the same |
+| Hazezon Tamar, Mold Demon, Primal Clay and Shapeshifter did nothing as they entered without being cast (Animate Dead). Primal Clay and Shapeshifter kept their old form in the graveyard | They do what they do when cast, and are as printed in the graveyard | `enterEffect`, `zMove` |
+| A copy entered untapped although the opponent had Kismet | Tapped | `kismetTaps` in `enteringCopy` |
+
+- The log now says that a creature is destroyed before it says what its death does.
+- **Gaps found on the way:** closed the same day, see CONTROL-1.
+
+**Tests:** `tests/scenarios/death-triggers-and-entering.test.js`, for triggers that happen at once (web) and on the stack (Godot).
+
+## CONTROL-1: control, owners, and Auras without a creature (2026-12-25)
+
+The owner asked for the gaps of DEATH-1 to be fixed, and for others found on the way too. Spec: `docs/SYSTEMS.md` Sections 17.3.1 and 18.7.
+
+| Was wrong | Now | Where |
+|---|---|---|
+| Control Magic and Steal Artifact kept what they took after they were destroyed, and stayed when it left | The card goes back, and the Aura goes | `stealCreature` / `controlCreature`, `attachAura` |
+| Taking control untapped a permanent. Steal Artifact also removed its Auras and damage. A card that went back could attack at once | It stays as it is, and has summoning sickness | `changeControl` |
+| A stolen creature that died, was exiled or was returned went to the thief | To its owner. The same for one from the opponent's graveyard | `owner`, `zMove` |
+| Aladdin kept the artifact when somebody took control of Aladdin | It goes back | `CONTROL_CONDITIONS` |
+| Animate Dead: no -1/-0, nothing happened when it was destroyed, and it stayed when the creature left | As printed. With protection from black the creature is sacrificed | `reanimate`, `zMove` |
+| An Aura stayed in play if its target was gone before it resolved | It goes to the graveyard | `RESOLVE_STACK`, `auraWithoutHost` |
+| Auras stayed in play without their creature while Oubliette or Tawnos's Coffin had it | They go and come back with it | `snapshotAndExileCreature`, `tawnosCoffinReturn` |
+| Nicol Bolas, Marsh Viper, Pit Scorpion, Nafs Asp, El-Hajjaj, Spirit Link and lifelink counted prevented damage | Only damage that was dealt | `ON_DAMAGE_DEALT` in `hurt`, `strike` |
+| Life lost to Personal Incarnation and Nafs Asp could be prevented like damage | It can't | `loseLife` |
+| A token's own "when this dies" or "when this leaves" did nothing, and Dance of Many stayed until the next upkeep | They happen | `leaver` in `emitEvent` |
+| Kismet missed creatures that weren't cast, tokens, Mold Demon and Shapeshifter | It taps them | `kismetTaps` |
+| Leviathan, Nevinyrral's Disk and Time Vault entered untapped if they weren't cast | Tapped | `zMove`, Transmute Artifact |
+| Resurrection returned the latest creature | The one it is aimed at. In the Godot duel the player picks it | `reanimateOwn`, `cardSupport.js` |
+| The London mulligan put the card on top of the library | On the bottom | `MULLIGAN` |
+
+- **Web:** the web game doesn't ask for Resurrection's target yet, and still returns the latest creature.
+
+**Tests:** `tests/scenarios/control-and-ownership.test.js`. All 45 fail on the version before. Six older tests that expected the old behavior were updated.
+
+## COMBAT-1: combat, colors, upkeeps and untapping as printed (2026-12-25)
+
+| Was wrong | Now | Where |
+|---|---|---|
+| An attacker whose blocker was removed hit the player | It stays blocked | `isBlocked` |
+| A regenerated creature stayed in combat | It leaves combat | `checkDeath` and the regeneration code |
+| An attacker's damage beyond what killed its blockers was lost, for Spirit Link | The last blocker takes the rest | `resolveCombat` |
+| Trample ignored damage that Gaseous Form and the like prevented | It was assigned, so only the rest goes to the player | `resolveCombat` |
+| A creature with Gaseous Form still hurt the creatures it fought | No combat damage to it or by it | `dealsNone` |
+| Creature Bond needed lethal damage | It triggers however the creature dies | `zMove` |
+| Damage stayed until the controller's next untap step, also through the opponent's turn | It wears off in the cleanup step | `PHASE.CLEANUP` |
+| Lord of the Pit, Juzam Djinn, Serendib Efreet and Ivory Tower did something in every upkeep | In their controller's | `ownUpkeep` |
+| Karma hurt the wrong player, Power Surge counted tapped lands | The player whose upkeep it is. Untapped lands, as in `docs/SYSTEMS.md` Section 20 | `ownUpkeep`, the untap step |
+| Lord of the Pit and Erhnam Djinn chose for the player, Erhnam Djinn with `Math.random` | The player chooses. Forestwalk lasts until the next upkeep, as do Gabriel Angelfire and Xenic Poltergeist | `lordsUpkeep`, `erhnamsUpkeep`, `eotBuffs` with `until` |
+| Howling Mine and Sylvan Library worked in the upkeep, and Sylvan Library was simplified | In the draw step, as printed | `drawForTurn`, `offerSylvan` |
+| Winter Orb, Smoke and Damping Field counted permanents that were already untapped, and took the first | One untaps, and the player chooses it | the untap step, `untapOne` |
+| Cards of several colors counted as one of them or as none | Each color counts | `hasColor` |
+| A Forest under Evil Presence was still a Forest for some cards | Its current type counts | `isLandOf`, `landColors` |
+| Titania's Song left activated and mana abilities. Radjan Spirit and Tolaria took nothing away | They take them away | `abilitiesLost`, `removeFlying`, `removeBandingEOT` |
+| Two of the same enchantment counted once: Castle, Fortified Area, Weakstone, Orcish Oriflamme, Angelic Voices, Mana Flare, Wild Growth, Gauntlet of Might, Manabarbs, Lifeblood, Wanderlust, Feedback, Warp Artifact, Cursed Land, Fastbond | Each counts | `layers.js`, `DuelCore.js` |
+| Gloom turned a cost of {1} into {13} | {4} | `applyCostTax` |
+| Consecrate Land kept the other Auras, Chain Lightning made no copy, Sunglasses of Urza added mana | As printed | `enchantLand`, `offerCopy`, `landColors` |
+
+- **X from black mana only:** Drain Life and Consume Spirit take only black mana for X from everybody (`xManaOf`). Before, only the AI kept to it.
+- **AI:** winds up a Clockwork Beast in its upkeep when it can put back at least 3 counters (`planUpkeep`).
+- **Simplified on purpose:** one Farmstead, Erosion, Power Leak, Curse Artifact or Energy Flux counts per permanent.
+- **Web:** a trigger set off by a spell, such as Living Artifact's, waits there until the next action that processes triggers. In the Godot duel it goes on the stack.
+
+**Tests:** `blocked-and-lost-abilities`, `upkeep-and-draw-step`, `statics-and-auras` and `triggers-and-walls` in `tests/scenarios/` (164). 69 of them fail on the version
+before. The others, and the 35 in `plain-abilities`, cover cards that no test had named.
+
+## CARD-TEXT-1: about 45 cards as printed (2026-12-25)
+
+Every card in `cards.js` was compared with `scryfall/shandalar-card-pool.json`: costs, mana values, sizes, types, keywords and texts.
+
+- **Numbers:** mana values of X spells, Plague Rats and Force of Nature; sizes of Giant Tortoise, Merfolk Assassin, Goblin Hero, Wall of Bone and Living Wall; the
+  costs of Demonic Hordes, Tetsuo Umezawa, Rag Man and Staff of Zegon. Drain Power and Disintegrate are sorceries. A test now checks each mana value against its cost.
+- **Blocking (`canBlockDuel`):** Phantom Warrior, Elven Riders, Juggernaut, Ironclaw Orcs.
+- **Abilities:** Library of Alexandria needs seven cards in hand (`handSize`). Rocket Launcher waits a turn (`notNew`) and is destroyed at the next end step (`burnsOut`).
+  Witch Hunter has its two abilities, Rock Hydra its three, Gaea's Liege makes Forests (`forestWhile`, `layers.js`), Fire Sprites filters mana, Rag Man takes only creature
+  cards, Relic Barrier taps only artifacts, Righteousness needs a blocker.
+- **Damage:** Pyrotechnics deals 4 (`fixedX`). Drain Life gains no more than the damage, the life or the toughness. Drain Power takes the opponent's floating mana as well.
+  Argothian Treefolk ignores artifacts. The shield of Samite Healer and the like (`damageShield`) counts outside combat.
+- **When blocks are final:** Giant Badger, Murk Dwellers and Wall of Dust did nothing until after the damage. They trigger beside rampage now (runs `grow` and `banAttack`),
+  and Wall of Dust keeps its creature home on its controller's next turn instead of on the turn before that.
+- **Kudzu:** triggers when its land becomes tapped, and not each upkeep. That land's controller chooses where it goes (`kudzuSpread`), or nowhere.
+- **World rule:** see `docs/SYSTEMS.md` Section 30.
+- **Found on the way:** using any ability of Rock Hydra set its counters to 0. An ability that couldn't be paid for still tapped or sacrificed. A permanent cast from the
+  hand had no `enterTs`. A card that left the battlefield kept what effects had done to it (`FORGOTTEN_ON_LEAVING`).
+
+Two-Headed Giant of Foriys followed later, see TWO-BLOCKS-1.
+
+**Tests:** `tests/scenarios/card-texts.test.js` (61) and nine in `cardSupport.test.js`. LAND-08 and LAND-P06 follow the new Kudzu.
+
+## AI-ABILITIES-1: the AI uses its creatures, and four cards as printed (2026-12-25)
+
+Spec: `docs/SYSTEMS.md` Sections 6.6 and 6.8.
+
+- **`AI.js`:** the AI never regenerated and never used Royal Assassin, Prodigal Sorcerer, Orcish Artillery, Shivan Dragon, Dragon Whelp, Frozen Shade, Vampire Bats,
+  Goblin Balloon Brigade or Holy Armor. New: `planRegeneration`, `planTapper`, `planPump`, `planTakeOff`.
+- **Drain Life:** never cast, because X=3 with `X1B` became the cost `31B`. X is paid with black mana only.
+- **Berserk:** never cast. New: `berserkTarget`.
+- **Its own upkeep and end step:** the AI didn't answer the player there. It does.
+- **Vampire Bats and Fire Drake** got +1/+1 instead of +1/+0, and Vampire Bats without a limit (new `usesEachTurn: 2`, checked by `isUsedUp`).
+- **Dragon Whelp** wasn't sacrificed after four uses. It shares Nalathni Dragon's rule.
+- **Merfolk Assassin** destroyed a tapped creature instead of one with islandwalk (`destroyIslandwalker`).
+
+The opponents got stronger by this. STRENGTH-1 has the measurements.
+
+**Tests:** `tests/scenarios/ai-regeneration.test.js` (17), `tests/scenarios/ai-creature-abilities.test.js` (15), one in `duelFlow.test.js`, and `tests/e2e/ai-creature-abilities.spec.ts`
+for the web's AI loop. `AI.sim.test.js` now resolves what the AI activates, as both duel loops do.
+
+## TWO-BLOCKS-1: Two-Headed Giant of Foriys blocks two creatures (2026-12-25)
+
+- **`DuelCore.js`:** `alsoBlocks` holds the second attacker of a blocker, beside `blockers` (`docs/SYSTEMS.md` Section 5.2). New exports: `canBlockTwo`, which reads the card's text, `blocksOf`
+  and `allBlocks`. `DECLARE_BLOCKER`, `getBlockerRecipients`, `isBlocked`, rampage, Giant Badger and the like, Abu Ja'far, Sewers of Estark and Feint count both blocks.
+- **Damage of a blocker with several attackers:** its controller chooses the order, as with Blaze of Glory. What was left over was lost. The last one takes it now.
+- **`AI.js`:** `planBlock` gives the Giant a second attacker if it survives both, or if the AI is in danger. No opponent has the card, so this only matters once one of them does.
+- **`src/session/`:** the block question has `twice`, the creatures that can block two. A block answer takes one attacker or a list, and events and the view always have lists.
+- **Godot:** after the first attacker the screen asks "Block a second attacker too?". A click on another blocker, Confirm, or B on the gamepad leaves it at one. The two attackers stand side by side
+  with the Giant between them. `--hand=` starts a check duel with given cards.
+- **Web:** clicking a second attacker adds it. The board draws no line for the second one.
+
+**Tests:** `tests/scenarios/two-headed-giant.test.js` (15), and `A_two_headed_giant_blocks_two_attackers` in `DuelGameTests.cs`.
+
+## STRENGTH-1: how much stronger the opponents are than in 0.4.2 (2026-12-25)
+
+The same 1055 fights were played with the code of 0.4.2 (`b8b1c9f`) and with the new code: same seeds, decks and life. A script played the player's side, the same way in both. It plays sensibly but
+not cleverly, so only the difference means something, not how often it wins. A person wins more.
+
+| Fights | Count | 0.4.2 | New | New, enemies with 15% less life |
+|---|---|---|---|---|
+| Campaign, starting decks on the road and full decks against mages | 480 | 23% | 16% | 21% |
+| Ascent, except mages | 425 | 87% | 83% | 85% |
+| Ascent, mages | 150 | 71% | 61% | 68% |
+| Ascent, the last mage | 30 | 53% | 33% | 47% |
+
+Of 60 whole Ascents without levels, the script finished 5 in 0.4.2 and 2 now, and it beat 2.4 mages on average, now 1.8. The first act is as easy as before. The difference grows with each act.
+
+All of it together: better play by the AI, and cards that work as printed for both sides. Which part does how much wasn't measured, nor the ascension levels.
+
+The owner chose the last column: enemies in the Godot campaign (`ENEMY_LIFE` in `campaign.js`) and the Ascent (`strength` in `ascentLevels.js`) have 15% less life. The web game is unchanged.
+
+## CARD-ART-1: every card is ready ahead of time in the Godot game (2026-12-25)
+
+| Part | What it does |
+|---|---|
+| `scripts/godot-art.mjs`, `godot/Art/art.json` | Which Scryfall picture belongs to a card, so the game asks for the picture and needs no search. Holds no pictures. Run `npm run godot:art` after adding cards |
+| `CardArt.cs` | Downloads the art of all cards once, several at a time. Without a connection it tries again every 30 seconds, and nothing waits for it |
+| `CardStock.cs` | Paints every card ahead of time, on the start screen and on the way. It pauses during duels |
+| `FaceStore.cs` | Keeps painted cards on the computer. The name of the file has a hash of all that is printed on the card, so a corrected card is painted again |
+| `CardFaces.cs` | A card without art has large rules text instead, in the hand and on the table. If the art arrives later, the card changes where it is shown |
+| `CardPainter.ReadyAsync` | A window waits up to 0.4 seconds for its first cards, so it doesn't open on their backs |
+
+Settings has "Card art". Off shows the text cards all the time and downloads nothing.
+
+Measured on the development PC: 748 pictures in 20 seconds, all cards painted in 65 seconds with no frame over 32 ms after the start. The cards of a first duel take 0.4 seconds where they took 1.2, and
+where they had to be downloaded they took over half a second each. Shops show their cards after 0.07 to 0.2 seconds.

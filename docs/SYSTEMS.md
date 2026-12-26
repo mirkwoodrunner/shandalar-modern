@@ -121,12 +121,15 @@ Each turn is fully deterministic and processed in order:
 <!-- corrected: original listed 7 phases; phases.js PHASE_SEQUENCE defines 12 — combat is split into 5 sub-phases and CLEANUP is a separate final phase -->
 1. Untap Phase (`UNTAP`)
    - untap permanents (if applicable)
+   - Winter Orb, Smoke and Damping Field let one land, creature or artifact untap. The player chooses it
+     (`untapOne` in `UPKEEP_CHOICE_HANDLERS`), the AI takes the best one
 
 2. Upkeep Phase (`UPKEEP`)
    - upkeep-triggered abilities resolved; Power Surge damage applied
 
 3. Draw Phase (`DRAW`)
-   - active player draws 1 card
+   - active player draws 1 card, then one more for each untapped Howling Mine. Sylvan Library asks its controller
+     after that (`drawForTurn` in `DuelCore.js`, cards with `drawStep` in `cards.js`)
 
 4. First Main Phase (`MAIN_1`)
    - player may play cards (via GameActions)
@@ -248,7 +251,16 @@ Combat is resolved entirely by DuelCore:
 
 - Damage is applied simultaneously
 - A creature is destroyed if damage ≥ toughness
-- Excess damage does NOT carry over unless explicitly defined by keyword or effect
+- Excess damage does NOT carry over unless explicitly defined by keyword or effect. An attacker without trample
+  deals all of its damage to its blockers: what kills them, and the rest to the last one. What an effect prevents
+  was still assigned
+- An attacker that was blocked stays blocked, also when its blockers have left combat (`isBlocked`, CR 509.1h). Without
+  trample it then deals no damage. A creature that Ydwen Efreet doesn't block after all is unblocked
+- A creature that regenerates leaves combat (CR 701.19)
+- A creature blocks one attacker. One that "can block an additional creature" can block two (`canBlockTwo`): declaring a
+  second attacker adds it, a third takes the second one's place, and declaring the same one again takes it back.
+  `state.blockers` has the first and `state.alsoBlocks` the second. `blocksOf` and `allBlocks` read both. Its controller
+  chooses the order in which it deals its damage, and the last one takes the rest (CR 510.1d)
 - Unblocked attackers deal damage directly to player
 - An attacker with several blockers kills as many as it can: it deals lethal damage to the one that needs the least,
   then to the next. Between equals, the one with the higher mana value comes first. This goes for both players.
@@ -261,6 +273,10 @@ Combat is resolved entirely by DuelCore:
 - All combat steps are atomic within DuelCore
 - No external system may interrupt resolution
 - AI decisions occur before execution only
+- A creature whose damage reaches its toughness, or whose toughness is 0 or less, dies after the action that caused it,
+  also if it lost toughness without being dealt damage: a lord left, or a Forest was destroyed (`buryShrunken` in
+  `DuelCore.js`). Not after actions for mana and declaring attackers or blockers, and not while a choice or a trigger's
+  target is open (CR 704.3)
 
 ---
 
@@ -441,7 +457,7 @@ Per-effect target selection. Returns `null` if the spell has no valid target or 
 - **Pump spells** (`pumpCreature`) are never cast in a main phase (`heldInMain`). See Section 6.8.
 - **Wrath of God and Tranquility** (`SWEEPS`) stay in hand unless the player would lose more than the AI (`heldInMain`).
   `selectPlayableCards` leaves out held cards, so the AI can spend the mana on something else.
-- **Berserk**: prefers an opposing attacker (they die EOT, making this removal); falls back to own attackers.
+- **Berserk** is never cast in a main phase. See Section 6.8.
 - **Burn** (`burnTarget`, Drain Life included): at the player if they have 6 life or less, or if it would kill them. Otherwise
   at the most threatening creature it can kill that has 2 power or more, is a lord, or has an ability. Otherwise at the
   player. An X spell skips creatures that would take more than 2 damage too many. Two spells of one plan never aim at the same creature.
@@ -516,7 +532,20 @@ attempt to place them onto the battlefield or into the graveyard.
 
 - **Triskelion-style ping** (`activated.effect === 'triskelionPing'`): spends a `P1P1` counter to kill the highest-threat creature with exactly 1 remaining toughness. If no creature can be one-shot, fires at the opponent's face only when their life is ≤ 5.
 
-Mishra's Factory animation and regenerate are deferred to Tier 5 (require deeper turn planning).
+- **Creatures that tap** (`planTapper`: Prodigal Sorcerer, Orcish Artillery, Royal Assassin, Merfolk Assassin): in any priority window and in
+  its own main phases. They kill the best creature that they can. Damage goes to the player if it wins, or at the end of the player's turn. Orcish
+  Artillery only shoots a creature while the AI has more than 8 life. These creatures don't attack, unless they have 2 power or the attack wins.
+- **Goblin Balloon Brigade** (`planTakeOff`): before combat, if that gets it past every blocker.
+
+After blocks and in response (Section 6.8), the AI also uses:
+
+- **Regeneration** (`planRegeneration`): on its most valuable creature that would be destroyed by its fight, or by the player's spell or ability on the
+  stack. It uses the creature's own ability, then The Brute, Ragnar or Elephant Graveyard, then Death Ward. `planAttack` and `planBlock` count on it
+  for each creature that the AI can pay for, once for each mana.
+- **Pump abilities** (`planPump`, such as Shivan Dragon, Frozen Shade and Holy Armor): with all its mana on an unblocked attacker, or on a creature whose fight gets
+  better. It keeps mana for a counterspell in hand, and stops after three for Dragon Whelp and Nalathni Dragon.
+
+It doesn't use Clockwork Beast's ability or Mishra's Factory.
 
 ## 6.7 Mulligan
 
@@ -573,7 +602,7 @@ Deliberately not ported (no Shandalar equivalent -- verified against `src/data/k
 
 ## 6.8 AI Instant-Speed Response
 
-`planInstantResponse(state, profile)` is invoked by `getAIPlan` when `priorityWindow === true && active === 'p'` (the player holds priority). The hook in `DuelScreen.tsx` triggers a 200 ms delayed call to `aiDecide` when those conditions hold and the AI has not already passed (`priorityPasser !== 'o'`).
+`planInstantResponse(state, profile)` is invoked by `getAIPlan` when `priorityWindow === true` and it is the player's turn, or the player's spell or ability is on top of the stack. Abilities (Section 6.6) come before instants. The hook in `DuelScreen.tsx` triggers a 200 ms delayed call to `aiDecide` when those conditions hold and the AI has not already passed (`priorityPasser !== 'o'`).
 
 ### Trigger Conditions
 
@@ -594,6 +623,7 @@ The effect that triggers this response lives in `useDuelController.ts` (AI prior
 5. **Pump spells** (`pumpTarget`): cast in `COMBAT_AFTER_BLOCKERS`, on either player's turn, with an empty stack. First on an
    unblocked attacker, if that makes the attack lethal. Otherwise on the AI's creature whose fight improves the most, by
    living or by killing what it fights. If no fight improves, the AI keeps the spell. Righteousness only goes on a blocker.
+6. **Berserk** (`berserkTarget`): in `COMBAT_AFTER_BLOCKERS`, on its own attacker if that wins the duel, or on a good attacker of the player, if the AI has 5 life left after the damage.
 
 At most **one instant is cast per priority window**. After casting (or if no action is taken), `PASS_PRIORITY { who: 'o' }` is always appended.
 
@@ -1073,13 +1103,17 @@ Payload: `{ sourceId, targetId, amount, combat: boolean }`
 
 Used by: Sengir Vampire (tracking condition only)
 
+Emitted for the damage that is left after everything that prevents or redirects it, by `hurt()` for a player and by `strike()` for a creature
+in combat. The amount is what was really dealt, and without any there is no event. Losing life (`loseLife()`) isn't damage.
+
 ### 17.3.2 ON_CREATURE_DIES
 
-Emitted when a creature moves from battlefield to graveyard.
+Emitted when a creature moves from battlefield to graveyard, whether by damage, destroyed or sacrificed.
+`zMove()` emits it, so no caller has to. A creature that is exiled instead doesn't die.
 
-Payload: `{ cardId, previousController: PlayerID }`
+Payload: `{ cardId, previousController: PlayerID, blockingId, blockedByIds }`
 
-Used by: Sengir Vampire
+Used by: Sengir Vampire, Soul Net, Abu Ja'far, Rukh Egg, Onulet, Cyclopean Mummy, Personal Incarnation
 
 ### 17.3.3 ON_UPKEEP_START
 
@@ -1136,9 +1170,8 @@ this event is emitted from inside `zMove()` itself whenever the origin zone is
 bf -> bf, do not emit it). This covers lands, artifacts, enchantments, and
 creatures in one shot -- no per-card-effect call sites needed.
 
-**Fires alongside `ON_CREATURE_DIES`, not instead of it.** `ON_CREATURE_DIES`
-continues to be emitted separately by `checkDeath()` and the Venom combat-end
-special case; both events fire for a creature's death.
+**Fires alongside `ON_CREATURE_DIES`, not instead of it.** `zMove()` emits it right
+after this event for a creature that goes to the graveyard.
 
 Payload: `{ cardIid: CardID, previousController: PlayerID, wasLand: boolean, wasArtifact: boolean, wasCreature: boolean, destination: 'gy'|'exile'|'hand' }`
 
@@ -1168,7 +1201,7 @@ emits `ON_PERMANENT_LEAVES_BF`.
 ### 17.3.8 ON_END_STEP
 
 Emitted at the `next === PHASE.END` block, after the existing beginning-of-end-step
-delayed-effect processing (Rakalite return-to-hand, Xenic Poltergeist revert).
+delayed-effect processing (Rakalite return-to-hand).
 Unscoped, following the same "single event per turn cycle, `activePlayer` payload"
 simplification as `ON_UPKEEP_START` (this engine has one `END` phase per turn, not
 a separate end step per player).
@@ -1218,8 +1251,7 @@ triggers resolve at once as described above.
 - Damage, life and counters no longer need the source once the trigger is on the stack. A cost to keep a permanent does.
 - City of Brass deals its damage as a trigger. In the web game the duel screens deal it.
 
-**Simplification:** these still resolve at once: the coin flips of Mijae Djinn and Ydwen Efreet, Elder Land Wurm, Wall of
-Dust, Giant Badger, Murk Dwellers, Giant Slug, Siren's Call, Season of the Witch at the end step, Lich, and the "when
+**Simplification:** these still resolve at once: the coin flips of Mijae Djinn and Ydwen Efreet, Elder Land Wurm, Giant Slug, Siren's Call, Season of the Witch at the end step, Lich, and the "when
 ... , sacrifice" abilities of Pestilence, Drop of Honey, Goblins of the Flarg, Serendib Djinn and Jihad. "When you control
 no Islands" does use the stack, but is only checked at the end of each turn. The color spheres, such as Iron Star, ask without using the stack.
 
@@ -1990,6 +2022,21 @@ No new state fields. Lords are identified by `effect: "lordEffect"` or legacy
 Lords may grant keywords via `lordKeywords: string[]` on the card data.
 `hasKw()` reads this layer last, after `enchantments[]` and `eotBuffs[]`.
 
+## Ability Grants
+A lord may give an activated ability with `lordAbility: { cost, effect, description }` (Zombie Master).
+`computeCharacteristics` returns it as `givenAbility`, and `recomputeTypeEffects` puts it on the permanent
+whenever something enters or leaves the battlefield:
+- as `activated`, marked `fromLord`, if the permanent has no `activated` of its own
+- else as `lordAbilityGiven`, which `ACTIVATE_ABILITY` uses when `abilityId` is its `id`
+- not at all if the permanent's own ability has the same cost and effect
+
+It goes when the lord goes, and with a card that leaves the battlefield. `ownAbility(card)` is what the
+permanent has without a lord.
+- SIMPLIFICATION: only one ability can be given at a time, because only one card gives any.
+- SIMPLIFICATION: the web game doesn't offer `lordAbilityGiven`, so Boris Devilboon and Scavenging Ghoul keep only
+  their own ability there.
+- The AI pays for the regeneration that Zombie Master gives (Section 6.6).
+
 ## Landwalk Evaluation
 All landwalk checks in `canBlockDuel` use specific keyword IDs (MOUNTAINWALK, FORESTWALK, etc.)
 with `land.subtype?.toLowerCase().includes(type)` matching to correctly handle dual lands.
@@ -2193,36 +2240,51 @@ To implement a card that modifies characteristics:
 
 Layer 1 (copy effects) is handled at resolution time in `DuelCore.js`, not as a continuous
 pass in `computeCharacteristics`. The mechanism is a single generalized helper,
-`applyPermanentCopy(state, sourceCardIid, targetCard, { typeSuffix, colorOverride })`,
-extracted from Copy Artifact's original one-shot `copyPermanentCharacteristics` case and
-now shared by Copy Artifact and Vesuvan Doppelganger:
+`applyPermanentCopy(state, sourceCardIid, targetCard, { typeSuffix, colorOverride, ownAbilities })`,
+shared by Copy Artifact, Clone, Vesuvan Doppelganger and Dance of Many:
 
-- It looks up the target's static record in `CARD_DB` by `id` and builds a `copied` object
-  from printed values only: name, cost, cmc, color, type, subtype, power, toughness, text,
-  keywords, effect, rarity, id, layerDef, activated, upkeep, mod. Live battlefield state
+- It looks up the target's static record in `CARD_DB` by `id`, or a token's in `TOKEN_DB` by `tokenId`.
+  `copied` is that whole record, so a copy has every ability that the card has. Live battlefield state
   (counters, auras/enchantments[], eotBuffs, damage, tapped, etc.) is never in `copied`, so
   it is never copied.
 - `typeSuffix` appends a type to the copied type string if not already present (Copy
   Artifact: `'Enchantment'`). `colorOverride` forces a specific color instead of the copied
   source's own color (Vesuvan Doppelganger: always blue, its own printed color, never the
   copied creature's).
+- `ownAbilities` are the triggered abilities that the copy has besides the copied ones: Vesuvan
+  Doppelganger's upkeep ability. SIMPLIFICATION: a Doppelganger that copies a Doppelganger has it once.
+- `copyValues` on a permanent holds the copiable values that differ from its record: the color, type and
+  abilities that a copy effect gave it, the form that Primal Clay took, or the size of a Spawn of Azar.
+  A copy of that permanent gets them too, so a Clone of a Doppelganger is blue and can change.
 - Legality of the target (`isArt`/`isCre`/etc.) is the caller's job, not this helper's --
   it assumes an already-validated target.
 - Two shapes, both handled by the same call:
-  - **ETB copy** (source not yet on any battlefield -- Copy Artifact, Vesuvan's initial
-    entry): the helper returns `{ copied }` only. The caller builds the fresh permanent
-    (iid, controller, entering-battlefield defaults: tapped/summoningSick/damage/counters/
-    etc.) and pushes it to `bf` directly from `resolveEff`, skipping RESOLVE_STACK's normal
+  - **ETB copy** (source not yet on any battlefield -- Copy Artifact, Clone, Vesuvan's initial
+    entry, Dance of Many's token): the helper returns `{ copied }` only. `enterAsCopy`, or Dance of Many's case, builds the fresh
+    permanent with `enteringCopy`, which also gives it the counters it enters with, enters it tapped if
+    the card says so, and makes its random choices (`randomTraits`), and pushes it to `bf` directly from `resolveEff`, skipping RESOLVE_STACK's normal
     ETB push via the `alreadyOnBf` guard (Sprint A1). If no legal target exists, the source
     enters as itself (Copy Artifact: a plain inert Enchantment; Vesuvan: a 0/0 Shapeshifter
     that dies to state-based actions).
   - **Re-copy** (source already on a battlefield -- Vesuvan's recurring upkeep ability,
     the only current user of this path): the helper finds the existing permanent by
     `sourceCardIid` and returns `{ copied, state }`, where `state` has `copied` merged onto
-    that permanent in place. Because none of `copied`'s keys touch iid, controller,
-    counters, tapped, damage, or `triggeredAbilities`, all of that battlefield state (and
-    the recurring copy ability itself) survives the re-copy untouched -- no separate
-    persistence logic is needed.
+    that permanent in place, after `withoutPrinted` took away everything printed on its old form.
+    None of these keys touch iid, controller, counters, tapped or damage, so that battlefield
+    state survives the re-copy.
+- `COPIERS` lists the cards that may enter as a copy, by `effect`: what each can copy and how its copy differs.
+- **Entering:** what the copied creature does as it enters, the copy does too (CR 707.5). `enterEffect` runs the
+  `effect` of Hazezon Tamar, Mold Demon, Primal Clay and Shapeshifter (`ENTER_EFFECTS`) for the copy. A new card
+  with such an effect belongs in that set. A re-copy doesn't enter, so it does none of this.
+- **Leaving:** the copy keeps its real card as `ownCard`, and `zMove` puts that card into the other zone. `lastForm`
+  on it is what it was, for "when this dies" and "when this leaves" (`findLeftBattlefieldCard`). A copy that
+  phases out stays a copy.
+- **Entering without being cast** (Animate Dead, Tawnos's Coffin): `zMove` asks the controller what to copy
+  (`askWhatToCopy`, `pendingChoice` kind `enterAsCopy`). The biggest comes first, and the AI takes it. State-based
+  actions leave the 0/0 alone until the answer. For the creatures in `ENTER_EFFECTS`, `zMove` runs `enterEffect`.
+  Phasing in (Oubliette) is not entering. SIMPLIFICATION: if another question is open already, neither
+  the copy nor a Primal Clay or Shapeshifter gets to ask.
+- Off the battlefield, Primal Clay and Shapeshifter are as printed. The form or number that they had is gone.
 
 ### Triggered-ability targeting (`ability.requiresTarget` / `pendingTriggerTarget`)
 
@@ -2280,21 +2342,31 @@ stolen permanent (not in `eotBuffs`, which expire at cleanup).
 ```js
 controlGrant: {
   grantorIid:        string,   // iid of the granting permanent (Aladdin or Old Man)
-  grantorController: string,   // 'p' | 'o' -- original owner, target of revert
-  condition:         string,   // 'whileGrantorControlled' | 'whileTappedAndPowerLte'
+  grantorController: string,   // 'p' | 'o' -- who had control before, target of revert
+  condition:         string,   // a key of CONTROL_CONDITIONS
+  under:             object,   // the grant that this one covers, if any. It counts again after a revert
 }
 ```
 
-### revertControlGrant(state, stolenIid)
+### changeControl(state, iid, to, grant)
 
-Module-level helper in DuelCore.js. Moves the permanent back to `grantorController`'s bf,
-strips `controlGrant`, resets `tapped:false, summoningSick:false, attacking:false, blocking:null`.
+The only way control of a permanent changes. It keeps damage, counters, Auras and whether it is tapped, leaves combat, and has summoning
+sickness (CR 302.6). `owner` ('p' | 'o') is on the card only while somebody else controls it. When it leaves the battlefield, `zMove` sends it to
+its owner's graveyard, hand, exile or library. A creature returned from the other player's graveyard has an `owner` too.
+
+`revertControlGrant` uses it to give a permanent back to `grantorController`.
+
+### Control Magic, Steal Artifact and Animate Dead
+
+They are records in their host's `enchantments[]` like other Auras (`attachAura`), so they go when the host goes. Control Magic and Steal
+Artifact give control with a `whileGrantorControlled` grant. When Animate Dead leaves, the creature is sacrificed (`mod.raisedHost`), and
+the creature gets -1/-0. An Aura spell whose target is gone goes to its owner's graveyard (`auraWithoutHost`).
 
 ### checkControlGrants(state)
 
 Called at the end of every `checkDeath` pass and of `RESOLVE_STACK`. Evaluates each bf permanent with a
 `controlGrant`:
-- `whileGrantorControlled`: if the grantor is no longer on any bf, revert.
+- `whileGrantorControlled`: if the grantor is no longer on the bf of whoever controls the permanent, revert.
 - `whileTappedAndPowerLte`: if the grantor is not tapped, or if the stolen creature's
   computed power exceeds the grantor's current power, revert.
 
@@ -2562,7 +2634,7 @@ Not part of the game build.
 - `untapTarget` — Jandor's Saddlebags: untap target creature
 - `psionicEntity` — 2 to any target; 3 to itself
 - `globalDebuffPower1EOT` — Bone Flute: all creatures -1/-0 until EOT
-- `debuffTargetPower1EOT` — Staff of Zegon: target creature -1/-0 until EOT
+- `debuffTargetPower2EOT` — Staff of Zegon: target creature -2/-0 until EOT
 - `preventDamage1Any` / `preventDamage1Creature` — Amulet/Oasis: prevention shield
 - `ebonyHorse` — untap attacker, remove from combat, set ebonyHorsed flag
 - `fightTargets` — Arena: two creatures deal power damage to each other
@@ -3005,9 +3077,7 @@ This sweep runs inside the `if (won) {...} else {...}` branch, unlike
 
 Bronze Tablet and Tempest Efreet exchange ownership of an arbitrary card
 **unconditionally** -- not contingent on who wins the duel, and permanent per
-their oracle text. The engine has no persistent `owner` field distinct from
-`controller` (zone arrays are the implicit ownership record; `controller` is
-reserved for temporary control grants that revert, e.g. Aladdin). Instead, both
+their oracle text. `owner` on a card (Section 18.7) lasts only for the duel, so both
 cards push entries onto `ownershipChanges: { cardId, card, newOwner }[]` when
 their exchange effect resolves.
 
@@ -3230,7 +3300,7 @@ card. `triggeredAbilities: [{ trigger: { event: "ON_CREATURE_DIES", scope:
 "self" }, effect: { type: "queueEndStepToken", tokenId, count } }]` appends
 `{ tokenId, count, controller }` to a new state-level array,
 `state.pendingEndStepTokens: []`. The `PHASE.END` block (already draining
-`returnToHandNextEnd`/`revertAnimateAtEnd` one-offs) drains this array too --
+the `returnToHandNextEnd` one-offs) drains this array too --
 calling `createToken` per entry and clearing the array. Adapted from
 Card-Forge/forge (`r/rukh_egg.txt`), GPL-3.0.
 
@@ -3549,6 +3619,11 @@ call at every individual card effect:
 | `modalChoice`'s `RESOLVE_CHOICE` branch | Re-enters `resolveEff()` directly, bypassing `RESOLVE_STACK`'s post-resolve check. |
 | `CHOOSE_TUTOR_TRANSMUTE` / `CONFIRM_TRANSMUTE_PAY` (Transmute Artifact) | Direct tutor-to-battlefield placement, not routed through `zMove`. |
 
+## World rule (CR 704.5k)
+
+`checkWorldRule` runs in front of `checkLegendRule` in `RESOLVE_STACK` and `checkDeath`. With more than one "World" permanent on the
+battlefield, all but the one with the newest `enterTs` go to their owners' graveyards, and all of them on a tie. Nobody chooses anything.
+
 ## `RESOLVE_CHOICE` — `'legendRuleChoice'` branch
 
 Finds the chosen permanent by `action.optionId`; every *other* permanent the
@@ -3626,6 +3701,7 @@ on past 20 minutes (12 lands).
 ## 34.5 The campaign around it
 
 - Lives in `src/session/campaign.js`. Sections 9, 22 to 27 and 33 apply unless this section says otherwise.
+- Enemies have 85% of the life in Sections 33.3 and 33.4, rounded (`ENEMY_LIFE`). On the web they have all of it.
 - The world and the duel run apart. A duel starts from a setup the campaign writes, and only who won
   and the player's remaining life come back. A duel that breaks down counts for nothing.
 - The hosted duel can't play every card yet (`src/session/cardSupport.js`). Those cards never appear in

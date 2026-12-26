@@ -3,7 +3,7 @@
 // Reads from useDuel — same engine as desktop DuelScreen, no fork in data layer.
 
 import { useState, useCallback } from 'react';
-import { isLand, isArt, hasKw, isCre, isProtectedFromSource, applyCostTax } from '../../engine/DuelCore.js';
+import { isLand, landColors, isArt, hasKw, isCre, isProtectedFromSource, applyCostTax } from '../../engine/DuelCore.js';
 import { getCardById } from '../../data/cards.js';
 import { PHASE } from '../../engine/phases.js';
 import KEYWORDS from '../../data/keywords.js';
@@ -279,10 +279,11 @@ export default function DuelScreenMobile({ config, onDuelEnd, scenarioPanel }: D
       return;
     }
     if (c.tapped) { onCardTap(card, 'bf'); return; }
-    if (c.produces && c.produces.length === 1) {
-      tapLand(card.iid, c.produces[0]);
-    } else if (c.produces && c.produces.length > 1) {
-      setPendingDualLand({ card: c, colors: c.produces });
+    const colors = c.produces ? landColors(c, s_state) : [];
+    if (colors.length === 1) {
+      tapLand(card.iid, colors[0]);
+    } else if (colors.length > 1) {
+      setPendingDualLand({ card: c, colors });
     } else {
       onCardTap(card, 'bf');
     }

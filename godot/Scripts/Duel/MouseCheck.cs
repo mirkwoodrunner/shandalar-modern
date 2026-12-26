@@ -70,10 +70,13 @@ public partial class MouseCheck : Node
                 await Press(wanted.Iids.Length == 0 ? "No band" : "Band together");
                 break;
             case "block":
-                foreach (var (blocker, attacker) in wanted.Blocks!)
+                foreach (var (blocker, attackers) in wanted.Blocks!)
                 {
-                    if (!Drags || _plays++ % 2 == 0) { await Tap(blocker); await Tap(attacker); }
-                    else await Drag(On(Card(blocker)), On(Card(attacker)));
+                    if (!Drags || _plays++ % 2 == 0) { await Tap(blocker); await Tap(attackers[0]); }
+                    else await Drag(On(Card(blocker)), On(Card(attackers[0])));
+                    if (attackers.Length < 2) continue;
+                    await Tap(attackers[1]);
+                    GD.Print("One creature blocks two attackers");
                 }
                 await Press(wanted.Blocks.Count == 0 ? "No blocks" : "Confirm blocks");
                 break;
@@ -131,7 +134,7 @@ public partial class MouseCheck : Node
     }
 
     private static string Describe(PlayerAction a) =>
-        $"{a.Type} {a.Iid} {a.Id} {a.Target} {a.X} [{string.Join(",", (a.Iids ?? []).Order())}] [{string.Join(",", (a.Blocks ?? []).OrderBy(b => b.Key).Select(b => $"{b.Key}>{b.Value}"))}]";
+        $"{a.Type} {a.Iid} {a.Id} {a.Target} {a.X} [{string.Join(",", (a.Iids ?? []).Order())}] [{string.Join(",", (a.Blocks ?? []).OrderBy(b => b.Key).Select(b => $"{b.Key}>{string.Join('+', b.Value)}"))}]";
 
     // -- Where things are ---------------------------------------------------------------------------------------
 

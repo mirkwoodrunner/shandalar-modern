@@ -31,7 +31,7 @@ public partial class Board : Node3D
     public required Camera3D Camera { get; init; }
     public DuelView? View { get; private set; }
     /// <summary>Blocks the player is choosing, before they are declared.</summary>
-    public Dictionary<string, string> Blocks { get; } = [];
+    public Dictionary<string, string[]> Blocks { get; } = [];
     public HashSet<string> Attacking { get; } = [];
     public CardNode? Raised { get; set; }
     /// <summary>Where the raised card belongs in the hand.</summary>
@@ -124,7 +124,7 @@ public partial class Board : Node3D
         Attacking.Clear();
         Attacking.UnionWith(view.Battlefield.Where(c => c.Attacking).Select(c => c.Iid));
         Blocks.Clear();
-        foreach (var c in view.Battlefield.Where(c => c.Blocking is not null)) Blocks[c.Iid] = c.Blocking!;
+        foreach (var c in view.Battlefield.Where(c => c.Blocking.Length > 0)) Blocks[c.Iid] = c.Blocking;
         Layout();
         SetLibrary("p", view.You.Library);
         SetLibrary("o", view.Opponent.Library);
@@ -186,6 +186,13 @@ public partial class Board : Node3D
         var row = In(Zone.Battlefield, who, c => c is { Host: null, Data.Creature: true });
         // A band stands together, where its first member would.
         row = row.OrderBy(c => c.Data!.Band is { } band ? row.FindIndex(o => o.Data!.Band == band) : row.IndexOf(c)).ToList();
+        // So do two attackers with the same blocker.
+        foreach (var two in Blocks.Values.Where(b => b.Length > 1))
+        {
+            if (row.Find(c => c.Iid == two[0]) is not { } first || row.Find(c => c.Iid == two[1]) is not { } second) continue;
+            row.Remove(second);
+            row.Insert(row.IndexOf(first) + 1, second);
+        }
         var places = Spread(row, 1.78f, 10.4f, Creature);
         for (var i = 0; i < row.Count; i++)
         {
@@ -195,13 +202,14 @@ public partial class Board : Node3D
             card.Home = OnTable(card, at, Creature);
         }
         // Blockers line up in front of whatever they block.
-        foreach (var group in Blocks.Where(b => Find(b.Key)?.Who == who).GroupBy(b => b.Value))
+        foreach (var group in Blocks.Where(b => Find(b.Key)?.Who == who).GroupBy(b => string.Join(' ', b.Value)))
         {
-            if (Find(group.Key) is not { } attacker) continue;
+            var attackers = group.First().Value.Select(Find).OfType<CardNode>().ToList();
+            if (attackers.Count == 0) continue;
             var blockers = group.Select(b => Find(b.Key)!).ToList();
             for (var i = 0; i < blockers.Count; i++)
             {
-                var x = attacker.Home.Origin.X + (i - (blockers.Count - 1) / 2f) * 0.95f;
+                var x = attackers.Average(a => a.Home.Origin.X) + (i - (blockers.Count - 1) / 2f) * 0.95f;
                 blockers[i].Home = OnTable(blockers[i], new(x, 0.3f + i * 0.02f, (who == "p" ? 0.98f : -1.55f) + front * 0.3f), Creature);
             }
         }

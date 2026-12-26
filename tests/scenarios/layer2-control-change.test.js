@@ -144,7 +144,7 @@ describe('@engine-layers-copy-1 Scenario: Layer 2 -- Control Change (Aladdin, Ol
     expect(reverted.controller).toBe('o');
     expect(reverted.controlGrant).toBeUndefined();
     expect(reverted.tapped).toBe(false);
-    expect(reverted.summoningSick).toBe(false);
+    expect(reverted.summoningSick).toBe(true); // CR 302.6: not under this player's control since the turn began.
   });
 
   // ── Old Man of the Sea ──────────────────────────────────────────────────────

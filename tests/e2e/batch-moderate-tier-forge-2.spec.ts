@@ -204,28 +204,10 @@ function batchTests() {
 
     const before = await page.evaluate(() => (window as any).__duelState().p.life);
 
-    // Lethal damage via DEBUG_PATCH_CARD, then declare it as an attacker (an
-    // undeclared attacker set makes ADVANCE_PHASE skip the whole combat phase
-    // sequence straight to MAIN_2, bypassing resolveCombat's checkDeath call)
-    // and advance through combat so the SBE pass picks up the lethal damage.
+    // Lethal damage: state-based actions put it into the graveyard after this very action.
     await page.evaluate((iid) => {
       (window as any).__duelDispatch({ type: 'DEBUG_PATCH_CARD', iid, patch: { damage: 2 } });
     }, onuletIid);
-    await page.evaluate(() => {
-      (window as any).__duelDispatch({ type: 'SET_PHASE_FOR_TEST', phase: 'COMBAT_ATTACKERS', active: 'p' });
-    });
-    await page.evaluate((iid) => {
-      (window as any).__duelDispatch({ type: 'DECLARE_ATTACKER', iid });
-    }, onuletIid);
-    await page.waitForFunction((iid) => {
-      const s = (window as any).__duelState?.();
-      return (s?.attackers || []).includes(iid);
-    }, onuletIid, { timeout: 5_000 });
-    // Full combat sub-phase cycle: ATTACKERS -> AFTER_ATTACKERS -> BLOCKERS ->
-    // AFTER_BLOCKERS -> DAMAGE. resolveCombat (entered at DAMAGE) calls checkDeath.
-    for (let i = 0; i < 4; i++) {
-      await page.evaluate(() => { (window as any).__duelDispatch({ type: 'ADVANCE_PHASE' }); });
-    }
 
     await page.waitForFunction((iid) => {
       const s = (window as any).__duelState?.();

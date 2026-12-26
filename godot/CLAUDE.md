@@ -20,7 +20,8 @@ Setup on Windows and the next steps are in `docs/LOCAL_SETUP.md`.
 - One duel is a loop: `DuelGame` returns a `DuelStep` (what happened, the new view, and what it is waiting
   for). `Director` animates what happened, then `Board.Sync` makes the table match the view exactly.
   `PlayerInput` offers only what `Waiting` lists. Effects and motion never feed back into the duel.
-- Cards use the old border look. `CardFaces` paints each one once, before the first duel that needs it.
+- Cards use the old border look. `CardStock` fetches and paints all of them ahead of time, so nothing waits for a picture and the game works offline.
+  Raise `Look` in `FaceStore` when cards are painted in another way, or the saved ones stay. After adding cards, run `npm run godot:art`.
 - A card that needs a target or has an ability must be listed in `src/session/cardSupport.js`. A deck with a card
   the duel can't handle is refused up front, never half-played.
 - The journey (`src/session/overworld.js`) advances in fixed slices of time. `MapScene` asks for slices as the clock

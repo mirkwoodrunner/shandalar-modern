@@ -27,7 +27,7 @@ public partial class PlayerInput
     {
         if (_answer is null || Hud.Choosing || Hud.PickingX) return [];
         if (_aiming is { } aim) return [.. aim.Targets!.Where(t => Players.ContainsKey(t) || Board.Find(t) is not null)];
-        if (_blocker is not null) return [.. _ask.Blocks[_blocker.Iid].Where(a => Board.Find(a) is not null)];
+        if (_blocker is not null) return [.. _ask.Blocks[_blocker.Iid].Where(a => CanBlock(a) && Board.Find(a) is not null)];
         var graves = Board.Cards.Where(c => c.Zone == Zone.Graveyard).GroupBy(c => c.Who).Select(g => g.MaxBy(c => c.Order)!);
         return [.. Board.Cards.Where(c => c.Zone is Zone.Battlefield or Zone.Stack or Zone.Ante || c is { Zone: Zone.Hand, Who: "p" }).Concat(graves).Select(c => c.Iid)];
     }
@@ -130,6 +130,6 @@ public partial class PlayerInput
         };
         (JoyButton, string)[] keys = Spots().Any(Useful) ? [(JoyButton.LeftShoulder, ""), (JoyButton.RightShoulder, _aiming is null && _blocker is null ? "Next usable" : "Next target")] : [];
         // Cancelling a block has no button of its own on the screen.
-        Hud.Hint([.. use == "" ? [] : new[] { (JoyButton.A, use) }, .. _blocker is null ? [] : new[] { (JoyButton.B, "Cancel") }, .. keys]);
+        Hud.Hint([.. use == "" ? [] : new[] { (JoyButton.A, use) }, .. _blocker is null ? [] : new[] { (JoyButton.B, BlocksOne ? "Only this one" : "Cancel") }, .. keys]);
     }
 }

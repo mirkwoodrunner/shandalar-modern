@@ -900,7 +900,7 @@ raw mutation) but for lands, with no `checkDeath` equivalent needed.
 |---|---|
 | `destroyTargetLand` | Gained an `INDESTRUCTIBLE` check it did not previously have (`hasKw(tgtC, KEYWORDS.INDESTRUCTIBLE.id, ns)`, mirroring `destroyArtifact`/`destroyArtOrEnch`'s existing pattern) -- MTG rules-accuracy fix, confirmed with the project owner during this phase. Check happens before `destroyLand()` is called; `destroyLand()` does not itself know about indestructible. |
 | `destroyAllLands` (Armageddon), `destroyIslands`, `destroyPlains`, `destroyForests` | Loop bodies call `destroyLand(ns, c.iid)` (no `src`) once per land, same iteration order as before; the existing single batch `dlog` (before or after the loop, per site) is untouched. |
-| `kudzuUpkeep` | Only the `enchLand` zMove migrated (`destroyLand(ns, enchLand.iid, "Kudzu")`). Kudzu's own two "falls off the battlefield" zMove calls (unattached; no lands remain) are a different card leaving play, not a land being destroyed, and remain raw/unmigrated. |
+| `kudzuUpkeep` (since replaced by the trigger `kudzuSpread`, see CARD-TEXT-1 in `docs/MECHANICS_INDEX.md`) | Only the `enchLand` zMove migrated (`destroyLand(ns, enchLand.iid, "Kudzu")`). Kudzu's own two "falls off the battlefield" zMove calls (unattached; no lands remain) are a different card leaving play, not a land being destroyed, and remain raw/unmigrated. |
 | Erosion, AI branch (inline upkeep) and human `erosionUpkeep` (`UPKEEP_CHOICE_HANDLERS`) | Both call `destroyLand(..., "", { message: "Erosion destroys the enchanted land." })` to preserve the exact pre-existing fixed wording (which does not include the land's name). |
 | `blightDestroyHost` | Calls `destroyLand(state, hostIid, "", { message: "Blight destroys the enchanted land." })`, same fixed-wording reasoning as Erosion. |
 
@@ -1225,7 +1225,8 @@ replace it.
   cascade-to-graveyard block has nothing to cascade, then `zMove` the
   creature (and each Kudzu aura) to exile. Returns `{ state, tracking }`
   where `tracking` is `{ exiledCreatureIid, exiledCreatureOwner,
-  exiledCreatureCounters, exiledAuraRecords }` -- the same shape
+  exiledCreatureCounters, exiledAuraRecords }` (an embedded record also has `card`,
+  the Aura's own card, which leaves and returns with it) -- the same shape
   `tawnosCoffinExile` used to write onto Tawnos's Coffin directly.
   `tawnosCoffinExile` calls this with no options (default `false` --
   byte-identical to its pre-refactor shipped behavior); Oubliette's
@@ -1531,12 +1532,9 @@ Sacrifice is a cost (paid before the effect resolves on the stack), not part of 
 
 ## Mechanism
 
-`applyCostTax` appends a plain digit string (`'3'`) to the end of the raw cost string when the tax applies, otherwise returns the input unchanged. This is safe against every existing cost-string consumer without any change to `parseMana`, `canPay`, or `payMana` themselves, because:
+`applyCostTax` adds 3 for each Gloom on the battlefield to the cost's generic part (`"1"` -> `"4"`, `"2,T"` -> `"5,T"`), or puts it at the end of a cost without one (`"W"` -> `"W3"`, `"GG,T"` -> `"GG,T3"`). Without a Gloom, or for a card that isn't white, it returns the input unchanged. No consumer of cost strings needs to know: `parseMana` reads digits anywhere in the string, and the `ACTIVATE_ABILITY` cost-stripping chain (Section 14) never touches them. Up to 2026-12-25 the tax was always put at the end, which made a Circle of Protection's `"1"` into `"13"`.
 
-- `parseMana` accumulates every digit-run found anywhere in the string into `generic` (`p.generic += parseInt(n)`), so a second digit-run appended at the end just adds to the existing generic total (`"W"` -> `"W3"` parses to `{W:1, generic:3}`).
-- The `ACTIVATE_ABILITY` single-ability cost-stripping chain (Section 14) is character-level regex replacement (`.replace(/T/g, "")`, `.replace(/,/g, "")`, etc.), not segment-based splitting -- it never touches digit characters, so an appended digit run survives every step in the chain untouched (`"GG,T"` -> tax -> `"GG,T3"` -> strip -> `"GG3"` -> parses to `{G:2, generic:3}`).
-
-The board-wide `gloomOut` scan (`[...state.p.bf, ...state.o.bf].some(x => x.id === 'gloom')`) runs fresh on every call, matching the existing convention for one-off static-permanent checks elsewhere in this file (e.g. `winterOrbOut`) -- the tax always reflects the current battlefield, never a cached snapshot.
+The battlefield is scanned on every call -- the tax always reflects the current one, never a cached snapshot.
 
 ## Call-site contract
 
@@ -1672,9 +1670,8 @@ pool-aware, which was the condition the L4a design rested on.
 ## Deliberately NOT pool-aware
 
 `applyPermanentCopy` (Layer 1 copy resolution, CR 707.2) still resolves its `staticDef` against
-`CARD_DB` directly, and throws when there is no entry. This is the only other `CARD_DB.find(...)`
-in `DuelCore.js`; its two consumers are the `copyPermanentCharacteristics` case (Copy Artifact)
-and Vesuvan Doppelganger. Copy effects target *live battlefield permanents*, so making them
+`CARD_DB` directly, or `TOKEN_DB` for a token, and throws when there is no entry. Copy Artifact,
+Clone, Vesuvan Doppelganger and Dance of Many use it. Copy effects target *live battlefield permanents*, so making them
 pool-aware means deciding which pool a given permanent was printed from -- out of scope for L4a's
 engine seam, and left as an explicit comment at the call site rather than silently skipped.
 

@@ -19,8 +19,8 @@ and stays.
 
 ## Update
 
-The start screen shows the version in the bottom right corner. It turns green when there is a newer one. Click it, or press
-Y on a gamepad or U on a keyboard, and choose Update. Then quit and start the game again. The same page can check at any
+The start screen shows the version in the bottom right corner. It turns green when there is a newer one, and Updates in the
+menu becomes "Update to" that version. Choose that, click the corner, or press Y on a gamepad or U on a keyboard. Then choose Update. Then quit and start the game again. The same page can check at any
 time, stop checking at the start, and go back to the version before.
 
 ## Make a release

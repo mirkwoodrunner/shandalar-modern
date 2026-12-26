@@ -21,7 +21,7 @@ public partial class Pad : Node
     private static double _wait;
 
     /// <summary>The pad was used last, not the mouse or the keyboard.</summary>
-    public static bool InUse { get; private set; }
+    public static bool InUse { get; private set; } = OS.HasFeature("steamdeck");
 
     public override void _Ready()
     {

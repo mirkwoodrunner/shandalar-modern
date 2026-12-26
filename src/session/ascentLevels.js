@@ -4,7 +4,7 @@
 /** All in one place to be tuned. */
 export const NUMBERS = {
   extraLife: 10, startGold: 40, afterWin: 4, camp: 0.4, defeats: 3,
-  strength: [0.5, 0.6, 0.7, 0.8, 0.9], // Of the usual life, what enemies have in each act.
+  strength: [0.425, 0.51, 0.595, 0.68, 0.765], // Of the life in difficulties.js, what enemies have in each act. It is 0.5 to 0.9 of what they have in a campaign.
   scrolls: 3, scrollChance: 0.4, scrollPrice: 35,
   creatures: 10, spells: 7, lands: 12,
   gold: { fight: [12, 10], lair: [25, 15], castle: [45, 15] }, // At least this much, and up to so much more.

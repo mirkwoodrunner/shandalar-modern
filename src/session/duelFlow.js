@@ -15,10 +15,10 @@
 // - The AI is asked to declare blocks on the player's turn.
 
 import AI, {
-  aiDecide, buildTapActions, chooseBandingDamageOrder, chooseGYCardReturn, chooseLegendRuleKeep, chooseRiverDivide,
+  aiDecide, buildTapActions, chooseBandingDamageOrder, chooseCopyTarget, chooseGYCardReturn, chooseLegendRuleKeep, chooseRiverDivide,
 } from '../engine/AI.js';
 import {
-  abyssTargets, applyCostTax, canBlockDuel, canPay, colorWordsOf, getBF, hasKw, isArt, isCre, isInst, isLand,
+  abyssTargets, applyCostTax, canBlockDuel, canBlockTwo, canPay, colorWordsOf, erhnamTargets, getBF, hasColor, hasKw, isArt, isCre, isInst, isLand, isLandOf, pitVictims, xManaOf,
 } from '../engine/DuelCore.js';
 import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { CARD_DB } from '../data/cards.js';
@@ -79,7 +79,7 @@ const UPKEEP = {
   elderSpawnUpkeep: (_, { bf }) => ({
     title: 'Elder Spawn wants an Island',
     options: [['SACRIFICE_ISLAND', 'Sacrifice an Island'], ['DECLINE', 'Sacrifice it and take 6 damage']],
-    only: id => id === 'DECLINE' || bf.some(c => isLand(c) && c.subtype?.includes('Island')),
+    only: id => id === 'DECLINE' || bf.some(c => isLandOf(c, 'Island')),
   }),
   serendibDjinnUpkeep: (_, { bf }) => ({
     title: 'Sacrifice a land. An Island costs you 3 life.', options: bf.filter(isLand).map(c => [c.iid, c.name, c]),
@@ -109,8 +109,22 @@ const UPKEEP = {
   abyssUpkeep: ({ iid }, _, __, s) => ({
     title: 'The Abyss takes one of your creatures', options: abyssTargets(s, getBF(s, iid)).map(c => [c.iid, c.name, c]),
   }),
+  untapOne: ({ cardName, iids }, { bf }) => ({
+    title: `${cardName}: what do you untap?`, options: bf.filter(c => iids.includes(c.iid)).map(c => [c.iid, c.name, c]),
+  }),
+  lordsUpkeep: ({ iid }, _, __, s) => ({
+    title: 'Lord of the Pit devours a creature', options: pitVictims(s, iid).map(c => [c.iid, c.name, c]),
+  }),
+  erhnamsUpkeep: ({ iid }, _, __, s) => ({
+    title: 'Erhnam Djinn: which creature gains forestwalk?',
+    options: getBF(s, iid) ? erhnamTargets(s, getBF(s, iid)).map(c => [c.iid, c.name, c]) : [],
+  }),
   chooseOpponentsLand: ({ cardName }, _, { bf }) => ({
     title: `${cardName}: which land does your opponent lose?`, options: bf.filter(isLand).map(c => [c.iid, c.name, c]),
+  }),
+  kudzuSpread: ({ cardName }, me, them) => ({
+    title: `${cardName} ate a land. Where does it go?`,
+    options: [...them.bf.filter(isLand).map(c => [c.iid, `Theirs: ${c.name}`, c]), ...me.bf.filter(isLand).map(c => [c.iid, `Yours: ${c.name}`, c]), ['NONE', 'Nowhere']],
   }),
   sunkenCityUpkeep: () => ({ title: 'Keep Sunken City?', cost: 'UU', options: [['PAY'], ['DECLINE', 'Sacrifice it']] }),
   sacIslandsToUntapSelf: ({ cardName }, { bf }) => ({
@@ -157,7 +171,7 @@ const UPKEEP = {
   }),
 };
 
-const islands = bf => bf.filter(c => isLand(c) && c.subtype?.includes('Island')).length;
+const islands = bf => bf.filter(c => isLandOf(c, 'Island')).length;
 
 export function createDuelFlow(host) {
   let events = [];
@@ -230,7 +244,7 @@ export function createDuelFlow(host) {
     return x;
   }
 
-  /** A cost and its X, as planPayment takes them. Goblin Polka Band's X is all red mana. */
+  /** A cost and its X, as planPayment takes them. Goblin Polka Band's X is all red mana, Drain Life's all black. */
   const withX = (cost, x, xMana) => (xMana ? [cost.replace('X', '') + xMana.repeat(x), 0] : [cost, x]);
 
   const manaValue = iid => (state().stack.find(i => i.card.iid === iid)?.card ?? getBF(state(), iid))?.cmc ?? 0;
@@ -241,7 +255,7 @@ export function createDuelFlow(host) {
     if (targets?.length === 0 || !affords(cost)) return null;
     let maxX = null;
     if (hasX(card)) {
-      maxX = mostX(cost, mostXOf(card, s));
+      maxX = mostX(cost, mostXOf(card, s), null, xManaOf(card));
       if (maxX < 1) return null;
     }
     if (X_IS_MANA_VALUE.has(card.id)) {
@@ -299,7 +313,7 @@ export function createDuelFlow(host) {
     if (hasKw(c, KEYWORDS.DEFENDER.id, s) && !c.canAttackDespiteDefender) return false;
     if (c.resting || c.cantAttackTurn >= s.turn || c.enchantments?.some(e => e.mod?.cantAttack || e.mod?.cantAttackUnlessPay)) return false;
     if ([...s.p.bf, ...s.o.bf].some(x => x.name === 'Moat') && !hasKw(c, KEYWORDS.FLYING.id, s)) return false;
-    const controls = (w, subtype) => s[w].bf.filter(l => isLand(l) && l.subtype?.includes(subtype)).length;
+    const controls = (w, subtype) => s[w].bf.filter(l => isLandOf(l, subtype)).length;
     if (c.attackRequiresDefenderLand && !controls('o', c.attackRequiresDefenderLand)) return false;
     return !c.attackCostSacLands || controls('p', c.attackCostSacLands.subtype) >= c.attackCostSacLands.count;
   }
@@ -373,7 +387,7 @@ export function createDuelFlow(host) {
   }
 
   /** The player's spheres that this spell sets off. */
-  const spheresFor = card => state().p.bf.filter(c => card?.color && SPHERES[c.id] === card.color);
+  const spheresFor = card => state().p.bf.filter(c => card?.color && card.color.includes(SPHERES[c.id]));
 
   /** DuelCore only offers a sphere to someone with mana to spare, so the player needs the chance to tap some before the AI casts. */
   function offerSpheres(card, act) {
@@ -396,6 +410,9 @@ export function createDuelFlow(host) {
       ?? (card.type.includes('Artifact') ? Math.min(1, (card.cmc ?? 0) * 0.12) : 0.4);
   }
 
+  /** What an option of Soul Net and its like costs. It comes out of the pool when the choice is made. */
+  const priceOf = o => (o.effect?.type?.startsWith('payGeneric') ? String(o.effect.cost) : null);
+
   /** Answers whatever the engine is asking the AI. Returns false if it is asking nothing. */
   function aiChoice() {
     const s = state();
@@ -416,6 +433,20 @@ export function createDuelFlow(host) {
     }
     const choice = s.pendingChoice;
     if (choice?.controller !== 'o') return false;
+    if (choice.kind === 'copyOffer') {
+      const { tapActions: taps, affordable } = buildTapActions(s, choice.spell.card.copyFor);
+      if (affordable) taps.forEach(apply);
+      return apply({ type: 'RESOLVE_CHOICE', optionId: affordable ? chooseCopyTarget(choice, s) : 'NO' });
+    }
+    // Soul Net, Hasran Ogress and their like: the engine takes the price from the pool.
+    const priced = choice.options.find(priceOf);
+    if (priced) {
+      const { tapActions: taps, affordable } = buildTapActions(s, priceOf(priced));
+      // A point of life isn't worth the mana of its own turn.
+      const pays = affordable && (s.active === 'p' || priced.effect.type !== 'payGenericGainLife');
+      if (pays) taps.forEach(apply);
+      return apply({ type: 'RESOLVE_CHOICE', optionId: (pays ? priced : choice.options.find(o => !priceOf(o))).id });
+    }
     const pick = choice.kind === 'legendRuleChoice' ? chooseLegendRuleKeep
       : choice.kind === 'gyCardChoice' ? chooseGYCardReturn
         : /DamageOrder$/.test(choice.kind) ? chooseBandingDamageOrder : () => choice.options[0].id;
@@ -587,8 +618,6 @@ export function createDuelFlow(host) {
     }
     if (s.pendingChoice?.controller === 'p') {
       const { kind, prompt } = s.pendingChoice;
-      // Soul Net and its like: the price comes out of the pool when the choice is made.
-      const priceOf = o => (o.effect?.type?.startsWith('payGeneric') ? String(o.effect.cost) : null);
       const options = s.pendingChoice.options.filter(o => !priceOf(o) || (!NO_TAPPING.has(s.phase) && affords(priceOf(o))));
       const settle = optionId => {
         const price = priceOf(options.find(o => o.id === optionId));
@@ -636,7 +665,7 @@ export function createDuelFlow(host) {
   };
 
   function magneticMountain(s) {
-    const tapped = s.p.bf.filter(c => isCre(c) && c.tapped && c.color === 'U').length;
+    const tapped = s.p.bf.filter(c => isCre(c) && c.tapped && hasColor(c, 'U')).length;
     let most = 0;
     while (most < tapped && affords(String(4 * (most + 1)))) most++;
     const settle = n => {
@@ -717,7 +746,7 @@ export function createDuelFlow(host) {
 
   function leavePhase() {
     const s = state();
-    const aiMayReply = s.o.hand.some(isInst) || s.o.bf.some(c => c.activated);
+    const aiMayReply = s.o.hand.some(isInst) || s.o.bf.some(c => c.activated || c.activatedAbilities);
     if ((REPLY_PHASES.has(s.phase) && aiMayReply) || worthReply() || angelAsks()) openWindow();
     else apply({ type: 'ADVANCE_PHASE' });
   }
@@ -783,7 +812,8 @@ export function createDuelFlow(host) {
     }
     if (s.phase === PHASE.COMBAT_BLOCKERS) {
       const possible = blocks();
-      if (Object.keys(possible).length) return { kind: 'block', blocks: possible };
+      const twice = Object.keys(possible).filter(iid => possible[iid].length > 1 && canBlockTwo(getBF(s, iid)));
+      if (Object.keys(possible).length) return { kind: 'block', blocks: possible, ...(twice.length && { twice }) };
     } else if (aiActs() && (asking || state().stack.length)) {
       return null;
     }
@@ -854,7 +884,8 @@ export function createDuelFlow(host) {
     if (card.effect === 'ashesToAshes' && !known.tgt2) {
       return pick(`${card.name}: exile which other creature?`, spellTargets(card, state()).filter(id => id !== target).map(targetOption), tgt2 => ({ tgt2 }));
     }
-    const spheres = mostX(cost, x + spheresFor(card).length) - x;
+    const [full, rest] = withX(cost, x, xManaOf(card));
+    const spheres = mostX(full, rest + spheresFor(card).length) - rest;
     if (spheres > 0 && known.spheres == null) {
       const paid = spheres === 1 ? 'Pay 1 more and gain 1 life' : `Pay ${spheres} more and gain ${spheres} life`;
       return pick(`${card.name} sets off your ${spheresFor(card)[0].name}`, [option('pay', paid), option('no', 'Just cast it')], id => ({ spheres: id === 'pay' ? spheres : 0 }));
@@ -864,7 +895,8 @@ export function createDuelFlow(host) {
 
   function cast(card, target, x, cost, { spheres = 0, ...extra }) {
     const tgt = aimedAt(target, card.effect, false);
-    pay(cost, x + spheres);
+    const [full, rest] = withX(cost, x, xManaOf(card));
+    pay(full, rest + spheres);
     sphereMana = spheres;
     apply({ type: 'CAST_SPELL', who: 'p', iid: card.iid, tgt, ...(hasX(card) && { xVal: x }), ...extra });
     // Paying can kill, with Manabarbs in play.
@@ -925,9 +957,10 @@ export function createDuelFlow(host) {
     },
     block({ blocks: chosen }) {
       const able = blocks();
-      for (const [blId, attId] of Object.entries(chosen)) {
-        if (!able[blId]?.includes(attId)) throw new Error("That creature can't block it.");
-        apply({ type: 'DECLARE_BLOCKER', blId, attId });
+      for (const [blId, attIds] of Object.entries(chosen).map(([iid, at]) => [iid, [at].flat()])) {
+        if (!attIds.every(attId => able[blId]?.includes(attId))) throw new Error("That creature can't block it.");
+        if (attIds.length > (canBlockTwo(getBF(state(), blId)) ? 2 : 1) || new Set(attIds).size < attIds.length) throw new Error("That creature can't block that many.");
+        for (const attId of attIds) apply({ type: 'DECLARE_BLOCKER', blId, attId });
       }
       apply({ type: 'ADVANCE_PHASE' });
     },

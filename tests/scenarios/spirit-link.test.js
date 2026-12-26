@@ -36,8 +36,22 @@ describe('@engine Scenario: Spirit Link pays whoever cast it', () => {
 
   it('a blocked attacker, and what tramples over', () => {
     const wall = () => makeCreature('wall', { controller: 'p', power: 0, toughness: 2 });
-    expect(lives(attack(beast([link('p')]), wall()))).toEqual([22, 20]);
+    expect(lives(attack(beast([link('p')]), wall()))).toEqual([23, 20]); // all 3 damage, not only what kills it
     expect(lives(attack(beast([link('p')], { keywords: ['TRAMPLE'] }), wall()))).toEqual([22, 20]);
+  });
+
+  it.each([false, true])('a 6/6 blocked by toughness 2 pays all 6, also by two of them (triggers on the stack: %s)', triggersOnStack => {
+    const mine = makeCreature('wurm', { controller: 'p', power: 6, toughness: 6, enchantments: [link('p')], attacking: true });
+    for (const count of [1, 2]) {
+      const blockers = Array.from({ length: count }, (_, i) => makeCreature(`bear${i}`, { controller: 'o', power: 2, toughness: 2 }));
+      const start = makeState({ active: 'p', phase: PHASE.COMBAT_BLOCKERS, pBf: [mine], oBf: blockers });
+      let s = { ...start, ruleset: { ...start.ruleset, triggersOnStack }, attackers: ['wurm'] };
+      for (const b of blockers) s = duelReducer(s, { type: 'DECLARE_BLOCKER', blId: b.iid, attId: 'wurm' });
+      for (let i = 0; i < 12 && (s.phase !== PHASE.COMBAT_DAMAGE || s.stack.length); i++) {
+        s = duelReducer({ ...s, priorityWindow: false }, { type: s.stack.length ? 'RESOLVE_STACK' : 'ADVANCE_PHASE' });
+      }
+      expect([lives(s), s.o.bf.length]).toEqual([[26, 20], 0]);
+    }
   });
 
   it('a linked blocker', () => {

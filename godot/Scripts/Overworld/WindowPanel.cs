@@ -134,6 +134,8 @@ public partial class WindowPanel : Control
             // What has the focus may have moved to another row.
             if (--_settling == 0 && _start is not null && _cards.IsAncestorOf(_start)) _scroll.EnsureControlVisible(_start);
         }
+        // The gamepad would have nowhere to start from.
+        if (Open is not null && !_bar.Typing && _settling == 0 && IsVisibleInTree() && GetViewport().GuiGetFocusOwner() is null) ToCards();
         if (Open is not { Rows.Length: > 0 }) return;
         // There is nothing to choose between beside a list, so the directions scroll it. The wheel and the bar do too.
         var keys = (Input.IsActionPressed("ui_down") ? 1 : 0) - (Input.IsActionPressed("ui_up") ? 1 : 0);

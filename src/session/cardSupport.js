@@ -7,7 +7,7 @@
 // the start instead of getting stuck halfway through a duel.
 
 import {
-  colorWordsOf, counterColorOf, getPow, getTou, hasKw, isArt, isCre, isEnch, isInst, isLand, isProtectedFromSource, isSort,
+  allBlocks, colorWordsOf, counterColorOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isProtectedFromSource, isSort, isUsedUp, ownAbility,
 } from '../engine/DuelCore.js';
 import { PHASE, PHASE_SEQUENCE } from '../engine/phases.js';
 import { KEYWORDS } from '../data/keywords.js';
@@ -21,8 +21,8 @@ const isWall = c => isCre(c) && Boolean(c.subtype?.includes('Wall'));
 const isMine = c => c.controller === 'p';
 const flies = (c, s) => hasKw(c, KEYWORDS.FLYING.id, s);
 const attacks = (c, s) => s.attackers.includes(c.iid);
-const blocks = (c, s) => c.iid in s.blockers;
-const isBlocked = (c, s) => Object.values(s.blockers).includes(c.iid);
+const blocks = (c, s) => c.iid in s.blockers && Boolean(c.blocking); // `blockers` keeps those that have left combat.
+const isBlocked = (c, s) => allBlocks(s).some(([, attId]) => attId === c.iid);
 /** Is a fight going on, with the attackers known and the damage still to come? */
 const fighting = s => s.attackers.length > 0 && s.phase.startsWith('COMBAT')
   && PHASE_SEQUENCE.indexOf(s.phase) < PHASE_SEQUENCE.indexOf(PHASE.COMBAT_DAMAGE);
@@ -73,13 +73,16 @@ const TARGETS = {
   playerWithArtifactCards: s => ['o', 'p'].filter(w => s[w].gy.some(isArt)),
 
   creature: (s, card) => creatures(s, card),
+  // Righteousness is for a blocking creature.
+  pumpable: (s, card) => creatures(s, card, (c, now) => !/target blocking/i.test(card.text) || (fighting(now) && blocks(c, now))),
   nontokenCreature: (s, card) => creatures(s, card, c => !c.isToken),
   otherCreature: (s, card) => creatures(s, card, c => c.iid !== card.iid),
   tappedCreature: (s, card) => creatures(s, card, c => c.tapped),
+  islandwalker: (s, card) => creatures(s, card, (c, now) => hasKw(c, KEYWORDS.ISLANDWALK.id, now)),
   // Terror and Dark Banishing name what they can't touch.
-  killable: (s, card) => creatures(s, card, c => c.color !== 'B' && !(card.restriction === 'nonArtifactNonBlack' && isArt(c))),
-  blackCreature: (s, card) => creatures(s, card, c => c.color === 'B'),
-  blueCreature: (s, card) => creatures(s, card, c => c.color === 'U'),
+  killable: (s, card) => creatures(s, card, c => !hasColor(c, 'B') && !(card.restriction === 'nonArtifactNonBlack' && isArt(c))),
+  blackCreature: (s, card) => creatures(s, card, c => hasColor(c, 'B')),
+  blueCreature: (s, card) => creatures(s, card, c => hasColor(c, 'U')),
   flyer: (s, card) => creatures(s, card, flies),
   walker: (s, card) => creatures(s, card, (c, now) => !c.tapped && !flies(c, now)),
   weakCreature: (s, card) => creatures(s, card, (c, now) => getPow(c, now) <= 2),
@@ -89,7 +92,7 @@ const TARGETS = {
   artifactCreature: (s, card) => creatures(s, card, isArt),
   nonartifactCreature: (s, card) => creatures(s, card, c => !isArt(c)),
   // Life Matrix gives its ability only to a creature that has none of its own in this engine.
-  creatureWithoutAbility: (s, card) => creatures(s, card, c => !c.activated),
+  creatureWithoutAbility: (s, card) => creatures(s, card, c => !ownAbility(c)),
   landwalker: (s, card) => creatures(s, card, c => landwalksOf(c).length > 0),
   wall: (s, card) => creatures(s, card, isWall),
   elephant: (s, card) => creatures(s, card, c => Boolean((c.subtypeEff ?? c.subtype)?.includes('Elephant'))),
@@ -127,20 +130,23 @@ const TARGETS = {
   // Boomerang takes any permanent, Unsummon only creatures.
   returnable: (s, card) => (/target permanent/i.test(card.text) ? permanents(s, card) : creatures(s, card)),
   artifactOrEnchantment: (s, card) => permanents(s, card, c => isArt(c) || isEnch(c)),
-  tappable: (s, card) => permanents(s, card, c => isArt(c) || isCre(c) || isLand(c)),
+  // Relic Barrier taps only artifacts.
+  tappable: (s, card) => permanents(s, card, c => isArt(c) || (!/tap target artifact\./i.test(card.text) && (isCre(c) || isLand(c)))),
   artifact: (s, card) => permanents(s, card, isArt),
   opponentsArtifact: (s, card) => permanents(s, card, c => isArt(c) && !isMine(c)),
   noncreatureArtifact: (s, card) => permanents(s, card, c => isArt(c) && !isCre(c)),
-  blackPermanent: (s, card) => permanents(s, card, c => c.color === 'B'),
+  blackPermanent: (s, card) => permanents(s, card, c => hasColor(c, 'B')),
   ownPermanent: (s, card) => permanents(s, card, isMine),
+  ownedPermanent: (s, card) => permanents(s, card, c => isMine(c) && !c.owner), // Not one taken from the opponent.
   opponentsNontoken: (s, card) => permanents(s, card, c => !isMine(c) && !c.isToken),
   // Sleight of Mind needs a color word that means something in this engine.
   colorWorded: (s, card) => permanents(s, card, c => colorWordsOf(c).length > 0),
   unenchanted: (s, card) => permanents(s, card, c => !c.enchantments?.length),
   land: (s, card) => permanents(s, card, isLand),
+  dryLand: (s, card) => permanents(s, card, c => isLand(c) && !isLandOf(c, 'Forest')),
   tappedLand: (s, card) => permanents(s, card, c => isLand(c) && c.tapped),
-  drySoil: (s, card) => permanents(s, card, c => isLand(c) && !(c.subtypeEff ?? c.subtype ?? '').includes('Swamp')),
-  mountain: (s, card) => permanents(s, card, c => isLand(c) && c.subtype?.includes('Mountain')),
+  drySoil: (s, card) => permanents(s, card, c => isLand(c) && !isLandOf(c, 'Swamp')),
+  mountain: (s, card) => permanents(s, card, c => isLandOf(c, 'Mountain')),
   auraOnLand: aurasOn(isLand),
   auraOnOwnCreature: aurasOn(c => isCre(c) && isMine(c)),
 
@@ -159,8 +165,8 @@ const TARGETS = {
   ownArtifactSpell: s => s.stack.filter(i => i.caster === 'p' && !i.isAbility && isArt(i.card)).map(i => i.card.iid),
   artifactAbility: onStack(i => i.isAbility && isArt(i.card)),
   spellOrPermanent: either(() => true),
-  redThing: either(c => c.color === 'R'),
-  blueThing: either(c => c.color === 'U'),
+  redThing: either(c => hasColor(c, 'R')),
+  blueThing: either(c => hasColor(c, 'U')),
 };
 const STACK_KINDS = new Set(['spell', 'creatureSpell', 'artifactSpell', 'sorcerySpell', 'ownArtifactSpell', 'artifactAbility', 'instantOrSorcery', 'coloredSpell']);
 
@@ -183,7 +189,8 @@ const SPELLS = {
   ...each(['damage3', 'psionicBlast', 'disintegrate', 'drainLife', 'damageX'], 'any abnse'),
   ...each(['damage5', 'draw3', 'manaShort', 'stormSeeker'], 'player abnse'),
   ...each(['exileCreature', 'enchantCreature', 'stealCreature'], 'creature abnse'),
-  ...each(['pumpCreature', 'berserk'], 'creature bnse'),
+  pumpCreature: 'pumpable bnse',
+  berserk: 'creature bnse',
   pumpXEOT: 'creature bn',
   grantFlyingEOT: 'creature am',
   enchantCreature: 'enchantable',
@@ -218,6 +225,7 @@ const SPELLS = {
   regrowthCreature: 'ownGraveyardCreature',
   returnArtifactFromGYToHand: 'ownGraveyardArtifact',
   reanimate: 'graveyardCreature',
+  reanimateOwn: 'ownGraveyardCreature',
   restoreArtifactsFromGYToLibrary: 'playerWithArtifactCards',
   ...each(['returnArtifacts', 'gainLifeX', 'damageByWhiteCardsInHand', 'discardAllNonland', 'scryTop5Reveal'], 'player'),
   scryTop3Reveal: 'player y',
@@ -251,7 +259,7 @@ const SPELLS = {
   ...each([
     'earthquake', 'hurricane', 'wrathAll', 'destroyAllLands', 'destroyAllEnchantments', 'balance', 'extraTurn',
     'drawX', 'discardX', 'addMana', 'tutor', 'globalPump', 'lordEffect',
-    'reanimateOwn', 'timetwister', 'wheelOfFortune', 'windsOfChange', 'drainPower', 'channel',
+    'timetwister', 'wheelOfFortune', 'windsOfChange', 'drainPower', 'channel',
     'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'destroyAllArtifacts',
     'jovialEvil', 'eternalFlameDrain', 'syphonSoul', 'typhoon', 'manaClash', 'martyrsCry', 'mindBomb',
     'fetchBasicToBf', 'transmute', 'addManaFromSacrificedValue', 'globalTypeEffect', 'sphereTrigger',
@@ -266,6 +274,7 @@ for (const effect of ['addMana', 'tutor', 'drawX', 'discardX']) SPELLS[effect] =
 const ABILITIES = {
   ...each(['ping', 'damage1', 'orcishArtillery', 'damage4Any', 'damage2Any', 'damage1AnySelf1', 'psionicEntity', 'cuombajjWitches'], 'any abnse'),
   triskelionPing: 'any abns',
+  pingPlayer: 'player e',
   bansheeDrain: 'any e',
   voodooDollPing: 'any be',
   ...each(['pingCombatant', 'pingCombatant2', 'pingCombatant3', 'damage1AttackerOrBlocker'], 'fighter abn'),
@@ -273,6 +282,7 @@ const ABILITIES = {
   trackerDamageExchange: 'otherCreature abne',
 
   destroyTapped: 'tappedCreature abnse',
+  destroyIslandwalker: 'islandwalker abnse',
   destroyTappedOrBlocking: 'tappedOrBlocking abne',
   destroyEnchantedCreature: 'enchantedCreature abne',
   destroyBlack: 'blackPermanent abnse',
@@ -282,6 +292,7 @@ const ABILITIES = {
   destroyDjinnOrEfreet: 'djinnOrEfreet abnse',
   buryChosenType: 'chosenType abnse',
   destroyTargetLand: 'land',
+  becomeForestWhileHere: 'dryLand',
   ...each(['destroyArtifact', 'destroyArtifactSac'], 'artifact'),
   destroyLandAura: 'auraOnLand',
   destroyAuraOnOwnCreature: 'auraOnOwnCreature e',
@@ -331,6 +342,7 @@ const ABILITIES = {
   preventDamage2ArtifactCreature: 'artifactCreature bns',
   kryShieldPreventAndPump: 'ownCreature bn',
   ...each(['preventDamage2Self', 'chooseDamageShieldSource', 'novaPentacleRedirect', 'addCreatureDamageShieldSelf', 'rasputinPreventDamage1Self'], 'none bs'),
+  preventDamage1Self: 'none bns',
   ...each(['fog', 'preventDamageFromAttackingNonFlying', 'preventDamageFromFlying'], 'none b'),
   forcefieldShield: 'unblockedAttacker b',
   mazeOfIthUntapAndPrevent: 'attacker bn',
@@ -346,8 +358,9 @@ const ABILITIES = {
   desertPing: 'attackedNow d',
   forceAttack: 'goadable u',
   oldManSteal: 'opponentsWeaker e',
-  bouncePermanentControlled: 'ownPermanent s',
+  bouncePermanentControlled: 'ownedPermanent s',
   bounceUnenchanted: 'unenchanted abe',
+  bounceOpposingCreature: 'opponentsCreature abne',
   aladdinsSteal: 'opponentsArtifact e',
   rubiniaSteal: 'opponentsCreature e',
   colorChoiceTarget: 'ownPermanent',
@@ -358,6 +371,7 @@ const ABILITIES = {
   draw1Tgt: 'player e',
   ...each(['drawRevealDiscardIfNonland', 'bazaarActivate', 'drawThenDiscardOwn'], 'none e'),
   discardOne: 'none abns',
+  discardRandomCreature: 'none',
   ...each(['discardOneTgt', 'revealHand'], 'player'),
   ...each(['regrowthCreature'], 'ownGraveyardCreature e'),
   hellsCaretakerReanimate: 'ownGraveyardCreature',
@@ -394,7 +408,7 @@ const HOST_ABILITIES = new Set(['pumpHostPP', 'pumpHostPower', 'pumpHostToughnes
 
 /** Could this source's damage be what this shield is for? */
 export const shieldsAgainst = (card, source) => (!card.damageShieldColors && !card.damageShieldTypes)
-  || Boolean(card.damageShieldColors?.includes(source.colorEff ?? source.color))
+  || Boolean(card.damageShieldColors?.some(color => hasColor(source, color)))
   || Boolean(card.damageShieldTypes?.includes('artifact') && isArt(source));
 const sources = (card, s) => [...s.o.bf, ...s.stack.filter(i => i.caster === 'o').map(i => i.card)].filter(c => shieldsAgainst(card, c));
 
@@ -417,7 +431,7 @@ const ONLY_IF = {
   preventDamageFromFlying: (_, s) => attackingMe(s, c => flies(c, s)),
   chooseDamageShieldSource: (card, s) => sources(card, s).length > 0,
   chooseDamageShieldSourceForTarget: (card, s) => sources(card, s).length > 0,
-  novaPentacleRedirect: (card, s) => sources(card, s).length > 0 && s.o.bf.some(isCre),
+  novaPentacleRedirect: (card, s) => sources(card, s).length > 0 && both(s).some(isCre),
   // Cast only before attackers are declared, on the opponent's turn.
   sirensCall: (_, s) => beforeTheyAttack(s) && s.o.bf.some(c => isCre(c) && !c.summoningSick),
   untapAllOwnLands: (_, s) => s.active === 'o' && PHASE_SEQUENCE.indexOf(s.phase) > PHASE_SEQUENCE.indexOf(PHASE.UPKEEP)
@@ -435,9 +449,9 @@ const ONLY_IF = {
     && PHASE_SEQUENCE.indexOf(s.phase) <= PHASE_SEQUENCE.indexOf(PHASE.COMBAT_AFTER_ATTACKERS),
   pumpAssemblyWorker: (_, s) => s.stack.length > 0 || s.phase === PHASE.COMBAT_AFTER_BLOCKERS,
   jadeStatue: (card, s) => !isCre(card) && s.phase.startsWith('COMBAT'),
+  discardRandomCreature: (_, s) => s.o.hand.length > 0,
   drainPower: (_, s) => s.o.bf.some(c => isLand(c) && !c.tapped),
-  tapAllBlueCreatures: (_, s) => both(s).some(c => isCre(c) && c.color === 'U' && !c.tapped),
-  reanimateOwn: (_, s) => s.p.gy.some(isCre),
+  tapAllBlueCreatures: (_, s) => both(s).some(c => isCre(c) && hasColor(c, 'U') && !c.tapped),
   transmute: (_, s) => s.p.bf.some(isArt),
   marufCharge: (_, s) => s.p.binderIds?.length > 0,
   shuffleGYIntoLibrary: (_, s) => s.p.gy.length > 0,
@@ -463,7 +477,7 @@ const PROTECTS = new Set([
   'preventDamage1Any', 'preventDamage1AnyReturnEnd', 'preventDamage1Creature', 'preventDamage2Creature', 'preventDamage2ArtifactCreature',
   'preventDamage2Self', 'regenerateTarget', 'preventAllDamageToTarget', 'pumpToughnessByTargetCMC', 'guardianAngel', 'alabasterPotionChoice',
   'chooseDamageShieldSource', 'chooseDamageShieldSourceForTarget', 'novaPentacleRedirect', 'addCreatureDamageShieldSelf',
-  'rasputinPreventDamage1Self', 'safeHavenExile', 'bouncePermanentControlled', 'preventLandDestructionOnce', 'tawnosCoffinExile',
+  'rasputinPreventDamage1Self', 'preventDamage1Self', 'safeHavenExile', 'bouncePermanentControlled', 'preventLandDestructionOnce', 'tawnosCoffinExile',
   'pumpAssemblyWorker', 'gainLife3',
 ]);
 const SWEEPERS = new Set([
@@ -561,7 +575,7 @@ export function mostXOf(card, state) {
   }
   if (card.effect === 'volcanicEruption') {
     // It would take the player's own Mountains before the opponent's.
-    const mountains = w => state[w].bf.filter(c => isLand(c) && c.subtype?.includes('Mountain')).length;
+    const mountains = w => state[w].bf.filter(c => isLandOf(c, 'Mountain')).length;
     return mountains('p') ? 1 : mountains('o');
   }
   return Infinity;
@@ -586,7 +600,9 @@ function isTimely(card, act, state) {
   if ((act.myTurnOnly || /only during your turn/i.test(card.text ?? '')) && !myTurn) return false;
   if (act.myUpkeepOnly && !(myTurn && state.phase === PHASE.UPKEEP)) return false;
   if (act.anyUpkeepOnly && state.phase !== PHASE.UPKEEP) return false;
-  return !(act.onceEachTurn && state.turnState.activatedOnceIids?.includes(card.iid));
+  if (act.handSize !== undefined && state.p.hand.length !== act.handSize) return false;
+  if (act.notNew && card.summoningSick) return false;
+  return !isUsedUp(card, act, state);
 }
 
 /** What could be sacrificed to pay for this, or null if it costs nothing of the kind. What it is aimed at only if nothing else will do. */
@@ -596,6 +612,13 @@ export function sacrificesFor(card, state, target) {
   const able = state.p.bf.filter(kind === 'Art' ? isArt : isCre);
   const others = able.filter(c => c.iid !== target);
   return (others.length ? others : able).sort((a, b) => (a.iid === card.iid) - (b.iid === card.iid));
+}
+
+/** What to call an ability where the player has to choose between several. */
+function labelOf(card, act) {
+  // An Aura or a lord may have given these two, so the card's own text doesn't have them.
+  const given = { regenerate: `${act.cost}: Regenerate this creature`, matrixRegen: 'Remove a matrix counter: Regenerate this creature' }[act.effect];
+  return (act.description ?? given ?? card.text?.split('\n').find(line => line.includes(': ')) ?? card.name).replace(/[{}]/g, '');
 }
 
 /** The main ability of this permanent, or null if it can't be used now. */
@@ -623,13 +646,22 @@ function mainAbility(card, state) {
     effect: act.effect, cost: abilityMana(act.cost), self: act.effect === 'regenerate', mana, mostX, xMana: act.xMana,
     // Your upkeep is the only chance for these.
     moments: momentsOf(ABILITIES, act.effect) + (act.myUpkeepOnly ? 'y' : ''),
+    label: labelOf(card, act),
   };
+}
+
+/** What Zombie Master gives to a Zombie that has another ability of its own. */
+function givenAbility(card, state) {
+  const given = card.lordAbilityGiven;
+  const ability = given && mainAbility({ ...card, activated: given }, state);
+  return ability ? { ...ability, abilityId: given.id } : null;
 }
 
 /** One of several abilities a card has besides its main one, or null if it can't be used now. */
 function sideAbility(card, ab, state, sorcerySpeed) {
   const ability = {
-    abilityId: ab.id, effect: ab.effect, self: false, mana: ['rasputinAddMana', 'batteryMana'].includes(ab.effect), mostX: null, moments: momentsOf(ABILITIES, ab.effect),
+    abilityId: ab.id, effect: ab.effect, self: false, mana: ['rasputinAddMana', 'batteryMana'].includes(ab.effect), mostX: null,
+    moments: momentsOf(ABILITIES, ab.effect) + (ab.myUpkeepOnly ? 'y' : ''),
     cost: ab.mana ?? (typeof ab.cost === 'string' ? '' : String(ab.cost?.generic ?? '')),
     label: ab.description ?? (ab.walkName ? `Gain ${ab.walkName} and take 2 damage` : '+1/+0 until end of turn'),
   };
@@ -643,6 +675,7 @@ function sideAbility(card, ab, state, sorcerySpeed) {
   }
   if ((ab.cost?.tap || ab.effect === 'safeHavenExile') && !canTap(card, state)) return null;
   if (ab.cost === 'counter' && !(card.counters?.DREAM > 0)) return null;
+  if (!isTimely(card, ab, state)) return null;
   // A mana battery gives one mana even when it is empty.
   if (ab.removes && ab.effect !== 'batteryMana' && !(card.counters?.[ab.removes] > 0)) return null;
   if (ONLY_IF[ab.effect] && !ONLY_IF[ab.effect](card, state)) return null;
@@ -656,8 +689,8 @@ function sideAbility(card, ab, state, sorcerySpeed) {
  */
 export function abilitiesOf(card, state, sorcerySpeed) {
   // Blood Moon and the like take a land's own abilities away.
-  if (card.landTypeOverride) return [];
-  return [mainAbility(card, state), ...(card.activatedAbilities ?? []).map(ab => sideAbility(card, ab, state, sorcerySpeed))]
+  if (card.landTypeOverride || card.abilitiesLost) return [];
+  return [mainAbility(card, state), givenAbility(card, state), ...(card.activatedAbilities ?? []).map(ab => sideAbility(card, ab, state, sorcerySpeed))]
     .filter(ability => ability && ability.mostX !== 0)
     .map(ability => ({ ...ability, targets: TARGETS[kindOf(ABILITIES, ability.effect)](state, card) }))
     .filter(({ targets }) => targets?.length !== 0);

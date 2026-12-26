@@ -16,7 +16,7 @@ import { SeasonOfTheWitchUpkeepModal } from './SeasonOfTheWitchUpkeepModal';
 import { PsychicAllergyUpkeepModal } from './PsychicAllergyUpkeepModal';
 import { GabrielAngelfireUpkeepModal } from './GabrielAngelfireUpkeepModal';
 import { PayToUntapPrompt } from './PayToUntapPrompt';
-import { abyssTargets, canPay, getBF, isLand } from '../../engine/DuelCore.js';
+import { abyssTargets, canPay, erhnamTargets, getBF, isLand, pitVictims } from '../../engine/DuelCore.js';
 
 const unlessPaid = (declineLabel: string) => ({
   component: PayToUntapPrompt,
@@ -70,6 +70,17 @@ export const UPKEEP_CHOICE_MODALS: Record<string, {
       onResolve: resolveUpkeepChoice,
     }),
   },
+  kudzuSpread: {
+    component: LandPickerUpkeepModal,
+    getProps: (s, choice, resolveUpkeepChoice) => ({
+      title: choice.cardName,
+      description: 'Choose the land that it spreads to.',
+      lands: [...(s.o.bf as any[]).filter(isLand).map((c: any) => ({ iid: c.iid, name: `Theirs: ${c.name}`, isIsland: false })),
+        ...(s.p.bf as any[]).filter(isLand).map((c: any) => ({ iid: c.iid, name: `Yours: ${c.name}`, isIsland: false })),
+        { iid: 'NONE', name: 'Nowhere', isIsland: false }],
+      onResolve: resolveUpkeepChoice,
+    }),
+  },
   abyssUpkeep: {
     component: LandPickerUpkeepModal,
     getProps: (s, choice, resolveUpkeepChoice) => ({
@@ -78,6 +89,36 @@ export const UPKEEP_CHOICE_MODALS: Record<string, {
       lands: abyssTargets(s, getBF(s, choice.iid)).map((c: any) => ({ iid: c.iid, name: c.name, isIsland: false })),
       onResolve: resolveUpkeepChoice,
     }),
+  },
+  untapOne: {
+    component: LandPickerUpkeepModal,
+    getProps: (s, choice, resolveUpkeepChoice) => ({
+      title: choice.cardName,
+      description: 'Choose the one that untaps.',
+      lands: (s.p.bf as any[]).filter((c: any) => choice.iids.includes(c.iid)).map((c: any) => ({ iid: c.iid, name: c.name, isIsland: false })),
+      onResolve: resolveUpkeepChoice,
+    }),
+  },
+  lordsUpkeep: {
+    component: LandPickerUpkeepModal,
+    getProps: (s, choice, resolveUpkeepChoice) => ({
+      title: choice.cardName,
+      description: 'Choose a creature to sacrifice.',
+      lands: pitVictims(s, choice.iid).map((c: any) => ({ iid: c.iid, name: c.name, isIsland: false })),
+      onResolve: resolveUpkeepChoice,
+    }),
+  },
+  erhnamsUpkeep: {
+    component: LandPickerUpkeepModal,
+    getProps: (s, choice, resolveUpkeepChoice) => {
+      const djinn = getBF(s, choice.iid);
+      return {
+        title: choice.cardName,
+        description: 'Choose the creature that gains forestwalk.',
+        lands: (djinn ? erhnamTargets(s, djinn) : []).map((c: any) => ({ iid: c.iid, name: c.name, isIsland: false })),
+        onResolve: resolveUpkeepChoice,
+      };
+    },
   },
   curseArtifactUpkeep: {
     component: CurseArtifactUpkeepModal,

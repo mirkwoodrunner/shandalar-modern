@@ -98,7 +98,7 @@ describe('@engine Scenario: legendary-creatures-batch-5-rampage -- Gabriel Angel
     const s1 = duelReducer(upkeepState, { type: 'ADVANCE_PHASE' }); // UNTAP -> UPKEEP
     expect(s1.pendingUpkeepChoice).toBeFalsy();
     const grantedGabriel = s1.o.bf.find(c => c.iid === gabrielUp.iid);
-    expect(grantedGabriel.eotBuffs).toEqual([{ keywords: [KEYWORDS.RAMPAGE.id], rampageBonus: 3 }]);
+    expect(grantedGabriel.eotBuffs).toEqual([{ keywords: [KEYWORDS.RAMPAGE.id], rampageBonus: 3, until: 'o' }]);
 
     // A subsequent double-block, carrying the granted buff forward, applies rampage 3's math.
     const bl1 = makeCreature('bl-1', { controller: 'p', power: 1, toughness: 10 });
@@ -124,17 +124,17 @@ describe('@engine Scenario: legendary-creatures-batch-5-rampage -- Gabriel Angel
     expect(s1.pendingUpkeepChoice.iid).toBe(gabriel.iid);
 
     const sFlying = duelReducer(s1, { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'flying' });
-    expect(sFlying.p.bf.find(c => c.iid === gabriel.iid).eotBuffs).toEqual([{ keywords: [KEYWORDS.FLYING.id] }]);
+    expect(sFlying.p.bf.find(c => c.iid === gabriel.iid).eotBuffs).toEqual([{ keywords: [KEYWORDS.FLYING.id], until: 'p' }]);
     expect(sFlying.pendingUpkeepChoice).toBeFalsy();
 
     const sFirstStrike = duelReducer(s1, { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'first_strike' });
-    expect(sFirstStrike.p.bf.find(c => c.iid === gabriel.iid).eotBuffs).toEqual([{ keywords: [KEYWORDS.FIRST_STRIKE.id] }]);
+    expect(sFirstStrike.p.bf.find(c => c.iid === gabriel.iid).eotBuffs).toEqual([{ keywords: [KEYWORDS.FIRST_STRIKE.id], until: 'p' }]);
 
     const sTrample = duelReducer(s1, { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'trample' });
-    expect(sTrample.p.bf.find(c => c.iid === gabriel.iid).eotBuffs).toEqual([{ keywords: [KEYWORDS.TRAMPLE.id] }]);
+    expect(sTrample.p.bf.find(c => c.iid === gabriel.iid).eotBuffs).toEqual([{ keywords: [KEYWORDS.TRAMPLE.id], until: 'p' }]);
 
     const sRampage = duelReducer(s1, { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'rampage_3' });
-    expect(sRampage.p.bf.find(c => c.iid === gabriel.iid).eotBuffs).toEqual([{ keywords: [KEYWORDS.RAMPAGE.id], rampageBonus: 3 }]);
+    expect(sRampage.p.bf.find(c => c.iid === gabriel.iid).eotBuffs).toEqual([{ keywords: [KEYWORDS.RAMPAGE.id], rampageBonus: 3, until: 'p' }]);
   });
 });
 

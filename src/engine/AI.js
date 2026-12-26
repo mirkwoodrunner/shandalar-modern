@@ -17,9 +17,9 @@
 import { ARCHETYPES, getCardById } from '../data/cards.js';
 import KEYWORDS from '../data/keywords.js';
 import {
-  isLand, isCre, isInst, isSort, isArt, isEnch, isPerm,
-  getBF, getPow, getTou, canBlockDuel, getEffectiveBlockers,
-  parseMana, reflectedColor, hasKw, isProtectedFromSource,
+  isLand, isLandOf, isCre, isInst, isSort, isArt, isEnch, isPerm,
+  hasColor, getBF, getPow, getTou, canBlockDuel, canBlockTwo, getEffectiveBlockers, isBlocked,
+  parseMana, reflectedColor, xManaOf, hasKw, isProtectedFromSource, isUsedUp,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
 import { getBestMove } from './MCTS.js';
@@ -126,7 +126,7 @@ function scoreSpellValue(card, state, profile) {
               : e === 'damage3' ? 3
               : e === 'damage5' ? 5
               : e === 'psionicBlast' ? 4
-              : 3; // X spells, drainLife: assume X=3 baseline
+              : card.fixedX ?? 3; // X spells, drainLife: assume X=3 baseline
     if (dmg >= state.p.life) return 1.0;             // lethal: always cast
     if (state.p.life <= 6) return 0.9;               // close to lethal
     return Math.min(1.0, dmg / 8);                   // proportional otherwise
@@ -209,7 +209,7 @@ function selectLandToDestroy(state) {
 // --- MANA SIMULATION HELPERS --------------------------------------------------
 // The mana abilities TAP_ART_MANA can pay out.
 const MANA_EFFECTS = new Set(['addMana', 'addManaAny', 'addMana3Any', 'addManaReflected']);
-const isManaSource = c => !isLand(c) && !c.tapped && !(isCre(c) && c.summoningSick) && MANA_EFFECTS.has(c.activated?.effect);
+const isManaSource = c => !isLand(c) && !c.tapped && !c.abilitiesLost && !(isCre(c) && c.summoningSick) && MANA_EFFECTS.has(c.activated?.effect);
 
 // What tapping this source gives. `color` is the one asked for, where there is a choice.
 function manaFrom(card, state, color = 'C') {
@@ -412,6 +412,7 @@ function permanentTargets(card, state) {
 const manaCostOf = card => card.activated.cost.split(',').filter(part => part !== 'T' && part !== 'sac').join('');
 
 function activation(card, targets, state) {
+  if (card.abilitiesLost) return null;
   const { tapActions, affordable } = buildTapActions(state, manaCostOf(card));
   return affordable ? { type: 'ACTIVATE_ABILITY', sourceId: card.iid, targets, _tapActions: tapActions } : null;
 }
@@ -441,6 +442,15 @@ function planSweep(state) {
 
 const COUNTER_EFFECTS = new Set(['counter', 'counterCreature', 'powerSink']);
 
+// How many counterspells in hand the AI could pay for.
+const canCounter = state => state.o.hand.filter(c => COUNTER_EFFECTS.has(c.effect) && buildTapActions(state, c.cost.replace(/X/gi, '')).affordable).length;
+
+// Mana for a counterspell in hand is better kept.
+function keepsCounterMana(state, tapActions) {
+  const spent = new Set(tapActions.map(a => a.iid));
+  return canCounter({ ...state, o: { ...state.o, bf: state.o.bf.filter(c => !spent.has(c.iid)) } }) === canCounter(state);
+}
+
 // One use of a PAID_ABILITIES artifact, or untapping Basalt Monolith, with the mana that spells left over. Or null.
 function planPaidAbility(state, phase) {
   const theirs = state.p.bf.filter(isCre);
@@ -460,18 +470,11 @@ function planPaidAbility(state, phase) {
     },
   };
 
-  // Mana for a counterspell in hand is better kept.
-  const counters = state.o.hand.filter(c => COUNTER_EFFECTS.has(c.effect));
-  const canCounter = st => counters.filter(c => buildTapActions(st, c.cost.replace(/X/gi, '')).affordable).length;
-
   for (const id of PAID_ABILITIES) {
     for (const card of state.o.bf.filter(c => c.id === id && !c.tapped)) {
       const targets = targetsFor[id](card);
       const use = targets && activation(card, targets, state);
-      if (!use) continue;
-      const spent = new Set(use._tapActions.map(a => a.iid));
-      const after = { ...state, o: { ...state.o, bf: state.o.bf.filter(c => !spent.has(c.iid)) } };
-      if (canCounter(after) === canCounter(state)) return use;
+      if (use && keepsCounterMana(state, use._tapActions)) return use;
     }
   }
 
@@ -526,10 +529,10 @@ function planActivatedAbilities(state, profile) {
       continue;
     }
 
-    // Demonic Hordes: {BBB}{T}: Destroy target land (upkeep sac-a-land-of-choice
+    // Demonic Hordes: {T}: Destroy target land (upkeep sac-a-land-of-choice
     // drawback is handled separately by its upkeep hook, not here).
     if (c.activated?.effect === 'destroyTargetLand' && !c.activated.cost?.includes('sac') && !isLand(c)) {
-      const land = selectLandToDestroy(state);
+      const land = isReady(c, state) && selectLandToDestroy(state);
       if (land) {
         actions.push({ type: 'ACTIVATE_ABILITY', sourceId: c.iid, targets: [land.iid] });
       }
@@ -623,12 +626,15 @@ export function selectPlayableCards(state, phase) {
     let xVal = null;
     let effectiveCmc = card.cmc;
     if (/X/i.test(card.cost)) {
-      const baseCost = card.cost.replace(/X/gi, '');
-      const baseReq = parseMana(baseCost);
-      const baseManaNeeded = Object.values(baseReq).reduce((s, v) => s + v, 0);
+      const { generic, ...colors } = parseMana(card.cost.replace(/X/gi, ''));
+      const baseManaNeeded = Object.values(colors).reduce((s, v) => s + v, generic);
+      const letters = Object.entries(colors).map(([color, n]) => color.repeat(n)).join('');
+      const xMana = xManaOf(card);
+      const costWith = xMana ? x => `${generic}${letters}${xMana.repeat(x)}` : x => `${generic + x}${letters}`;
       xVal = totalManaCeiling - baseManaNeeded;
+      while (xVal > 0 && !buildTapActions(state, costWith(xVal)).affordable) xVal--;
       if (xVal < 1) continue;
-      effectiveCost = String(xVal) + baseCost.replace(/[{}]/g, '');
+      effectiveCost = costWith(xVal);
       effectiveCmc = baseManaNeeded + xVal;
     }
 
@@ -676,7 +682,7 @@ export function selectBestCurve(candidates, manaBudget) {
 
 // The damage a burn spell does. Lava Axe is not here, since it can only hit a player.
 const burnDamage = (card, xVal) => ({
-  damage1: 1, damage2: 2, damage3: 3, psionicBlast: 4, damageX: xVal ?? 3, disintegrate: xVal ?? 3, drainLife: xVal ?? 3,
+  damage1: 1, damage2: 2, damage3: 3, psionicBlast: 4, damageX: card.fixedX ?? xVal ?? 3, disintegrate: xVal ?? 3, drainLife: xVal ?? 3,
 })[card.effect];
 
 // Where to aim burn: at a player it nearly kills, else at the best creature worth
@@ -726,9 +732,9 @@ function selectTarget(card, state, profile, xVal = null) {
 
     // Respect card restrictions so the AI never selects an illegal target.
     if (card.restriction === 'nonArtifactNonBlack') {
-      threats = threats.filter(t => t.color !== 'B' && !isArt(t));
+      threats = threats.filter(t => !hasColor(t, 'B') && !isArt(t));
     } else if (card.restriction === 'nonBlack') {
-      threats = threats.filter(t => t.color !== 'B');
+      threats = threats.filter(t => !hasColor(t, 'B'));
     }
 
     // destroyTapped: only tapped creatures are legal targets.
@@ -743,23 +749,6 @@ function selectTarget(card, state, profile, xVal = null) {
     const targetScore = worth(target);
     const minThreatForRemoval = card.cmc >= 4 ? 5 : 2;
     if (targetScore < minThreatForRemoval && state.p.life > 8) return null;
-    return [target.iid];
-  }
-
-  if (card.effect === 'berserk') {
-    const oppAttackers = state.p.bf.filter(c => isCre(c) && c.attacking);
-    if (oppAttackers.length) {
-      const target = oppAttackers.reduce((a, b) =>
-        getPow(b, state) >= getPow(a, state) ? b : a
-      );
-      return [target.iid];
-    }
-    const ownAttackers = state.o.bf.filter(c => isCre(c) && c.attacking);
-    const pool = ownAttackers.length ? ownAttackers : state.o.bf.filter(isCre);
-    if (!pool.length) return null;
-    const target = pool.reduce((a, b) =>
-      getPow(a, state) >= getPow(b, state) ? a : b
-    );
     return [target.iid];
   }
 
@@ -968,9 +957,17 @@ function passPlan(phase) {
   return { phase, actions: [{ type: 'PASS_PRIORITY' }] };
 }
 
+// Winding up a Clockwork Beast taps it and takes the turn's mana, so it has to be worth it.
+const WORTH_REWINDING = 3;
+
 function planUpkeep(state, profile) {
-  // Check for activated abilities with upkeep relevance.
-  // For now, safe fallback ? upkeep triggers resolve automatically via DuelCore.
+  for (const beast of state.stack?.length ? [] : state.o.bf.filter(c => c.activated?.effect === 'rewindSelf' && !c.abilitiesLost && isReady(c, state))) {
+    const missing = beast.etbCounters.P1P0 - (beast.counters?.P1P0 || 0);
+    for (let x = missing; x >= WORTH_REWINDING; x--) {
+      const { tapActions, affordable } = buildTapActions(state, String(x));
+      if (affordable) return { phase: PHASE.UPKEEP, actions: [{ type: 'ACTIVATE_ABILITY', sourceId: beast.iid, xVal: x, targets: [], _tapActions: tapActions }] };
+    }
+  }
   return passPlan(PHASE.UPKEEP);
 }
 
@@ -1143,8 +1140,8 @@ function planMain(state, profile, phase) {
   // 6. Activated abilities (Tier 2).
   const activated = planActivatedAbilities(chosenVirtual, profile);
   for (const a of activated) actions.push(a);
-  const paid = planPaidAbility(chosenVirtual, phase);
-  if (paid) actions.push(paid);
+  const ability = planTapper(chosenVirtual) ?? planTakeOff(chosenVirtual, phase) ?? planPaidAbility(chosenVirtual, phase);
+  if (ability) actions.push(ability);
 
   actions.push({ type: 'PASS_PRIORITY' });
   return { phase, actions };
@@ -1239,6 +1236,16 @@ export function chooseDiscardToLibrary(choice, state) {
   return card.cmc <= landCount ? 'library' : 'graveyard';
 }
 
+// chooseCopyTarget: answers Chain Lightning's copyOffer, for an AI that can pay. The mana is worth it: its
+// opponent's best creature that the copy kills, or else its opponent.
+export function chooseCopyTarget(choice, state) {
+  const damage = burnDamage(choice.spell.card);
+  const killable = choice.options.map(o => getBF(state, o.id))
+    .filter(c => c?.controller === 'p' && canTarget(c, choice.spell.card, state) && toughnessLeft(c, state) <= damage);
+  const best = bestBy(killable, c => evaluateCreatureValue(c, state));
+  return state.p.life > damage && best ? best.iid : 'p';
+}
+
 // chooseLegendRuleKeep: answers CR 704.5j's legendRuleChoice. Keeps whichever
 // same-named legendary copy has more invested value -- counters, attached
 // Auras, and damage-adjusted toughness (a copy sitting on marked damage is
@@ -1315,6 +1322,245 @@ function foreseeFight(att, blocker, state, attPower = getPow(att, state)) {
   };
 }
 
+const totalPower = (creatures, state) => creatures.reduce((sum, c) => sum + getPow(c, state), 0);
+
+const combats = state => (state.attackers || []).map(iid => getBF(state, iid)).filter(Boolean)
+  .map(att => ({ att, blockers: getEffectiveBlockers(state, att.iid), blocked: isBlocked(state, att.iid) }));
+
+// The AI's creatures that fight in this combat. Allies are the other creatures blocking the same attacker.
+const ownFights = state => combats(state).filter(f => f.blockers.length).flatMap(({ att, blockers }) => (state.active === 'o'
+  ? [{ c: att, foes: blockers, allies: [] }]
+  : blockers.map(c => ({ c, foes: [att], allies: blockers.filter(b => b !== c) }))));
+
+// foreseeFight for `c`, as the blocker, with each creature that it fights.
+const foreseeCombat = (c, foes, allies, state) => foes.map(foe => ({
+  foe, ...foreseeFight({ ...foe, damage: (foe.damage || 0) + totalPower(allies, state) }, c, state, totalPower(foes, state)),
+}));
+
+// The best creature that c kills, less c itself if it dies.
+function combatOutcome(c, foes, allies, state) {
+  const results = foreseeCombat(c, foes, allies, state);
+  const kills = results.filter(r => r.attDies).map(r => evaluateCreatureValue(r.foe, state));
+  return Math.max(0, ...kills) - (results.some(r => r.blockerDies) ? evaluateCreatureValue(c, state) : 0);
+}
+
+// --- CREATURE ABILITIES -------------------------------------------------------
+
+const isReady = (c, state) => !c.tapped && (!isCre(c) || !c.summoningSick || hasKw(c, KEYWORDS.HASTE.id, state));
+
+// Damage that a creature deals by tapping, to the target and to its controller.
+const SHOTS = { ping: { damage: 1, own: 0 }, orcishArtillery: { damage: 2, own: 3 } };
+// What a creature destroys by tapping.
+const ASSASSINS = { destroyTapped: c => c.tapped, destroyIslandwalker: (c, state) => hasKw(c, KEYWORDS.ISLANDWALK.id, state) };
+
+// Better at home than in an attack, which would tap it.
+const worksByTapping = c => c.activated?.cost === 'T' && (c.activated.effect in SHOTS || c.activated.effect in ASSASSINS);
+
+// Prodigal Sorcerer, Orcish Artillery, Royal Assassin and the like, or null. They kill the best creature that they
+// can. Damage that doesn't hurt the AI goes to the player at the end of the player's turn.
+function planTapper(state) {
+  for (const source of state.o.bf.filter(c => worksByTapping(c) && isReady(c, state))) {
+    const { effect } = source.activated;
+    const { damage, own } = SHOTS[effect] ?? { damage: 0, own: 0 };
+    const at = target => ({ type: 'ACTIVATE_ABILITY', sourceId: source.iid, targets: [target], _tapActions: [] });
+    if (damage && state.p.life <= damage && state.o.life > own) return at('p');
+    const falls = c => (damage ? damage >= toughnessLeft(c, state) + (c.damageShield || 0) : ASSASSINS[effect](c, state));
+    const best = bestBy(state.p.bf.filter(c => isCre(c) && falls(c) && canTarget(c, source, state) && !c.regenerating
+      && !hasKw(c, KEYWORDS.INDESTRUCTIBLE.id, state)), c => evaluateCreatureValue(c, state));
+    if (best && (!own || (state.o.life > own + 5 && scoreThreat(best, state) >= 2))) return at(best.iid);
+    if (damage && !own && state.active === 'p' && state.phase === PHASE.END) return at('p');
+  }
+  // Witch Hunter can only hurt the player.
+  if (state.p.life <= 1 || (state.active === 'p' && state.phase === PHASE.END)) {
+    for (const source of state.o.bf.filter(c => isReady(c, state))) {
+      const ability = source.activatedAbilities?.find(ab => ab.effect === 'pingPlayer');
+      if (ability) return { type: 'ACTIVATE_ABILITY', sourceId: source.iid, abilityId: ability.id, targets: ['p'], _tapActions: [] };
+    }
+  }
+  return null;
+}
+
+// What one use of a pump ability gives to its creature, or to the creature that its Aura enchants.
+const PUMPS = {
+  pumpPower: { power: 1 }, nalathniDragonPump: { power: 1 }, pumpPowerEOT: { power: 1 }, pumpHostPower: { power: 1 },
+  pumpToughness: { toughness: 1 }, pumpHostToughness: { toughness: 1 },
+  pumpSelf: { power: 1, toughness: 1 }, pumpSelfEOT: { power: 1, toughness: 1 }, pumpHostPP: { power: 1, toughness: 1 },
+};
+// Dragon Whelp and Nalathni Dragon are sacrificed after the fourth time.
+const SAFE_DRAGON_PUMPS = 3;
+
+// The cost of using an ability `n` times: "2" twice is "4", "R" twice is "RR".
+function costTimes(cost, n) {
+  const { generic, ...colors } = parseMana(cost);
+  return `${generic * n || ''}${Object.entries(colors).map(([color, count]) => color.repeat(count * n)).join('')}`;
+}
+
+// Firebreathing and its like, once blocks are final: on an unblocked attacker with all the mana there is, or on
+// a creature whose fight improves with what the AI can pay. One use at a time. The next plan carries on.
+function planPump(state) {
+  if (state.phase !== PHASE.COMBAT_AFTER_BLOCKERS || state.stack?.length || state.fogActive) return null;
+  const fights = ownFights(state);
+  const unblocked = state.active === 'o' ? combats(state).filter(f => !f.blocked).map(f => f.att) : [];
+  const lethal = totalPower(unblocked, state) >= state.p.life;
+
+  for (const source of state.o.bf) {
+    const ability = source.activated;
+    const pump = PUMPS[ability?.effect];
+    if (!pump || /[T,X]|sac|counter/.test(ability.cost) || isUsedUp(source, ability, state)) continue;
+    const host = /Host/.test(ability.effect) ? state.o.bf.find(c => c.enchantments?.some(e => e.iid === source.iid)) : source;
+    if (!host) continue;
+
+    const used = state.turnState.activationCounts?.[source.iid] ?? 0;
+    const allowed = ability.effect === 'nalathniDragonPump' ? SAFE_DRAGON_PUMPS - used
+      : ability.onceEachTurn ? 1 : ability.usesEachTurn ? ability.usesEachTurn - state.turnState.activatedOnceIids.filter(iid => iid === source.iid).length : Infinity;
+    const canPay = n => {
+      const { tapActions, affordable } = buildTapActions(state, costTimes(ability.cost, n));
+      return affordable && keepsCounterMana(state, tapActions);
+    };
+    let most = 0;
+    while (most < Math.min(allowed, 20) && canPay(most + 1)) most++;
+    if (!most) continue;
+
+    const times = n => ({ ...host, eotBuffs: [...(host.eotBuffs || []), { power: (pump.power ?? 0) * n, toughness: (pump.toughness ?? 0) * n }] });
+    const fight = fights.find(f => f.c.iid === host.iid);
+    const pays = fight
+      ? combatOutcome(times(most), fight.foes, fight.allies, state) > combatOutcome(host, fight.foes, fight.allies, state)
+      : pump.power && !lethal && unblocked.some(c => c.iid === host.iid);
+    if (pays) return activation(source, [], state);
+  }
+  return null;
+}
+
+// Goblin Balloon Brigade: over blockers that couldn't stop it in the air. Null if there is nothing to gain.
+function planTakeOff(state, phase) {
+  if (phase !== PHASE.MAIN_1) return null;
+  const blockers = state.p.bf.filter(c => isCre(c) && !c.tapped);
+  const stops = c => blockers.some(b => canBlockDuel(b, c, state.p.bf, state));
+  const flier = state.o.bf.find(c => c.activated?.effect === 'gainFlying' && isReady(c, state) && getPow(c, state) > 0 && stops(c)
+    && !stops({ ...c, eotBuffs: [...(c.eotBuffs || []), { keywords: [KEYWORDS.FLYING.id] }] }));
+  return flier ? activation(flier, [], state) : null;
+}
+
+// Where to cast Berserk, once blocks are final: on the AI's attacker if that wins the duel, or on a good attacker of
+// the player, which dies at the end of the turn, if the AI can take the damage. Null to keep it.
+function berserkTarget(card, state) {
+  if (state.phase !== PHASE.COMBAT_AFTER_BLOCKERS || state.stack?.length || state.fogActive) return null;
+  const fights = combats(state);
+  const unblockedPower = totalPower(fights.filter(f => !f.blocked).map(f => f.att), state);
+  // It has trample then.
+  const getsThrough = ({ att, blockers, blocked }) => (blocked
+    ? unblockedPower + Math.max(0, 2 * getPow(att, state) - blockers.reduce((sum, b) => sum + toughnessLeft(b, state), 0))
+    : unblockedPower + getPow(att, state));
+  const legal = fights.filter(f => canTarget(f.att, card, state));
+  if (state.active === 'o') {
+    const winner = unblockedPower < state.p.life && legal.find(f => getsThrough(f) >= state.p.life);
+    return winner ? [winner.att.iid] : null;
+  }
+  const best = bestBy(legal.filter(f => scoreThreat(f.att, state) >= 5 && state.o.life - getsThrough(f) >= 5), f => evaluateCreatureValue(f.att, state));
+  return best && [best.att.iid];
+}
+
+// --- REGENERATION -------------------------------------------------------------
+
+// What a regeneration ability takes off its creature instead of mana.
+const REGENERATION_COUNTERS = { scavengingGhoulRegen: 'CORPSE', matrixRegen: 'MATRIX' };
+
+const isRegeneration = effect => /^regenerate/.test(effect ?? '') || effect in REGENERATION_COUNTERS;
+
+// The first way the AI has to regenerate `c`, as a planned action, or null. Its creature's own abilities
+// come first, then other permanents, then Death Ward.
+function planRegenerationOf(c, state) {
+  if (c.cantRegenerateThisTurn) return null;
+  const pay = (cost, action) => {
+    const { tapActions, affordable } = buildTapActions(state, cost);
+    return affordable ? { ...action, _tapActions: tapActions } : null;
+  };
+  const use = (source, cost, more) => pay(cost, { type: 'ACTIVATE_ABILITY', sourceId: source.iid, targets: [c.iid], ...more });
+
+  for (const ability of [c.activated, c.lordAbilityGiven]) {
+    const counter = REGENERATION_COUNTERS[ability?.effect];
+    if (ability?.effect !== 'regenerate' && !(c.counters?.[counter] > 0)) continue;
+    const plan = use(c, counter ? '' : ability.cost, ability === c.lordAbilityGiven ? { abilityId: ability.id } : {});
+    if (plan) return plan;
+  }
+  for (const source of state.o.bf) {
+    const ready = !source.tapped && !(isCre(source) && source.summoningSick);
+    const onLand = source.activatedAbilities?.find(a => a.effect === 'regenerateElephant');
+    const plan = source.activated?.effect === 'regenerateHost' && c.enchantments?.some(e => e.iid === source.iid)
+      ? use(source, source.activated.cost)
+      : source.activated?.effect === 'regenerateTarget' && ready && canTarget(c, source, state)
+        ? use(source, manaCostOf(source))
+        : onLand && ready && (c.subtypeEff ?? c.subtype ?? '').includes('Elephant') ? use(source, '', { abilityId: onLand.id }) : null;
+    if (plan) return plan;
+  }
+  const ward = state.o.hand.find(x => x.effect === 'regenerateTarget' && isInst(x) && canTarget(c, x, state));
+  return ward ? pay(ward.cost, { type: 'PLAY_CARD', cardId: ward.iid, targets: [c.iid], _xVal: null }) : null;
+}
+
+// Counts on regeneration while planning attacks and blocks, without spending the same mana twice.
+function regenerationPlanner(state) {
+  let left = state;
+  return {
+    canSave: c => planRegenerationOf(getBF(left, c.iid), left) !== null,
+    promise(c) { left = afterAction(left, planRegenerationOf(getBF(left, c.iid), left)); },
+  };
+}
+
+// `state` once the AI has tapped, spent or used what `action` needs.
+function afterAction(state, action) {
+  const source = getBF(state, action.sourceId);
+  const used = new Set(action._tapActions.map(a => a.iid));
+  if (source?.activated?.cost?.includes('T') || action.abilityId === 'elephant_graveyard_regenerate') used.add(source.iid);
+  const counter = REGENERATION_COUNTERS[source?.activated?.effect];
+  return { ...state, o: { ...state.o,
+    hand: state.o.hand.filter(c => c.iid !== action.cardId),
+    bf: state.o.bf.map(c => (used.has(c.iid) ? { ...c, tapped: true }
+      : counter && c === source ? { ...c, counters: { ...c.counters, [counter]: c.counters[counter] - 1 } } : c)),
+  } };
+}
+
+// What a spell or ability of the player does to every creature that `on` finds.
+const SWEEPING_DAMAGE = {
+  earthquake: { on: (c, state) => !hasKw(c, KEYWORDS.FLYING.id, state), amount: item => item.xVal },
+  hurricane: { on: (c, state) => hasKw(c, KEYWORDS.FLYING.id, state), amount: item => item.xVal },
+  damage1FlyersAndPlayers: { on: (c, state) => hasKw(c, KEYWORDS.FLYING.id, state), amount: () => 1 },
+  damageAttackers1: { on: c => c.attacking, amount: () => 1 },
+  pestilence: { on: () => true, amount: () => 1 },
+  inferno6: { on: () => true, amount: () => 6 },
+};
+const DESTROYED_BY_SWEEP = {
+  armageddonDisk: () => true,
+  destroyAllBlack: c => hasColor(c, 'B'),
+};
+
+// Whether `c` is destroyed when `item` resolves, in a way that regeneration helps against.
+function isKilledBy(item, c, state) {
+  const { effect, text = '' } = item.card;
+  if (DESTROYED_BY_SWEEP[effect]?.(c)) return true;
+  const sweep = SWEEPING_DAMAGE[effect];
+  const aimed = item.targets.includes(c.iid);
+  if (aimed && /^destroy(?!.*Aura)/.test(effect)) return !/can't be regenerated/i.test(text);
+  const damage = sweep ? (sweep.on(c, state) ? sweep.amount(item) : 0)
+    : aimed && effect !== 'disintegrate' ? burnDamage(item.card, item.xVal) ?? (/[pP]ing$/.test(effect) ? 1 : Number(/^(?:damage|pingCombatant)(\d)/.exec(effect)?.[1] ?? 0)) : 0;
+  return damage > 0 && damage >= toughnessLeft(c, state) + (c.damageShield || 0) && !isProtectedFromSource(c, item.card, state);
+}
+
+// Regenerates the most valuable creature that is about to be destroyed: by what the player has just cast or
+// used, or by the fight it is in. Null if there is none, or nothing to regenerate it with.
+function planRegeneration(state) {
+  const item = state.stack?.[state.stack.length - 1];
+  // Its own ability has to resolve first.
+  if (item?.caster === 'o' && isRegeneration(item.card.effect)) return null;
+  const threat = item?.caster === 'p' ? item : null;
+  const inCombat = state.phase === PHASE.COMBAT_AFTER_BLOCKERS && !state.fogActive ? ownFights(state) : [];
+  const isDoomed = c => (threat && isKilledBy(threat, c, state))
+    || inCombat.some(f => f.c.iid === c.iid && foreseeCombat(c, f.foes, f.allies, state).some(r => r.blockerDies));
+  const plans = state.o.bf.filter(c => isCre(c) && !c.regenerating && !hasKw(c, KEYWORDS.INDESTRUCTIBLE.id, state) && isDoomed(c))
+    .map(c => ({ value: evaluateCreatureValue(c, state), action: planRegenerationOf(c, state) }))
+    .filter(p => p.action);
+  return bestBy(plans, p => p.value)?.action ?? null;
+}
+
 // The creature to cast a pump spell on now, or null to keep the spell. Only once
 // blocks are final: to finish the player off, or where it turns a fight around most.
 function pumpTarget(card, state) {
@@ -1322,29 +1568,15 @@ function pumpTarget(card, state) {
   // Righteousness is for a blocking creature.
   if (card.id === 'righteousness' && state.active === 'o') return null;
 
-  const power = creatures => creatures.reduce((sum, c) => sum + getPow(c, state), 0);
-  const fights = (state.attackers || []).map(iid => getBF(state, iid)).filter(Boolean)
-    .map(att => ({ att, blockers: getEffectiveBlockers(state, att.iid) }));
-
   if (state.active === 'o') {
-    const unblocked = fights.filter(f => !f.blockers.length).map(f => f.att);
-    if (power(unblocked) >= state.p.life) return null;
+    const unblocked = combats(state).filter(f => !f.blocked).map(f => f.att);
+    if (totalPower(unblocked, state) >= state.p.life) return null;
     const hitter = unblocked.find(c => canTarget(c, card, state));
-    if (hitter && power(unblocked) + card.mod.power >= state.p.life) return [hitter.iid];
+    if (hitter && totalPower(unblocked, state) + card.mod.power >= state.p.life) return [hitter.iid];
   }
 
-  // The best creature that c kills, less c itself if it dies. Allies are the
-  // other creatures blocking the same attacker.
-  const outcome = (c, foes, allies) => {
-    const results = foes.map(foe => ({
-      foe, ...foreseeFight({ ...foe, damage: (foe.damage || 0) + power(allies) }, c, state, power(foes)),
-    }));
-    const kills = results.filter(r => r.attDies).map(r => evaluateCreatureValue(r.foe, state));
-    return Math.max(0, ...kills) - (results.some(r => r.blockerDies) ? evaluateCreatureValue(c, state) : 0);
-  };
-  const gains = fights.filter(f => f.blockers.length).flatMap(({ att, blockers }) => (state.active === 'o'
-    ? [{ c: att, foes: blockers, allies: [] }]
-    : blockers.map(c => ({ c, foes: [att], allies: blockers.filter(b => b !== c) }))))
+  const outcome = (c, foes, allies) => combatOutcome(c, foes, allies, state);
+  const gains = ownFights(state)
     .filter(({ c }) => canTarget(c, card, state))
     .map(({ c, foes, allies }) => {
       const pumped = { ...c, eotBuffs: [...(c.eotBuffs || []), card.mod] };
@@ -1363,7 +1595,7 @@ const leastValuable = (creatures, state) => creatures.reduce((worst, c) => {
 function planAttack(state, profile) {
   // Dandan can only attack a player with an Island. The engine would refuse it, and the sums below would be wrong.
   const candidates = state.o.bf.filter(c => isCre(c) && !c.tapped && !c.summoningSick
-    && (!c.attackRequiresDefenderLand || state.p.bf.some(l => isLand(l) && l.subtype?.includes(c.attackRequiresDefenderLand))));
+    && (!c.attackRequiresDefenderLand || state.p.bf.some(l => isLandOf(l, c.attackRequiresDefenderLand))));
   if (!candidates.length) return passPlan(PHASE.COMBAT_ATTACKERS);
 
   const attackerIds = [];
@@ -1377,14 +1609,20 @@ function planAttack(state, profile) {
     .sort((a, b) => getPow(b, state) - getPow(a, state)).slice(0, defenders.length);
   const through = able.filter(c => !stoppable.includes(c)).reduce((sum, c) => sum + getPow(c, state), 0);
   const allOut = through >= state.p.life;
+  const regeneration = regenerationPlanner(state);
 
   for (const att of able) {
+    if (!allOut && worksByTapping(att) && getPow(att, state) < 2) continue;
     const blockers = blockersOf(att);
     if (allOut || !blockers.length) {
       attackerIds.push(att.iid);
       continue;
     }
-    const fights = blockers.map(b => foreseeFight(att, b, state));
+    let fights = blockers.map(b => foreseeFight(att, b, state));
+    if (fights.some(f => f.attDies) && regeneration.canSave(att)) {
+      regeneration.promise(att);
+      fights = fights.map(f => ({ ...f, attDies: false }));
+    }
     // Not worth it: a blocker kills it and lives. A lord stays home even for a trade.
     if (fights.some(f => f.attDies && (!f.blockerDies || att.effect === 'lordEffect'))) continue;
 
@@ -1446,7 +1684,7 @@ function planBlock(state, profile) {
   if (lureAttId) {
     const lureAtt = getBF(state, lureAttId);
     for (const bl of available) {
-      if (!alreadyBlocking.has(bl.iid) && canBlockDuel(bl, lureAtt)) {
+      if (!alreadyBlocking.has(bl.iid) && canBlockDuel(bl, lureAtt, state.o.bf, state)) {
         alreadyBlocking.add(bl.iid);
         blockActions.push({ type: 'BLOCK', blockerId: bl.iid, attackerId: lureAttId });
       }
@@ -1465,12 +1703,20 @@ function planBlock(state, profile) {
   if (marblePriestAttId) {
     const mpAtt = getBF(state, marblePriestAttId);
     for (const bl of available) {
-      if (!alreadyBlocking.has(bl.iid) && bl.subtype?.includes('Wall') && canBlockDuel(bl, mpAtt)) {
+      if (!alreadyBlocking.has(bl.iid) && bl.subtype?.includes('Wall') && canBlockDuel(bl, mpAtt, state.o.bf, state)) {
         alreadyBlocking.add(bl.iid);
         blockActions.push({ type: 'BLOCK', blockerId: bl.iid, attackerId: marblePriestAttId });
       }
     }
   }
+
+  // foreseeFight, but a blocker that the AI can regenerate lives.
+  const regeneration = regenerationPlanner(state);
+  const foresee = (att, b) => {
+    const fight = foreseeFight(att, b, state, getBandRiskPower(att, state));
+    const saved = fight.blockerDies && regeneration.canSave(b);
+    return { ...fight, saved, blockerDies: fight.blockerDies && !saved };
+  };
 
   // Aggregate lethal check: sum unblocked damage and force chumps if needed.
   const totalIncoming = incomingAttackerIds.reduce((sum, id) => {
@@ -1496,9 +1742,10 @@ function planBlock(state, profile) {
       const able = availableChumps.filter(b =>
         !alreadyBlocking.has(b.iid) && canBlockDuel(b, att, state.o.bf, state)
       );
-      const surviving = able.filter(b => !foreseeFight(att, b, state, getBandRiskPower(att, state)).blockerDies);
+      const surviving = able.filter(b => !foresee(att, b).blockerDies);
       const chump = leastValuable(surviving.length ? surviving : able, state);
       if (!chump) continue;
+      if (foresee(att, chump).saved) regeneration.promise(chump);
       alreadyBlocking.add(chump.iid);
       forcedChumps.add(`${chump.iid}|${att.iid}`);
       blockActions.push({ type: 'BLOCK', blockerId: chump.iid, attackerId: att.iid });
@@ -1519,11 +1766,6 @@ function planBlock(state, profile) {
     if (!att) continue;
 
     const ap = getPow(att, state);
-    // Damage the blocker itself risks taking -- combined band power when att
-    // is banded (702.22h), not just att's own ap. ap stays att's own power
-    // for the damage to the player, which band membership doesn't change.
-    const blockRiskPow = getBandRiskPower(att, state);
-
     const valid = available.filter(b =>
       !alreadyBlocking.has(b.iid) && canBlockDuel(b, att, state.o.bf, state)
     );
@@ -1531,7 +1773,7 @@ function planBlock(state, profile) {
     if (!valid.length) continue;
 
     // Priority: kill it and live > live > trade for something as good > chump when life is low
-    const fight = b => foreseeFight(att, b, state, blockRiskPow);
+    const fight = b => foresee(att, b);
     const winning = valid.filter(b => fight(b).attDies && !fight(b).blockerDies);
     const surviving = valid.filter(b => !fight(b).blockerDies);
     // Passive profiles accept small hits rather than lose a creature over them.
@@ -1545,11 +1787,26 @@ function planBlock(state, profile) {
     const chosen = leastValuable(winning, state) || leastValuable(surviving, state)
       || leastValuable(trading, state) || (inDanger ? leastValuable(valid, state) : null);
     if (chosen) {
+      if (fight(chosen).saved) regeneration.promise(chosen);
       alreadyBlocking.add(chosen.iid);
       blockActions.push({ type: 'BLOCK', blockerId: chosen.iid, attackerId: attId });
       if (!blocked.has(attId)) unblockedDamage -= ap;
       blocked.add(attId);
     }
+  }
+
+  // Two-Headed Giant of Foriys takes on a second attacker if it survives both, or if the AI is in danger.
+  for (const giant of available.filter(c => canBlockTwo(c) && alreadyBlocking.has(c.iid))) {
+    const first = blockActions.find(b => b.blockerId === giant.iid).attackerId;
+    const risk = getBandRiskPower(getBF(state, first), state);
+    const inDanger = state.o.life - unblockedDamage <= 4;
+    const second = bestBy(incomingAttackerIds.filter(id => !blocked.has(id)).map(id => getBF(state, id)).filter(att => att
+      && canBlockDuel(giant, att, state.o.bf, state)
+      && (inDanger || !foreseeFight(att, giant, state, risk + getBandRiskPower(att, state)).blockerDies)), att => getPow(att, state));
+    if (!second) continue;
+    blockActions.push({ type: 'BLOCK', blockerId: giant.iid, attackerId: second.iid });
+    blocked.add(second.iid);
+    unblockedDamage -= getPow(second, state);
   }
 
   if (!blockActions.length) return passPlan(PHASE.COMBAT_BLOCKERS);
@@ -1572,6 +1829,9 @@ function planEnd(state, profile) {
 // Only considers instant-speed cards. Counters and reactive removal.
 
 function planInstantResponse(state, profile) {
+  const ability = planRegeneration(state) ?? planTapper(state) ?? planPump(state);
+  if (ability) return { phase: state.phase, actions: [ability, { type: 'PASS_PRIORITY', who: 'o' }] };
+
   const instants = state.o.hand.filter(c => isInst(c));
   if (!instants.length) return passPlan(state.phase);
 
@@ -1597,9 +1857,9 @@ function planInstantResponse(state, profile) {
 
     if (isCounter) {
       if (!opponentSpellOnStack) continue;
-      if (card.effect === 'counterBlack' && stackTop.card.color !== 'B') continue;
-      if (card.effect === 'counterGreen' && stackTop.card.color !== 'G') continue;
-      if (card.effect === 'counterWhite' && stackTop.card.color !== 'W') continue;
+      if (card.effect === 'counterBlack' && !hasColor(stackTop.card, 'B')) continue;
+      if (card.effect === 'counterGreen' && !hasColor(stackTop.card, 'G')) continue;
+      if (card.effect === 'counterWhite' && !hasColor(stackTop.card, 'W')) continue;
       if (card.effect === 'counterCreature' && !isCre(stackTop.card)) continue;
 
       const spellThreat = stackTop.card.cmc + (isCre(stackTop.card) ? 2 : 0) +
@@ -1607,21 +1867,21 @@ function planInstantResponse(state, profile) {
                           (stackTop.card.effect === 'wrathAll' ? 10 : 0);
       if (spellThreat < 3 && profile.greedySpells < 0.7) continue;
       if (card.effect === 'destroyRedOrCounter') {
-        const redSpell = state.stack.filter(i => i.caster === 'p' && !i.isAbility && i.card?.color === 'R');
+        const redSpell = state.stack.filter(i => i.caster === 'p' && !i.isAbility && hasColor(i.card, 'R'));
         if (redSpell.length) {
           spellTargets = [redSpell[redSpell.length - 1].id];
         } else {
-          const redPerm = state.p.bf.filter(i => i.color === 'R');
+          const redPerm = state.p.bf.filter(i => hasColor(i, 'R'));
           if (!redPerm.length) continue;
           const target = redPerm.reduce((a, b) => scoreThreat(b, state) > scoreThreat(a, state) ? b : a);
           spellTargets = [target.iid];
         }
       } else if (card.effect === 'destroyBlueOrCounter') {
-        const blueSpell = state.stack.filter(i => i.caster === 'p' && !i.isAbility && i.card?.color === 'U');
+        const blueSpell = state.stack.filter(i => i.caster === 'p' && !i.isAbility && hasColor(i.card, 'U'));
         if (blueSpell.length) {
           spellTargets = [blueSpell[blueSpell.length - 1].id];
         } else {
-          const bluePerm = state.p.bf.filter(i => i.color === 'U');
+          const bluePerm = state.p.bf.filter(i => hasColor(i, 'U'));
           if (!bluePerm.length) continue;
           const target = bluePerm.reduce((a, b) => scoreThreat(b, state) > scoreThreat(a, state) ? b : a);
           spellTargets = [target.iid];
@@ -1685,6 +1945,7 @@ function planInstantResponse(state, profile) {
     }
 
     if (spellTargets === null && card.effect === 'pumpCreature') spellTargets = pumpTarget(card, state);
+    if (spellTargets === null && card.effect === 'berserk') spellTargets = berserkTarget(card, state);
 
     if (spellTargets === null) continue;
 
@@ -1754,8 +2015,8 @@ export function getAIPlan(gameState, phase) {
   const profileId = gameState.oppArch?.profileId || gameState.oppArch?.id || 'GENERIC';
   const profile = AI_PROFILES[profileId] ?? AI_PROFILES.GENERIC;
 
-  // Instant-speed response: priority window open during the player's turn.
-  if (gameState.priorityWindow && gameState.active === 'p') {
+  // Instant-speed response: priority window open during the player's turn, or a spell or ability of the player to answer.
+  if (gameState.priorityWindow && (gameState.active === 'p' || gameState.stack?.[gameState.stack.length - 1]?.caster === 'p')) {
     return planInstantResponse(gameState, profile);
   }
 
@@ -1871,7 +2132,7 @@ export function aiDecide(state) {
       case 'ACTIVATE_ABILITY': {
         dcActions.push(...(action._tapActions ?? []));
         dcActions.push({ type: 'ACTIVATE_ABILITY', who: 'o', iid: action.sourceId, tgt: action.targets?.[0] || null,
-          ...(action.abilityId && { abilityId: action.abilityId }) });
+          ...(action.abilityId && { abilityId: action.abilityId }), ...(action.xVal && { xVal: action.xVal }) });
         break;
       }
 

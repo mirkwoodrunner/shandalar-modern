@@ -205,7 +205,7 @@ describe('@engine-batch-stubs-3 Scenario: Stasis', () => {
   it('STAS-01: with Stasis on the battlefield, the active player\'s untap step leaves their battlefield completely untouched', () => {
     const stasis = makeStasis('stasis-1');
     const tappedLand = makeLand('land-1', { tapped: true, controller: 'p' });
-    const tappedCreature = makeCreature('cre-1', { tapped: true, summoningSick: true, damage: 2, controller: 'p' });
+    const tappedCreature = makeCreature('cre-1', { tapped: true, summoningSick: true, toughness: 3, damage: 2, controller: 'p' });
     const state = makeState({ phase: PHASE.CLEANUP, active: 'o', pBf: [stasis, tappedLand, tappedCreature] });
 
     const s1 = duelReducer(state, { type: 'ADVANCE_PHASE' }); // CLEANUP -> UNTAP; active becomes 'p'

@@ -128,6 +128,8 @@ public partial class PadCheck : MouseCheck
     protected override async Task Tap(string target)
     {
         await Frames(2);
+        // The first button of all only shows where the gamepad points.
+        if (Input.Spot is null) { await Press(this, JoyButton.DpadDown); await Frames(2); }
         // Half of the time by direction, which can get stuck between cards. The shoulder buttons reach everything.
         var way = new System.Collections.Generic.List<string> { Input.Spot ?? "" };
         if (_taps++ % 2 == 0)
@@ -200,6 +202,16 @@ public partial class PadCheck : MouseCheck
         foreach (var down in new[] { true, false })
         {
             Godot.Input.ParseInputEvent(new InputEventJoypadButton { ButtonIndex = button, Pressed = down });
+            for (var i = 0; i < 2; i++) await node.ToSignal(node.GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+    }
+
+    /// <summary>Clicks somewhere with the mouse, as a tap on a touchscreen does too.</summary>
+    public static async Task Click(Node node, Vector2 at)
+    {
+        foreach (var down in new[] { true, false })
+        {
+            Godot.Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = down, Position = at, GlobalPosition = at });
             for (var i = 0; i < 2; i++) await node.ToSignal(node.GetTree(), SceneTree.SignalName.ProcessFrame);
         }
     }

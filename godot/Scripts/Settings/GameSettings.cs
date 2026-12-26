@@ -19,7 +19,7 @@ public static class GameSettings
     public static readonly (string Name, float Speed)[] DuelSpeeds = [("Normal", 1), ("Fast", 1.5f), ("Very fast", 2.2f)];
 
     private static string? _file;
-    private static bool _fullScreen, _checkUpdates = true;
+    private static bool _fullScreen, _checkUpdates = true, _cardArt = true;
     private static int _duelSpeed;
     private static string _duelRules = "", _playerName = "";
 
@@ -31,6 +31,7 @@ public static class GameSettings
         if (_file is null || file.Load(_file) != Error.Ok) return;
         _fullScreen = file.GetValue("screen", "full", false).AsBool();
         _checkUpdates = file.GetValue("updates", "automatic", true).AsBool();
+        _cardArt = file.GetValue("cards", "art", true).AsBool();
         // Somebody may have edited the file.
         _duelSpeed = Mathf.Clamp(file.GetValue("duel", "speed", 0).AsInt32(), 0, DuelSpeeds.Length - 1);
         _duelRules = file.GetValue("duel", "rules", "").AsString();
@@ -76,6 +77,18 @@ public static class GameSettings
         get => _checkUpdates;
         set => Save("updates", "automatic", _checkUpdates = value);
     }
+
+    /// <summary>Cards show their art. Without it they have large rules text in its place, and none is fetched.</summary>
+    public static bool CardArt
+    {
+        get => _cardArt;
+        set
+        {
+            Save("cards", "art", _cardArt = value);
+            CardArtChanged?.Invoke();
+        }
+    }
+    public static event Action? CardArtChanged;
 
     private static void ShowFullScreen() =>
         DisplayServer.WindowSetMode(_fullScreen ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Windowed);

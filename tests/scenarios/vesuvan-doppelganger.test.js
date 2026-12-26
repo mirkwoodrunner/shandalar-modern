@@ -11,7 +11,7 @@
 // than a fixed pendingChoice option list.
 
 import { describe, it, expect } from 'vitest';
-import { duelReducer, checkDeath } from '../../src/engine/DuelCore.js';
+import { duelReducer } from '../../src/engine/DuelCore.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { makeState, makeCreature, makeLand } from '../../src/engine/__tests__/_factory.js';
 
@@ -40,18 +40,13 @@ function stateWithVesuvanOnStack(oBf, targetIid, iid = 'ves-1') {
 
 describe('@engine-layers-copy-2 Scenario: Vesuvan Doppelganger', () => {
 
-  it('declining the ETB copy leaves a 0/0 Shapeshifter that dies to state-based actions', () => {
+  it('declining the ETB copy leaves a 0/0 Shapeshifter that dies to state-based actions at once', () => {
     const state = stateWithVesuvanOnStack([], null);
     const s1 = duelReducer(state, { type: 'RESOLVE_STACK' });
-    const onBf = s1.p.bf.find(c => c.iid === 'ves-1');
-    expect(onBf).toBeDefined();
-    expect(onBf.power).toBe(0);
-    expect(onBf.toughness).toBe(0);
-    expect(onBf.triggeredAbilities ?? []).toHaveLength(0);
-
-    const s2 = checkDeath(s1);
-    expect(s2.p.bf.find(c => c.iid === 'ves-1')).toBeUndefined();
-    expect(s2.p.gy.some(c => c.iid === 'ves-1')).toBe(true);
+    expect(s1.p.bf.find(c => c.iid === 'ves-1')).toBeUndefined();
+    const dead = s1.p.gy.find(c => c.iid === 'ves-1');
+    expect([dead.name, dead.power, dead.toughness]).toEqual(['Vesuvan Doppelganger', 0, 0]);
+    expect(dead.triggeredAbilities ?? []).toHaveLength(0);
   });
 
   it('accepting the ETB copy takes the target creature\'s characteristics but keeps its own (blue) color', () => {

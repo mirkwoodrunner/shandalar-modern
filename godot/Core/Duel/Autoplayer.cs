@@ -80,7 +80,7 @@ public static class Autoplayer
         // Grow or shield a creature that is fighting, with its own ability or its Aura's.
         var fighter = card.AttachedTo is { } host ? Find(view, host) : card;
         return option.Targets is null && view.Phase == "COMBAT_AFTER_BLOCKERS" && fighter is { Controller: "p", Creature: true, Regenerating: false }
-            && (fighter is { Attacking: true, Flying: true } || fighter.Blocking is not null);
+            && (fighter is { Attacking: true, Flying: true } || fighter.Blocking.Length > 0);
     }
 
     /// <summary>The target to use this on, or null if none is worth it.</summary>
@@ -105,15 +105,16 @@ public static class Autoplayer
         return (ask.Options.Where(o => o.Card is { Land: false }).MaxBy(o => o.Card!.Cost.Length) ?? ask.Options[0]).Id;
     }
 
-    private static Dictionary<string, string> Blocks(Waiting ask, DuelView view)
+    private static Dictionary<string, string[]> Blocks(Waiting ask, DuelView view)
     {
-        var chosen = new Dictionary<string, string>();
+        var chosen = new Dictionary<string, string[]>();
         foreach (var (blocker, attackers) in ask.Blocks)
         {
             var mine = Find(view, blocker)!;
-            var good = attackers.Select(a => Find(view, a)!).FirstOrDefault(a => !chosen.ContainsValue(a.Iid)
-                && (mine.Power >= a.Toughness - a.Damage || mine.Toughness > a.Power || view.You.Life <= 8));
-            if (good is not null) chosen[blocker] = good.Iid;
+            var good = attackers.Where(a => !chosen.Values.Any(c => c.Contains(a))).Select(a => Find(view, a)!)
+                .Where(a => mine.Power >= a.Toughness - a.Damage || mine.Toughness > a.Power || view.You.Life <= 8);
+            string[] blocked = [.. good.Take(ask.Twice.Contains(blocker) ? 2 : 1).Select(a => a.Iid)];
+            if (blocked.Length > 0) chosen[blocker] = blocked;
         }
         return chosen;
     }

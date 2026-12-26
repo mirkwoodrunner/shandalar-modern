@@ -11,7 +11,7 @@ namespace ShandalarModern;
 
 /// <summary>
 /// Paints each card once into textures: the full card for the hand, and the cropped tile it becomes
-/// on the table. Numbers that change during play are drawn by <see cref="CardNode"/> instead.
+/// on the table. <see cref="FaceStore"/> keeps them for the next time. Numbers that change during play are drawn by <see cref="CardNode"/> instead.
 /// </summary>
 public sealed partial class CardFaces
 {
@@ -32,20 +32,71 @@ public sealed partial class CardFaces
     /// <summary>Painted cards outlive the duel or the map that needed them first.</summary>
     public static readonly CardFaces Shared = new();
     private readonly SemaphoreSlim _busy = new(1);
+    private readonly Dictionary<string, CardView> _cards = [];
+    /// <summary>Those that had to be painted without their art, though the player wants it.</summary>
+    private readonly Dictionary<string, CardView> _bare = [];
+    private const int Batch = 10;
 
     public int Count => _faces.Count;
     public bool Has(string cardId) => _faces.ContainsKey(cardId);
 
-    /// <summary>Fetches the art and paints every card that has no face yet. One caller at a time.</summary>
-    public async Task PrepareAsync(Node host, IEnumerable<CardView> cards, CancellationToken stop, Action<int, int>? progress = null)
+    /// <summary>
+    /// Makes sure that each of these cards has a face. One caller at a time. A card painted before comes from this
+    /// computer. One whose art is still on its way is painted without it, and again when it arrives.
+    /// </summary>
+    /// <param name="patience">For how many seconds this waits for art first.</param>
+    public async Task PrepareAsync(Node host, IEnumerable<CardView> cards, CancellationToken stop, Action<int, int>? progress = null, double patience = 0)
     {
+        var wanted = cards.DistinctBy(c => c.Id).Where(c => !Has(c.Id) || _bare.ContainsKey(c.Id)).ToList();
+        var coming = wanted.Select(c => CardArt.FetchAsync(c.Id, c.Name)).ToList();
         await _busy.WaitAsync(stop);
         try
         {
-            var missing = cards.DistinctBy(c => c.Id).Where(c => !Has(c.Id)).ToList();
-            var art = await CardArt.LoadAsync([.. missing.Select(c => (c.Id, c.Name))], done => progress?.Invoke(done, missing.Count), stop);
-            await PaintAsync(host, missing, art);
+            if (patience > 0 && !coming.All(c => c.IsCompleted))
+            {
+                var enough = Task.Delay(TimeSpan.FromSeconds(patience), stop);
+                while (!enough.IsCompleted && coming.Where(c => !c.IsCompleted).ToList() is { Count: > 0 } left)
+                {
+                    progress?.Invoke(coming.Count - left.Count, coming.Count);
+                    await Task.WhenAny([.. left, enough]);
+                }
+                stop.ThrowIfCancellationRequested();
+            }
+            var missing = wanted.Where(c => !Has(c.Id)).ToList();
+            foreach (var card in missing) _cards[card.Id] = card;
+            await MakeAsync(host, missing);
         }
+        finally { _busy.Release(); }
+        foreach (var (card, art) in wanted.Zip(coming)) if (_bare.ContainsKey(card.Id)) _ = Finish(host, art);
+    }
+
+    /// <summary>Paints the cards again whose art has arrived. Whoever shows them has the same textures, so they change at once.</summary>
+    private async Task Finish(Node host, Task<bool> art)
+    {
+        if (!await art) return;
+        await _busy.WaitAsync();
+        try
+        {
+            if (GodotObject.IsInstanceValid(host) && host.IsInsideTree()) await MakeAsync(host, [.. _bare.Values.Where(c => CardArt.Saved(c.Id)).Take(Batch)]);
+        }
+        finally { _busy.Release(); }
+    }
+
+    /// <summary>Paints every card that is in use once more, after the player has turned the art on or off.</summary>
+    public async Task RepaintAsync(Node host)
+    {
+        await _busy.WaitAsync();
+        try { foreach (var some in _cards.Values.ToArray().Chunk(Batch)) await MakeAsync(host, [.. some]); }
+        finally { _busy.Release(); }
+        // Fetched again in case the art was off when they were first needed.
+        foreach (var card in _bare.Values.ToArray()) _ = Finish(host, CardArt.FetchAsync(card.Id, card.Name));
+    }
+
+    /// <summary>Paints cards for later. They are only saved on this computer, and take no memory.</summary>
+    public async Task StoreAsync(Node host, IReadOnlyList<CardView> cards)
+    {
+        await _busy.WaitAsync();
+        try { await PaintAsync(host, [.. cards.Zip(await FaceStore.LoadAsync(cards)).Where(c => c.Second.Full is null)], keep: false); }
         finally { _busy.Release(); }
     }
 
@@ -55,6 +106,8 @@ public sealed partial class CardFaces
         foreach (var id in _faces.Keys.Except(cardIds).ToList())
         {
             _faces.Remove(id, out var face);
+            _bare.Remove(id);
+            _cards.Remove(id);
             face!.Full.Kept();
             face.Tile.Kept();
         }
@@ -64,11 +117,49 @@ public sealed partial class CardFaces
         ? face
         : throw new KeyNotFoundException($"No face was painted for {cardId}.");
 
-    /// <summary>Paints every face. Needs a few frames, so call it behind a loading screen.</summary>
-    private async Task PaintAsync(Node host, IEnumerable<CardView> cards, Dictionary<string, CardArt.Picture> art)
+    private static bool Seen => DisplayServer.GetName() != "headless";
+
+    /// <summary>Loads the faces of these cards or paints them. Needs a few frames.</summary>
+    private async Task MakeAsync(Node host, List<CardView> cards)
     {
-        var jobs = new List<(SubViewport View, Action<Texture2D> Done)>();
-        void Paint(Vector2I size, Action<Painter> draw, Action<Texture2D> done)
+        if (!Seen)
+        {
+            foreach (var card in cards) _faces[card.Id] = new(new PlaceholderTexture2D(), new PlaceholderTexture2D());
+            return;
+        }
+        var found = await FaceStore.LoadAsync(cards);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var (card, painted) in cards.Zip(found))
+        {
+            if (painted is not { Full: { } full, Tile: { } tile }) continue;
+            Set(card, full, tile, painted.Bare);
+            full.Dispose();
+            tile.Dispose();
+            // A few at a time, or the game stands still for a moment.
+            if (clock.ElapsedMilliseconds < 8) continue;
+            await host.ToSignal(host.GetTree(), SceneTree.SignalName.ProcessFrame);
+            clock.Restart();
+        }
+        var rest = cards.Zip(found).Where(c => c.Second.Full is null).ToList();
+        if (rest.Count > 0 || Back is PlaceholderTexture2D) await PaintAsync(host, rest);
+    }
+
+    /// <summary>Gives a card its face, or changes the one it has, for everybody who shows it.</summary>
+    private void Set(CardView card, Image full, Image tile, bool bare)
+    {
+        if (bare && GameSettings.CardArt) _bare[card.Id] = card;
+        else _bare.Remove(card.Id);
+        if (_faces.TryGetValue(card.Id, out var face))
+        {
+            ((ImageTexture)face.Full).Update(full);
+            ((ImageTexture)face.Tile).Update(tile);
+        }
+        else _faces[card.Id] = new(ImageTexture.CreateFromImage(full), ImageTexture.CreateFromImage(tile));
+    }
+
+    private async Task PaintAsync(Node host, List<(CardView Card, FaceStore.Found Found)> cards, bool keep = true)
+    {
+        SubViewport Paint(Vector2I size, Action<Painter> draw)
         {
             var view = new SubViewport
             {
@@ -78,37 +169,41 @@ public sealed partial class CardFaces
             var painter = new Painter { Size = size, Paint = draw };
             view.AddChild(painter);
             host.AddChild(view);
-            jobs.Add((view, done));
+            return view;
         }
-
-        foreach (var card in cards.DistinctBy(c => c.Id).Where(c => !_faces.ContainsKey(c.Id)))
-        {
-            var found = art.GetValueOrDefault(card.Id);
-            var picture = found is null ? null : ImageTexture.CreateFromImage(found.Image);
-            Texture2D? full = null;
-            Paint(FullSize, p => PaintFull(p, card, picture, found?.Artist), t => full = t);
-            Paint(TileSize, p => PaintTile(p, card, picture), t => _faces[card.Id] = new(full!, t));
-        }
-        if (Back is PlaceholderTexture2D) Paint(FullSize, PaintBack, t => Back = t);
-        if (jobs.Count == 0) return;
-
-        if (DisplayServer.GetName() != "headless")
-        {
-            await host.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-            await host.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        }
-        foreach (var (view, done) in jobs)
+        static Image Take(SubViewport view)
         {
             // Copied out with mipmaps, or small cards shimmer when they move.
-            var image = DisplayServer.GetName() == "headless" ? null : view.GetTexture().GetImage();
-            if (image is null) done(new PlaceholderTexture2D());
-            else
-            {
-                image.GenerateMipmaps();
-                done(ImageTexture.CreateFromImage(image));
-            }
+            var image = view.GetTexture().GetImage();
+            image.GenerateMipmaps();
             view.QueueFree();
+            return image;
         }
+
+        var jobs = new List<(CardView Card, CardArt.Picture? Art, SubViewport Full, SubViewport Tile)>();
+        foreach (var (card, found) in cards)
+        {
+            var picture = found.Art is null ? null : ImageTexture.CreateFromImage(found.Art.Image);
+            jobs.Add((card, found.Art, Paint(FullSize, p => PaintFull(p, card, picture, found.Art?.Artist)), Paint(TileSize, p => PaintTile(p, card, picture))));
+        }
+        var back = Back is PlaceholderTexture2D ? Paint(FullSize, PaintBack) : null;
+        await host.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        await host.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        if (back is not null)
+        {
+            using var image = Take(back);
+            Back = ImageTexture.CreateFromImage(image);
+        }
+        var saving = new List<Task>();
+        foreach (var (card, art, fullView, tileView) in jobs)
+        {
+            var (full, tile) = (Take(fullView), Take(tileView));
+            if (keep) Set(card, full, tile, art is null);
+            art?.Image.Dispose();
+            saving.Add(FaceStore.SaveAsync(card, art is null, full, tile));
+        }
+        // Painting is quicker than saving, and those that wait take a lot of memory.
+        if (!keep) await Task.WhenAll(saving);
     }
 
     public static Color Tint(string color) => color switch
@@ -157,25 +252,41 @@ public sealed partial class CardFaces
     [GeneratedRegex(@"\s*\([^)]*\)")]
     private static partial Regex Reminder();
 
+    private static readonly Rect2 Nowhere = new(-500, -500, 1, 1);
+
+    /// <summary>Basic lands read "T: Add R." in the card data. The old cards spelled it out.</summary>
+    private static string TextOf(CardView card) =>
+        card.Land && !card.Text.Contains('{') ? $"Tap to add {{{card.Text.TrimEnd('.')[^1..]}}} to your mana pool." : card.Text;
+
+    /// <summary>Stands where a card without art has no rules text either.</summary>
+    private static string KindOf(CardView card) => card.Subtype.Length > 0 ? card.Subtype : card.Type;
+
+    /// <summary>The rules text without reminders, unless there is nothing else, as on a Taiga.</summary>
+    private static string Brief(CardView card)
+    {
+        var text = TextOf(card);
+        return Reminder().Replace(text, "") is { Length: > 0 } brief ? brief : text.Length > 0 ? text.Trim('(', ')') : KindOf(card);
+    }
+
     private static void PaintFull(Painter p, CardView card, Texture2D? art, string? artist)
     {
-        var window = new Rect2(58, 74, 396, 318);
-        var box = new Rect2(58, 432, 396, 200);
+        // Without art, the rules text gets its room too, and the type goes above it.
+        var window = art is null ? Nowhere : new Rect2(58, 74, 396, 318);
+        var box = art is null ? new Rect2(58, 118, 396, 514) : new(58, 432, 396, 200);
         p.OldFrame(LookOf(card), 24, window, box);
-        p.Art(window, art, TintOf(card), card.Name);
+        if (art is not null) p.Art(window, art);
 
         var pips = Pips(card.Cost);
         p.Raised(NameFont, card.Name, new(44, 61), 418 - pips.Count * 31, 34);
         for (var i = 0; i < pips.Count; i++) p.Pip(new(459 - (pips.Count - 1 - i) * 31, 50), 14, pips[i]);
 
         var dash = card.Subtype.Length > 0 ? " - " : "";
-        p.Raised(Body, card.Land ? $"{(card.Subtype.StartsWith("Basic") ? "Basic Land" : "Land")}{dash}{card.Subtype.Replace("Basic ", "")}" : $"{card.Type}{dash}{card.Subtype}", new(54, 419), 400, 27);
+        p.Raised(Body, card.Land ? $"{(card.Subtype.StartsWith("Basic") ? "Basic Land" : "Land")}{dash}{card.Subtype.Replace("Basic ", "")}" : $"{card.Type}{dash}{card.Subtype}", new(54, art is null ? 102 : 419), 400, 27);
 
-        // Basic lands read "T: Add R." in the card data. The old cards spelled it out.
-        var text = card.Land && !card.Text.Contains('{') ? $"Tap to add {{{card.Text.TrimEnd('.')[^1..]}}} to your mana pool." : card.Text;
+        var text = art is null && card.Text.Length == 0 ? KindOf(card) : TextOf(card);
         // Reminder text only repeats the rules. A crowded card is easier to read without it.
         if (text.Length > 200) text = Reminder().Replace(text, "");
-        p.Paragraph(Body, text, box.Grow(-15), Ink);
+        p.Paragraph(Body, text, box.Grow(-15), Ink, art is null ? 50 : 40);
         if (artist is not null) p.Raised(Body, $"Illus. {artist}", new(54, 666), 290, 24);
         if (card.Creature) p.Raised(BodyBold, card.Strength, new(350, 672), 118, 40, HorizontalAlignment.Right);
     }
@@ -184,8 +295,10 @@ public sealed partial class CardFaces
     {
         // Creatures get a deeper lower edge, where CardNode writes their current strength.
         var window = new Rect2(30, 72, 452, card.Creature ? 292 : 334);
-        p.OldFrame(LookOf(card), 12, window, new());
-        p.Art(window, art, TintOf(card), card.Name);
+        p.OldFrame(LookOf(card), 12, art is null ? Nowhere : window, art is null ? window : new());
+        if (art is not null) p.Art(window, art);
+        // What the card does, so that nobody has to hold up each one to read it. Every word counts here.
+        else p.Paragraph(BodyBold, Brief(card), window.Grow(-12), Ink, 58);
         p.Raised(NameFont, card.Name, new(32, 57), 448, 46);
     }
 
@@ -272,11 +385,11 @@ public sealed partial class CardFaces
         }
 
         /// <summary>Rules text, as large as fits, with mana symbols drawn in place of {R}.</summary>
-        public void Paragraph(Font font, string text, Rect2 area, Color color)
+        public void Paragraph(Font font, string text, Rect2 area, Color color, int largest)
         {
             // Short text is printed large and centred. Longer text fills the box from the left.
             var centred = text.Length < 80;
-            var size = centred ? 40 : 30;
+            var size = centred ? largest : largest * 3 / 4;
             List<(string Word, Vector2 At)> words;
             float height;
             while (true)
@@ -372,20 +485,13 @@ public sealed partial class CardFaces
             DrawColoredPolygon([.. heart.Select(v => at + v * radius)], new("c4502f"));
         }
 
-        /// <summary>The card's art, cropped to fill. Without art, a plain painted ground so the card still reads.</summary>
-        public void Art(Rect2 rect, Texture2D? art, Color tint, string name)
+        /// <summary>The card's art, cropped to fill.</summary>
+        public void Art(Rect2 rect, Texture2D art)
         {
-            if (art is not null)
-            {
-                var source = art.GetSize();
-                var scale = Math.Max(rect.Size.X / source.X, rect.Size.Y / source.Y);
-                var part = rect.Size / scale;
-                DrawTextureRectRegion(art, rect, new((source - part) / 2, part));
-                return;
-            }
-            DrawPolygon([rect.Position, rect.Position + new Vector2(rect.Size.X, 0), rect.End, rect.Position + new Vector2(0, rect.Size.Y)],
-                [tint.Darkened(0.5f), tint.Darkened(0.3f), tint.Darkened(0.75f), tint.Darkened(0.65f)]);
-            DrawString(NameFont, new(rect.Position.X, rect.GetCenter().Y + 50), name[..1], HorizontalAlignment.Center, rect.Size.X, 150, tint.Lightened(0.15f));
+            var source = art.GetSize();
+            var scale = Math.Max(rect.Size.X / source.X, rect.Size.Y / source.Y);
+            var part = rect.Size / scale;
+            DrawTextureRectRegion(art, rect, new((source - part) / 2, part));
         }
     }
 }

@@ -8,7 +8,7 @@
 // the granted-ability mechanism. See docs/MECHANICS_INDEX.md.
 
 import { describe, it, expect } from 'vitest';
-import { duelReducer } from '../../src/engine/DuelCore.js';
+import { duelReducer, hasKw } from '../../src/engine/DuelCore.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { makeState, makeCreature, makeLand } from '../../src/engine/__tests__/_factory.js';
 import KEYWORDS from '../../src/data/keywords.js';
@@ -97,8 +97,8 @@ describe('@engine Scenario: Hell\'s Caretaker', () => {
     // creatures -- three eligible options total.
     const caretaker = makeCaretaker('hc-1');
     const fodder = makeCreature('fodder-1', { controller: 'p' });
-    const bear = { iid: 'gy-bear', id: 'grizzly_bears', name: 'Grizzly Bears', type: 'Creature' };
-    const wurm = { iid: 'gy-wurm', id: 'craw_wurm', name: 'Craw Wurm', type: 'Creature' };
+    const bear = { iid: 'gy-bear', id: 'grizzly_bears', name: 'Grizzly Bears', type: 'Creature', power: 2, toughness: 2 };
+    const wurm = { iid: 'gy-wurm', id: 'craw_wurm', name: 'Craw Wurm', type: 'Creature', power: 6, toughness: 4 };
     const base = makeState({ phase: PHASE.UPKEEP, active: 'p', pBf: [caretaker, fodder] });
     const funded = { ...base, p: { ...base.p, gy: [bear, wurm] } };
     const s1 = duelReducer(funded, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'hc-1' });
@@ -131,7 +131,7 @@ describe('@engine Scenario: Hell\'s Caretaker', () => {
   it('cannot target itself even when it was the sacrificed creature', () => {
     const caretaker = makeCaretaker('hc-1');
     const caretakerGY = { iid: 'hc-1', id: 'hells_caretaker', name: "Hell's Caretaker", type: 'Creature' };
-    const bear = { iid: 'gy-bear', id: 'grizzly_bears', name: 'Grizzly Bears', type: 'Creature' };
+    const bear = { iid: 'gy-bear', id: 'grizzly_bears', name: 'Grizzly Bears', type: 'Creature', power: 2, toughness: 2 };
     // Only Hell's Caretaker itself is on the battlefield, so its own sacCre
     // cost must sacrifice itself. Its graveyard already has another creature
     // available, proving the ability still excludes its own iid regardless.
@@ -204,16 +204,8 @@ describe('@engine Scenario: Tolaria', () => {
     const base = makeState({ phase: PHASE.UPKEEP, active: 'o', pBf: [tolaria], oBf: [bandit] });
     const s1 = duelReducer(base, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'tol-1', tgt: 'bandit-1' });
     const s2 = duelReducer(s1, { type: 'RESOLVE_STACK' });
-    // Asserts the eotBuffs record this case produces -- the same shape the
-    // pre-existing removeFlying case produces. Not asserting hasKw(...,
-    // s2) here: see the "OBSERVATION" comment on removeBandingEOT/removeFlying
-    // in DuelCore.js -- a pre-existing layers.js layer-6 filter mismatch
-    // (numeric 6 vs string '6') silently drops this removeKeywords effect
-    // before it reaches computeCharacteristics, so hasKw would still report
-    // banding as present. That gap predates this batch and layers.js is out
-    // of scope for this prompt.
     const banditAfter = s2.o.bf.find(c => c.iid === 'bandit-1');
-    expect(banditAfter.eotBuffs).toContainEqual({ layerDef: { layer: '6', removeKeywords: [KEYWORDS.BANDING.id] } });
+    expect(hasKw(banditAfter, KEYWORDS.BANDING.id, s2)).toBe(false);
   });
 
   it('banding-removal ability is rejected outside any upkeep step', () => {

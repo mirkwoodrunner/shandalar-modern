@@ -80,7 +80,7 @@ export function duelLog(events, cards, over = null) {
       }
       case 'countered': add(OTHER[e.item.who], `${WHOSE[e.item.who]} ${e.item.card.name} is countered`); break;
       case 'attack': add(owner(e.iids[0]), `${does(owner(e.iids[0]), 'attack')} with ${listed(e.iids.map(name))}`); break;
-      case 'block': for (const [blocker, attacker] of Object.entries(e.blocks)) add(owner(blocker), `${thing(blocker)} blocks ${thing(attacker)}`); break;
+      case 'block': for (const [blocker, attacker] of Object.entries(e.blocks)) add(owner(blocker), `${thing(blocker)} blocks ${attacker.map(thing).join(' and ')}`); break;
       case 'hit':
         if (e.source && cards.has(e.source)) add(owner(e.source), `${thing(e.source)} deals ${e.amount} damage to ${thing(e.target)}`);
         else add(e.target in PLAYER ? e.target : owner(e.target), `${e.target === 'p' ? 'you take' : `${thing(e.target)} takes`} ${e.amount} damage`);

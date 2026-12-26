@@ -77,7 +77,7 @@ describe('@engine @overworld Campaign', () => {
       meet({ tier: 2 });
       const { duel, window } = choose('fight');
       expect(window).toBeNull();
-      expect(duel).toMatchObject({ opponent: 'RED_BURN', life: 9, opponentLife: 20, playerDeck: campaign.current().deck });
+      expect(duel).toMatchObject({ opponent: 'RED_BURN', life: 9, opponentLife: 17, playerDeck: campaign.current().deck });
       const { time } = world();
       pass(30);
       expect(world().time).toBe(time);

@@ -5,7 +5,7 @@
 // Unspent mana hurts under the classic rules, so a source that makes two mana
 // is only tapped when both are needed, unless nothing else will do.
 
-import { hasKw, isCre, isLand, parseMana, reflectedColor } from '../engine/DuelCore.js';
+import { hasKw, isCre, isLand, isLandOf, landColors, parseMana, reflectedColor } from '../engine/DuelCore.js';
 import { KEYWORDS } from '../data/keywords.js';
 
 const COLORS = ['W', 'U', 'B', 'R', 'G', 'C'];
@@ -15,7 +15,7 @@ const sum = pool => Object.values(pool).reduce((a, b) => a + b, 0);
 export const canTap = (card, state) => !card.tapped
   && (!isCre(card) || !card.summoningSick || hasKw(card, KEYWORDS.HASTE.id, state));
 
-export const isManaAbility = card => !isLand(card) && /^(add(Mana|BB)|sacrificeForMana|paidMana)/.test(card.activated?.effect ?? '');
+export const isManaAbility = card => !isLand(card) && !card.abilitiesLost && /^(add(Mana|BB)|sacrificeForMana|paidMana)/.test(card.activated?.effect ?? '');
 
 /**
  * Mana the player has to ask for: it costs mana, life or a permanent, or the source stays
@@ -24,7 +24,6 @@ export const isManaAbility = card => !isLand(card) && /^(add(Mana|BB)|sacrificeF
 export const isCostlyMana = card => isManaAbility(card)
   && (card.activated.cost.includes('sac') || ['paidMana', 'addManaWithSelfDamage'].includes(card.activated.effect) || /doesn't untap/i.test(card.text ?? ''));
 
-const BASIC_MANA = { Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G' };
 const TRON = ['tower', 'mine', 'plant'];
 
 /** Can this land be tapped for mana? Maze of Ith and Safe Haven, for example, can't. */
@@ -37,14 +36,11 @@ function landYields(land, state) {
   const all = [...bf, ...state.o.bf];
   // Sylvara's Overgrowth doubles what lands give, for both players.
   const taps = (land.id === 'mishrass_workshop' ? 3 : state.castleMod?.name === 'Overgrowth' ? 2 : 1)
-    + (all.some(c => c.id === 'mana_flare') ? 1 : 0);
-  const extra = [];
-  if (land.enchantments?.some(e => e.mod?.wildGrowth)) extra.push('G');
-  if (land.subtype?.includes('Plains') && bf.some(c => c.id === 'sunglasses_of_urza')) extra.push('R');
-  if (land.subtype?.includes('Mountain') && all.some(c => c.name === 'Gauntlet of Might')) extra.push('R');
+    + all.filter(c => c.id === 'mana_flare').length;
+  const extra = (land.enchantments ?? []).filter(e => e.mod?.wildGrowth).map(() => 'G');
+  if (isLandOf(land, 'Mountain')) extra.push(...all.filter(c => c.name === 'Gauntlet of Might').map(() => 'R'));
   if (land.tronPiece && TRON.every(piece => bf.some(c => c.tronPiece === piece))) extra.push(...(land.tronPiece === 'tower' ? 'CC' : 'C'));
-  const colors = state.p.deepWater ? ['U'] : land.landTypeOverride ? [BASIC_MANA[land.landTypeOverride]] : (land.produces ?? ['C']);
-  return colors.map(color => [...Array(taps).fill(color), ...extra]);
+  return landColors(land, state).map(color => [...Array(taps).fill(color), ...extra]);
 }
 
 /** What one tap of this card can make: a list of alternatives, each a list of colors. */

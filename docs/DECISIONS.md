@@ -9,7 +9,7 @@ Cross-referenced from CLAUDE.md.
 
 ## Confirmed Architectural Decisions (Do Not Revisit)
 
-- **Power Surge upkeep:** snapshot tapped-land count into `turnState.powerSurgeUntappedCount`
+- **Power Surge upkeep:** snapshot untapped-land count into `turnState.powerSurgeUntappedCount`
   during UNTAP; consume at UPKEEP. (Option A)
 - **Holy Ground:** `hasKw()` suppresses landwalk keywords when the defending player controls
   Holy Ground. (Option B)

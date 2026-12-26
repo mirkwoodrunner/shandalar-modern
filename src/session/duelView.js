@@ -7,7 +7,7 @@
 // iid in every zone, which is what makes the comparison reliable.
 
 import { computeCharacteristics } from '../engine/layers.js';
-import { hasKw, isCre, isLand } from '../engine/DuelCore.js';
+import { blocksOf, hasKw, isCre, isLand } from '../engine/DuelCore.js';
 import { ARCHETYPES, CARD_DB } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
 import { TOKEN_DB } from '../data/tokens.js';
@@ -27,12 +27,14 @@ const MAKES_TOKEN = {
 /** What the printed text can't say about a permanent: how its luck turned out, and which counters it has. */
 function notesOn(card) {
   const color = c => COLOR_NAMES[c] ?? 'colorless';
+  const given = card.lordAbilityGiven ?? (card.activated?.fromLord && card.activated);
   // Counters that change strength show there already.
   const counters = Object.entries(card.counters ?? {}).filter(([kind, n]) => n > 0 && !/\d/.test(kind));
   return [
     card.randomMana && !card.landTypeOverride && `(Next: ${color(card.produces?.[0])} mana.)`,
     card.randomProtection && card.protection && `(Protection from ${color(card.protection[0])}.)`,
     card.huntsRandomType && `(Chosen type: ${card.chosenType ?? 'none'}.)`,
+    given && `(${given.description}.)`,
     ...counters.map(([kind, n]) => `(${kind[0]}${kind.slice(1).toLowerCase()} counters: ${n}.)`),
   ].filter(Boolean);
 }
@@ -72,7 +74,7 @@ function cardView(card, state, onBattlefield = false) {
     damage: card.damage ?? 0,
     regenerating: Boolean(card.regenerating),
     attacking: fighting && state.attackers.includes(card.iid),
-    blocking: fighting ? (state.blockers[card.iid] ?? null) : null,
+    blocking: fighting && card.blocking ? blocksOf(state, card.iid) : [],
     band: fighting && state.attackers.includes(card.iid) ? (card.bandId ?? null) : null,
     attachedTo: hostOf(card, state)?.iid ?? null,
     keywords: creature ? KEYWORD_IDS.filter(id => hasKw(card, id, state)) : [],
@@ -295,7 +297,7 @@ export function duelEvents(prev, next) {
   for (const item of countered) events.push({ type: 'countered', item: stackView(item, prev) });
 
   if (newAttackers.length) events.push({ type: 'attack', iids: newAttackers });
-  const newBlocks = Object.entries(next.blockers).filter(([bl, at]) => prev.blockers[bl] !== at);
+  const newBlocks = Object.keys(next.blockers).map(iid => [iid, blocksOf(next, iid)]).filter(([iid, at]) => at.some(a => !blocksOf(prev, iid).includes(a)));
   if (newBlocks.length) events.push({ type: 'block', blocks: Object.fromEntries(newBlocks) });
 
   // A stolen permanent stays in play but changes sides.

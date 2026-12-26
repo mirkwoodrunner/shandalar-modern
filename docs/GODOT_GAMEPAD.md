@@ -20,6 +20,7 @@ Steam, choose the Gamepad template.
 | View button | The duel log. Up and down scroll it |
 
 - To block, press A on your creature, then A on the attacker.
+  Two-Headed Giant of Foriys can take a second attacker with another A. B leaves it at one.
 - For a spell with X, left and right change the number and A casts it.
 - A target choice starts on something of the opponent's. You come last.
 
@@ -65,7 +66,8 @@ click, and come back with the next button of the gamepad.
 ## In menus and windows
 
 The D-pad or left stick moves, A chooses, and B goes back where that costs nothing. B never quits the game or withdraws from
-a fight. Y on the start screen opens the updates.
+a fight. Updates are in the menu of the start screen, and Y opens them too. The menu matters: where Steam sends keys in
+place of gamepad buttons, there is no Y.
 
 ## In the code
 

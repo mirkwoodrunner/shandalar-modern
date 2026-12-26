@@ -81,7 +81,7 @@ public partial class Director : Node
                     await Pause(0.34f);
                     break;
                 case "block":
-                    foreach (var (blocker, attacker) in e.Blocks) Board.Blocks[blocker] = attacker;
+                    foreach (var (blocker, attackers) in e.Blocks) Board.Blocks[blocker] = attackers;
                     Board.Layout();
                     await Pause(0.4f);
                     break;
