@@ -39,8 +39,10 @@ $LASTEXITCODE                                          # 0 means it passed
 
 **Play it** with `& $env:GODOT --path godot`, or open `godot/project.godot` in Godot and press F5.
 
-The game downloads card art from Scryfall the first time it needs a card, and keeps it in
-`%APPDATA%\Godot\app_userdata\Shandalar Modern\art`.
+The first time it runs, the game downloads the art of all 748 cards that have any from Scryfall (70 MB, half a minute on a fast
+connection) and paints every card (160 MB, about a minute). Both happen in the background and stay in
+`%APPDATA%\Godot\app_userdata\Shandalar Modern`, in `art` and `faces`. After that it needs no connection.
+`--art=<folder>` uses another place, to try a first start. After adding cards, run `npm run godot:art`.
 
 **Make a build to share.** First install the export templates in Godot, under Editor, Manage Export Templates. Then:
 

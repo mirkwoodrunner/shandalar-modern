@@ -3701,6 +3701,7 @@ on past 20 minutes (12 lands).
 ## 34.5 The campaign around it
 
 - Lives in `src/session/campaign.js`. Sections 9, 22 to 27 and 33 apply unless this section says otherwise.
+- Enemies have 85% of the life in Sections 33.3 and 33.4, rounded (`ENEMY_LIFE`). On the web they have all of it.
 - The world and the duel run apart. A duel starts from a setup the campaign writes, and only who won
   and the player's remaining life come back. A duel that breaks down counts for nothing.
 - The hosted duel can't play every card yet (`src/session/cardSupport.js`). Those cards never appear in

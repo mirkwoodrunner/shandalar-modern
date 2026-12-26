@@ -85,7 +85,10 @@ public partial class UpdatePanel : CanvasLayer
         return [.. lines];
     }
 
-    private void OpenPage()
+    /// <summary>What the way here is called in the menu. Not everything a player holds has a Y.</summary>
+    public string Offer => Updater is { CanUpdate: true } ? $"Update to {Updater.Offered}" : "Updates";
+
+    public void OpenPage()
     {
         Opened(true);
         var lines = Lines();

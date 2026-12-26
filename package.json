@@ -16,6 +16,7 @@
     "test:targeted": "node scripts/run-targeted.js",
     "test:audit": "node scripts/run-audit.js",
     "learn:check": "node scripts/learn-check.js",
+    "godot:art": "node scripts/godot-art.mjs",
     "godot:bundle": "node scripts/godot-bundle.mjs",
     "godot:test": "dotnet test godot/ShandalarModern.sln",
     "godot:export": "node scripts/godot-export.mjs",

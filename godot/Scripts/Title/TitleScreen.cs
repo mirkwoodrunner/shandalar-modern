@@ -14,6 +14,7 @@ public partial class TitleScreen : CanvasLayer
     private const float Left = 84, Wide = 440;
     private const int NoteSize = 18;
 
+    private readonly Label _note = Hud.Text(17, HorizontalAlignment.Right);
     private readonly Label _heading = Hud.Text(27, HorizontalAlignment.Left);
     private readonly Label _story = Hud.Text(20, HorizontalAlignment.Left);
     private readonly VBoxContainer _column = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -38,6 +39,8 @@ public partial class TitleScreen : CanvasLayer
             if (!value) First()?.GrabFocus();
         }
     }
+    /// <summary>A line about what goes on in the background, over the version.</summary>
+    public string Note { set { if (_note.Text != value) _note.Text = value; } }
     public bool Choosing => Visible && _choices.GetChildCount() > 0;
     public Button? FindChoice(string id) => Visible ? _choices.GetChildren().Cast<Button>().FirstOrDefault(b => b.GetMeta("id").AsString() == id) : null;
     /// <summary>What the player writes in, if this page asks for that.</summary>
@@ -81,6 +84,9 @@ public partial class TitleScreen : CanvasLayer
         legal.Text = "An unofficial fan game. Magic: The Gathering, its cards and their art belong to Wizards of the Coast.";
         legal.Modulate = new(1, 1, 1, 0.6f);
         Hud.Pin(_root, legal, 0, 1, 0, 1, Left, -46, Left + 800, -22);
+        _note.AddThemeFontOverride("font", CardFaces.Body);
+        _note.Modulate = new(1, 1, 1, 0.8f);
+        Hud.Pin(_root, _note, 1, 1, 1, 1, -724, -104, -26, -78);
         Hud.Pin(_root, _dark, 0, 0, 1, 1, 0, 0, 0, 0);
         Hide();
     }

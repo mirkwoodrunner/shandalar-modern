@@ -3,6 +3,12 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-25)
+- **Cards without waiting, the updates by gamepad, and weaker enemies** -- Godot only. The game fetches and paints every card once, ahead of time, and then needs no connection. Cards without art show
+  large rules text, and Settings can turn the art off. Updates are in the menu of the start screen. Enemies in the campaign and the Ascent have 15% less life. See `docs/MECHANICS_INDEX.md`, CARD-ART-1 and
+  STRENGTH-1. Not in a published version yet.
+  - Checks: `@engine` and `@overworld` Vitest pass except PROT-20 (a known Windows failure). `@learn` and `@premodern` 252 passed and the known time zone failure, `learn:check` 0 errors. C# 130 passed.
+    `--engine-check`, duels by mouse (27) and gamepad (28), `--tour` (12), `--walk=check` (7) and `--ascent=check` (28, black) pass. An exported copy updated itself by gamepad through the menu. A first duel
+    with an empty folder was tried with and without a connection. Nothing was tried on a Steam Deck. No browser tests and no `test:audit`, because the web game doesn't use any of this.
 - **Two-Headed Giant of Foriys blocks two, and the opponents are measured** -- In every mode, with the mouse and the gamepad in Godot. The same fights show how much stronger the opponents are than
   in 0.4.2: the Ascent's mages lose 61% of them instead of 71%. See `docs/MECHANICS_INDEX.md`, TWO-BLOCKS-1 and STRENGTH-1. Not in a published version yet. No balance numbers were changed.
   - Checks: `@engine` and `@overworld` Vitest pass except PROT-20 (a known Windows failure) and the known random case of `AI.sim`. `@learn` and `@premodern` 252 passed and the known time zone

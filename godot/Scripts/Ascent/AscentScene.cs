@@ -158,6 +158,8 @@ public partial class AscentScene : Node3D, IJourney
             else if (view.Window is { } window)
             {
                 var answer = new TaskCompletionSource<string>();
+                await _painter.ReadyAsync(window);
+                if (_closing.IsCancellationRequested) return;
                 _hud.Window.Show(window, answer.SetResult);
                 _painter.Window();
                 view = await _game!.ChooseAsync(await answer.Task);

@@ -66,7 +66,8 @@ click, and come back with the next button of the gamepad.
 ## In menus and windows
 
 The D-pad or left stick moves, A chooses, and B goes back where that costs nothing. B never quits the game or withdraws from
-a fight. Y on the start screen opens the updates.
+a fight. Updates are in the menu of the start screen, and Y opens them too. The menu matters: where Steam sends keys in
+place of gamepad buttons, there is no Y.
 
 ## In the code
 

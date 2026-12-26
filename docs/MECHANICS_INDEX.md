@@ -7418,4 +7418,22 @@ not cleverly, so only the difference means something, not how often it wins. A p
 
 Of 60 whole Ascents without levels, the script finished 5 in 0.4.2 and 2 now, and it beat 2.4 mages on average, now 1.8. The first act is as easy as before. The difference grows with each act.
 
-All of it together: better play by the AI, and cards that work as printed for both sides. Which part does how much wasn't measured, nor the ascension levels. No numbers of the game were changed.
+All of it together: better play by the AI, and cards that work as printed for both sides. Which part does how much wasn't measured, nor the ascension levels.
+
+The owner chose the last column: enemies in the Godot campaign (`ENEMY_LIFE` in `campaign.js`) and the Ascent (`strength` in `ascentLevels.js`) have 15% less life. The web game is unchanged.
+
+## CARD-ART-1: every card is ready ahead of time in the Godot game (2026-12-25)
+
+| Part | What it does |
+|---|---|
+| `scripts/godot-art.mjs`, `godot/Art/art.json` | Which Scryfall picture belongs to a card, so the game asks for the picture and needs no search. Holds no pictures. Run `npm run godot:art` after adding cards |
+| `CardArt.cs` | Downloads the art of all cards once, several at a time. Without a connection it tries again every 30 seconds, and nothing waits for it |
+| `CardStock.cs` | Paints every card ahead of time, on the start screen and on the way. It pauses during duels |
+| `FaceStore.cs` | Keeps painted cards on the computer. The name of the file has a hash of all that is printed on the card, so a corrected card is painted again |
+| `CardFaces.cs` | A card without art has large rules text instead, in the hand and on the table. If the art arrives later, the card changes where it is shown |
+| `CardPainter.ReadyAsync` | A window waits up to 0.4 seconds for its first cards, so it doesn't open on their backs |
+
+Settings has "Card art". Off shows the text cards all the time and downloads nothing.
+
+Measured on the development PC: 748 pictures in 20 seconds, all cards painted in 65 seconds with no frame over 32 ms after the start. The cards of a first duel take 0.4 seconds where they took 1.2, and
+where they had to be downloaded they took over half a second each. Shops show their cards after 0.07 to 0.2 seconds.

@@ -30,6 +30,13 @@ public partial class PadTour : Node
             await Picture("updates");
             await Press(JoyButton.B);
             await Until(() => Updates.Page.Open is null, "B did not close the updates");
+            // A tap beside the window takes the focus away, and the gamepad has to get it back.
+            await Pick("updates");
+            await Until(() => Updates.Page.Open is not null, "The menu did not open the updates");
+            await PadCheck.Click(this, new(40, 40));
+            await PadCheck.FocusOn(this, Updates.Page.Find("back")!);
+            await Press(JoyButton.A);
+            await Until(() => Updates.Page.Open is null, "A did not close the updates after a click beside them");
             await Pick("settings");
             await Set("settings");
             await Until(() => Start.GetViewport().GuiGetFocusOwner() is not null && Updates.Visible, "The start screen did not come back after the settings");
@@ -319,6 +326,12 @@ public partial class PadTour : Node
         await PadCheck.FocusOn(this, Open()!.Find("speed"));
         await Press(JoyButton.A);
         Check(GameSettings.DuelSpeed != speed && GameSettings.FullScreen == full, "A did not change the duel speed, or something else too");
+        foreach (var art in new[] { false, true })
+        {
+            await PadCheck.FocusOn(this, Open()!.Find("art"));
+            await Press(JoyButton.A);
+            Check(GameSettings.CardArt == art, "A did not turn the card art on or off");
+        }
         await Press(JoyButton.B);
         await Until(() => Open() is null, "B did not close the settings");
     }

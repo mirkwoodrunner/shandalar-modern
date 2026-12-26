@@ -206,6 +206,16 @@ public partial class PadCheck : MouseCheck
         }
     }
 
+    /// <summary>Clicks somewhere with the mouse, as a tap on a touchscreen does too.</summary>
+    public static async Task Click(Node node, Vector2 at)
+    {
+        foreach (var down in new[] { true, false })
+        {
+            Godot.Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = down, Position = at, GlobalPosition = at });
+            for (var i = 0; i < 2; i++) await node.ToSignal(node.GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+    }
+
     /// <summary>Moves the focus to a button with the D-pad.</summary>
     public static async Task FocusOn(Node node, Button button)
     {

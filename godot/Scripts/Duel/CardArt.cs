@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -12,83 +14,168 @@ namespace ShandalarModern;
 
 /// <summary>
 /// Card art from Scryfall, saved on this computer after the first download. No art ships with the game.
-/// Picks the same printing as the web game (src/utils/scryfallArt.js): the oldest classic one.
+/// Art/art.json says which picture belongs to a card (scripts/godot-art.mjs), and pictures can be fetched
+/// several at a time. Only a card that isn't in there has to be searched for, which Scryfall wants done slowly.
 /// Scryfall asks for the artist to be named wherever cropped art is shown, so that is kept with it.
-/// A card whose art can't be fetched simply has none, and is tried again next time.
+/// A card whose art can't be fetched has large rules text in its place, and is tried again.
 /// </summary>
 public static class CardArt
 {
-    private const string Folder = "user://art";
+    /// <summary>Another folder for all that is saved about cards, with --art=folder, to try a first start.</summary>
+    public static readonly string Root = Main.Argument("art") is { Length: > 0 } folder ? folder : "user:/";
+    private static readonly string Folder = $"{Root}/art";
     private const string ClassicSets = "(set:lea OR set:leb OR set:2ed OR set:3ed OR set:4ed)";
-    // Scryfall refuses more than about two searches a second.
+    // Scryfall refuses more than about two searches a second. Its pictures have no such limit.
     private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(550);
+    private const int AtOnce = 10, Ahead = 6;
+    /// <summary>After a lost connection, nothing is tried for this long, or each card would wait for a timeout.</summary>
+    private const ulong Rest = 30_000;
 
     public sealed record Picture(Image Image, string Artist);
 
-    /// <param name="cards">Card id and name.</param>
-    /// <param name="progress">Called on the caller's thread with how many are done.</param>
-    public static async Task<Dictionary<string, Picture>> LoadAsync(
-        IReadOnlyCollection<(string Id, string Name)> cards, Action<int> progress, CancellationToken stop)
+    private static readonly Dictionary<string, string[]?> Known = JsonSerializer.Deserialize<Dictionary<string, string[]?>>(FileAccess.GetFileAsString("res://Art/art.json"))!;
+    private static readonly Dictionary<string, Task<bool>> Asked = [];
+    private static readonly SemaphoreSlim Lines = new(AtOnce), Searches = new(1);
+    private static readonly System.Net.Http.HttpClient Web = Open();
+    private static ulong _restsUntil;
+
+    private static System.Net.Http.HttpClient Open()
     {
         DirAccess.MakeDirRecursiveAbsolute(Folder);
-        var art = new Dictionary<string, Picture>();
-        using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(15) };
         http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("CardArtLoader", "1.0"));
         http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("*/*"));
-
-        var offline = false;
-        foreach (var (id, name) in cards)
-        {
-            var path = $"{Folder}/{id}.jpg";
-            var credit = $"{Folder}/{id}.txt";
-            var artist = FileAccess.GetFileAsString(credit);
-            var bytes = artist.Length > 0 && FileAccess.FileExists(path) ? FileAccess.GetFileAsBytes(path) : null;
-            if (bytes is null && !offline)
-            {
-                try
-                {
-                    if (await DownloadAsync(http, name, stop) is { } got)
-                    {
-                        (bytes, artist) = got;
-                        Save(path, bytes);
-                        Save(credit, artist.ToUtf8Buffer());
-                    }
-                }
-                // A refusal or a lost connection means the rest would fail too, one timeout at a time.
-                catch (HttpRequestException e) { offline = true; GD.Print($"No art for {name}: {e.Message}"); }
-                catch (TaskCanceledException) when (!stop.IsCancellationRequested) { offline = true; }
-            }
-            if (bytes is not null)
-            {
-                var image = new Image();
-                if (image.LoadJpgFromBuffer(bytes) == Error.Ok) art[id] = new(image, artist);
-                else DirAccess.RemoveAbsolute(path);
-            }
-            progress(cards.TakeWhile(c => c.Id != id).Count() + 1);
-        }
-        return art;
+        return http;
     }
 
-    private static async Task<(byte[], string)?> DownloadAsync(System.Net.Http.HttpClient http, string name, CancellationToken stop)
+    // The artist is saved last, so it says that the picture is complete. Looked up once, as the disk is slow to ask.
+    private static readonly ConcurrentDictionary<string, bool> Files = new(DirAccess.GetFilesAt(Folder).Where(f => f.EndsWith(".txt")).Select(f => KeyValuePair.Create(f[..^4], true)));
+    public static bool Saved(string id) => Files.ContainsKey(id);
+
+    /// <summary>The saved picture, or null. Works on any thread.</summary>
+    public static Picture? Read(string id)
     {
-        var query = Uri.EscapeDataString($"!\"{name}\" {ClassicSets}");
-        var found = await FindAsync(http, $"https://api.scryfall.com/cards/search?order=released&dir=asc&unique=prints&q={query}", stop)
-            ?? await FindAsync(http, $"https://api.scryfall.com/cards/named?exact={Uri.EscapeDataString(name)}", stop);
-        return found is { } art ? (await http.GetByteArrayAsync(art.Url, stop), art.Artist) : null;
+        if (!Saved(id)) return null;
+        var image = new Image();
+        if (image.LoadJpgFromBuffer(FileAccess.GetFileAsBytes($"{Folder}/{id}.jpg")) == Error.Ok) return new(image, FileAccess.GetFileAsString($"{Folder}/{id}.txt"));
+        image.Dispose();
+        DirAccess.RemoveAbsolute($"{Folder}/{id}.txt");
+        Files.TryRemove(id, out _);
+        return null;
     }
 
-    private static async Task<(string Url, string Artist)?> FindAsync(System.Net.Http.HttpClient http, string address, CancellationToken stop, bool again = false)
+    /// <summary>Fetches a card's art, unless it is here or on its way already. True once it is here. Call it on the main thread.</summary>
+    public static Task<bool> FetchAsync(string id, string name)
     {
-        await Task.Delay(Pause, stop);
-        using var response = await http.GetAsync(address, stop);
-        if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests && !again)
+        if (!GameSettings.CardArt || DisplayServer.GetName() == "headless" || (Known.TryGetValue(id, out var known) && known is null)) return Task.FromResult(false);
+        if (Saved(id)) return Task.FromResult(true);
+        if (Asked.TryGetValue(id, out var coming)) return coming;
+        var fetched = Task.Run(() => GetAsync(id, name));
+        Asked[id] = fetched;
+        _ = Forget();
+        return fetched;
+
+        async Task Forget()
         {
-            await Task.Delay(response.Headers.RetryAfter?.Delta is { TotalSeconds: < 60 } wait ? wait : TimeSpan.FromSeconds(5), stop);
-            return await FindAsync(http, address, stop, again: true);
+            await fetched;
+            Asked.Remove(id);
         }
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+    }
+
+    /// <summary>
+    /// Fetches the art of every card, a few at a time, so that nobody has to wait for it later and the game needs no
+    /// connection any more. Without one it tries again now and then. Call it once, on the main thread.
+    /// </summary>
+    /// <param name="first">The cards that will be needed first.</param>
+    public static async Task FetchAllAsync(string[] first)
+    {
+        var all = first.Concat(Known.Keys).Distinct().Where(id => Known.GetValueOrDefault(id) is not null).ToArray();
+        All = all.Length;
+        while (true)
+        {
+            var queue = new Queue<string>(await Task.Run(() => all.Where(id => !Saved(id)).ToArray()));
+            Here = All - queue.Count;
+            if (queue.Count == 0) return;
+            await Task.WhenAll(Enumerable.Range(0, Ahead).Select(_ => Next(queue)));
+            // It ends without a pause only once every card has had its turn, and then only the missing ones are left.
+            await Task.Delay(TimeSpan.FromMilliseconds(Rest));
+        }
+
+        static async Task Next(Queue<string> queue)
+        {
+            while (GameSettings.CardArt && !Offline && queue.TryDequeue(out var id)) if (await FetchAsync(id, "")) Here++;
+        }
+    }
+
+    /// <summary>How many cards have art at all, and how many of them are on this computer.</summary>
+    public static int All { get; private set; }
+    public static int Here { get; private set; }
+    /// <summary>The card will have art, but not yet.</summary>
+    public static bool Coming(string id) => GameSettings.CardArt && !Offline && Known.GetValueOrDefault(id) is not null && !Saved(id);
+    /// <summary>The last try failed, and that was not long ago.</summary>
+    public static bool Offline => Time.GetTicksMsec() < _restsUntil;
+
+    private static async Task<bool> GetAsync(string id, string name)
+    {
+        await Lines.WaitAsync();
+        try
+        {
+            if (Offline) return false;
+            var art = Known.GetValueOrDefault(id) is { } known
+                ? (Url: $"https://cards.scryfall.io/art_crop/front/{known[0][0]}/{known[0][1]}/{known[0]}.jpg", Artist: known[1]) : default;
+            var bytes = art.Url is null ? null : await PictureAsync(art.Url);
+            // Not in the list, or Scryfall has moved it since.
+            if (bytes is null && name.Length > 0 && await SearchAsync(name) is { } found) (art, bytes) = (found, await PictureAsync(found.Url));
+            if (bytes is null) return false;
+            Save($"{Folder}/{id}.jpg", bytes);
+            Save($"{Folder}/{id}.txt", art.Artist.ToUtf8Buffer());
+            Files[id] = true;
+            return true;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            // A refusal or a lost connection means the rest would fail too.
+            _restsUntil = Time.GetTicksMsec() + Rest;
+            GD.Print($"No art for {id}: {e.Message}");
+            return false;
+        }
+        finally { Lines.Release(); }
+    }
+
+    private static async Task<byte[]?> PictureAsync(string url)
+    {
+        using var response = await Web.GetAsync(url);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
-        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(stop));
+        var bytes = await response.Content.ReadAsByteArrayAsync();
+        // The login page of a public network answers everything with itself.
+        return bytes is [0xFF, 0xD8, ..] ? bytes : throw new HttpRequestException("That is no picture");
+    }
+
+    private static async Task<(string Url, string Artist)?> SearchAsync(string name)
+    {
+        await Searches.WaitAsync();
+        try
+        {
+            var query = Uri.EscapeDataString($"!\"{name}\" {ClassicSets}");
+            return await FindAsync($"https://api.scryfall.com/cards/search?order=released&dir=asc&unique=prints&q={query}")
+                ?? await FindAsync($"https://api.scryfall.com/cards/named?exact={Uri.EscapeDataString(name)}");
+        }
+        finally { Searches.Release(); }
+    }
+
+    private static async Task<(string Url, string Artist)?> FindAsync(string address, bool again = false)
+    {
+        await Task.Delay(Pause);
+        using var response = await Web.GetAsync(address);
+        if (response.StatusCode == HttpStatusCode.TooManyRequests && !again)
+        {
+            await Task.Delay(response.Headers.RetryAfter?.Delta is { TotalSeconds: < 60 } wait ? wait : TimeSpan.FromSeconds(5));
+            return await FindAsync(address, again: true);
+        }
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        response.EnsureSuccessStatusCode();
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var card = json.RootElement;
         if (card.TryGetProperty("data", out var list)) card = list[0];
         return card.TryGetProperty("image_uris", out var uris) ? (uris.GetProperty("art_crop").GetString()!, card.GetProperty("artist").GetString()!) : null;

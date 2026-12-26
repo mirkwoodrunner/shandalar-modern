@@ -33,6 +33,9 @@ import { RULE_CHOICES } from './rules.js';
 import { createSeededRandom } from './seededRandom.js';
 import { startingDeck } from './startingDeck.js';
 
+/** Of the life in difficulties.js, which the web game uses too, what enemies have here. */
+const ENEMY_LIFE = 0.85;
+
 const START_GOLD = { W: 40, U: 50, B: 35, R: 40, G: 30 };
 
 const FLAVOR = {
@@ -108,8 +111,8 @@ export function createCampaign() {
   const campaign = {
     get run() { return run; },
     world, roll, pick, say, has, owns, show, close, tilesOf, changed, pool, ofRarity, collect, challenge, progress, finish,
-    life: tier => DIFFICULTIES[run.difficulty].tierLife[Math.min(tier - 1, 2)],
-    bossLife: () => DIFFICULTIES[run.difficulty].bossBase + run.defeated.length * DIFFICULTIES[run.difficulty].bossPerKill,
+    life: tier => Math.round(DIFFICULTIES[run.difficulty].tierLife[Math.min(tier - 1, 2)] * ENEMY_LIFE),
+    bossLife: () => Math.round((DIFFICULTIES[run.difficulty].bossBase + run.defeated.length * DIFFICULTIES[run.difficulty].bossPerKill) * ENEMY_LIFE),
     alive: () => COLORS.filter(c => !run.defeated.includes(c)),
     threshold: () => (owns('ward') ? 5 : 3),
     /** Points the way to a dungeon nobody has told the player about yet. Null if there is none left. */

@@ -278,6 +278,10 @@ public partial class MapScene : Node3D, IJourney
             }
             if (view.Window is null) { Left?.Invoke(); return; }
             var answer = new TaskCompletionSource<string>();
+            await _painter.ReadyAsync(view.Window);
+            // The player may have been quicker with the menu.
+            if (_closing.IsCancellationRequested) return;
+            _hud.CloseMenu();
             _hud.Window.Show(view.Window, answer.SetResult);
             _painter.Window();
             view = await _game!.ChooseAsync(await answer.Task);

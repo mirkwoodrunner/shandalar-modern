@@ -233,6 +233,8 @@ public partial class DuelScene : Node3D
         while (step.Window is { } window)
         {
             var answer = new TaskCompletionSource<string>();
+            await _painter.ReadyAsync(window);
+            _closing.Token.ThrowIfCancellationRequested();
             Table.Show(window, answer.SetResult);
             // Only what is on show. There are hundreds of others.
             _painter.Window(rest: false);
@@ -242,10 +244,13 @@ public partial class DuelScene : Node3D
         return step.Duel;
     }
 
+    /// <summary>For so many seconds a duel waits for card art. What comes later shows up during the duel.</summary>
+    private const double Patience = 4;
+
     private async Task PrepareCards(params string[] decks)
     {
         await CardFaces.Shared.PrepareAsync(GetParent(), await _game!.DeckFacesAsync(decks), _closing.Token,
-            (done, all) => _hud.Loading($"Loading card art, {done} of {all}"));
+            (done, all) => _hud.Loading($"Loading card art, {done} of {all}"), Patience);
     }
 
     /// <summary>Returns true to play the same decks again.</summary>
