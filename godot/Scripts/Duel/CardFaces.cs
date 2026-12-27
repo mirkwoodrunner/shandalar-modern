@@ -256,7 +256,7 @@ public sealed partial class CardFaces
 
     /// <summary>Basic lands read "T: Add R." in the card data. The old cards spelled it out.</summary>
     private static string TextOf(CardView card) =>
-        card.Land && !card.Text.Contains('{') ? $"Tap to add {{{card.Text.TrimEnd('.')[^1..]}}} to your mana pool." : card.Text;
+        card.Subtype.StartsWith("Basic") ? $"Tap to add {{{card.Text.TrimEnd('.')[^1..]}}} to your mana pool." : card.Text;
 
     /// <summary>Stands where a card without art has no rules text either.</summary>
     private static string KindOf(CardView card) => card.Subtype.Length > 0 ? card.Subtype : card.Type;
