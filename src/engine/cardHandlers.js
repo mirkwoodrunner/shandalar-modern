@@ -15,20 +15,6 @@ import KEYWORDS from '../data/keywords.js';
 
 // --- HELPERS (local ? no DuelCore import) ------------------------------------
 
-function drawN(state, who, n) {
-  let ns = state;
-  for (let i = 0; i < n; i++) {
-    if (!ns[who].lib.length) {
-      const loser = who;
-      const winner = who === 'p' ? 'o' : 'p';
-      return { ...ns, over: { winner, reason: `${loser} drew from empty library` } };
-    }
-    const [top, ...rest] = ns[who].lib;
-    ns = { ...ns, [who]: { ...ns[who], lib: rest, hand: [...ns[who].hand, top] } };
-  }
-  return ns;
-}
-
 function addLog(state, text, type = 'effect') {
   return { ...state, log: [...state.log.slice(-100), { text, type, turn: state.turn }] };
 }
@@ -43,33 +29,8 @@ export const CARD_HANDLERS = {
   // which hung End Turn forever. See docs/MECHANICS_INDEX.md, Bug Fix:
   // Black Lotus Resolve Stale pendingLotus.
 
-  // Ancestral Recall: draw 3 cards, or make target player draw 3.
-  'Ancestral Recall': {
-    onResolve: (state, card, targets) => {
-      const rawTgt = targets[0];
-      const who = rawTgt === 'opponent' || rawTgt === 'player-o' ? 'o'
-                : rawTgt === 'player'   || rawTgt === 'player-p' ? 'p'
-                : rawTgt === 'p' || rawTgt === 'o' ? rawTgt
-                : 'p'; // defensive fallback -- invalid target should be unreachable
-                       // after the PLAYER_ONLY_TARGET_EFFECTS fix, kept for parity
-                       // with the damage5 fix (see lava-axe-targeting.spec.ts)
-      const ns = drawN(state, who, 3);
-      return addLog(ns, `Ancestral Recall: ${who} draws 3.`, 'draw');
-    },
-  },
-
-  // Chaos Orb: flip mechanic requires UI involvement.
-  // Emits a pendingUIEvent that DuelScreen listens for to run the flip animation,
-  // then applies destroy to all permanents it physically overlaps.
-  'Chaos Orb': {
-    onResolve: (state, card, _targets) => {
-      return addLog(
-        { ...state, pendingUIEvent: { type: 'CHAOS_ORB_FLIP', sourceIid: card.iid } },
-        'Chaos Orb is flipped!',
-        'effect',
-      );
-    },
-  },
+  // Ancestral Recall and Timetwister have no entry either. Their cases in resolveEff draw with
+  // drawD, which Underworld Dreams, Fasting and Aladdin's Lamp depend on.
 
   // Time Walk: take an extra turn.
   'Time Walk': {
@@ -77,27 +38,6 @@ export const CARD_HANDLERS = {
       const caster = card.controller || 'p';
       const ns = { ...state, [caster]: { ...state[caster], extraTurns: (state[caster].extraTurns || 0) + 1 } };
       return addLog(ns, `${caster} takes an extra turn!`, 'effect');
-    },
-  },
-
-  // Timetwister: each player shuffles hand + graveyard into library and draws 7.
-  'Timetwister': {
-    onResolve: (state, card, _targets) => {
-      let ns = state;
-      const shuffleArr = (arr) => {
-        const r = [...arr];
-        for (let i = r.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [r[i], r[j]] = [r[j], r[i]];
-        }
-        return r;
-      };
-      for (const w of ['p', 'o']) {
-        const newLib = shuffleArr([...ns[w].lib, ...ns[w].hand, ...ns[w].gy]);
-        ns = { ...ns, [w]: { ...ns[w], lib: newLib, hand: [], gy: [] } };
-        ns = drawN(ns, w, 7);
-      }
-      return addLog(ns, 'Timetwister ? all players shuffle and draw 7.', 'effect');
     },
   },
 

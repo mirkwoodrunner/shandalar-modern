@@ -19,7 +19,8 @@ import KEYWORDS from '../data/keywords.js';
 import {
   isLand, isLandOf, isCre, isInst, isSort, isArt, isEnch, isPerm,
   hasColor, getBF, getPow, getTou, canBlockDuel, canBlockTwo, getEffectiveBlockers, isBlocked,
-  parseMana, reflectedColor, xManaOf, hasKw, isProtectedFromSource, isUsedUp,
+  parseMana, reflectedColor, xManaOf, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
+  applyCostTax, xToPay, spellTaxes, castableNow, isBottled, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
 import { getBestMove } from './MCTS.js';
@@ -227,8 +228,16 @@ const extraFrom = (land, mana, state) => [...state.p.bf, ...state.o.bf].filter(c
   + (land.enchantments ?? []).filter(e => e.mod?.wildGrowth).map(() => 'G').join('')
   + (isLandOf(land, 'Mountain') ? [...state.p.bf, ...state.o.bf].filter(c => c.id === 'gauntlet_of_might').map(() => 'R').join('') : '');
 
+// The colors of mana that this land of the AI makes, and all the mana from tapping it for one of them. None from Diamond
+// Valley, three from Mishra's Workshop, and as much as City of Shadows has counters.
+const colorsOf = (land, state) => (land.bleached || land.landTypeOverride ? landColors({ ...land, controller: 'o' }, state) : land.produces ?? []);
+function landTaps(land, color, state) {
+  const own = makesNoMana(land) ? '' : color.repeat(manaPerTap(land, state));
+  return own && own + extraFrom(land, color, state);
+}
+
 /** All the mana the AI gets for tapping this land. */
-export const landMana = (land, state) => (land.produces?.[0] || 'C') + extraFrom(land, land.produces?.[0] || 'C', state);
+export const landMana = (land, state) => landTaps(land, colorsOf(land, state)[0] || 'C', state);
 
 // Compute how much mana the AI can access (current pool + untapped lands).
 
@@ -236,8 +245,7 @@ export function computeAvailableMana(state) {
   const pool = { ...state.o.mana };
   for (const c of state.o.bf) {
     if (isLand(c) && !c.tapped) {
-      const color = c.produces?.[0] || 'C';
-      for (const ch of color + extraFrom(c, color, state)) pool[ch] = (pool[ch] || 0) + 1;
+      for (const ch of landMana(c, state)) pool[ch] = (pool[ch] || 0) + 1;
     }
     if (isManaSource(c)) {
       for (const ch of manaFrom(c, state)) {
@@ -301,11 +309,12 @@ function planTaps(state, cost, skip = new Set()) {
 
   // Tap artifact mana sources first. Black Lotus waits until nothing else can pay.
   const sources = state.o.bf.filter(x => isManaSource(x) && x.activated.effect !== 'addMana3Any' && !skip.has(x.iid));
+  const lands = state.o.bf.filter(x => isLand(x) && !x.tapped && landMana(x, state));
   // A source of any color (Birds of Paradise) makes the missing color that the
   // fewest other untapped permanents could make.
   const colorForAny = () => {
     const missing = ['W','U','B','R','G'].filter(cl => (vPool[cl] || 0) < (req[cl] || 0));
-    const others = cl => state.o.bf.filter(x => isLand(x) && !x.tapped && x.produces?.includes(cl)).length
+    const others = cl => lands.filter(x => colorsOf(x, state).includes(cl)).length
       + sources.filter(x => x.activated.mana?.includes(cl) && !tappedIids.has(x.iid)).length;
     return missing.length ? missing.reduce((a, b) => (others(b) < others(a) ? b : a)) : 'G';
   };
@@ -320,19 +329,19 @@ function planTaps(state, cost, skip = new Set()) {
   if (!vCanPay()) {
     const neededColors = ['W','U','B','R','G'].filter(cl => (req[cl] || 0) > 0);
     for (const cl of neededColors) {
-      for (const l of state.o.bf.filter(x => isLand(x) && !x.tapped && !tappedIids.has(x.iid) && x.produces?.includes(cl))) {
+      for (const l of lands.filter(x => !tappedIids.has(x.iid) && colorsOf(x, state).includes(cl))) {
         if ((vPool[cl] || 0) >= (req[cl] || 0)) break;
         tappedIids.add(l.iid);
         tapActions.push({ type: 'TAP_LAND', who: 'o', iid: l.iid, mana: cl });
-        for (const ch of cl + extraFrom(l, cl, state)) vPool[ch] = (vPool[ch] || 0) + 1;
+        for (const ch of landTaps(l, cl, state)) vPool[ch] = (vPool[ch] || 0) + 1;
       }
     }
-    for (const l of state.o.bf.filter(x => isLand(x) && !x.tapped && !tappedIids.has(x.iid))) {
+    for (const l of lands.filter(x => !tappedIids.has(x.iid))) {
       if (vCanPay()) break;
-      const m = l.produces?.[0] || 'C';
+      const m = colorsOf(l, state)[0] || 'C';
       tappedIids.add(l.iid);
       tapActions.push({ type: 'TAP_LAND', who: 'o', iid: l.iid, mana: m });
-      for (const ch of m + extraFrom(l, m, state)) vPool[ch] = (vPool[ch] || 0) + 1;
+      for (const ch of landTaps(l, m, state)) vPool[ch] = (vPool[ch] || 0) + 1;
     }
   }
 
@@ -340,10 +349,13 @@ function planTaps(state, cost, skip = new Set()) {
   return { tapActions, affordable: vCanPay(), spare: total(vPool) - total(req) };
 }
 
+// Clergy of the Holy Nimbus regenerates whatever happens to it, until somebody pays to stop that.
+const outlasts = (c, state) => Boolean(c.alwaysRegenerates) && willRegenerate(c, state);
+
 // --- ARTIFACTS AND ENCHANTMENTS -----------------------------------------------
 // The AI casts one of these only with a rule for it, here or in aiCards.js. Anything else stays in hand.
 
-export const canTarget = (c, source, state) => !isProtectedFromSource(c, source, state)
+export const canTarget = (c, source, state) => canBeTarget(c, source, state, !getBF(state, source.iid))
   && !hasKw(c, KEYWORDS.SHROUD.id, state)
   && !(c.controller === 'p' && hasKw(c, KEYWORDS.HEXPROOF.id, state));
 
@@ -462,7 +474,7 @@ function planSweep(state) {
   return null;
 }
 
-const COUNTER_EFFECTS = new Set(['counter', 'counterCreature', 'powerSink']);
+const COUNTER_EFFECTS = new Set(['counter', 'counterCreature', 'powerSink', 'manaDrain', 'counterInstant']);
 
 // How many counterspells in hand the AI could pay for.
 const canCounter = state => state.o.hand.filter(c => COUNTER_EFFECTS.has(c.effect) && buildTapActions(state, c.cost.replace(/X/gi, '')).affordable).length;
@@ -630,10 +642,10 @@ export function selectPlayableCards(state, phase, wanted = null) {
       if (!BEFORE_COMBAT_DAMAGE_PHASES.has(phase)) continue;
     }
 
-    if (card.cmc > totalManaCeiling) continue;
+    if (!castableNow(card, state, 'o')) continue;
 
     const paid = withX(card, state, totalManaCeiling);
-    if (paid && (!wanted || wanted(card, paid.xVal))) candidates.push({ card, ...paid });
+    if (paid && paid.effectiveCmc <= totalManaCeiling && (!wanted || wanted(card, paid.xVal))) candidates.push({ card, ...paid });
   }
 
   // With the player about to break through, what helps on the table goes before what helps later.
@@ -695,18 +707,32 @@ const HELPS_NOW = new Set(['destroy', 'exileCreature', 'bounce', 'destroyTapped'
 const helpsNow = (card, state) => (isCre(card) && !isFleeting(card)) || HELPS_NOW.has(card.effect) || Boolean(burnDamage(card, 1))
   || (isManaArtifact(card) && card.cmc <= 1) || (isEnch(card) && /enchant creature/i.test(card.text ?? '') && comingAttackers(state).length > 0);
 
-// What the AI would pay for a card, with as much X as it wants to and can. Null if that is none.
+const manaCount = cost => Object.values(parseMana(cost)).reduce((s, v) => s + v, 0);
+const dearer = (cost, by) => (by ? cost.replace(/^\d*/, n => String(Number(n) + by)) : cost);
+// What Nether Void and its like want for this spell while it is on the stack. Infinity if nothing saves it.
+const ransomFor = (card, xVal, state) => spellTaxes(state, { card, xVal }).reduce((sum, t) => sum + (t.cost ?? Infinity), 0);
+
+// What the AI would pay for a card, with as much X as it wants to and can. Null if that is none. `ransom` is
+// the mana it needs to have left after that.
 function withX(card, state, ceiling) {
-  if (!/X/i.test(card.cost)) return { effectiveCost: card.cost, xVal: null, effectiveCmc: card.cmc };
-  const { generic, ...colors } = parseMana(card.cost.replace(/X/gi, ''));
+  const taxed = applyCostTax(card.cost, card, state);
+  if (!/X/i.test(taxed)) {
+    const ransom = ransomFor(card, null, state);
+    if (ransom && (ransom === Infinity || !buildTapActions(state, dearer(taxed, ransom)).affordable)) return null;
+    return { effectiveCost: taxed, xVal: null, effectiveCmc: manaCount(taxed) + ransom, ransom };
+  }
+  const { generic, ...colors } = parseMana(taxed.replace(/X/gi, ''));
   const baseManaNeeded = Object.values(colors).reduce((s, v) => s + v, generic);
   const letters = Object.entries(colors).map(([color, n]) => color.repeat(n)).join('');
   const xMana = xManaOf(card);
-  const costWith = xMana ? x => `${generic}${letters}${xMana.repeat(x)}` : x => `${generic + x}${letters}`;
-  let xVal = ceiling - baseManaNeeded;
-  while (xVal > 0 && !buildTapActions(state, costWith(xVal)).affordable) xVal--;
+  const costWith = xMana ? x => `${generic}${letters}${xMana.repeat(xToPay(card, state, x))}` : x => `${generic + xToPay(card, state, x)}${letters}`;
+  const ransom = x => ransomFor(card, x, state);
+  if (ransom(1) === Infinity) return null;
+  let xVal = 0;
+  while (xToPay(card, state, xVal + 1) <= ceiling - baseManaNeeded) xVal++;
+  while (xVal > 0 && !buildTapActions(state, dearer(costWith(xVal), ransom(xVal))).affordable) xVal--;
   if (xVal > 0) xVal = cards.chooseX(card, state, xVal);
-  return xVal < 1 ? null : { effectiveCost: costWith(xVal), xVal, effectiveCmc: baseManaNeeded + xVal };
+  return xVal < 1 ? null : { effectiveCost: costWith(xVal), xVal, effectiveCmc: baseManaNeeded + xToPay(card, state, xVal) + ransom(xVal), ransom: ransom(xVal) };
 }
 
 // Greedy mana-fit: picks the combination of candidates that maximises mana spent
@@ -761,7 +787,7 @@ function burnTarget(card, state, xVal) {
     if (needs > damage || (/X/.test(card.cost) && damage > needs + 2)) return false;
     return getPow(c, state) >= 2 || c.effect === 'lordEffect' || Boolean(c.activated);
   };
-  const targets = state.p.bf.filter(c => isCre(c) && !isProtectedFromSource(c, card, state) && worthIt(c));
+  const targets = state.p.bf.filter(c => isCre(c) && canTarget(c, card, state) && !outlasts(c, state) && worthIt(c));
   return targets.length ? targets.reduce((a, b) => (scoreThreat(b, state) > scoreThreat(a, state) ? b : a)).iid : 'p';
 }
 
@@ -793,7 +819,8 @@ function selectTarget(card, state, profile, xVal = null) {
   if (isRemoval) {
     // Shatter and Disenchant say what they can hit, creature or not.
     const legal = { destroyArtifact: isArt, destroyArtifactGainCMC: isArt, destroyArtOrEnch: c => isArt(c) || isEnch(c) }[card.effect] ?? isCre;
-    let threats = state.p.bf.filter(c => legal(c) && !isProtectedFromSource(c, card, state));
+    let threats = state.p.bf.filter(c => legal(c) && canTarget(c, card, state)
+      && (/^(exile|bounce)/.test(card.effect) || /can't be regenerated/i.test(card.text ?? '') || !outlasts(c, state)));
 
     // Respect card restrictions so the AI never selects an illegal target.
     if (card.restriction === 'nonArtifactNonBlack') {
@@ -855,7 +882,7 @@ function selectTarget(card, state, profile, xVal = null) {
 // Decide whether to cast a playable card and emit the action.
 // Returns { actions, newVirtualState } or null if cast was skipped.
 function evaluateAndCast(playable, spellTargets, virtualState, profile) {
-  const { card, effectiveCost, xVal } = playable;
+  const { card, effectiveCost, xVal, ransom } = playable;
 
   // Score-based skip check (preserves Tier 2 behavior).
   const score = scoreSpellValue(card, virtualState, profile);
@@ -868,7 +895,7 @@ function evaluateAndCast(playable, spellTargets, virtualState, profile) {
   }
 
   const { tapActions, affordable } = buildTapActions(virtualState, effectiveCost);
-  if (!affordable) return null;
+  if (!affordable || (ransom && !buildTapActions(virtualState, dearer(effectiveCost, ransom)).affordable)) return null;
 
   let nextVirtual = virtualState;
 
@@ -886,7 +913,7 @@ function evaluateAndCast(playable, spellTargets, virtualState, profile) {
       };
       // Credit the mana this land produced.
       const color = ta.mana || 'C';
-      for (const ch of color + extraFrom(getBF(virtualState, ta.iid), color, virtualState)) vManaAfterTap[ch] = (vManaAfterTap[ch] || 0) + 1;
+      for (const ch of landTaps(getBF(virtualState, ta.iid), color, virtualState)) vManaAfterTap[ch] = (vManaAfterTap[ch] || 0) + 1;
     } else if (ta.type === 'TAP_ART_MANA') {
       const src = nextVirtual.o.bf.find(c => c.iid === ta.iid);
       nextVirtual = {
@@ -1053,7 +1080,7 @@ const BEFORE_COMBAT_DAMAGE_PHASES = new Set([
 
 // Cards in hand that the AI would cast now if it had the mana. Not X spells, which are never out of reach by much.
 const outOfReach = (state, profile) => (state.stack?.length ? [] : state.o.hand.filter(c => !isLand(c) && c.cmc >= 3 && !/X/i.test(c.cost)
-  && !isInst(c) && !heldInMain(c, state) && !buildTapActions(state, c.cost).affordable && selectTarget(c, state, profile) !== null));
+  && !isInst(c) && !heldInMain(c, state) && !buildTapActions(state, applyCostTax(c.cost, c, state)).affordable && selectTarget(c, state, profile) !== null));
 
 function planMain(state, profile, phase) {
   const actions = [];
@@ -1090,7 +1117,9 @@ function planMain(state, profile, phase) {
   // 2. Play a land if we have one and haven't played one this turn.
   // After queuing the land play, mirror it into virtualState so downstream mana
   // calculations see the new land and can cast spells on the same turn.
-  const land = state.o.hand.find(isLand);
+  // A land that gives no mana can wait for one that does.
+  const landsInHand = state.o.hand.filter(c => isLand(c) && !isBottled(c, state));
+  const land = landsInHand.find(c => !c.noMana) ?? landsInHand[0];
   if (land && state.landsPlayed < 1) {
     actions.push({ type: 'PLAY_CARD', cardId: land.iid, targets: [], isLand: true });
     virtualState = {
@@ -1125,11 +1154,15 @@ function planMain(state, profile, phase) {
     }
   }
 
+  // Illusionary Mask: a creature that would otherwise be cast for all to see. The rest follows once it is there.
+  const masked = cards.planMask(virtualState);
+  if (masked) return { phase, actions: [...actions, masked, { type: 'PASS_PRIORITY' }] };
+
   // Extra mana from Apprentice Wizard and the like, if there is a card out of reach that it pays for.
   const boost = cards.planBoost(virtualState, outOfReach(virtualState, profile));
   if (boost?.waits) return { phase, actions: [...actions, boost.action, { type: 'PASS_PRIORITY' }] };
   if (boost) {
-    const paid = { card: boost.card, effectiveCost: boost.card.cost, xVal: null };
+    const paid = { card: boost.card, effectiveCost: applyCostTax(boost.card.cost, boost.card, virtualState), xVal: null };
     const targets = selectTarget(boost.card, boost.after, profile);
     const cast = targets && evaluateAndCast(paid, targets, boost.after, profile);
     if (cast) return { phase, actions: [...actions, boost.action, ...cast.actions, { type: 'PASS_PRIORITY' }] };
@@ -1263,6 +1296,9 @@ function shelters(leader, best, state) {
     && foes.every(b => getPow(b, state) < toughnessLeft(leader, state) || hits.reduce((sum, hit) => sum + hit(b), 0) >= toughnessLeft(b, state));
 }
 
+// Whether `leader` can take `best` into a band: with banding, or if they are two of a kind that band with each other.
+const canLead = (leader, best, state) => hasKw(leader, KEYWORDS.BANDING.id, state) || bandGroups([leader, best], state).some(g => g.all.length === 2);
+
 /** Who should get banding before the attack to protect the best attacker, or null if nobody needs it. */
 export function bandLeader(attackers, state) {
   if (attackers.some(c => hasKw(c, KEYWORDS.BANDING.id, state))) return null;
@@ -1281,13 +1317,17 @@ function getBandFormationAction(state, profile, attackerIds) {
   const attackers = attackerIds.map(iid => getBF(state, iid)).filter(Boolean);
   if (profile.aggression < BAND_AGGRESSION_THRESHOLD) return null;
   const bandingMembers = attackers.filter(c => hasKw(c, KEYWORDS.BANDING.id, state));
-  if (!bandingMembers.length) return null;
+  // CR 702.22c again: any number of a kind, if one of them has "bands with other" of that kind.
+  const pack = bandingMembers.length ? null : bestBy(bandGroups(attackers, state), g => g.all.length);
+  if (!bandingMembers.length && !pack) return null;
 
   const nonBandingMembers = attackers.filter(c => !hasKw(c, KEYWORDS.BANDING.id, state));
 
   // CR 702.22c: at least one member must have banding, at most one may lack it.
   let eligible;
-  if (bandingMembers.length >= 2) {
+  if (pack) {
+    eligible = pack.all;
+  } else if (bandingMembers.length >= 2) {
     eligible = bandingMembers;
   } else if (nonBandingMembers.length >= 1) {
     // Only one banding attacker -- pair it with the highest-value non-banding
@@ -1453,7 +1493,7 @@ export function chooseGYCardReturn(choice, state) {
 // damage already taken. attPower is what the blocker faces, which is more than att's own
 // power when att is in a band.
 function foreseeFight(att, blocker, state, attPower = getPow(att, state)) {
-  const kills = (power, victim) => power > 0 && power >= getTou(victim, state) - (victim.damage || 0);
+  const kills = (power, victim) => power > 0 && power >= getTou(victim, state) - (victim.damage || 0) && !outlasts(victim, state);
   const attKills = kills(attPower, blocker) && !isProtectedFromSource(blocker, att, state);
   const blockerKills = kills(getPow(blocker, state), att) && !isProtectedFromSource(att, blocker, state);
   const attFirst = hasKw(att, KEYWORDS.FIRST_STRIKE.id, state);
@@ -1759,21 +1799,31 @@ function keepBlockersHome(attackerIds, state) {
   attackerIds.splice(0, attackerIds.length, ...going);
 }
 
+// The other reasons for which the engine refuses an attacker.
+const staysHome = (c, state) => (hasKw(c, KEYWORDS.DEFENDER.id, state) && !c.canAttackDespiteDefender)
+  || Boolean(c.resting) || c.cantAttackTurn >= state.turn || Boolean(c.enchantments?.some(e => e.mod?.cantAttack || e.mod?.cantAttackUnlessPay))
+  || (!hasKw(c, KEYWORDS.FLYING.id, state) && [...state.p.bf, ...state.o.bf].some(x => x.name === 'Moat'));
+
 function planAttack(state, profile) {
   // Dandan can only attack a player with an Island. The engine would refuse it, and the sums below would be wrong.
   const candidates = state.o.bf.filter(c => isCre(c) && isReady(c, state)
-    && (!c.attackRequiresDefenderLand || state.p.bf.some(l => isLandOf(l, c.attackRequiresDefenderLand))));
+    && (!c.attackRequiresDefenderLand || state.p.bf.some(l => isLandOf(l, c.attackRequiresDefenderLand)))
+    && !attackBan(state, c) && !staysHome(c, state));
   if (!candidates.length) return passPlan(PHASE.COMBAT_ATTACKERS);
 
   const attackerIds = [];
   const defenders = state.p.bf.filter(c => isCre(c) && !c.tapped);
   const blockersOf = att => defenders.filter(b => canBlockDuel(b, att, state.p.bf, state));
   // Nothing to gain with 0 power, except for a card like Merchant Ship.
-  const able = candidates.filter(c => getPow(c, state) > 0 || c.unblockedAttackGainLife);
+  const strongestFirst = (a, b) => getPow(b, state) - getPow(a, state);
+  let able = candidates.filter(c => getPow(c, state) > 0 || c.unblockedAttackGainLife);
+  // Caverns of Despair: no more than two on either side.
+  const most = fightersAllowed(state);
+  if (able.length > most) able = [...able].sort(strongestFirst).slice(0, most);
 
   // Each blocker stops one attacker. If what is left still kills, everyone goes.
   const stoppable = able.filter(c => blockersOf(c).length)
-    .sort((a, b) => getPow(b, state) - getPow(a, state)).slice(0, defenders.length);
+    .sort(strongestFirst).slice(0, Math.min(defenders.length, most));
   const through = able.filter(c => !stoppable.includes(c)).reduce((sum, c) => sum + getPow(c, state), 0);
   const allOut = through >= state.p.life;
   const regeneration = regenerationPlanner(state);
@@ -1815,7 +1865,7 @@ function planAttack(state, profile) {
 
   // Somebody with banding goes with the best attacker to protect it, and neither goes without the other.
   const best = bestBy(able, c => evaluateCreatureValue(c, state));
-  const leader = allOut ? null : leastValuable(able.filter(c => hasKw(c, KEYWORDS.BANDING.id, state) && shelters(c, best, state)), state);
+  const leader = allOut ? null : leastValuable(able.filter(c => c !== best && canLead(c, best, state) && shelters(c, best, state)), state);
   const pair = leader ? [leader.iid, best.iid] : [];
   const together = () => pair.length > 0 && pair.every(iid => attackerIds.includes(iid));
   const added = pair.filter(iid => !attackerIds.includes(iid));
@@ -2016,9 +2066,11 @@ function planBlock(state, profile) {
 
   if (!blockActions.length) return passPlan(PHASE.COMBAT_BLOCKERS);
 
+  // Caverns of Despair again. What keeps the AI alive was planned first.
+  const allowed = [...new Set(blockActions.map(b => b.blockerId))].slice(0, fightersAllowed(state));
   return {
     phase: PHASE.COMBAT_BLOCKERS,
-    actions: [...blockActions, { type: 'PASS_PRIORITY' }],
+    actions: [...blockActions.filter(b => allowed.includes(b.blockerId)), { type: 'PASS_PRIORITY' }],
   };
 }
 
@@ -2050,11 +2102,19 @@ function planInstantResponse(state, profile) {
   const actions = [];
 
   for (const card of instants) {
-    if (card.cmc > Object.values(computeAvailableMana(virtualState)).reduce((s, v) => s + v, 0)) {
-      continue;
-    }
+    const paid = castableNow(card, state, 'o')
+      ? withX(card, virtualState, Object.values(computeAvailableMana(virtualState)).reduce((s, v) => s + v, 0)) : null;
+    // A counterspell with an X works that out for itself.
+    if (!paid && !/X/i.test(card.cost)) continue;
 
     let spellTargets = null;
+    // Flash Counter, Mana Drain, Avoid Fate and Rust. The last one is for abilities.
+    if (card.effect in CAN_COUNTER) {
+      if (stackTop?.caster !== 'p' || !CAN_COUNTER[card.effect](stackTop, state, 'o')) continue;
+      const saves = stackTop.targets?.some(t => state.o.bf.some(c => c.iid === t && (isCre(c) || c.cmc >= 2)));
+      if (!saves && !stackTop.isAbility && profile.greedySpells < 0.7 && stackTop.card.cmc + (isCre(stackTop.card) ? 2 : 0) < 3) continue;
+      spellTargets = [stackTop.id];
+    }
     const isCounter = card.effect === 'counter' || card.effect === 'counterCreature' ||
                       card.effect === 'counterBlack' || card.effect === 'counterGreen' ||
                       card.effect === 'counterWhite' || card.effect === 'powerSink' ||
@@ -2153,10 +2213,9 @@ function planInstantResponse(state, profile) {
     if (spellTargets === null && card.effect === 'berserk') spellTargets = berserkTarget(card, state);
 
     // Power Sink: put everything into X, so the player has as much as possible to pay.
-    let cost = card.cost;
+    let cost = paid && paid.xVal === null ? paid.effectiveCost : card.cost;
     let xVal = null;
     if (spellTargets === null) {
-      const paid = withX(card, virtualState, Object.values(computeAvailableMana(virtualState)).reduce((s, v) => s + v, 0));
       spellTargets = (paid && cards.spellTargets(card, virtualState, paid.xVal)) ?? null;
       if (spellTargets) ({ effectiveCost: cost, xVal } = paid);
     }
@@ -2164,6 +2223,12 @@ function planInstantResponse(state, profile) {
 
     if (card.effect === 'powerSink') {
       xVal = Object.values(computeAvailableMana(virtualState)).reduce((s, v) => s + v, 0) - 1;
+      if (xVal < 1) continue;
+      cost = `${xVal}U`;
+    }
+    // Its X has to be the mana value of the spell.
+    if (card.id === 'spell_blast') {
+      xVal = stackTop.card.cmc;
       if (xVal < 1) continue;
       cost = `${xVal}U`;
     }

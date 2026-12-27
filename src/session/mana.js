@@ -5,7 +5,7 @@
 // Unspent mana hurts under the classic rules, so a source that makes two mana
 // is only tapped when both are needed, unless nothing else will do.
 
-import { hasKw, isCre, isLand, isLandOf, landColors, parseMana, reflectedColor } from '../engine/DuelCore.js';
+import { hasKw, isCre, isLand, isLandOf, landColors, makesNoMana, manaPerTap, parseMana, reflectedColor } from '../engine/DuelCore.js';
 import { KEYWORDS } from '../data/keywords.js';
 
 const COLORS = ['W', 'U', 'B', 'R', 'G', 'C'];
@@ -27,16 +27,14 @@ export const isCostlyMana = card => isManaAbility(card)
 const TRON = ['tower', 'mine', 'plant'];
 
 /** Can this land be tapped for mana? Maze of Ith and Safe Haven, for example, can't. */
-const makesMana = land => Boolean(land.landTypeOverride || land.produces)
-  || !(land.activated || land.activatedAbilities);
+const makesMana = (land, state) => !makesNoMana(land) && manaPerTap(land, state) > 0
+  && (Boolean(land.landTypeOverride || land.produces || land.manaCounter) || !(land.activated || land.activatedAbilities));
 
 /** What one tap of this land makes, as DuelCore adds it up: once for each color it can give. */
 function landYields(land, state) {
   const { bf } = state.p;
   const all = [...bf, ...state.o.bf];
-  // Sylvara's Overgrowth doubles what lands give, for both players.
-  const taps = (land.id === 'mishrass_workshop' ? 3 : state.castleMod?.name === 'Overgrowth' ? 2 : 1)
-    + all.filter(c => c.id === 'mana_flare').length;
+  const taps = manaPerTap(land, state) + all.filter(c => c.id === 'mana_flare').length;
   const extra = (land.enchantments ?? []).filter(e => e.mod?.wildGrowth).map(() => 'G');
   if (isLandOf(land, 'Mountain')) extra.push(...all.filter(c => c.name === 'Gauntlet of Might').map(() => 'R'));
   if (land.tronPiece && TRON.every(piece => bf.some(c => c.tronPiece === piece))) extra.push(...(land.tronPiece === 'tower' ? 'CC' : 'C'));
@@ -53,7 +51,7 @@ function yieldsOf(card, state) {
 
 function sourcesOf(state, exceptIid) {
   return state.p.bf
-    .filter(c => c.iid !== exceptIid && canTap(c, state) && ((isLand(c) && makesMana(c)) || (isManaAbility(c) && !isCostlyMana(c))))
+    .filter(c => c.iid !== exceptIid && canTap(c, state) && ((isLand(c) && makesMana(c, state)) || (isManaAbility(c) && !isCostlyMana(c))))
     .map(c => ({ iid: c.iid, kind: isLand(c) ? 'land' : c.activated.effect, creature: isCre(c), useful: Boolean(c.activatedAbilities), yields: yieldsOf(c, state) }))
     // Creatures have other work to do, and flexible sources are worth keeping. So is a Desert or a Mishra's Factory.
     .sort((a, b) => a.creature - b.creature || a.yields.length - b.yields.length || a.useful - b.useful);

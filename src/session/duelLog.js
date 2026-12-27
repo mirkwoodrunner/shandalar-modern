@@ -24,7 +24,7 @@ function listed(names) {
 export const turnHeading = (turn, who) => ({ who, text: `Turn ${turn}, ${WHOSE[who]} turn`, heading: true });
 
 function endOf({ winner, reason = '' }) {
-  if (!winner) return 'nobody wins';
+  if (!OTHER[winner]) return 'the duel is a draw';
   const loser = OTHER[winner];
   const why = /empty library/.test(reason) ? `${loser === 'p' ? 'you have' : 'your opponent has'} no card left to draw. `
     : /poison/i.test(reason) ? `${loser === 'p' ? 'you have' : 'your opponent has'} too much poison. ` : '';
@@ -97,7 +97,12 @@ export function duelLog(events, cards, over = null) {
         }
         break;
       case 'discard': add(e.who, `${does(e.who, 'discard')} ${listed(e.cards.map(c => c.name))}`); break;
-      case 'over': add(e.winner ?? 'p', endOf(over ?? e)); break;
+      // Shahrazad: with a winner, it has just ended.
+      case 'subgame':
+        lines.push({ who: 'p', text: !e.winner ? 'A game within the game begins.' : e.winner === 'draw' ? 'The game within the game is a draw.'
+          : `${sentence(`${does(e.winner, 'win')} the game within the game`)}` });
+        break;
+      case 'over': add(OTHER[e.winner] ? e.winner : 'p', endOf(over ?? e)); break;
     }
   }
   return lines;

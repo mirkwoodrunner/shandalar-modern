@@ -224,7 +224,7 @@ describe('@engine @overworld Campaign', () => {
       for (let i = 0; i < 400; i++) {
         const goal = tiles().filter(t => t.structure === 'TOWN')[i % 7];
         let v = pass(10, i % 20 ? {} : { x: goal.x + 0.5, y: goal.y + 0.5 });
-        if (v.window) v = choose(v.window.choices.find(c => ['fight', 'card', 'leave'].includes(c.id)).id);
+        if (v.window) v = choose(v.window.choices.find(c => ['fight', 'card', 'leave', 'chase'].includes(c.id)).id);
         if (v.duel) v = finish(i % 2 === 0, 10);
         seen.push([v.time, v.player.x, v.you.gold, v.you.binder]);
       }

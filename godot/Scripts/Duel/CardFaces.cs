@@ -256,7 +256,7 @@ public sealed partial class CardFaces
 
     /// <summary>Basic lands read "T: Add R." in the card data. The old cards spelled it out.</summary>
     private static string TextOf(CardView card) =>
-        card.Land && !card.Text.Contains('{') ? $"Tap to add {{{card.Text.TrimEnd('.')[^1..]}}} to your mana pool." : card.Text;
+        card.Subtype.StartsWith("Basic") ? $"Tap to add {{{card.Text.TrimEnd('.')[^1..]}}} to your mana pool." : card.Text;
 
     /// <summary>Stands where a card without art has no rules text either.</summary>
     private static string KindOf(CardView card) => card.Subtype.Length > 0 ? card.Subtype : card.Type;
@@ -270,6 +270,7 @@ public sealed partial class CardFaces
 
     private static void PaintFull(Painter p, CardView card, Texture2D? art, string? artist)
     {
+        if (card.Id == "face_down") { PaintBack(p); return; }
         // Without art, the rules text gets its room too, and the type goes above it.
         var window = art is null ? Nowhere : new Rect2(58, 74, 396, 318);
         var box = art is null ? new Rect2(58, 118, 396, 514) : new(58, 432, 396, 200);
@@ -293,6 +294,13 @@ public sealed partial class CardFaces
 
     private static void PaintTile(Painter p, CardView card, Texture2D? art)
     {
+        if (card.Id == "face_down")
+        {
+            // The middle of the back.
+            p.DrawSetTransform(new(0, (TileSize.Y - FullSize.Y) / 2f));
+            PaintBack(p);
+            return;
+        }
         // Creatures get a deeper lower edge, where CardNode writes their current strength.
         var window = new Rect2(30, 72, 452, card.Creature ? 292 : 334);
         p.OldFrame(LookOf(card), 12, art is null ? Nowhere : window, art is null ? window : new());

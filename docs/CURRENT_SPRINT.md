@@ -3,6 +3,11 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-26)
+- **Version 0.4.4 of the Godot game** -- Everything since 0.4.3: towns to walk into and what happens in them, opponents at the table, enemy decks close to the original game's, a smarter AI, dividing combat damage, and all 901 cards of the pool.
+  - Checked before publishing: a copy of the published 0.4.3 updated itself to 0.4.4 with every file right, and passed `--engine-check`, `--walk=check`, `--ascent=check`, `--tour` and duels by mouse and gamepad. `--tour` failed 1 time in 5: it read the deck window at a moment when that was closed, so the check looks at fault and not the game. A draw, a band of legends, Word of Command, a face-down creature and Shahrazad were looked at on screen. Not tried on a Steam Deck.
+  - Fixed on the way: a land without a mana symbol in its text, such as Unholy Citadel, was painted with the text of a basic land.
+- **All 901 cards of the pool are in the game** -- 164 were missing. The AI plays all of them, and Godot shows what is new about them: revealed cards, bands of a kind, a draw, face-down creatures and the game within the game of Shahrazad. The owner asked for it. See `docs/MECHANICS_INDEX.md`, CARDS-MISSING-1, also for what is simplified.
+  - Checks: C# 173 passed. Vitest `(engine || overworld) && !learn` 3082 passed, 3 failed: PROT-20 (a known Windows failure), and "same journey" and an Ascent theme test on their time limit while the PC was busy (both pass alone). `--engine-check` and `--autoplay` by mouse and pad exit 0. 1,000 simulated duels with the new cards without an error. Texts, costs and sizes compared with the pool file. Not run: Learn Mode, Playwright, `test:audit`, a Steam Deck.
 - **The D-pad follows the rows in duels** -- pressing toward a card now always gets there. Before, it failed for 15% of all pairs of cards in 12 duels (18,086 of 119,986 ways), often in a circle. No card was out of reach by another way or by L1 and R1. `Toward` in `PlayerInput.Pad.cs`.
   - Checks: `PadCheck` tries every way at every decision and stops at the first that fails. 48 duels by gamepad on 16:10 and 16:9 screens, 848,076 ways, none failed. `--autoplay=mouse`, `--ascent=check` and `--give-up=main` exit 0. `PadCheck` no longer trips over a mulligan as its first answer, which was its own mistake. Not run: C# and Vitest, because nothing in `Core` or `src` changed.
 - **The damage screen for every attacker with a choice** -- the player also divides the damage of attackers with several blockers or trample, up to the opponent. It starts with the usual division. The AI chooses for its attackers too. The owner asked for it. See `docs/SYSTEMS.md`, Section 5.4.
@@ -32,7 +37,7 @@
 - **Towns to walk into** -- Godot only. A town opens as a 3D square (`TownSquare.cs`) instead of a box. Each service is a building with its keeper at the door, picked on the building or by its sign, with the mouse
   or the gamepad. Every land has its own architecture: plains with a windmill, forest with a great tree, island with a lighthouse, swamp on stilts and mountain with a beacon. The towns on the map look the
   same way (`godot/Models/Towns`, 57 models). Under a mage it is evening, with their banners and guards. Six townspeople have models of our own design. Each of the 30 town names has a story, and the
-  keepers have names and something to say (`src/session/townFolk.js`). Not in a published version yet.
+  keepers have names and something to say (`src/session/townFolk.js`). Published in 0.4.4.
   - Checks: `src/session` Vitest 489 passed. `@engine` and `@overworld` pass except PROT-20 (a known Windows failure) and a time limit in `campaign.test.js` while the PC was busy (it passes in the session run).
     C# 130 passed. `--walk=check` (7) with and without a save, `--tour` (13), `--ascent=check` (29), `--engine-check` and duels by mouse (31) and gamepad (32) pass. The walk now also checks in each town that all
     signs are in sight and the D-pad reaches them. The five squares, a held and a conquered town, and all six keepers were looked at. No browser tests and no `test:audit`, because the web game doesn't
@@ -48,7 +53,7 @@
     because neither `src/` nor `godot/Core` changed. Nothing was tried on a Steam Deck.
 - **The opponent stands at the table** -- Godot only. In every duel the opponent's figure stands between their artifacts and their library. They recoil when they lose life and fall when they
   lose. The five mages and Arzakon have new models of our own design (`godot/Models/delenia`, `xylos`, `mortis`, `karag`, `sylvara`, `fivefold`, about 18,000 to 22,000 triangles). The setup of a duel
-  now carries the opponent's name as `foe`, for looks only. Whoever has no figure, such as a garrison or a ruin's guardian, gets the one for their deck (`Opponent.cs`). Not in a published version yet.
+  now carries the opponent's name as `foe`, for looks only. Whoever has no figure, such as a garrison or a ruin's guardian, gets the one for their deck (`Opponent.cs`). Published in 0.4.4.
   - Checks: `src/session` Vitest 484 passed. `@engine` and `@overworld` pass except PROT-20 (a known Windows failure) and a time limit in `campaign.test.js` while the PC was busy (it passes alone).
     C# 130 passed. `--engine-check`, duels by mouse (31) and gamepad (32), `--tour` (13), `--walk=check` (7) and `--ascent=check` (29) pass. All 28 figures were looked at on the table. No browser tests
     and no `test:audit`, because the web game doesn't show any of this. Nothing was tried on a Steam Deck.

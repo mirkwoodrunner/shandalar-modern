@@ -766,8 +766,8 @@ describe('@engine @overworld Campaign places', () => {
 
   it('can show the face of every card it deals', () => {
     const faces = deckFaces(poolFor(true).map(c => c.id));
-    // The eight more are the tokens some of them make.
-    expect(faces).toHaveLength(poolFor(true).length + 8);
+    // The ten more are the tokens some of them make, and a face-down card.
+    expect(faces).toHaveLength(poolFor(true).length + 10);
     expect(faces.filter(f => ![f.power, f.toughness, f.basePower, f.baseToughness].every(Number.isInteger))).toEqual([]);
     expect(faces.find(f => f.id === 'gaea_liege').strength).toBe('*/*');
   });

@@ -5,7 +5,7 @@
 // Playing for ante in the Godot campaign: docs/SYSTEMS.md, Sections 26, 27.2 and 34.9.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ARCHETYPES, CARD_DB } from '../../data/cards.js';
+import { ARCHETYPES, CARD_DB, getCardById } from '../../data/cards.js';
 import { createCampaign } from '../campaign.js';
 import { CARDS, poolFor } from '../cardPool.js';
 import { createDuelFlow } from '../duelFlow.js';
@@ -63,6 +63,16 @@ describe('@engine @overworld A campaign for ante', () => {
     expect(meet().window.cards).toEqual([]);
   });
 
+  it('gives both stakes back after a draw, but not what has changed hands for good', () => {
+    start();
+    fight();
+    const [mine, lost] = run().deck;
+    const [size, life] = [run().deck.length, run().you.life];
+    const after = finish({ won: null, ante: { yours: [mine], theirs: ['shivan_dragon'], gained: ['mountain'], lost: [lost] } });
+    expect([run().binder, run().deck.length, run().you.life]).toEqual([['mountain'], size - 1, life]);
+    expect(news(after)).toContain('Nobody wins.');
+  });
+
   it('gives the winner what the other side staked', () => {
     start();
     fight();
@@ -117,7 +127,7 @@ describe('@engine @overworld A campaign for ante', () => {
     expect(lines(choose('liberate'))).toMatch('Nothing is at stake here. Your ante cards stay out of your deck.');
     const { duel } = choose('fight');
     expect(duel.ante).toBe(false);
-    expect(duel.playerDeck).toEqual(run().deck.filter(id => id !== 'darkpact'));
+    expect(duel.playerDeck).toEqual(run().deck.filter(id => !getCardById(id).anteOnly));
     const before = [...run().deck];
     finish({ won: false, ante: { ...none, yours: [before[0]] } });
     expect(run().deck).toEqual(before);

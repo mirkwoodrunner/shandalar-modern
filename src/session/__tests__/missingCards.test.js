@@ -1,0 +1,378 @@
+/**
+ * @module-tag engine
+ */
+// What a player is offered and asked for the cards that the game was missing until 2026-12-26.
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { getCardById } from '../../data/cards.js';
+import { createDuelHost } from '../duelHost.js';
+import { createDuelFlow } from '../duelFlow.js';
+
+let host;
+let flow;
+const parse = json => JSON.parse(json);
+const act = action => parse(flow.act(JSON.stringify(action)));
+function untilAsked() {
+  for (;;) {
+    const step = parse(flow.next());
+    if (step.waiting) return step;
+  }
+}
+const real = (id, controller = 'p', over = {}) => {
+  const card = getCardById(id) ?? expect.fail(`There is no card called ${id}.`);
+  return { ...card, iid: id, controller, tapped: false, summoningSick: false, damage: 0, counters: {}, enchantments: [], eotBuffs: [], ...over };
+};
+const copies = (id, n, controller = 'p') => Array.from({ length: n }, (_, i) => real(id, controller, { iid: `${controller}-${id}${i}` }));
+/** Puts the duel in a set position, by default the player's main phase. */
+function position(p, o = {}, rest = {}) {
+  const s = host.current();
+  host.apply({
+    type: 'DEBUG_SET_ACTIVE',
+    patch: { phase: 'MAIN_1', active: 'p', stack: [], priorityWindow: false, priorityPasser: null, ...rest, p: { ...s.p, hand: [], bf: [], ...p }, o: { ...s.o, hand: [], bf: [], ...o } },
+  });
+}
+const start = (...at) => { position(...at); return untilAsked(); };
+const offer = ({ waiting }, iid) => waiting.playable?.filter(o => o.iid === iid && o.kind !== 'mana') ?? [];
+const ids = ({ waiting }) => waiting.options.map(o => o.id).filter(id => id !== 'cancel');
+const table = view => view.battlefield.map(c => c.iid);
+const choose = id => { act({ type: 'choose', id }); return untilAsked(); };
+const play = (iid, more = {}) => { act({ type: 'play', iid, ...more }); return untilAsked(); };
+
+beforeEach(() => {
+  host = createDuelHost();
+  flow = createDuelFlow(host);
+  flow.begin(JSON.stringify({ seed: 7, playerArchetype: 'RED_BURN', opponent: 'WHITE_WEENIE' }));
+  untilAsked();
+  act({ type: 'keep' });
+  untilAsked();
+});
+afterEach(() => host.end());
+
+describe('@engine The missing cards in the duel flow', () => {
+  it('asks for the second artifact of Dust to Dust, and offers it only with two around', () => {
+    const p = { hand: [real('dust_to_dust')], bf: copies('plains', 3) };
+    expect(offer(start(p, { bf: [real('sol_ring', 'o')] }), 'dust_to_dust')).toEqual([]);
+    expect(offer(start(p, { bf: [real('sol_ring', 'o'), real('mox_jet', 'o'), real('hill_giant', 'o')] }), 'dust_to_dust')[0].targets).toEqual(['sol_ring', 'mox_jet']);
+    const asked = play('dust_to_dust', { target: 'sol_ring' });
+    expect(asked.waiting.title).toBe('Dust to Dust: exile which other artifact?');
+    expect(ids(asked)).toEqual(['mox_jet']);
+    expect(table(choose('mox_jet').view)).not.toContain('mox_jet');
+  });
+
+  it('asks for as many more creatures as the X of Part Water', () => {
+    const bf = [...copies('island', 5), real('hill_giant'), real('air_elemental'), real('giant_spider')];
+    expect(offer(start({ hand: [real('part_water')], bf }), 'part_water')[0].maxX).toBe(2);
+    const asked = play('part_water', { target: 'hill_giant', x: 2 });
+    expect([asked.waiting.title, ids(asked)]).toEqual(['Part Water: which other creature? (1 to go)', ['air_elemental', 'giant_spider']]);
+    choose('giant_spider');
+    expect(host.current().p.bf.filter(c => c.eotBuffs.length).map(c => c.iid)).toEqual(['hill_giant', 'giant_spider']);
+  });
+
+  it('lets the player stop choosing for Touch of Darkness', () => {
+    start({ hand: [real('touch_of_darkness')], bf: [...copies('swamp', 1), real('hill_giant'), real('air_elemental')] });
+    const asked = play('touch_of_darkness', { target: 'hill_giant' });
+    expect(ids(asked)).toEqual(['done', 'air_elemental']);
+    choose('done');
+    expect(host.current().p.bf.filter(c => c.eotBuffs.length).map(c => c.iid)).toEqual(['hill_giant']);
+  });
+
+  it('pays {X}{X} for Recall, up to the cards in hand', () => {
+    const p = lands => ({ hand: [real('recall'), real('forest'), real('plains')], gy: [real('serra_angel')], bf: copies('island', lands) });
+    expect([3, 4, 5, 9].map(n => offer(start(p(n)), 'recall')[0].maxX)).toEqual([1, 1, 2, 2]);
+    start(p(3));
+    const discard = play('recall', { x: 1 });
+    expect(ids(discard)).toEqual(['forest', 'plains']);
+    const back = choose('plains');
+    const { view } = back.waiting.kind === 'choice' ? choose('serra_angel') : back;
+    expect(view.you.hand.map(c => c.iid).sort()).toEqual(['forest', 'serra_angel']);
+  });
+
+  it('asks which lands to keep from Cleansing', () => {
+    start({ hand: [real('cleansing')], bf: copies('plains', 3) });
+    const asked = play('cleansing');
+    expect(ids(asked)).toEqual(expect.arrayContaining(['p-plains0', 'DONE']));
+    const life = asked.view.you.life;
+    choose('p-plains0');
+    const { view } = choose('DONE');
+    expect([table(view), view.you.life]).toEqual([['p-plains0'], life - 1]);
+  });
+
+  it('offers a counterspell only for what it can counter', () => {
+    const cards = ['flash_counter', 'avoid_fate', 'mana_drain'];
+    const facing = (id, target) => {
+      position({ hand: cards.map(c => real(c)), bf: [...copies('island', 4), ...copies('forest', 2), real('hill_giant')] }, { hand: [real(id, 'o')], bf: [], mana: { W: 9, U: 9, B: 9, R: 9, G: 9, C: 9 } }, { active: 'o' });
+      host.apply({ type: 'CAST_SPELL', who: 'o', iid: id, tgt: target });
+      const step = untilAsked();
+      return cards.filter(c => offer(step, c).length);
+    };
+    expect(facing('craw_wurm', null)).toEqual(['mana_drain']);
+    expect(facing('lightning_bolt', 'p')).toEqual(['flash_counter', 'mana_drain']);
+    expect(facing('lightning_bolt', 'hill_giant')).toEqual(cards);
+  });
+
+  it('asks what to give up as the price of an ability', () => {
+    const step = start({ bf: [real('diamond_valley'), real('hill_giant'), real('giant_spider')] });
+    expect(offer(step, 'diamond_valley')).toHaveLength(1);
+    const asked = play('diamond_valley');
+    expect([asked.waiting.title, ids(asked)]).toEqual(['Diamond Valley: sacrifice which one?', ['hill_giant', 'giant_spider']]);
+    expect(choose('giant_spider').view.you.life).toBe(step.view.you.life + 4);
+    expect(offer(start({ bf: [real('diamond_valley')] }), 'diamond_valley')).toEqual([]);
+  });
+
+  it('offers Karakas for mana and for legends', () => {
+    expect(offer(start({ bf: [real('karakas')] }, { bf: [real('hill_giant', 'o')] }), 'karakas')).toEqual([]);
+    expect(offer(start({ bf: [real('karakas')] }, { bf: [real('jasmine_boreal', 'o')] }), 'karakas')[0].targets).toEqual(['jasmine_boreal']);
+    expect(play('karakas', { target: 'jasmine_boreal' }).view.battlefield.map(c => c.iid)).toEqual(['karakas']);
+  });
+
+  it('asks for {1} for each creature under the Tabernacle', () => {
+    let step = start({ bf: [real('hill_giant'), real('giant_spider'), ...copies('mountain', 1)] }, { bf: [real('the_tabernacle_at_pendrell_vale', 'o')] }, { phase: 'END', active: 'o' });
+    expect(step.waiting).toMatchObject({ kind: 'choice', title: 'The Tabernacle: keep Giant Spider?' });
+    step = choose('PAY');
+    // The Mountain paid for the Spider, and there is nothing left for the Giant.
+    expect(table(step.view)).toEqual(expect.arrayContaining(['giant_spider']));
+    expect(table(step.view)).not.toContain('hill_giant');
+  });
+
+  it('allows two attackers and two blockers under Caverns of Despair', () => {
+    start({ bf: [real('caverns_of_despair'), ...copies('hill_giant', 3)] });
+    act({ type: 'toCombat' });
+    expect(untilAsked().waiting).toMatchObject({ kind: 'attack', most: 2 });
+    const three = copies('hill_giant', 3).map(c => c.iid);
+    expect(() => act({ type: 'attack', iids: three })).toThrow('No more than two');
+    act({ type: 'attack', iids: three.slice(0, 2) });
+
+    const step = start({ bf: [real('caverns_of_despair'), ...copies('hill_giant', 3)] }, { bf: [real('craw_wurm', 'o', { attacking: true, tapped: true })] }, { active: 'o', phase: 'COMBAT_BLOCKERS', attackers: ['craw_wurm'], blockers: {} });
+    expect(step.waiting).toMatchObject({ kind: 'block', most: 2 });
+    expect(() => act({ type: 'block', blocks: Object.fromEntries(three.map(iid => [iid, ['craw_wurm']])) })).toThrow('No more than two');
+  });
+
+  it('lets the AI trade an artifact with Transmute Artifact', () => {
+    const o = { hand: [real('transmute_artifact', 'o')], bf: [real('mox_jet', 'o'), ...copies('island', 6, 'o')], lib: [real('mox_ruby', 'o'), real('jayemdae_tome', 'o'), real('colossus_of_sardia', 'o')] };
+    const { view } = start({}, o, { active: 'o', landsPlayed: 1 });
+    expect(view.battlefield.filter(c => !c.land).map(c => c.iid)).toEqual(['jayemdae_tome']);
+    expect(host.current().o.gy.map(c => c.iid).sort()).toEqual(['mox_jet', 'transmute_artifact']);
+  });
+
+  it('keeps creatures home that may not attack', () => {
+    start({ bf: [real('evil_eye_of_orms_by_gore'), real('hill_giant')] });
+    act({ type: 'toCombat' });
+    expect(untilAsked().waiting.attackers).toEqual(['evil_eye_of_orms_by_gore']);
+  });
+
+  it('keeps walkers home from a player behind Island Sanctuary', () => {
+    start({ bf: [real('hill_giant'), real('serra_angel')] }, { islandSanctuaryProtected: true });
+    act({ type: 'toCombat' });
+    expect(untilAsked().waiting.attackers).toEqual(['serra_angel']);
+  });
+
+  it('lets Clone copy Lurker, which nothing can target', () => {
+    const table = { bf: copies('island', 4) };
+    const lurker = { bf: [real('lurker', 'o'), real('hill_giant', 'o')] };
+    expect(offer(start({ ...table, hand: [real('clone')] }, lurker), 'clone')[0].targets).toEqual(['lurker', 'hill_giant']);
+    expect(play('clone', { target: 'lurker' }).view.battlefield.filter(c => c.id === 'lurker')).toHaveLength(2);
+  });
+
+  it('counts discounts and taxes in what it offers', () => {
+    const giant = (lands, ...others) => offer(start({ hand: [real('hill_giant')], bf: [...copies('mountain', lands), ...others] }), 'hill_giant').length;
+    expect([giant(3), giant(2, real('planar_gate')), giant(1, real('planar_gate'))]).toEqual([0, 1, 0]);
+  });
+
+  it('offers no mana from Diamond Valley, and all that City of Shadows has stored', () => {
+    const giant = land => offer(start({ hand: [real('hill_giant')], bf: [...copies('mountain', 1), land] }), 'hill_giant').length;
+    expect(giant(real('city_of_shadows', 'p', { counters: { STORAGE: 3 } }))).toBe(1);
+    expect(giant(real('city_of_shadows'))).toBe(0);
+    expect(offer(start({ hand: [real('gray_ogre')], bf: [...copies('mountain', 2), real('diamond_valley')] }), 'gray_ogre')).toEqual([]);
+  });
+});
+
+describe('@engine The second and third batch in the duel flow', () => {
+  const back = { active: 'o', phase: 'END', priorityWindow: false };
+  const bolt = (iid = 'lightning_bolt') => ({ id: 'bolt', card: real(iid, 'o'), caster: 'o', targets: ['p'], xVal: 1 });
+
+  it('asks which colors Dream Coat paints, until the player has enough', () => {
+    const coat = real('dream_coat');
+    start({ bf: [real('hill_giant', 'p', { enchantments: [{ ...coat, mod: coat.mod }] }), coat] });
+    const asked = play('dream_coat');
+    expect(ids(asked)).toEqual(['W', 'U', 'B', 'R', 'G']);
+    expect(ids(choose('W'))).toEqual(['U', 'B', 'R', 'G', 'DONE']);
+    expect(choose('DONE').waiting.kind).toBe('main');
+  });
+
+  it('offers the Runesword only in a fight', () => {
+    expect(offer(start({ bf: [real('runesword'), real('hill_giant'), ...copies('swamp', 3)] }), 'runesword')).toEqual([]);
+  });
+
+  it("asks which land goes to Land's Edge, also when it is the opponent's", () => {
+    const step = start({ hand: [real('mountain'), real('hill_giant')] }, { bf: [real('lands_edge', 'o')], life: 20 });
+    expect(offer(step, 'lands_edge')).toHaveLength(1);
+    const asked = play('lands_edge', { target: 'o' });
+    expect([asked.waiting.title, ids(asked)]).toEqual(["Land's Edge: discard which one?", ['mountain']]);
+    expect(choose('mountain').view.opponent.life).toBe(18);
+  });
+
+  it('never offers what only the opponent may use', () => {
+    expect(offer(start({}, { bf: [real('knowledge_vault', 'o', { vaultIids: ['x'] }), real('sword_of_the_ages', 'o')] }), 'knowledge_vault')).toEqual([]);
+  });
+
+  it('lets North Star pay for a spell of any color, and only when it is needed', () => {
+    const bf = [real('north_star'), ...copies('mountain', 8)];
+    const step = start({ hand: [real('serra_angel'), real('hill_giant')], bf });
+    expect([offer(step, 'serra_angel').length, offer(step, 'north_star').length]).toEqual([0, 1]);
+    start({ hand: [real('serra_angel'), real('hill_giant')], bf: copies('mountain', 9), northStar: true });
+    play('hill_giant');
+    expect(host.current().p.northStar).toBe(true);
+    expect(table(play('serra_angel').view)).toContain('serra_angel');
+    expect(host.current().p.northStar).toBeFalsy();
+  });
+
+  it('turns a Lightning Bolt back with Reflecting Mirror, for exactly twice its mana value', () => {
+    const p = n => ({ bf: [real('reflecting_mirror'), ...copies('mountain', n)], life: 20 });
+    const o = { life: 20 };
+    const at = { active: 'o', stack: [bolt()] };
+    expect(offer(start(p(1), o, at), 'reflecting_mirror')).toEqual([]);
+    expect(offer(start(p(2), o, at), 'reflecting_mirror')[0]).toMatchObject({ targets: ['lightning_bolt'] });
+    const { view } = play('reflecting_mirror', { target: 'lightning_bolt' });
+    expect([view.you.life, view.opponent.life]).toEqual([20, 17]);
+  });
+
+  it('asks for each creature that Sword of the Ages takes', () => {
+    start({ bf: [real('sword_of_the_ages'), real('hill_giant'), real('gray_ogre'), real('grizzly_bears')] }, { life: 20 });
+    expect(play('sword_of_the_ages', { target: 'o' }).waiting.title).toBe('Sword of the Ages: sacrifice which creature? (0 damage so far)');
+    expect(choose('hill_giant').waiting.title).toContain('(3 damage so far)');
+    choose('gray_ogre');
+    const { view } = choose('done');
+    expect([view.opponent.life, table(view)]).toEqual([15, ['grizzly_bears']]);
+  });
+
+  it('makes the land of an Equinox counter a Stone Rain', () => {
+    const rain = { ...bolt('stone_rain'), targets: ['mountain'] };
+    start({ hand: [real('equinox')], bf: [real('plains'), real('mountain'), ...copies('plains', 4)] });
+    play('equinox', { target: 'plains' });
+    const { bf } = host.current().p;
+    const step = start({ bf: bf.map(c => ({ ...c, tapped: false })) }, {}, { active: 'o', stack: [rain] });
+    expect(offer(step, 'plains')[0]).toMatchObject({ targets: ['stone_rain'] });
+    expect(table(play('plains', { target: 'stone_rain' }).view)).toContain('mountain');
+  });
+
+  it('offers nothing of Arabian Nights beside City in a Bottle', () => {
+    const hand = [real('kird_ape'), real('desert')];
+    const step = start({ hand, bf: [real('city_in_a_bottle'), ...copies('mountain', 3)] });
+    expect([offer(step, 'kird_ape'), offer(step, 'desert')]).toEqual([[], []]);
+    expect(offer(start({ hand, bf: copies('mountain', 3) }), 'desert')).toHaveLength(1);
+  });
+
+  it('shows revealed hands and libraries, and nothing more', () => {
+    const o = { hand: [real('serra_angel', 'o')], lib: [real('plains', 'o'), real('island', 'o')] };
+    const plain = start({}, o).view;
+    expect([plain.opponent.shown, plain.opponent.top, plain.you.top]).toEqual([[], null, null]);
+    expect(start({ bf: [real('revelation')] }, o).view.opponent.shown.map(c => c.id)).toEqual(['serra_angel']);
+    const dreams = start({ bf: [real('field_of_dreams')] }, o).view;
+    expect([dreams.opponent.top.id, dreams.opponent.shown, Boolean(dreams.you.top)]).toEqual(['plains', [], true]);
+    expect(start({}, { ...o, grounded: ['serra_angel'] }).view.opponent.shown).toHaveLength(1);
+  });
+
+  it('offers Nameless Race and Wood Elemental only when they would live', () => {
+    const race = o => offer(start({ hand: [real('nameless_race')], bf: copies('swamp', 4) }, o), 'nameless_race').length;
+    expect([race({ gy: [] }), race({ gy: [real('serra_angel', 'o')] })]).toEqual([0, 1]);
+    const asked = play('nameless_race');
+    expect([asked.waiting.title, ids(asked)]).toEqual(['Nameless Race: pay how much life?', ['0', '1']]);
+    expect(choose('1').view.battlefield.find(c => c.iid === 'nameless_race')).toMatchObject({ power: 1, toughness: 1 });
+  });
+
+  it('asks the player what Eureka puts down, and lets the AI answer for itself', () => {
+    start({ hand: [real('eureka'), real('craw_wurm')], bf: copies('forest', 4) }, { hand: [real('serra_angel', 'o')] });
+    expect(play('eureka').waiting.title).toContain('put which card');
+    const { view } = choose('craw_wurm');
+    expect(table(view)).toEqual(expect.arrayContaining(['craw_wurm', 'serra_angel']));
+  });
+
+  it("offers All Hallow's Eve at sorcery speed, and Backdraft after a sorcery has hurt", () => {
+    expect(offer(start({ hand: [real('all_hallows_eve')], bf: copies('swamp', 4) }), 'all_hallows_eve')).toHaveLength(1);
+    const hit = damage => start({ hand: [real('backdraft')], bf: copies('mountain', 2) }, { life: 20 }, { ...back, turnState: { ...host.current().turnState, sorceries: [{ iid: 'x', who: 'o', damage }] } });
+    expect(offer(hit(6), 'backdraft')).toHaveLength(1);
+    expect(play('backdraft').view.opponent.life).toBe(17);
+  });
+
+  it('lets legends of a kind band, and refuses others among them', () => {
+    const bf = [real('unholy_citadel'), real('barktooth_warbeard'), real('jerrard_of_the_closed_fist'), real('hill_giant')];
+    start({ bf }, { bf: [real('craw_wurm', 'o')] });
+    act({ type: 'toCombat' });
+    untilAsked();
+    act({ type: 'attack', iids: ['barktooth_warbeard', 'jerrard_of_the_closed_fist', 'hill_giant'] });
+    const { waiting } = untilAsked();
+    expect(waiting).toEqual({ kind: 'band', attackers: ['barktooth_warbeard', 'jerrard_of_the_closed_fist', 'hill_giant'], banding: [],
+      groups: [{ all: ['barktooth_warbeard', 'jerrard_of_the_closed_fist'], able: ['barktooth_warbeard'] }] });
+    expect(() => act({ type: 'band', iids: ['barktooth_warbeard', 'hill_giant'] })).toThrow('A band is');
+    act({ type: 'band', iids: ['barktooth_warbeard', 'jerrard_of_the_closed_fist'] });
+    expect(new Set(host.current().p.bf.filter(c => c.bandId).map(c => c.iid))).toEqual(new Set(['barktooth_warbeard', 'jerrard_of_the_closed_fist']));
+  });
+
+  it('asks which creature Illusionary Mask hides, takes its price, and tells only its owner what it is', () => {
+    const poor = start({ hand: [real('craw_wurm')], bf: [real('illusionary_mask'), ...copies('forest', 5)] });
+    expect(offer(poor, 'illusionary_mask')).toEqual([]);
+    const s = start({ hand: [real('craw_wurm'), real('serra_angel'), real('grizzly_bears')], bf: [real('illusionary_mask'), ...copies('forest', 6)] });
+    expect(offer(s, 'illusionary_mask')).toHaveLength(1);
+    const asked = play('illusionary_mask');
+    expect([asked.waiting.title, ids(asked)]).toEqual(['Illusionary Mask: cast which creature face down?', ['craw_wurm', 'grizzly_bears']]);
+    const { view } = choose('craw_wurm');
+    const hidden = view.battlefield.find(c => c.iid === 'craw_wurm');
+    expect(hidden).toMatchObject({ id: 'face_down', name: 'Face-Down Creature', power: 2, toughness: 2 });
+    expect(hidden.hidden.id).toBe('craw_wurm');
+    expect(view.battlefield.filter(c => c.land).every(c => c.tapped)).toBe(true);
+    const theirs = start({}, { bf: [{ ...host.current().p.bf.find(c => c.masked), controller: 'o' }] }).view;
+    expect(JSON.stringify(theirs)).not.toContain('Craw Wurm');
+  });
+
+  it("shows the opponent's hand for Word of Command, and lets the player aim", () => {
+    const p = { hand: [real('word_of_command')], bf: copies('swamp', 2) };
+    expect(offer(start(p), 'word_of_command')).toEqual([]);
+    start(p, { life: 20, hand: [real('lightning_bolt', 'o'), real('serra_angel', 'o')], bf: [real('mountain', 'o'), real('hill_giant', 'o')] });
+    const asked = play('word_of_command');
+    expect(asked.waiting.options.map(o => [o.id, o.card?.id])).toEqual([['lightning_bolt', 'lightning_bolt'], ['serra_angel', 'serra_angel']]);
+    const aim = choose('lightning_bolt');
+    expect([aim.waiting.title, ids(aim).sort()]).toEqual(['Lightning Bolt: aimed at what?', ['hill_giant', 'o', 'p']]);
+    expect(choose('hill_giant').view.opponent.graveyard.map(c => c.id).sort()).toEqual(['hill_giant', 'lightning_bolt']);
+  });
+
+  it('plays the game within the game of Shahrazad and comes back from it', () => {
+    start({ hand: [real('shahrazad')], bf: copies('plains', 2), life: 15 }, { bf: [real('hill_giant', 'o')], life: 9 });
+    act({ type: 'play', iid: 'shahrazad' });
+    const events = [];
+    const lines = [];
+    let step;
+    do { step = parse(flow.next()); events.push(...step.events); lines.push(...step.log); } while (!step.waiting);
+    expect(events.filter(e => e.type === 'subgame')).toEqual([{ type: 'subgame' }]);
+    expect(events.map(e => e.type)).not.toContain('leave');
+    expect(lines.map(l => l.text)).toContain('A game within the game begins.');
+    expect([step.view.you.life, step.view.opponent.life, table(step.view).includes('hill_giant')]).toEqual([20, 20, false]);
+    expect(step.view.rule.name).toBe('A game within the game');
+    // The opponent has no cards left there.
+    const inner = host.current();
+    host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { active: 'p', phase: 'MAIN_1', p: { ...inner.p, hand: [real('lightning_bolt')], bf: [real('mountain')] }, o: { ...inner.o, life: 3 } } });
+    untilAsked();
+    act({ type: 'play', iid: 'lightning_bolt', target: 'o' });
+    const after = [];
+    do { step = parse(flow.next()); after.push(...step.events); } while (!step.waiting);
+    expect(after.find(e => e.type === 'subgame')).toEqual({ type: 'subgame', winner: 'p' });
+    expect(after.find(e => e.type === 'life' && e.now === 4)).toMatchObject({ who: 'o', was: 9 });
+    expect([step.view.you.life, step.view.opponent.life, step.view.winner, step.view.rule]).toEqual([15, 4, null, null]);
+    expect(table(step.view)).toContain('hill_giant');
+  });
+
+  it('reports a duel that nobody wins', () => {
+    position({ bf: [real('divine_intervention', 'p', { counters: { INTERVENTION: 1 } })] }, {}, { active: 'o', phase: 'END' });
+    let step;
+    const lines = [];
+    do {
+      step = parse(flow.next());
+      lines.push(...step.log.map(l => l.text));
+      if (step.waiting && step.waiting.kind !== 'over') {
+        const { kind, options } = step.waiting;
+        lines.push(...act(kind === 'choice' ? { type: 'choose', id: options[0].id } : { type: 'pass' }).log.map(l => l.text));
+      }
+    } while (step.waiting?.kind !== 'over');
+    expect(step.view.winner).toBe('draw');
+    expect(lines).toContain('The duel is a draw.');
+  });
+});

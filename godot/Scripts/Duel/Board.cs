@@ -114,12 +114,19 @@ public partial class Board : Node3D
 
         foreach (var c in view.Battlefield) Place(c.Iid, c.Controller!, Zone.Battlefield, c);
         foreach (var c in view.You.Hand) Place(c.Iid, "p", Zone.Hand, c);
-        foreach (var iid in view.Opponent.Hand) Place(iid, "o", Zone.Hand, null);
+        foreach (var iid in view.Opponent.Hand)
+        {
+            var shown = view.Opponent.Shown?.FirstOrDefault(c => c.Iid == iid);
+            Place(iid, "o", Zone.Hand, shown);
+            Find(iid)!.Shown = shown is not null;
+        }
+        if (view.You.Top is { } yourTop) Place(yourTop.Iid, "p", Zone.Library, yourTop);
+        if (view.Opponent.Top is { } theirTop) Place(theirTop.Iid, "o", Zone.Library, theirTop);
         foreach (var c in view.You.Graveyard) Place(c.Iid, "p", Zone.Graveyard, c);
         foreach (var c in view.Opponent.Graveyard) Place(c.Iid, "o", Zone.Graveyard, c);
         // In the end the winner has both.
-        foreach (var c in view.Ante?.Yours ?? []) Place(c.Iid, view.Winner ?? "p", Zone.Ante, c);
-        foreach (var c in view.Ante?.Theirs ?? []) Place(c.Iid, view.Winner ?? "o", Zone.Ante, c);
+        foreach (var c in view.Ante?.Yours ?? []) Place(c.Iid, view.Victor ?? "p", Zone.Ante, c);
+        foreach (var c in view.Ante?.Theirs ?? []) Place(c.Iid, view.Victor ?? "o", Zone.Ante, c);
         foreach (var item in view.Stack) Place(item.Ability ? item.Id : item.Card.Iid, item.Who, Zone.Stack, item.Card);
         foreach (var card in _cards.Values.Where(c => !seen.Contains(c.Iid)).ToList()) Remove(card);
 
@@ -127,9 +134,9 @@ public partial class Board : Node3D
         Attacking.UnionWith(view.Battlefield.Where(c => c.Attacking).Select(c => c.Iid));
         Blocks.Clear();
         foreach (var c in view.Battlefield.Where(c => c.Blocking.Length > 0)) Blocks[c.Iid] = c.Blocking;
-        Layout();
         SetLibrary("p", view.You.Library);
         SetLibrary("o", view.Opponent.Library);
+        Layout();
     }
 
     public void SetLibrary(string who, int cards)
@@ -159,6 +166,9 @@ public partial class Board : Node3D
             LayCreatures(who, front);
             LayLands(who);
             LayRow(In(Zone.Battlefield, who, c => c is { Host: null, Data: { Land: false, Creature: false } }), new(2.55f, 0.03f, who == "p" ? 2.42f : -3.2f), 1.1f, 2.7f, 0.84f);
+            // With Field of Dreams in play, the top card lies face up.
+            foreach (var top in In(Zone.Library, who))
+                top.Home = new(new Basis(Vector3.Right, -Mathf.Pi / 2).Scaled(Vector3.One * 0.8f), LibrarySpot(who) + Vector3.Up * (((BoxMesh)_libraries[who].Mesh).Size.Y + 0.02f));
             var grave = In(Zone.Graveyard, who);
             for (var i = 0; i < grave.Count; i++)
             {
@@ -291,7 +301,8 @@ public partial class Board : Node3D
         {
             var off = i - (theirs.Count - 1) / 2f;
             var at = Facing(new(off * 0.42f, 2.62f + off * off * 0.012f, -7.4f - i * 0.01f), 180 + off * 3, 0.72f);
-            theirs[i].Home = new(at.Basis * new Basis(Vector3.Up, Mathf.Pi), at.Origin);
+            // The ones that both players see show the player their face, the right way up and smaller, so their names are on the screen.
+            theirs[i].Home = theirs[i].Shown ? Facing(new(off * 0.36f, 2.11f, -7.4f + i * 0.01f), 0, 0.48f) : new(at.Basis * new Basis(Vector3.Up, Mathf.Pi), at.Origin);
         }
     }
 
