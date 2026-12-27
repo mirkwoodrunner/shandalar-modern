@@ -7462,10 +7462,13 @@ Owner approved the edits to `AI.js`, `DuelCore.js` and `cards.js`. The AI often 
   from the originals where a card isn't in the game or where a deck was too weak or too strong. Dungeons take their foes from the same tables (`pickFoe`). The 15 older decks stay for saves, town guests,
   garrisons and the mages. The Ascent's rewards still come from the older decks only (`proven` in `src/session/ascent.js`).
 - **Tests:** `tests/scenarios/ai-card-knowledge.test.js`.
+- **Banding by the printed rules** (2026-12-26, `docs/SYSTEMS.md`, Section 5.4). Whoever divides the damage may put all of it on one creature. Before, each took lethal damage before the next.
+  - Each damage step has its own division, also after first strike. The rest of a band stays blocked when the member that was blocked is gone. Blockers of several creatures (Two-Headed Giant, Blaze of Glory) follow the same rule.
+  - Code: `getNextDamageChoice`, `askDivision`, `divideDamage` and `getBandMemberIds` in `DuelCore.js`, the question `damage` in `duelFlow.js`, `DamagePanel.cs`. Tests: `banding-core.test.js`, `AI.banding.test.js`.
+  - The AI divides with `spreadDamage` and `focusDamage`.
 - **Five cards of the original decks that the AI had no use for** (2026-12-26). It can now play every card of all 55 original decks
   that is in the game, with their abilities, Hurr Jackal's too (`cantRegenTarget`). Only Prismatic Dragon's random color goes unused.
   - Helm of Chatzuk gives banding to a small attacker that shields the best one, and they attack in a band (`bandLeader`, `shelters` in `AI.js`), or to a blocker, so that the AI divides the damage (`grantBandingEOT`).
-    It is rarely worth it: the engine deals lethal damage to each member before the next, so a 1/1 takes 1 damage off the other. The printed rule allows all of the damage on one of them (CR 702.22j, k).
   - Lifelace and the other Laces turn an attacker or a spell into the color of the AI's Circle of Protection, save a target from a spell that looks at colors, and give Northern Paladin and the like something to destroy (`lace`).
   - Jade Monolith takes the damage for a good creature if the AI has the life for it. The engine now picks the source that fights that creature, not one that attacks the AI (`resolveDamageShieldChoice`).
   - Candelabra of Tawnos untaps lands that give more than one mana, for a card out of reach (`planBoost`).

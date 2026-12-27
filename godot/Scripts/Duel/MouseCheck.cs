@@ -80,6 +80,7 @@ public partial class MouseCheck : Node
                 }
                 await Press(wanted.Blocks.Count == 0 ? "No blocks" : "Confirm blocks");
                 break;
+            case "divide": await Divide(wanted.Shares!, ask); break;
             case "choose": await Choose(wanted.Id!); break;
             case "discard":
                 foreach (var iid in wanted.Iids!) await Tap(iid);
@@ -94,6 +95,21 @@ public partial class MouseCheck : Node
         var given = await answer;
         if (given.Type != "forfeit" && Describe(given) != Describe(wanted)) throw new InvalidOperationException($"Wanted {Describe(wanted)} but the duel understood {Describe(given)}");
         return given;
+    }
+
+    /// <summary>First all on one card, to try that, and then by one at a time as wanted.</summary>
+    private async Task Divide(Dictionary<string, int> shares, Waiting ask)
+    {
+        await Press("Look at the table");
+        if (Hud.Damage.Covers) throw new InvalidOperationException("The damage still covers the table");
+        await Press("Back to the damage");
+        var first = ask.Recipients[0].Iid;
+        await GiveRest(first);
+        if (Hud.Damage.Left != 0) throw new InvalidOperationException("A card did not take all that was left");
+        while (Hud.Damage.Share(first) > shares[first]) await Change(first, -1);
+        foreach (var (iid, share) in shares) while (Hud.Damage.Share(iid) < share) await Change(iid, 1);
+        await Press("Deal damage");
+        GD.Print($"Divided {ask.Damage} damage: {string.Join(" and ", shares.Values)}");
     }
 
     private async Task Play(PlayerAction wanted, PlayOption option)
@@ -123,6 +139,9 @@ public partial class MouseCheck : Node
     protected virtual Task Reach(string iid) => Click(On(Card(iid)));
     /// <summary>Presses a button on the screen.</summary>
     protected virtual Task Press(string button) => Click(On(button));
+    /// <summary>Gives a creature all of the damage that is left, or changes its share by one.</summary>
+    protected virtual Task GiveRest(string iid) => Click(Hud.Damage.Buttons(iid).Card.GetGlobalRect().GetCenter());
+    protected virtual Task Change(string iid, int by) => Click((by > 0 ? Hud.Damage.Buttons(iid).More : Hud.Damage.Buttons(iid).Less).GetGlobalRect().GetCenter());
     /// <summary>Picks from a list.</summary>
     protected virtual Task Choose(string id) => Click(OnChoice(id));
 
@@ -134,7 +153,7 @@ public partial class MouseCheck : Node
     }
 
     private static string Describe(PlayerAction a) =>
-        $"{a.Type} {a.Iid} {a.Id} {a.Target} {a.X} [{string.Join(",", (a.Iids ?? []).Order())}] [{string.Join(",", (a.Blocks ?? []).OrderBy(b => b.Key).Select(b => $"{b.Key}>{string.Join('+', b.Value)}"))}]";
+        $"{a.Type} {a.Iid} {a.Id} {a.Target} {a.X} [{string.Join(",", (a.Iids ?? []).Order())}] [{string.Join(",", (a.Blocks ?? []).OrderBy(b => b.Key).Select(b => $"{b.Key}>{string.Join('+', b.Value)}"))}] [{string.Join(",", (a.Shares ?? []).OrderBy(s => s.Key).Select(s => $"{s.Key}={s.Value}"))}]";
 
     // -- Where things are ---------------------------------------------------------------------------------------
 

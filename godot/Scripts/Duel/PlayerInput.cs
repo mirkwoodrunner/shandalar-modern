@@ -63,6 +63,7 @@ public partial class PlayerInput : Node
         if (_answer is null) return;
         Hud.CancelX();
         Hud.EndChoice();
+        Hud.Damage.Close();
         Board.Held = null;
         Answer(new("forfeit"));
     }
@@ -106,6 +107,7 @@ public partial class PlayerInput : Node
                     ? ("Discard", () => Answer(new("discard") { Iids = [.. _picked] })) : null);
                 break;
         }
+        if (_ask.Kind == "damage") Hud.Damage.Open(_ask, Board.View!, id => Board.Faces[id].Full, shares => Answer(new("divide") { Shares = shares }));
         if (_ask.Kind == "choice") Pick(_ask.Title, _ask.Options, id => Answer(new("choose") { Id = id }));
         if (_aiming is not null) Hud.Ask("Choose a target", null, ("Cancel", Cancel));
         Glow();
@@ -203,7 +205,7 @@ public partial class PlayerInput : Node
         if (Pad.InUse && !Hud.Locked) MoveSpot(delta);
         ShowSpot();
         var mouse = _mouse;
-        var card = Pad.InUse ? Board.Find(_spot) : GetViewport().GuiGetHoveredControl() is null ? CardAt(mouse) : null;
+        var card = Hud.Damage.Covers ? null : Pad.InUse ? Board.Find(_spot) : GetViewport().GuiGetHoveredControl() is null ? CardAt(mouse) : null;
         _hoveredFor = card == _hovered ? _hoveredFor + (float)delta : 0;
         _hovered = card;
 
@@ -265,6 +267,7 @@ public partial class PlayerInput : Node
             if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }) Hud.CancelChoice();
             return;
         }
+        if (Hud.Damage.Covers) return;
         if (@event is InputEventJoypadButton { Pressed: true } button)
         {
             Press(button.ButtonIndex);

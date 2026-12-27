@@ -298,6 +298,24 @@ describe('@engine Duel flow', () => {
         act({ type: 'band', iids: [] });
       });
 
+      it('the player chooses how much each of the band takes from what blocks it', () => {
+        start({ bf: [real('benalish_hero'), real('hill_giant')], life: 20 }, { bf: [real('craw_wurm', 'o')] });
+        act({ type: 'toCombat' });
+        untilAsked();
+        act({ type: 'attack', iids: ['benalish_hero', 'hill_giant'] });
+        untilAsked();
+        act({ type: 'band', iids: ['benalish_hero', 'hill_giant'] });
+        const s = host.current();
+        position({ phase: 'COMBAT_AFTER_BLOCKERS', blockers: { craw_wurm: 'hill_giant' }, o: { ...s.o, bf: s.o.bf.map(c => ({ ...c, blocking: 'hill_giant' })) } });
+        let { waiting } = untilAsked();
+        while (waiting.kind === 'reply') { act({ type: 'pass' }); ({ waiting } = untilAsked()); }
+        expect(waiting).toEqual({ kind: 'damage', source: 'craw_wurm', damage: 6, recipients: [{ iid: 'benalish_hero', lethal: 1 }, { iid: 'hill_giant', lethal: 3 }] });
+        expect(() => act({ type: 'divide', shares: { benalish_hero: 5, hill_giant: 0 } })).toThrow('All of the damage');
+        act({ type: 'divide', shares: { benalish_hero: 6, hill_giant: 0 } });
+        expect(host.current().p.bf.map(c => [c.iid, c.damage])).toEqual([['hill_giant', 0]]);
+        expect(host.current().o.bf).toEqual([]);
+      });
+
       it('never asks when no attacker has banding', () => {
         expect(attackWith(['hill_giant', 'savannah_lions']).waiting.kind).not.toBe('band');
       });

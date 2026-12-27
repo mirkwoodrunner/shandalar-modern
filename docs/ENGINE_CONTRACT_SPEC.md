@@ -418,19 +418,18 @@ DuelCore executes actions in this order:
 ## 7.3 Banding Damage-Division Choices (CR 702.22j/k)
 
 `resolveCombat` may pause mid-resolution by returning `state.pendingChoice`
-instead of applying damage, when a still-unanswered 702.22j/k order choice
-exists (see `docs/SYSTEMS.md` S5.4). Two `pendingChoice.kind` values, both
+instead of applying damage, when somebody still has to divide a creature's damage (see `docs/SYSTEMS.md` S5.4). Three `pendingChoice.kind` values, all
 created directly by `resolveCombat`, not via a triggered ability:
 
-| kind | who chooses (`controller`) | `options[].order` |
+| kind | who chooses (`controller`) | Divided among |
 |---|---|---|
-| `bandAttackerDamageOrder` | defending player | permutation of the attacker's 2+ effective blockers |
-| `bandBlockerDamageOrder` | active player (`s.active`) | permutation of the blocker's 2+ band-member recipients |
-| `blazeOfGloryDamageOrder` | the blocking creature's OWN controller | permutation of the blocker's 2+ Blaze-of-Glory-granted recipients |
+| `bandAttackerDamageOrder` | defending player | the attacker's 2+ blockers, one of them with banding |
+| `bandBlockerDamageOrder` | active player (`s.active`) | the 2+ creatures it blocks, one of them with banding |
+| `blazeOfGloryDamageOrder` | the blocking creature's OWN controller | the 2+ creatures it blocks, none of them with banding |
 
-The third kind is NOT a banding rule -- it's the ordinary CR 509.2
-blocker-side mirror (a creature blocking multiple attackers has its
-controller, not the active player, choose the order), needed because Blaze
+The third kind is NOT a banding rule -- it's the ordinary CR 510.1d
+rule (a creature blocking multiple attackers has its
+controller, not the active player, divide the damage), needed because Blaze
 of Glory ("can block any number of creatures... if able") grants an
 ordinary creature banding-like multi-block capacity without banding itself.
 `getBlockerRecipients(ns, bl)` is the shared helper behind all three rows:
@@ -440,13 +439,11 @@ still allows -- computed live, so it responds to mid-combat legality changes
 for free, same as `getEffectiveBlockers` always has. See
 `docs/MECHANICS_INDEX.md` -- Blaze of Glory.
 
-`RESOLVE_CHOICE` stores the chosen `order` under a stable key in
-`turnState.combatDamageOrders` and re-invokes `resolveCombat`, which either
-surfaces the next unanswered choice or (once none remain) resolves damage for
-real. No UI-level distinction is required for AI-controlled choices --
-`options[0]` is always the natural/pre-existing order, so the existing
-generic AI pendingChoice fallback in `useDuelController.ts` reproduces
-identical behavior with zero changes to that file.
+The answer is `RESOLVE_CHOICE` with `shares`: how much damage each of `recipients` takes, by iid
+(`docs/SYSTEMS.md`, Section 5.4). DuelCore leaves the state as it is unless that is all of `damage`. It stores the
+shares in `turnState.combatDamageShares` and re-invokes `resolveCombat`, which either asks the next question or resolves
+damage for real. Without `shares`, `options[0]` counts, which is what happens without a choice. The AI answers with
+`chooseBandingDamageOrder`.
 
 ---
 

@@ -1307,29 +1307,59 @@ function getBandFormationAction(state, profile, attackerIds) {
   return { type: 'FORM_BAND', iids: eligible.map(c => c.iid) };
 }
 
-// chooseBandingDamageOrder: answers either 702.22j (bandAttackerDamageOrder,
-// the defending player orders the blockers) or 702.22k (bandBlockerDamageOrder,
-// the active player orders the band members) with the same heuristic --
-// lowest evaluateCreatureValue absorbs lethal damage first, so higher-value
-// creatures are spared. `choice` is the full pendingChoice object (kind,
-// options[], each option's `order` array of iids); returns the id of the
-// option whose order matches the ascending-value sort, or the first option
-// if nothing matches (shouldn't happen -- permutations() always covers every
-// ordering of the same recipient set).
-// Also answers Blaze of Glory's 'blazeOfGloryDamageOrder' pendingChoice --
-// same {options:[{id,order}]} shape, same lethal-first-by-value heuristic,
-// no special-casing needed.
-export function chooseBandingDamageOrder(choice, state) {
-  const options = choice?.options || [];
-  if (!options.length) return null;
-  const sorted = [...options[0].order].sort(
-    (a, b) => evaluateCreatureValue(getBF(state, a), state) - evaluateCreatureValue(getBF(state, b), state)
-  );
-  const match = options.find(o =>
-    o.order.length === sorted.length && o.order.every((id, i) => id === sorted[i])
-  );
-  return (match || options[0]).id;
+// How the AI divides `damage` from `source` among creatures of its own when it may choose, as { shares, lost }: all on
+// one that survives it or dies anyway, or so that nobody dies, or else all on the least valuable.
+export function spreadDamage(damage, creatures, source, state) {
+  const planned = c => Object.values(state.turnState?.combatDamageShares ?? {}).reduce((sum, shares) => sum + (shares[c.iid] ?? 0), 0);
+  const needs = c => toughnessLeft(c, state) - planned(c);
+  const allOn = one => Object.fromEntries(creatures.map(c => [c.iid, c === one ? damage : 0]));
+  const taker = creatures.find(c => needs(c) <= 0 || needs(c) > damage || c.regenerating
+    || hasKw(c, KEYWORDS.INDESTRUCTIBLE.id, state) || isProtectedFromSource(c, source, state));
+  if (taker) return { shares: allOn(taker), lost: 0 };
+  if (creatures.reduce((sum, c) => sum + needs(c) - 1, 0) >= damage) {
+    let left = damage;
+    return { shares: Object.fromEntries(creatures.map(c => {
+      const share = Math.min(left, needs(c) - 1);
+      left -= share;
+      return [c.iid, share];
+    })), lost: 0 };
+  }
+  const least = leastValuable(creatures, state);
+  return { shares: allOn(least), lost: evaluateCreatureValue(least, state) };
 }
+
+// Kills what is worth the most to the player. The last creature takes what is left over.
+function focusDamage(damage, creatures, source, state) {
+  const killsOf = (list, left) => {
+    if (!list.length) return { iids: [], killed: 0 };
+    const [next, ...rest] = list;
+    const without = killsOf(rest, left);
+    const needs = Math.max(0, toughnessLeft(next, state));
+    if (needs > left || isProtectedFromSource(next, source, state)) return without;
+    const after = killsOf(rest, left - needs);
+    const killed = after.killed + evaluateCreatureValue(next, state);
+    return killed > without.killed ? { iids: [next.iid, ...after.iids], killed } : without;
+  };
+  const { iids } = killsOf(creatures, damage);
+  let left = damage;
+  const shares = Object.fromEntries(creatures.map(x => {
+    const share = iids.includes(x.iid) ? Math.max(0, toughnessLeft(x, state)) : 0;
+    left -= share;
+    return [x.iid, share];
+  }));
+  shares[iids[0] ?? creatures[0].iid] += left;
+  return { shares };
+}
+
+// chooseBandingDamageOrder: the shares of each creature when the AI divides
+// combat damage (askDivision in DuelCore.js), for 702.22j, 702.22k and for a
+// blocker of several creatures.
+export function chooseBandingDamageOrder(choice, state) {
+  const creatures = choice.recipients.map(({ iid }) => getBF(state, iid));
+  const divide = creatures[0].controller === 'o' ? spreadDamage : focusDamage;
+  return divide(choice.damage, creatures, getBF(state, choice.sourceCardId), state).shares;
+}
+
 
 // chooseDiscardToLibrary: answers Library of Leng's discardToLibraryChoice.
 // Same cost-conscious convention as the rest of this file -- keep the card

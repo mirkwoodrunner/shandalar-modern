@@ -260,7 +260,7 @@ Combat is resolved entirely by DuelCore:
 - A creature blocks one attacker. One that "can block an additional creature" can block two (`canBlockTwo`): declaring a
   second attacker adds it, a third takes the second one's place, and declaring the same one again takes it back.
   `state.blockers` has the first and `state.alsoBlocks` the second. `blocksOf` and `allBlocks` read both. Its controller
-  chooses the order in which it deals its damage, and the last one takes the rest (CR 510.1d)
+  divides its damage among them (CR 510.1d, Section 5.4)
 - Unblocked attackers deal damage directly to player
 - An attacker with several blockers kills as many as it can: it deals lethal damage to the one that needs the least,
   then to the next. Between equals, the one with the higher mana value comes first. This goes for both players.
@@ -316,56 +316,40 @@ something that only fires at block-declaration time, it also covers 702.22i
 in both the first-strike and regular damage passes) plus the Forcefield
 `isUnblocked` check and the Murk Dwellers "attacked and isn't blocked" check.
 
-**Damage-division choices** (CR 702.22j/k): two new `pendingChoice` kinds,
-created directly by `resolveCombat` via `getNextBandingChoice` (not from a
-triggered ability):
+**Dividing damage** (CR 510.1c, d, 702.22j, k): whoever may choose divides a creature's combat damage in any way, also
+all of it to one creature. `resolveCombat` asks through `getNextDamageChoice`, and `askDivision` makes the question.
 
-- `bandAttackerDamageOrder` (702.22j): queued when an attacker has 2+
-  effective blockers and at least one of them has banding. Normally the
-  attacker's controller's order governs damage assignment; here the
-  **defending** player picks the order instead (`options` are the 2+
-  permutations of the blocker set; `controller` is the defending side).
-- `bandBlockerDamageOrder` (702.22k): queued when a blocker is effectively
-  blocking 2+ band members (via 702.22h propagation). The **active** player
-  picks the order the blocker's power is divided among them (`options` are
-  permutations of the recipient set; `controller` is `s.active`).
+| What deals the damage | Who divides it | `pendingChoice.kind` |
+|---|---|---|
+| An attacker with 2+ blockers, one of them with banding | The defending player | `bandAttackerDamageOrder` |
+| A blocker of 2+ creatures, one of them with banding | The active player | `bandBlockerDamageOrder` |
+| Any other blocker of 2+ creatures (Blaze of Glory, Two-Headed Giant) | Its controller | `blazeOfGloryDamageOrder` |
 
-Both are gated to require 2+ candidates -- with only one blocker or one
-recipient there is nothing to divide, so no prompt is created and behavior is
-identical to before this feature. Chosen orders are stored in
-`turnState.combatDamageOrders` (keyed `att_<iid>` / `blk_<iid>`) and consumed
-by the same lethal-then-remainder damage-assignment loop already used
-elsewhere in `resolveCombat` -- only the order fed into that loop changes.
+- Banding counts at the moment the damage is dealt. The names of the kinds are from when only an order was chosen.
+- The question has the `damage` and the `recipients`, each with how much is `lethal`. The answer is `RESOLVE_CHOICE` with
+  `shares`, the damage of each recipient by iid. The engine refuses it unless it is all of the damage in whole points.
+  The only option is what happens without a choice: lethal damage to one after the other.
+- `turnState.combatDamageShares` keeps the answers, by the iid of the creature that deals the damage.
+- None of the damage of an attacker with trample goes to the player if the defending player divides it.
+- Whoever blocked one member of a band still blocks the others when that one has left combat (CR 702.22h).
+  `turnState.bandOf` remembers who was in which band.
+- Each of the two damage steps asks for itself, and only about creatures that deal damage in it (CR 510.4). Whoever
+  died to first strike takes no part in the second division. `turnState.firstStrikeDealt` remembers a pause in between.
 
-`resolveCombat` is re-entrant: it checks for an unanswered choice before doing
-any damage math and, if one exists, returns with `pendingChoice` set instead
-of mutating anything. `RESOLVE_CHOICE` stores the answer and calls
-`resolveCombat` again; this repeats until no choice remains, at which point
-combat actually resolves and the shared `finishCombatDamagePostSteps` helper
-runs (trigger queue drain, must-attack-eligible cleanup, win check) -- shared
-between `advPhase`'s normal `COMBAT_DAMAGE` transition and `RESOLVE_CHOICE`'s
-resumption path.
+`resolveCombat` is re-entrant: with a question open it returns with `pendingChoice` set. `RESOLVE_CHOICE` stores the
+answer and calls `resolveCombat` again, until combat resolves and the shared `finishCombatDamagePostSteps` runs (trigger
+queue, creatures that had to attack, win check).
 
-**AI**: `AI.js` is untouched (still strictly read-only) and never calls
-`FORM_BAND`, so the AI never forms a band. Neither damage-division choice is
-AI-aware by design -- `DuelCore.js` has no notion of "AI-controlled side" at
-all (that's a controller-layer concept). Both choices are still always
-offered, with option index 0 always equal to the natural/pre-existing order
-(the `permutations()` helper is defined so its first result is always the
-input array's own order). `useDuelController.ts`'s existing generic AI
-pendingChoice fallback (picks `options[0]` for any `pendingChoice.controller
-=== 'o'`) reproduces the original automatic order with no changes to that
-file. Phase 2 will replace this default with real AI heuristics for both
-band formation and both choices.
+**AI**: `chooseBandingDamageOrder` answers. Its own creatures: all on one that survives it or dies anyway, or spread so
+that nobody dies, or else all on the least valuable. The player's: whatever kills the most value. It forms a band when a
+creature worth less can protect a better one (`getBandFormationAction`).
 
 **UI**: `BandFormationPanel` (`src/ui/Card/` desktop, `src/ui/Mobile/`
 mobile) renders during `COMBAT_ATTACKERS` only when a declared attacker
 actually has banding; it lets the active human player toggle a subset of
 not-yet-banded attackers and dispatches `FORM_BAND`. The 702.22j/k choices
-need no new choice UI -- they render through the existing generic
-`ChoiceModal` (`src/ui/duel/ChoiceModal.tsx`), which already renders whatever
-`{id,label}[]` options array is attached to `s.pendingChoice` for
-`controller === 'p'`, regardless of which system created the choice.
+get a screen of their own in the Godot version (`DamagePanel.cs`): less and more for each creature, and a card takes
+all that is left. The web version only offers the one option in its `ChoiceModal`.
 
 **Explicit simplifications (out of scope for phase 1, do not re-derive from
 first principles in a future session)**:

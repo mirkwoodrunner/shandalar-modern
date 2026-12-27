@@ -448,9 +448,9 @@ export function createDuelFlow(host) {
       if (pays) taps.forEach(apply);
       return apply({ type: 'RESOLVE_CHOICE', optionId: (pays ? priced : choice.options.find(o => !priceOf(o))).id });
     }
+    if (choice.recipients) return apply({ type: 'RESOLVE_CHOICE', shares: chooseBandingDamageOrder(choice, s) });
     const pick = choice.kind === 'legendRuleChoice' ? chooseLegendRuleKeep
-      : choice.kind === 'gyCardChoice' ? chooseGYCardReturn
-        : /DamageOrder$/.test(choice.kind) ? chooseBandingDamageOrder : chooseOption;
+      : choice.kind === 'gyCardChoice' ? chooseGYCardReturn : chooseOption;
     return apply({ type: 'RESOLVE_CHOICE', optionId: pick(choice, s) });
   }
 
@@ -628,10 +628,9 @@ export function createDuelFlow(host) {
       if (options.length === 1) return { answer: () => settle(options[0].id) };
       const cards = new Map([...s.p.bf, ...s.o.bf, ...s.p.hand, ...s.p.gy, ...s.p.lib, ...s.o.lib].map(c => [c.iid, c]));
       if (s.pendingChoice.handlerKey === 'mindBombDiscard') return mindBomb(options);
-      const names = iids => iids.map(iid => getBF(s, iid)?.name ?? '?').join(', then ');
       return {
         title: prompt ?? choiceTitle(s.pendingChoice),
-        options: options.map(o => option(o.id, o.label?.replace(/[{}]/g, '') ?? names(o.order ?? []), cards.get(o.id))),
+        options: options.map(o => option(o.id, (o.label ?? '').replace(/[{}]/g, ''), cards.get(o.id))),
         answer: settle,
       };
     }
@@ -643,7 +642,6 @@ export function createDuelFlow(host) {
   function choiceTitle({ kind, handlerKey, sourceCardId }) {
     if (NUMBER_TITLES[handlerKey]) return NUMBER_TITLES[handlerKey];
     if (/colorChoice/i.test(kind)) return 'Choose a color';
-    if (/DamageOrder$/.test(kind)) return 'Deal damage in which order?';
     if (kind === 'legendRuleChoice') return 'Keep which one?';
     const { p, o } = state();
     return [...p.bf, ...o.bf, ...p.gy].find(c => c.iid === sourceCardId)?.name ?? 'Choose one';
@@ -763,6 +761,10 @@ export function createDuelFlow(host) {
       return { kind: 'discard', count: s.pendingCleanupDiscard.count, title: s.pendingCleanupDiscard.sourceName ?? '' };
     }
     if (aiChoice()) return null;
+    if (s.pendingChoice?.recipients) {
+      const { sourceCardId: source, damage, recipients } = s.pendingChoice;
+      return { kind: 'damage', source, damage, recipients };
+    }
     const choice = playerChoice();
     if (choice?.options) return { kind: 'choice', title: choice.title, options: choice.options };
     if (choice) { choice.answer(); return null; }
@@ -965,6 +967,10 @@ export function createDuelFlow(host) {
       }
       apply({ type: 'ADVANCE_PHASE' });
     },
+    /** How much combat damage each creature takes, by iid. */
+    divide({ shares }) {
+      if (!apply({ type: 'RESOLVE_CHOICE', shares })) throw new Error('All of the damage has to be divided, and only among these creatures.');
+    },
     discard({ iids }) { apply({ type: 'RESOLVE_CLEANUP_DISCARD', iids }); },
     pass() { closeWindow(); },
     endTurn() { endedTurn = state().turn; leavePhase(); },
@@ -976,6 +982,7 @@ export function createDuelFlow(host) {
     main: ['play', 'toCombat', 'endTurn'],
     attack: ['attack'],
     band: ['band'],
+    damage: ['divide'],
     block: ['block'],
     reply: ['play', 'pass'],
     discard: ['discard'],

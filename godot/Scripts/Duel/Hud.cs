@@ -65,6 +65,8 @@ public partial class Hud : CanvasLayer
 
     /// <summary>What the gamepad points at.</summary>
     public PadCursor Cursor { get; } = new();
+    /// <summary>Where the player divides damage.</summary>
+    public DamagePanel Damage { get; } = new();
     /// <summary>The player wants the settings.</summary>
     public event Action? Settings;
     /// <summary>The player wants to read what has happened.</summary>
@@ -75,7 +77,7 @@ public partial class Hud : CanvasLayer
         get => _locked;
         set
         {
-            _locked = value;
+            _locked = Damage.Locked = value;
             _choices.FocusBehaviorRecursive = value ? Control.FocusBehaviorRecursiveEnum.Disabled : Control.FocusBehaviorRecursiveEnum.Inherited;
         }
     }
@@ -104,6 +106,7 @@ public partial class Hud : CanvasLayer
         Pin(root, _hurt, 0, 0, 1, 1, 0, 0, 0, 0);
         Pin(root, _preview, 0, 0.5f, 0, 0.5f, 18, -236, 318, 184);
         Pin(root, Cursor, 0, 0, 1, 1, 0, 0, 0, 0);
+        Pin(root, Damage, 0, 0, 1, 1, 0, 0, 0, 0);
         Pin(root, _settings, 0, 0, 0, 0, 24, 18, 128, 54);
         _settings.Text = "Settings";
         _settings.Pressed += () => Settings?.Invoke();

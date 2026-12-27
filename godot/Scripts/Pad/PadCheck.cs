@@ -179,6 +179,20 @@ public partial class PadCheck : MouseCheck
         await Frames(6);
     }
 
+    protected override async Task GiveRest(string iid)
+    {
+        await FocusOn(this, Hud.Damage.Buttons(iid).Card);
+        await Press(this, JoyButton.A);
+        await Picture("damage panel");
+    }
+
+    protected override async Task Change(string iid, int by)
+    {
+        await FocusOn(this, Hud.Damage.Buttons(iid).Card);
+        await Press(this, by > 0 ? JoyButton.DpadUp : JoyButton.DpadDown);
+        await Picture("dividing panel");
+    }
+
     /// <summary>One picture for each different screen.</summary>
     private async Task Picture(string of)
     {

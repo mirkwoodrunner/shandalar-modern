@@ -25,7 +25,7 @@ public partial class PlayerInput
     /// <summary>Everything the gamepad can point at now. Only targets while there is something to target.</summary>
     public List<string> Spots()
     {
-        if (_answer is null || Hud.Choosing || Hud.PickingX) return [];
+        if (_answer is null || Hud.Choosing || Hud.PickingX || Hud.Damage.Covers) return [];
         if (_aiming is { } aim) return [.. aim.Targets!.Where(t => Players.ContainsKey(t) || Board.Find(t) is not null)];
         if (_blocker is not null) return [.. _ask.Blocks[_blocker.Iid].Where(a => CanBlock(a) && Board.Find(a) is not null)];
         var graves = Board.Cards.Where(c => c.Zone == Zone.Graveyard).GroupBy(c => c.Who).Select(g => g.MaxBy(c => c.Order)!);

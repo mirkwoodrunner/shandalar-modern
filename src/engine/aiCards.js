@@ -22,7 +22,7 @@ import {
 import { PHASE } from './phases.js';
 import {
   evaluateCreatureValue, evaluateBoard, presence, buildTapActions, scoreThreat, selectLandToDestroy, canTarget, bestBy, toughnessLeft, isReady,
-  landMana, computeAvailableMana, bandLeader, combats, ownFights, totalPower, combatOutcome, foreseeCombat, burnDamage, keepsCounterMana,
+  landMana, computeAvailableMana, bandLeader, spreadDamage, combats, ownFights, totalPower, combatOutcome, foreseeCombat, burnDamage, keepsCounterMana,
 } from './AI.js';
 
 // --- LOOKING AT THE TABLE -----------------------------------------------------
@@ -688,9 +688,9 @@ const ABILITIES = {
           return sum + (dies ? value(b, state) : 0);
         }, 0);
       };
-      // The attacker kills as many as it can. With banding, the least valuable takes the damage first.
+      // The attacker kills as many as it can. With banding, the AI divides the damage.
       const theirs = lost([...blockers].sort((a, b) => toughnessLeft(a, state) - toughnessLeft(b, state) || (b.cmc || 0) - (a.cmc || 0)));
-      return { b: blockers.find(b => canTarget(b, card, state)), gain: theirs - lost([...blockers].sort((a, b) => value(a, state) - value(b, state))) };
+      return { b: blockers.find(b => canTarget(b, card, state)), gain: theirs - spreadDamage(getPow(att, state), blockers, att, state).lost };
     });
     const best = bestBy(saved, s => s.gain);
     return best?.gain >= 20 ? at(first(best.b)) : null;

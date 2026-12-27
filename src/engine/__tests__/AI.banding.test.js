@@ -86,7 +86,7 @@ describe('@engine-ai-1 AI banding heuristics (CR 702.22, phase 2)', () => {
 
   // -- Both damage-division choices (chooseBandingDamageOrder) ----------------
 
-  it('702.22j: resolves the defending-player blocker-order choice ascending by value', () => {
+  it('702.22j: the least valuable blocker takes all of the damage if somebody has to die', () => {
     const a = makeCreature('a', { controller: 'p', keywords: [], power: 2, toughness: 10 });
     const x = makeCreature('x', { controller: 'o', keywords: ['BANDING'], power: 5, toughness: 5 }); // higher value
     const y = makeCreature('y', { controller: 'o', keywords: [], power: 1, toughness: 1 });           // lower value
@@ -101,12 +101,10 @@ describe('@engine-ai-1 AI banding heuristics (CR 702.22, phase 2)', () => {
     expect(s.pendingChoice.kind).toBe('bandAttackerDamageOrder');
     expect(s.pendingChoice.controller).toBe('o'); // defending player is 'o' here
 
-    const optionId = chooseBandingDamageOrder(s.pendingChoice, s);
-    const chosen = s.pendingChoice.options.find(o => o.id === optionId);
-    expect(chosen.order).toEqual(['y', 'x']); // y (lower value) absorbs lethal first
+    expect(chooseBandingDamageOrder(s.pendingChoice, s)).toEqual({ x: 2, y: 0 }); // x (5/5) survives 2 damage, y (1/1) wouldn't
   });
 
-  it('702.22k: resolves the active-player band-member-order choice ascending by value', () => {
+  it('702.22k: a member of the band that survives all of the damage takes it', () => {
     const m1 = makeCreature('m1', { controller: 'o', keywords: ['BANDING'], power: 6, toughness: 6 }); // higher value
     const m2 = makeCreature('m2', { controller: 'o', keywords: ['BANDING'], power: 1, toughness: 5 });  // lower value
     const x = makeCreature('x', { controller: 'p', keywords: [], power: 3, toughness: 10 });
@@ -122,9 +120,47 @@ describe('@engine-ai-1 AI banding heuristics (CR 702.22, phase 2)', () => {
     expect(s.pendingChoice.kind).toBe('bandBlockerDamageOrder');
     expect(s.pendingChoice.controller).toBe('o'); // active player chooses
 
-    const optionId = chooseBandingDamageOrder(s.pendingChoice, s);
-    const chosen = s.pendingChoice.options.find(o => o.id === optionId);
-    expect(chosen.order).toEqual(['m2', 'm1']); // m2 (lower value) absorbs lethal first
+    expect(chooseBandingDamageOrder(s.pendingChoice, s)).toEqual({ m1: 3, m2: 0 }); // nobody dies
+  });
+
+  // Each creature is [power, toughness, changes]. The shares are in their order.
+  const divided = (power, members, by = 'o') => {
+    const source = makeCreature('x', { controller: by === 'o' ? 'p' : 'o', keywords: [], power, toughness: 10, attacking: true });
+    const blockers = members.map(([pow, toughness, over], i) => makeCreature(`m${i}`, { controller: by, keywords: ['BANDING'], power: pow, toughness, blocking: 'x', ...over }));
+    let s = makeState({ phase: PHASE.COMBAT_AFTER_BLOCKERS, active: 'p', pBf: [source], oBf: blockers });
+    s = { ...s, attackers: ['x'], blockers: Object.fromEntries(blockers.map(b => [b.iid, 'x'])) };
+    s = duelReducer(s, { type: 'ADVANCE_PHASE' });
+    const shares = chooseBandingDamageOrder(s.pendingChoice, s);
+    expect(duelReducer(s, { type: 'RESOLVE_CHOICE', shares }).pendingChoice).toBeFalsy();
+    return members.map((_, i) => shares[`m${i}`]);
+  };
+
+  it('spreads the damage so that nobody dies', () => {
+    expect(divided(4, [[3, 3], [3, 3]])).toEqual([2, 2]);
+    expect(divided(5, [[3, 3], [3, 3], [2, 2]])).toEqual([2, 2, 1]);
+  });
+
+  it('or has all of it on the least valuable one', () => {
+    expect(divided(6, [[4, 4], [1, 1]])).toEqual([0, 6]);
+    expect(divided(8, [[4, 4], [1, 1], [3, 3]])).toEqual([0, 8, 0]);
+  });
+
+  it('or on one that regenerates', () => {
+    expect(divided(6, [[4, 4], [1, 1], [3, 3, { regenerating: true }]])).toEqual([0, 0, 6]);
+  });
+
+  it("with its own Two-Headed Giant it kills what is worth the most to the player", () => {
+    const kills = (power, ...sizes) => {
+      const giant = makeCreature('giant', { controller: 'o', keywords: [], power, toughness: 9, blocking: 'a0' });
+      const attackers = sizes.map(([pow, toughness], i) => makeCreature(`a${i}`, { controller: 'p', keywords: [], power: pow, toughness, attacking: true }));
+      const s = { ...makeState({ phase: PHASE.COMBAT_AFTER_BLOCKERS, active: 'p', pBf: attackers, oBf: [giant] }),
+        attackers: attackers.map(c => c.iid), blockers: { giant: 'a0' }, alsoBlocks: { giant: 'a1' } };
+      const asked = duelReducer(s, { type: 'ADVANCE_PHASE' });
+      return chooseBandingDamageOrder(asked.pendingChoice, asked);
+    };
+    expect(kills(4, [1, 1], [4, 4])).toEqual({ a0: 0, a1: 4 });
+    expect(kills(4, [2, 2], [2, 2])).toEqual({ a0: 2, a1: 2 });
+    expect(kills(4, [2, 2], [5, 5])).toEqual({ a0: 4, a1: 0 });
   });
 
   // -- planBlock band-power awareness ------------------------------------------

@@ -3,6 +3,9 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-26)
+- **Banding by the printed rules, and a screen to divide damage** -- whoever divides the damage may put all of it on one creature, and the player does that with less and more for each card. The owner asked for the rules and the screen. See `docs/SYSTEMS.md`, Section 5.4, and `docs/MECHANICS_INDEX.md`.
+  - Checks: C# 170 passed. Vitest `engine || overworld` 2843 passed, 2 failed: PROT-20 (a known Windows failure), and "same journey" on its time limit (it passes alone). `--engine-check` and `--autoplay` by mouse and pad exit 0, also with damage to divide. Vitest `learn` 236 passed, 1 failed: a date test that expects the PC to be on UTC (it passes with `TZ=UTC`). Not run: Playwright, `test:audit`.
+  - Two gaps in `PadCheck` from before: it fails if its first answer is a mulligan, and it can miss a way to a graveyard with the D-pad.
 - **Helm of Chatzuk, the Laces, Jade Monolith, Candelabra of Tawnos and Hurr Jackal** -- the AI can use them. Helm of Chatzuk and Lifelace are back in the Goblin Raider's and the Summoner's deck. See `docs/MECHANICS_INDEX.md`, AI-CARDS-1.
   - Checks: C# 170 passed. Vitest `engine || overworld` 2828 passed, 2 failed: PROT-20 (a known Windows failure), and "same journey" on its time limit while the PC was busy (it passes alone). `--engine-check` and `--autoplay` by mouse and pad exit 0, before Hurr Jackal was added. Not run: Playwright, `test:audit`.
 - **Ball Lightning leaves on time** -- it is sacrificed at the beginning of the end step, as printed, and the AI plays it for that one attack. The owner asked for it. See `docs/MECHANICS_INDEX.md`, AI-CARDS-1.

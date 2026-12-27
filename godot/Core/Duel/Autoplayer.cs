@@ -29,6 +29,7 @@ public static class Autoplayer
                 // The first with banding takes the strongest other along.
                 var strongest = ask.Attackers.Where(iid => iid != ask.Banding[0]).MaxBy(iid => Find(view, iid)?.Power ?? 0)!;
                 return new("band") { Iids = [ask.Banding[0], strongest] };
+            case "damage": return new("divide") { Shares = Shares(ask, view) };
             case "choice": return new("choose") { Id = Pick(ask, view) };
             case "attack":
                 var biggestBlocker = view.Battlefield.Where(c => c.Controller == "o" && c.Creature && !c.Tapped)
@@ -50,6 +51,17 @@ public static class Autoplayer
             return new("play") { Iid = play.Iid, Target = play.Targets is null ? null : BestTarget(play, view), X = play.MaxX };
         }
         return new(ask.Kind == "reply" ? "pass" : ask.CanAttack ? "toCombat" : "endTurn");
+    }
+
+    /// <summary>Kills what it can of the opponent's creatures. Its own weakest one takes everything.</summary>
+    private static Dictionary<string, int> Shares(Waiting ask, DuelView view)
+    {
+        var (shares, left) = (ask.Recipients.ToDictionary(r => r.Iid, _ => 0), ask.Damage);
+        var weakest = ask.Recipients.MinBy(r => Find(view, r.Iid)!.Power)!;
+        if (Find(view, weakest.Iid)!.Controller == "o")
+            foreach (var (iid, lethal) in ask.Recipients) left -= shares[iid] = Math.Min(left, lethal);
+        shares[weakest.Iid] += left;
+        return shares;
     }
 
     private static CardView InHand(PlayOption option, DuelView view) => view.You.Hand.First(c => c.Iid == option.Iid);

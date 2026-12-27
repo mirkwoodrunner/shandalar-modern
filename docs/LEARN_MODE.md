@@ -94,7 +94,7 @@ creature can only block one attacker.
 **Determinism.** Before resolving, the runner throws `LEARN_NONDETERMINISTIC_COMBAT` when
 any creature in the combat is on a `Math.random()` path. Reading `DuelCore.js` found two:
 `DECLARE_BLOCKER`'s `coinFlipOnBlock` (Ydwen Efreet), and banding, through
-`getNextBandingChoice -> createPendingChoice -> makeId` and `FORM_BAND -> makeId`. The
+`getNextDamageChoice -> createPendingChoice -> makeId` and `FORM_BAND -> makeId`. The
 combat-fired triggered abilities (`ON_ATTACKS_DECLARED`, `ON_DAMAGE_DEALT`,
 `ON_PLAYER_DAMAGED`, `ON_CREATURE_DIES`, `ON_COMBAT_BEGIN`) roll no dice. As a backstop
 for anything that reading missed, `resolveBlocks` runs with `Math.random` swapped for a
