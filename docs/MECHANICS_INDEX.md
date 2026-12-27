@@ -6932,7 +6932,7 @@ shops, rewards and starting decks.
 |---|---|---|
 | What each effect may be aimed at, and when to stop for it | `SPELLS`, `ABILITIES`, `momentOf` in `src/session/cardSupport.js` | `src/session/__tests__/cardSupport.test.js` |
 | Questions before a play: which ability, what to sacrifice, which word, a sphere's mana | `prepareSpell`, `activate` in `src/session/duelFlow.js` | same |
-| Questions from the engine: Transmute Artifact, Aladdin's Lamp, Ring of Ma'ruf, Raging River, damage shields, Channel | `cardChoice` in `duelFlow.js` | same |
+| Questions from the engine: Transmute Artifact, Aladdin's Lamp, Ring of Ma'ruf, Raging River (either side of it), damage shields, Channel | `cardChoice` in `duelFlow.js` | same |
 | Upkeep costs | `UPKEEP` in `duelFlow.js` | same |
 | Lands that make more, less or no mana | `landYields` in `src/session/mana.js` | same |
 | Faces for tokens | `deckFaces` in `src/session/duelView.js` | same |

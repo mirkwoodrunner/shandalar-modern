@@ -269,6 +269,37 @@ describe('@engine Card support', () => {
       expect(now().pendingRiverSides).toBeNull();
     });
 
+    describe('when the AI attacks across its Raging River', () => {
+      const cross = (mine, theirs = ['hill_giant', 'grizzly_bears']) => {
+        start({ p: { bf: mine }, o: { bf: ['raging_river', ...theirs] } });
+        host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { active: 'o', phase: 'COMBAT_ATTACKERS', priorityWindow: false } });
+        for (const iid of theirs) host.apply({ type: 'DECLARE_ATTACKER', iid });
+        host.apply({ type: 'ADVANCE_PHASE' });
+        return untilAsked();
+      };
+      const pile = iid => inPlay(iid).riverPile;
+
+      it('asks the player to divide their creatures, and the AI picks the sides', () => {
+        const asked = cross(['wall_of_stone', 'forest', 'serra_angel', 'pearled_unicorn']);
+        expect([asked.kind, asked.title, labels(asked)]).toEqual(['choice', 'Raging River: Wall of Stone goes to which side?', ['Left, with nobody', 'Right, with nobody']]);
+        const next = choose('left');
+        expect([next.title, labels(next)]).toEqual(['Raging River: Pearled Unicorn goes to which side?', ['Left, with Wall of Stone', 'Right, with nobody']]);
+        const blocking = choose('right');
+        expect([pile('wall_of_stone'), pile('pearled_unicorn'), pile('serra_angel')]).toEqual(['left', 'right', undefined]);
+        expect([now().pendingRiverDivide, now().pendingRiverSides]).toEqual([null, null]);
+        // Each of them only blocks on its side, and the Angel flies.
+        const at = side => ['hill_giant', 'grizzly_bears'].filter(iid => inPlay(iid).riverSide === side);
+        expect([at('left').length, at('right').length]).toEqual([1, 1]);
+        expect(blocking.blocks).toEqual({ wall_of_stone: at('left'), pearled_unicorn: at('right'), serra_angel: expect.arrayContaining([...at('left'), ...at('right')]) });
+      });
+
+      it('asks nothing of a player without creatures on the ground', () => {
+        cross(['forest', 'serra_angel']);
+        expect([now().pendingRiverDivide, now().pendingRiverSides]).toEqual([null, null]);
+        expect(inPlay('hill_giant').riverSide).toBeDefined();
+      });
+    });
+
     it('lets only those attack that the engine would let', () => {
       const bf = ['goblin_rock_sled', 'grizzly_bears', card('hill_giant', 'p', { cantAttackTurn: 99 })];
       expect(toAttack({ p: { bf }, o: { bf: ['forest'] } }).attackers).toEqual(['grizzly_bears']);
