@@ -418,21 +418,23 @@ DuelCore executes actions in this order:
 ## 7.3 Banding Damage-Division Choices (CR 702.22j/k)
 
 `resolveCombat` may pause mid-resolution by returning `state.pendingChoice`
-instead of applying damage, when somebody still has to divide a creature's damage (see `docs/SYSTEMS.md` S5.4). Three `pendingChoice.kind` values, all
+instead of applying damage, when somebody still has to divide a creature's damage (see `docs/SYSTEMS.md` S5.4). Four `pendingChoice.kind` values, all
 created directly by `resolveCombat`, not via a triggered ability:
 
 | kind | who chooses (`controller`) | Divided among |
 |---|---|---|
+| `attackerDamageOrder` | the attacker's controller | its blockers, and with trample the attacked player (`player: true` in `recipients`) |
 | `bandAttackerDamageOrder` | defending player | the attacker's 2+ blockers, one of them with banding |
 | `bandBlockerDamageOrder` | active player (`s.active`) | the 2+ creatures it blocks, one of them with banding |
 | `blazeOfGloryDamageOrder` | the blocking creature's OWN controller | the 2+ creatures it blocks, none of them with banding |
 
-The third kind is NOT a banding rule -- it's the ordinary CR 510.1d
+The first kind is the ordinary CR 510.1c rule, with 702.19b for trample.
+The last kind is NOT a banding rule either -- it's the ordinary CR 510.1d
 rule (a creature blocking multiple attackers has its
 controller, not the active player, divide the damage), needed because Blaze
 of Glory ("can block any number of creatures... if able") grants an
 ordinary creature banding-like multi-block capacity without banding itself.
-`getBlockerRecipients(ns, bl)` is the shared helper behind all three rows:
+`getBlockerRecipients(ns, bl)` is the shared helper behind all of them:
 it returns a blocker's band-derived explicit recipients, unioned with (for a
 `blocksAllAttackers`-flagged creature) every other attacker `canBlockDuel`
 still allows -- computed live, so it responds to mid-combat legality changes

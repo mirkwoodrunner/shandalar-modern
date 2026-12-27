@@ -1353,9 +1353,11 @@ function focusDamage(damage, creatures, source, state) {
 }
 
 // chooseBandingDamageOrder: the shares of each creature when the AI divides
-// combat damage (askDivision in DuelCore.js), for 702.22j, 702.22k and for a
-// blocker of several creatures.
+// combat damage (askDivision in DuelCore.js), with banding or for any creature
+// that fights several. If the player can take some of it, there is enough to
+// kill every blocker, and the usual division does that and tramples over.
 export function chooseBandingDamageOrder(choice, state) {
+  if (choice.recipients.some(r => r.player)) return choice.options[0].shares;
   const creatures = choice.recipients.map(({ iid }) => getBF(state, iid));
   const divide = creatures[0].controller === 'o' ? spreadDamage : focusDamage;
   return divide(choice.damage, creatures, getBF(state, choice.sourceCardId), state).shares;

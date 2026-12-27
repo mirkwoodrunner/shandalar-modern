@@ -309,11 +309,26 @@ describe('@engine Duel flow', () => {
         position({ phase: 'COMBAT_AFTER_BLOCKERS', blockers: { craw_wurm: 'hill_giant' }, o: { ...s.o, bf: s.o.bf.map(c => ({ ...c, blocking: 'hill_giant' })) } });
         let { waiting } = untilAsked();
         while (waiting.kind === 'reply') { act({ type: 'pass' }); ({ waiting } = untilAsked()); }
-        expect(waiting).toEqual({ kind: 'damage', source: 'craw_wurm', damage: 6, recipients: [{ iid: 'benalish_hero', lethal: 1 }, { iid: 'hill_giant', lethal: 3 }] });
+        expect(waiting).toEqual({ kind: 'damage', source: 'craw_wurm', damage: 6, recipients: [{ iid: 'benalish_hero', lethal: 1 }, { iid: 'hill_giant', lethal: 3 }], start: null });
         expect(() => act({ type: 'divide', shares: { benalish_hero: 5, hill_giant: 0 } })).toThrow('All of the damage');
         act({ type: 'divide', shares: { benalish_hero: 6, hill_giant: 0 } });
         expect(host.current().p.bf.map(c => [c.iid, c.damage])).toEqual([['hill_giant', 0]]);
         expect(host.current().o.bf).toEqual([]);
+      });
+
+      it('and what an attacker of theirs with trample deals to two blockers and the opponent', () => {
+        start({ bf: [real('war_mammoth')] }, { bf: [real('scryb_sprites', 'o'), real('merfolk_of_the_pearl_trident', 'o')] });
+        act({ type: 'toCombat' });
+        untilAsked();
+        act({ type: 'attack', iids: ['war_mammoth'] });
+        const s = host.current();
+        position({ phase: 'COMBAT_AFTER_BLOCKERS', blockers: { scryb_sprites: 'war_mammoth', merfolk_of_the_pearl_trident: 'war_mammoth' }, o: { ...s.o, bf: s.o.bf.map(c => ({ ...c, blocking: 'war_mammoth' })) } });
+        let { waiting } = untilAsked();
+        while (waiting.kind === 'reply') { act({ type: 'pass' }); ({ waiting } = untilAsked()); }
+        expect(waiting).toMatchObject({ kind: 'damage', source: 'war_mammoth', damage: 3, start: { o: 1 } });
+        expect(waiting.recipients.at(-1)).toEqual({ iid: 'o', lethal: s.o.life, player: true });
+        act({ type: 'divide', shares: waiting.start });
+        expect([host.current().o.life, host.current().o.bf]).toEqual([s.o.life - 1, []]);
       });
 
       it('never asks when no attacker has banding', () => {

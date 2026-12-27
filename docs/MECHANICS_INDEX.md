@@ -7462,6 +7462,9 @@ Owner approved the edits to `AI.js`, `DuelCore.js` and `cards.js`. The AI often 
   from the originals where a card isn't in the game or where a deck was too weak or too strong. Dungeons take their foes from the same tables (`pickFoe`). The 15 older decks stay for saves, town guests,
   garrisons and the mages. The Ascent's rewards still come from the older decks only (`proven` in `src/session/ascent.js`).
 - **Tests:** `tests/scenarios/ai-card-knowledge.test.js`.
+- **The attacker divides its damage** (2026-12-26, `docs/SYSTEMS.md`, Section 5.4). Whoever controls an attacker with several blockers, or one that tramples, chooses where its damage goes, up to the attacked player. Before, it was always the usual division.
+  - Code: `getNextDamageChoice` (kind `attackerDamageOrder`), `shareInTurn` and `isDivision` in `DuelCore.js`, `start` in `duelFlow.js`, the opponent's tile in `DamagePanel.cs`. Tests: `banding-core.test.js`, `AI.banding.test.js`, `duelFlow.test.js`. Others answer with `usualDamage` from `_factory.js`.
+  - A single blocker with banding now keeps all of a trampler's damage (CR 702.22j).
 - **Banding by the printed rules** (2026-12-26, `docs/SYSTEMS.md`, Section 5.4). Whoever divides the damage may put all of it on one creature. Before, each took lethal damage before the next.
   - Each damage step has its own division, also after first strike. The rest of a band stays blocked when the member that was blocked is gone. Blockers of several creatures (Two-Headed Giant, Blaze of Glory) follow the same rule.
   - Code: `getNextDamageChoice`, `askDivision`, `divideDamage` and `getBandMemberIds` in `DuelCore.js`, the question `damage` in `duelFlow.js`, `DamagePanel.cs`. Tests: `banding-core.test.js`, `AI.banding.test.js`.

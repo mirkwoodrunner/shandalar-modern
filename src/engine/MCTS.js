@@ -268,6 +268,9 @@ export function stepOnce(s) {
     s = duelReducer(s, { type: 'RESOLVE_CLEANUP_DISCARD', iids });
   }
 
+  // The same goes for how combat damage is divided. Without shares it is the usual division.
+  while (s.pendingChoice?.recipients) s = duelReducer(s, { type: 'RESOLVE_CHOICE' });
+
   const { phase } = s;
 
   if (phase === PHASE.MAIN_1 || phase === PHASE.MAIN_2) {

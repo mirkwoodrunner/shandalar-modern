@@ -3,6 +3,8 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-26)
+- **The damage screen for every attacker with a choice** -- the player also divides the damage of attackers with several blockers or trample, up to the opponent. It starts with the usual division. The AI chooses for its attackers too. The owner asked for it. See `docs/SYSTEMS.md`, Section 5.4.
+  - Checks: C# 170 passed. Vitest `(engine || overworld) && !learn` 2852 passed, the same 2 failed as below. `--engine-check` exits 0, and so do 9 duels by `--autoplay` with mouse and pad. 258 simulated duels among the 20 enemy decks without an error. Not run: Learn Mode (the owner is going to remove it), so its lessons with several blockers may stop at the new question. Playwright and `test:audit` neither.
 - **Banding by the printed rules, and a screen to divide damage** -- whoever divides the damage may put all of it on one creature, and the player does that with less and more for each card. The AI forms bands to protect its best attacker. The owner asked for the rules and the screen. See `docs/SYSTEMS.md`, Section 5.4, and `docs/MECHANICS_INDEX.md`.
   - Checks: C# 170 passed. Vitest `engine || overworld` 2843 passed, 2 failed: PROT-20 (a known Windows failure), and "same journey" on its time limit (it passes alone). `--engine-check` and `--autoplay` by mouse and pad exit 0, also with damage to divide. Decks with banding won 315 of 512 duels, and 294 of 497 before the AI formed more bands. Vitest `learn` 236 passed, 1 failed: a date test that expects the PC to be on UTC (it passes with `TZ=UTC`). Not run: Playwright, `test:audit`.
   - Two gaps in `PadCheck` from before: it fails if its first answer is a mulligan, and it can miss a way to a graveyard with the D-pad.

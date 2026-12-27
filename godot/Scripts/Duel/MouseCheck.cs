@@ -97,19 +97,27 @@ public partial class MouseCheck : Node
         return given;
     }
 
-    /// <summary>First all on one card, to try that, and then by one at a time as wanted.</summary>
+    /// <summary>Takes back what is given out already, tries to give all to one card, and then divides as wanted. The opponent comes last.</summary>
     private async Task Divide(Dictionary<string, int> shares, Waiting ask)
     {
         await Press("Look at the table");
         if (Hud.Damage.Covers) throw new InvalidOperationException("The damage still covers the table");
         await Press("Back to the damage");
         var first = ask.Recipients[0].Iid;
+        if (ask.Start is not null && Hud.Damage.Left != 0) throw new InvalidOperationException("The usual division isn't given out");
+        foreach (var target in ask.Recipients) while (Hud.Damage.Share(target.Iid) > 0) await Change(target.Iid, -1);
+        if (ask.Recipients.FirstOrDefault(r => r.Player) is { } early && ask.Recipients.Any(r => r.Lethal > 0 && !r.Player))
+        {
+            await GiveRest(early.Iid);
+            if (Hud.Damage.Share(early.Iid) > 0) throw new InvalidOperationException("The opponent took damage before the blockers");
+        }
         await GiveRest(first);
         if (Hud.Damage.Left != 0) throw new InvalidOperationException("A card did not take all that was left");
         while (Hud.Damage.Share(first) > shares[first]) await Change(first, -1);
-        foreach (var (iid, share) in shares) while (Hud.Damage.Share(iid) < share) await Change(iid, 1);
+        foreach (var target in ask.Recipients.Where(r => !r.Player)) while (Hud.Damage.Share(target.Iid) < shares[target.Iid]) await Change(target.Iid, 1);
+        if (ask.Recipients.FirstOrDefault(r => r.Player) is { } last && Hud.Damage.Left > 0) await GiveRest(last.Iid);
         await Press("Deal damage");
-        GD.Print($"Divided {ask.Damage} damage: {string.Join(" and ", shares.Values)}");
+        GD.Print($"Divided {ask.Damage} damage: {string.Join(" and ", ask.Recipients.Select(r => shares[r.Iid] + (r.Player ? " to the opponent" : "")))}");
     }
 
     private async Task Play(PlayerAction wanted, PlayOption option)

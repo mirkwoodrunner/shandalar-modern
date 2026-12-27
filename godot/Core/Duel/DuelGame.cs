@@ -80,6 +80,8 @@ public sealed record Waiting
     public string Source { get; init; } = "";
     public int Damage { get; init; }
     public DamageTarget[] Recipients { get; init; } = [];
+    /// <summary>A division to start with. Null among the player's own creatures.</summary>
+    public Dictionary<string, int>? Start { get; init; }
     public int Count { get; init; }
     /// <summary>For a choice: the question and what can be picked. For a discard: the card that causes it, if one does.</summary>
     public string Title { get; init; } = "";
@@ -92,7 +94,8 @@ public sealed record Waiting
 }
 
 /// <param name="Lethal">How much it takes to kill it.</param>
-public sealed record DamageTarget(string Iid, int Lethal);
+/// <param name="Player">The opponent, who can take some once everybody else has lethal damage.</param>
+public sealed record DamageTarget(string Iid, int Lethal, bool Player = false);
 
 /// <param name="Card">Set when the option is a card, such as one found in a library.</param>
 public sealed record ChoiceOption(string Id, string Label, CardView? Card);
@@ -124,7 +127,7 @@ public sealed record PlayerAction(string Type)
     public string[]? Iids { get; init; }
     /// <summary>What each blocker blocks: one attacker, or two for those in <see cref="Waiting.Twice"/>.</summary>
     public Dictionary<string, string[]>? Blocks { get; init; }
-    /// <summary>How much damage each creature takes. All of it has to be divided.</summary>
+    /// <summary>How much damage each creature takes, and the opponent. All of it has to be divided.</summary>
     public Dictionary<string, int>? Shares { get; init; }
 }
 

@@ -762,8 +762,10 @@ export function createDuelFlow(host) {
     }
     if (aiChoice()) return null;
     if (s.pendingChoice?.recipients) {
-      const { sourceCardId: source, damage, recipients } = s.pendingChoice;
-      return { kind: 'damage', source, damage, recipients };
+      const { sourceCardId: source, damage, recipients, options } = s.pendingChoice;
+      // The usual division kills what it can. Among the player's own creatures nobody would start with that.
+      const start = getBF(s, recipients[0].iid).controller === 'o' ? options[0].shares : null;
+      return { kind: 'damage', source, damage, recipients, start };
     }
     const choice = playerChoice();
     if (choice?.options) return { kind: 'choice', title: choice.title, options: choice.options };

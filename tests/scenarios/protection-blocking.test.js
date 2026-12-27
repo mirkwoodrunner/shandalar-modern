@@ -8,7 +8,7 @@ import { duelReducer } from '../../src/engine/DuelCore.js';
 import { aiDecide } from '../../src/engine/AI.js';
 import { getCardById } from '../../src/data/cards.js';
 import { PHASE } from '../../src/engine/phases.js';
-import { makeState, makeCreature } from '../../src/engine/__tests__/_factory.js';
+import { makeState, makeCreature, usualDamage } from '../../src/engine/__tests__/_factory.js';
 
 const real = (id, controller) => ({
   ...getCardById(id), iid: id, controller, tapped: false, summoningSick: false, damage: 0, counters: {}, eotBuffs: [], enchantments: [],
@@ -21,7 +21,7 @@ function fight(att, bl) {
   let s = duelReducer(attacking, { type: 'DECLARE_BLOCKER', blId: bl.iid, attId: att.iid });
   expect(s.blockers).toEqual({ [bl.iid]: att.iid });
   while (s.phase !== PHASE.COMBAT_DAMAGE) s = duelReducer(s, { type: 'ADVANCE_PHASE' });
-  return s;
+  return usualDamage(s);
 }
 
 describe('@engine Scenario: blocking a creature you have protection from', () => {

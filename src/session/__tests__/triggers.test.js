@@ -300,6 +300,7 @@ describe('@engine Cards that had a trigger in their text only', () => {
       p: { ...now().p, bf: now().p.bf.map(c => ({ ...c, blocking: 'fungusaur' })) },
     } });
     host.apply({ type: 'ADVANCE_PHASE' });
+    host.apply({ type: 'RESOLVE_CHOICE' }); // how it divides its damage
     expect(inPlay('fungusaur').damage).toBe(4);
     resolveAll();
     expect(inPlay('fungusaur').counters.P1P1).toBe(1);

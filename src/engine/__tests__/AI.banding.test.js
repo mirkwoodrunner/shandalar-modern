@@ -143,6 +143,20 @@ describe('@engine-ai-1 AI banding heuristics (CR 702.22, phase 2)', () => {
     expect(chooseBandingDamageOrder(s.pendingChoice, s)).toEqual({ m1: 3, m2: 0 }); // nobody dies
   });
 
+  it('its own attackers kill what is worth the most, and trample over when there is enough for everybody', () => {
+    const attack = (power, keywords, ...sizes) => {
+      const wurm = makeCreature('wurm', { controller: 'o', keywords, power, toughness: 9, attacking: true });
+      const blockers = sizes.map(([pow, toughness], i) => makeCreature(`b${i}`, { controller: 'p', keywords: [], power: pow, toughness, blocking: 'wurm' }));
+      const s = { ...makeState({ phase: PHASE.COMBAT_AFTER_BLOCKERS, active: 'o', oBf: [wurm], pBf: blockers }), attackers: ['wurm'], blockers: Object.fromEntries(blockers.map(b => [b.iid, 'wurm'])) };
+      const asked = duelReducer(s, { type: 'ADVANCE_PHASE' });
+      expect(asked.pendingChoice.controller).toBe('o');
+      return chooseBandingDamageOrder(asked.pendingChoice, asked);
+    };
+    expect(attack(4, [], [1, 1], [4, 4])).toEqual({ b0: 0, b1: 4 });
+    expect(attack(4, ['TRAMPLE'], [1, 1], [4, 4])).toEqual({ b0: 0, b1: 4 });
+    expect(attack(6, ['TRAMPLE'], [1, 1], [4, 4])).toEqual({ b0: 1, b1: 4, p: 1 });
+  });
+
   // Each creature is [power, toughness, changes]. The shares are in their order.
   const divided = (power, members, by = 'o') => {
     const source = makeCreature('x', { controller: by === 'o' ? 'p' : 'o', keywords: [], power, toughness: 10, attacking: true });

@@ -8,7 +8,8 @@ namespace ShandalarModern;
 
 /// <summary>
 /// The player divides a creature's combat damage: the creature on the left with what is left to deal, and everybody
-/// who can take some beside it, each with less and more. A card itself takes all that is left.
+/// who can take some beside it, each with less and more. A card itself takes all that is left. Damage to the opponent's
+/// creatures starts as it is usually divided. With trample the opponent is there too, for what goes beyond lethal damage.
 /// </summary>
 public partial class DamagePanel : Control
 {
@@ -27,6 +28,7 @@ public partial class DamagePanel : Control
     private readonly Dictionary<string, int> _shares = [];
     private Action<Dictionary<string, int>>? _divided;
     private int _damage;
+    private bool _tramples;
 
     /// <summary>The panel lies over the table. False while the player looks at the table in between.</summary>
     public bool Covers => Visible && _dim.Visible;
@@ -61,6 +63,7 @@ public partial class DamagePanel : Control
         CardView Find(string iid) => view.Battlefield.First(c => c.Iid == iid);
         (_damage, _divided) = (ask.Damage, divided);
         _shares.Clear();
+        _tramples = ask.Recipients.Any(r => r.Player);
         var source = Find(ask.Source);
         _title.Text = $"Divide the damage of {source.Name}";
 
@@ -88,10 +91,11 @@ public partial class DamagePanel : Control
 
         foreach (var target in ask.Recipients)
         {
-            var card = Find(target.Iid);
-            _shares[target.Iid] = 0;
+            var card = target.Player ? null : Find(target.Iid);
+            _shares[target.Iid] = ask.Start?[target.Iid] ?? 0;
             var button = Hud.Action(17, new("241d29"));
-            (button.Icon, button.ExpandIcon, button.IconAlignment, button.VerticalIconAlignment) = (face(card.Id), true, HorizontalAlignment.Center, VerticalAlignment.Center);
+            if (card is null) Portray(button, view.Opponent, wide);
+            else (button.Icon, button.ExpandIcon, button.IconAlignment, button.VerticalIconAlignment) = (face(card.Id), true, HorizontalAlignment.Center, VerticalAlignment.Center);
             (button.CustomMinimumSize, button.FocusMode) = (new(wide, tall), FocusModeEnum.All);
             button.Pressed += () => Add(target.Iid, Left);
             // Up and down would leave the card otherwise.
@@ -115,11 +119,30 @@ public partial class DamagePanel : Control
             column.AddThemeConstantOverride("separation", 10);
             foreach (var c in new Control[] { button, count, fate }) column.AddChild(c);
             _cards.AddChild(column);
-            _rows.Add(new(target, $"{card.Power}/{card.Toughness}{(card.Damage > 0 ? $", {card.Damage} damage" : "")}", button, less, more, amount, fate));
+            var strength = card is null ? $"{view.Opponent.Life} life" : $"{card.Power}/{card.Toughness}{(card.Damage > 0 ? $", {card.Damage} damage" : "")}";
+            _rows.Add(new(target, strength, button, less, more, amount, fate));
         }
         Show();
         Look(false);
         Tell();
+    }
+
+    /// <summary>The opponent in the place of a card: their name, and their life in a gem as on the table.</summary>
+    private static void Portray(Button button, OpponentView opponent, float wide)
+    {
+        var name = Hud.Text(20, HorizontalAlignment.Center);
+        (name.Text, name.AutowrapMode) = (opponent.Name, TextServer.AutowrapMode.WordSmart);
+        Hud.Pin(button, name, 0, 0, 1, 0, 10, 14, -10, 76);
+        var size = wide * 0.58f;
+        var gem = new Panel { MouseFilter = MouseFilterEnum.Ignore };
+        var box = Hud.Box(new("a3251c"), new("d9a94e"), (int)(size / 2), 0);
+        box.SetBorderWidthAll(4);
+        box.CornerDetail = 24;
+        gem.AddThemeStyleboxOverride("panel", box);
+        Hud.Pin(button, gem, 0.5f, 0.58f, 0.5f, 0.58f, -size / 2, -size / 2, size / 2, size / 2);
+        var life = Hud.Text((int)(size * 0.48f), HorizontalAlignment.Center);
+        life.Text = opponent.Life.ToString();
+        Hud.Pin(gem, life, 0, 0, 1, 1, 0, 0, 0, 0);
     }
 
     /// <summary>Takes the panel away unanswered.</summary>
@@ -137,9 +160,16 @@ public partial class DamagePanel : Control
     /// <summary>The buttons for one creature.</summary>
     public (Button Card, Button Less, Button More) Buttons(string iid) => _rows.First(r => r.Target.Iid == iid) is var row ? (row.Card, row.Less, row.More) : default;
 
+    private bool Takes(DamageTarget target) => Left > 0 && (!target.Player || Spare);
+    /// <summary>Every blocker has lethal damage, so the rest may go to the opponent.</summary>
+    private bool Spare => _rows.All(r => r.Target.Player || _shares[r.Target.Iid] >= r.Target.Lethal);
+
     private void Add(string iid, int by)
     {
+        if (by > 0 && !Takes(_rows.First(r => r.Target.Iid == iid).Target)) return;
         _shares[iid] = Math.Clamp(_shares[iid] + by, 0, _shares[iid] + Left);
+        // What the opponent has is no longer allowed then.
+        if (!Spare) foreach (var row in _rows.Where(r => r.Target.Player)) _shares[row.Target.Iid] = 0;
         Tell();
     }
 
@@ -159,16 +189,17 @@ public partial class DamagePanel : Control
         {
             var share = _shares[row.Target.Iid];
             var dies = share >= row.Target.Lethal;
-            (row.Less.Disabled, row.More.Disabled) = (share == 0, Left == 0);
+            (row.Less.Disabled, row.More.Disabled) = (share == 0, !Takes(row.Target));
             (row.Amount.Text, row.Amount.Modulate) = (share.ToString(), dies ? Deadly : Colors.White);
-            (row.Fate.Text, row.Fate.Modulate) = ($"{row.Strength}{(dies ? ", lethal" : "")}", dies ? Deadly : Quiet);
+            (row.Fate.Text, row.Fate.Modulate) = (row.Target.Player && !Spare ? "after the blockers" : $"{row.Strength}{(dies ? ", lethal" : "")}", dies ? Deadly : Quiet);
         }
     }
 
     public override void _Process(double delta)
     {
         if (!Covers) return;
-        _how.Text = Pad.InUse ? "Up and down: more or less.  A: all that is left." : "Click a card to give it all that is left.";
+        _how.Text = (Pad.InUse ? "Up and down: more or less.  A: all that is left." : "Click a card to give it all that is left.")
+            + (_tramples ? "  The opponent only takes what goes beyond lethal damage." : "");
         _cards.FocusBehaviorRecursive = Locked ? FocusBehaviorRecursiveEnum.Disabled : FocusBehaviorRecursiveEnum.Inherited;
         if (!Locked && Pad.InUse && GetViewport().GuiGetFocusOwner() is null) _rows[0].Card.GrabFocus();
     }

@@ -5961,19 +5961,20 @@ const needsToDie = (c, ns) => Math.max(0, getTou(c, ns) - (c.damage || 0));
 const orderBlockersForDamage = (ns, blockers) =>
   [...blockers].sort((a, b) => needsToDie(a, ns) - needsToDie(b, ns) || (b.cmc || 0) - (a.cmc || 0));
 
-// How much of its combat damage `from` deals to each of `recipients`, by iid: what somebody chose, or else lethal
-// damage to one after the other. All of it is assigned (CR 510.1c, d), so the last one takes the rest, unless what is
-// left tramples over them.
-function divideDamage(ns, from, recipients, tramples = false) {
-  const chosen = ns.turnState?.combatDamageShares?.[from.iid];
-  if (chosen) return chosen;
-  let left = Math.max(0, getPow(from, ns));
-  return Object.fromEntries(recipients.map((c, i) => {
-    const share = !tramples && i === recipients.length - 1 ? left : Math.min(left, needsToDie(c, ns));
+// Lethal damage to one of `takers` after the other. All of it is assigned (CR 510.1c, d), so the last one takes the rest.
+function shareInTurn(damage, takers) {
+  let left = Math.max(0, damage);
+  return Object.fromEntries(takers.map(({ iid, lethal }, i) => {
+    const share = i === takers.length - 1 ? left : Math.min(left, lethal);
     left -= share;
-    return [c.iid, share];
+    return [iid, share];
   }));
 }
+
+const asTakers = (ns, creatures) => creatures.map(c => ({ iid: c.iid, lethal: needsToDie(c, ns) }));
+
+// How much of its combat damage `from` deals to each of `recipients`, by iid: what somebody chose, or else in turn.
+const divideDamage = (ns, from, recipients) => ns.turnState?.combatDamageShares?.[from.iid] ?? shareInTurn(getPow(from, ns), asTakers(ns, recipients));
 
 const blockedCreatures = (ns, bl) => getBlockerRecipients(ns, bl).map(iid => getBF(ns, iid)).filter(Boolean);
 
@@ -5982,41 +5983,65 @@ const blockerShares = ns => Object.fromEntries([...ns.p.bf, ...ns.o.bf].map(bl =
   .filter(([, blocked]) => blocked.length).map(([iid, blocked]) => [iid, divideDamage(ns, getBF(ns, iid), blocked)]));
 
 // Asks `controller` how `from` divides its damage among `recipients`. The answer is RESOLVE_CHOICE with `shares`. Any
-// division will do, also all of it to one of them (CR 510.1c, d, 702.22j, k). The one option is what divideDamage does.
+// division will do, also all of it to one of them (CR 510.1c, d, 702.22j, k). The one option is what happens in turn.
 function askDivision(ns, from, recipients, controller, kind) {
   if (recipients.length < 2 || ns.turnState?.combatDamageShares?.[from.iid]) return null;
-  const shares = divideDamage(ns, from, recipients);
+  const damage = getPow(from, ns);
+  const shares = shareInTurn(damage, recipients);
+  const name = r => (r.player ? (r.iid === 'p' ? 'you' : 'the opponent') : getBF(ns, r.iid).name);
   return {
-    sourceCardId: from.iid, controller, kind, damage: getPow(from, ns),
-    prompt: `Divide ${getPow(from, ns)} damage from ${from.name}`,
-    recipients: recipients.map(c => ({ iid: c.iid, lethal: needsToDie(c, ns) })),
-    options: [{ id: 'usual', shares, label: recipients.filter(c => shares[c.iid]).map(c => `${shares[c.iid]} to ${c.name}`).join(', ') }],
+    sourceCardId: from.iid, controller, kind, damage, recipients,
+    prompt: `Divide ${damage} damage from ${from.name}`,
+    options: [{ id: 'usual', shares, label: recipients.filter(r => shares[r.iid]).map(r => `${shares[r.iid]} to ${name(r)}`).join(', ') }],
   };
 }
 
-// All of the damage, in whole points, and only to who can get some.
+// All of the damage, in whole points, and only to who can get some. A player gets some once every blocker has lethal
+// damage (CR 702.19b).
 const isDivision = (shares, { recipients, damage }) => Object.keys(shares).length === recipients.length
   && recipients.every(({ iid }) => Number.isInteger(shares[iid]) && shares[iid] >= 0)
-  && Object.values(shares).reduce((a, b) => a + b, 0) === damage;
+  && Object.values(shares).reduce((a, b) => a + b, 0) === damage
+  && (!recipients.some(r => r.player && shares[r.iid] > 0) || recipients.every(r => r.player || shares[r.iid] >= r.lethal));
+
+const isGaseous = c => c.enchantments?.some(e => e.mod?.gaseousForm);
+const dealsNone = c => isGaseous(c) || c.preventCombatDamageDealt || !!c.enchantments?.some(e => e.mod?.preventCombatDamageBySelf);
 
 // The next question about the damage of this combat damage step, or null. Only creatures that deal damage in it divide
 // any (CR 510.4). The answers are in turnState.combatDamageShares.
-//   702.22j  An attacker blocked by a creature with banding: the defending player divides its damage.
+//   510.1c   An attacker with several blockers: its controller divides its damage. With trample, the player it attacks
+//            can take what the blockers don't need to die (702.19b), also from a single blocker.
+//   702.22j  An attacker blocked by a creature with banding: the defending player does, among the blockers.
 //   702.22k  A blocker that blocks a creature with banding: the active player does.
 //   510.1d   Any other blocker of several creatures (Blaze of Glory, Two-Headed Giant): its own controller does.
 function getNextDamageChoice(ns, firstStrike) {
-  const deals = c => isCre(c) && getPow(c, ns) > 0 && Boolean(hasKw(c, KEYWORDS.FIRST_STRIKE.id, ns)) === firstStrike;
+  const deals = c => isCre(c) && getPow(c, ns) > 0 && !dealsNone(c) && Boolean(hasKw(c, KEYWORDS.FIRST_STRIKE.id, ns)) === firstStrike;
   const hasBanding = c => hasKw(c, KEYWORDS.BANDING.id, ns);
-  for (const att of ns.attackers.map(iid => getBF(ns, iid)).filter(c => c && deals(c))) {
+  const tramples = c => Boolean(hasKw(c, KEYWORDS.TRAMPLE.id, ns));
+  const attackers = ns.attackers.map(iid => getBF(ns, iid)).filter(c => c && deals(c));
+  // Tramplers come last. What other attackers deal to the same blocker in this step counts as lethal damage for them.
+  const settled = [];
+  for (const att of [...attackers.filter(c => !tramples(c)), ...attackers.filter(tramples)]) {
+    const defender = att.controller === 'p' ? 'o' : 'p';
     const blockers = getEffectiveBlockers(ns, att.iid);
-    const choice = blockers.some(hasBanding) && askDivision(ns, att, blockers, att.controller === 'p' ? 'o' : 'p', 'bandAttackerDamageOrder');
+    const others = c => settled.reduce((sum, shares) => sum + (shares[c.iid] ?? 0), 0);
+    const inOrder = orderBlockersForDamage(ns, blockers);
+    let choice;
+    if (blockers.some(hasBanding)) choice = askDivision(ns, att, asTakers(ns, blockers), defender, 'bandAttackerDamageOrder');
+    else {
+      const takers = asTakers(ns, inOrder).map((r, i) => (tramples(att) ? { ...r, lethal: Math.max(0, r.lethal - others(inOrder[i])) } : r));
+      if (takers.length && tramples(att) && getPow(att, ns) > takers.reduce((sum, r) => sum + r.lethal, 0)) {
+        takers.push({ iid: defender, lethal: Math.max(0, ns[defender].life), player: true });
+      }
+      choice = askDivision(ns, att, takers, att.controller, 'attackerDamageOrder');
+    }
     if (choice) return choice;
+    settled.push(divideDamage(ns, att, inOrder));
   }
   for (const bl of [...ns.p.bf, ...ns.o.bf]) {
     const blocked = blockedCreatures(ns, bl);
     if (blocked.length < 2 || !deals(bl)) continue;
-    const choice = blocked.some(hasBanding) ? askDivision(ns, bl, blocked, ns.active, 'bandBlockerDamageOrder')
-      : askDivision(ns, bl, blocked, bl.controller, 'blazeOfGloryDamageOrder');
+    const choice = blocked.some(hasBanding) ? askDivision(ns, bl, asTakers(ns, blocked), ns.active, 'bandBlockerDamageOrder')
+      : askDivision(ns, bl, asTakers(ns, blocked), bl.controller, 'blazeOfGloryDamageOrder');
     if (choice) return choice;
   }
   return null;
@@ -6054,7 +6079,6 @@ const anyFirstStrike = !firstStepOver && ns.attackers.some(attId => {
 });
 if (anyFirstStrike) ns = dlog(ns, "First strike damage.", "combat");
 
-const isGaseous = c => c.enchantments?.some(e => e.mod?.gaseousForm);
 // A9 Damage Prevention/Redirect sub-batch 3: three related static combat-
 // damage preventions, checked once per attacker/blocker pairing alongside
 // the existing protection checks below. Adapted from Card-Forge/forge,
@@ -6071,7 +6095,6 @@ const isGaseous = c => c.enchantments?.some(e => e.mod?.gaseousForm);
 //     Brainwash's mod.cantAttackUnlessPay).
 //   - Uncle Istvan: creatures can't damage the recipient at all.
 //   - Gaseous Form: no combat damage to the creature or by it.
-const dealsNone = c => isGaseous(c) || c.preventCombatDamageDealt || !!c.enchantments?.some(e => e.mod?.preventCombatDamageBySelf);
 const staticDamagePrevented = (recipient, source) =>
   isGaseous(recipient) || dealsNone(source) ||
   !!recipient.preventDamageFromCreatures ||
@@ -6106,7 +6129,7 @@ if (!isBlocked(ns, attId)) {
   }
 } else {
   let rem = ap;
-  const shares = divideDamage(ns, att, blockers, tramples);
+  const shares = divideDamage(ns, att, blockers);
   for (const bl of blockers) {
     const bpForAtt = fsBlockerShares[bl.iid]?.[attId] ?? 0;
     const dbl = shares[bl.iid] ?? 0;
@@ -6138,6 +6161,7 @@ if (!isBlocked(ns, attId)) {
 
 // State-based actions between first-strike and regular damage passes.
 ns = checkDeath(ns);
+if (!firstStepOver) ns = { ...ns, turnState: { ...ns.turnState, combatDamageShares: {} } };
 
 // Whoever died to first strike takes no part in the second division (CR 510.4).
 const secondChoice = getNextDamageChoice(ns, false);
@@ -6171,7 +6195,7 @@ if (!isBlocked(ns, attId)) {
   }
 } else {
   let rem = ap;
-  const shares = divideDamage(ns, att, blockers, tramples);
+  const shares = divideDamage(ns, att, blockers);
   for (const bl of blockers) {
     const bpForAtt = regBlockerShares[bl.iid]?.[attId] ?? 0;
     const dbl = shares[bl.iid] ?? 0;
@@ -12151,14 +12175,14 @@ case "RESOLVE_CHOICE": {
     return balanceFrom(zMove({ ...s, pendingChoice: null }, action.optionId, 'p', 'p', 'gy'), choice.stage);
   }
 
-  // How combat damage is divided (CR 510.1d, 702.22j/k), asked directly by
+  // How combat damage is divided (CR 510.1c, d, 702.22j/k), asked directly by
   // resolveCombat (getNextDamageChoice) rather than from a triggered ability.
   // Stores the chosen shares in turnState.combatDamageShares,
   // then re-invokes resolveCombat -- either another still-unanswered choice
   // comes back (kind/options differ, same pendingChoice shape) or combat
   // actually resolves, in which case the post-steps normally run from
   // advPhase's COMBAT_DAMAGE transition run here instead.
-  if (choice.kind === 'bandAttackerDamageOrder' || choice.kind === 'bandBlockerDamageOrder' || choice.kind === 'blazeOfGloryDamageOrder') {
+  if (choice.recipients) {
     if (action.shares && !isDivision(action.shares, choice)) return s;
     let ns = {
       ...s,

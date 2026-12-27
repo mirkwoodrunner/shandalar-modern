@@ -24,7 +24,7 @@ Setup on Windows and the next steps are in `docs/LOCAL_SETUP.md`.
   Raise `Look` in `FaceStore` when cards are painted in another way, or the saved ones stay. After adding cards, run `npm run godot:art`.
 - A card that needs a target or has an ability must be listed in `src/session/cardSupport.js`. A deck with a card
   the duel can't handle is refused up front, never half-played.
-- The player divides combat damage on `DamagePanel`, which starts with nothing given out (question `damage`, answer `divide`). It only comes up where the rules let the player choose: banding, or a blocker of several.
+- The player divides combat damage on `DamagePanel` (question `damage`, answer `divide`): attackers with several blockers or trample, blockers of several, and banding. It starts with the usual division, or with nothing among the player's own creatures.
 - The journey (`src/session/overworld.js`) advances in fixed slices of time. `MapScene` asks for slices as the clock
   runs and draws between the last two. It never moves anyone by itself.
 - Everything around walking is in `src/session/campaign.js`. It opens windows as data (title, lines, cards, choices)

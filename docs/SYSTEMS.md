@@ -262,9 +262,9 @@ Combat is resolved entirely by DuelCore:
   `state.blockers` has the first and `state.alsoBlocks` the second. `blocksOf` and `allBlocks` read both. Its controller
   divides its damage among them (CR 510.1d, Section 5.4)
 - Unblocked attackers deal damage directly to player
-- An attacker with several blockers kills as many as it can: it deals lethal damage to the one that needs the least,
-  then to the next. Between equals, the one with the higher mana value comes first. This goes for both players.
-  Simplification: the attacker's controller doesn't choose the split. Banding still does (Section 5.4)
+- The controller of an attacker with several blockers, or with trample, divides its damage (Section 5.4). The usual
+  division, which the question starts with, kills as many as it can: lethal damage to the one that needs the least, then
+  to the next, and what is left tramples over. Between equals, the one with the higher mana value comes first
 
 ---
 
@@ -321,27 +321,34 @@ all of it to one creature. `resolveCombat` asks through `getNextDamageChoice`, a
 
 | What deals the damage | Who divides it | `pendingChoice.kind` |
 |---|---|---|
+| An attacker with 2+ blockers, or with trample and more damage than its blockers need to die | Its controller | `attackerDamageOrder` |
 | An attacker with 2+ blockers, one of them with banding | The defending player | `bandAttackerDamageOrder` |
 | A blocker of 2+ creatures, one of them with banding | The active player | `bandBlockerDamageOrder` |
 | Any other blocker of 2+ creatures (Blaze of Glory, Two-Headed Giant) | Its controller | `blazeOfGloryDamageOrder` |
 
+- With trample the attacked player can be one of the `recipients` (`player: true`), once every blocker has lethal damage
+  (CR 702.19b). That counts damage on it and what other attackers deal to it in the same step, so tramplers are asked
+  last. It doesn't matter if something would prevent the damage.
+- Nothing is asked if there is only one way to do it, or if all of the creature's damage is prevented.
 - Banding counts at the moment the damage is dealt. The names of the kinds are from when only an order was chosen.
 - The question has the `damage` and the `recipients`, each with how much is `lethal`. The answer is `RESOLVE_CHOICE` with
   `shares`, the damage of each recipient by iid. The engine refuses it unless it is all of the damage in whole points.
   The only option is what happens without a choice: lethal damage to one after the other.
 - `turnState.combatDamageShares` keeps the answers, by the iid of the creature that deals the damage.
-- None of the damage of an attacker with trample goes to the player if the defending player divides it.
+- None of the damage of an attacker with trample goes to the player if one of its blockers has banding, even if it is the
+  only one.
 - Whoever blocked one member of a band still blocks the others when that one has left combat (CR 702.22h).
   `turnState.bandOf` remembers who was in which band.
 - Each of the two damage steps asks for itself, and only about creatures that deal damage in it (CR 510.4). Whoever
-  died to first strike takes no part in the second division. `turnState.firstStrikeDealt` remembers a pause in between.
+  died to first strike takes no part in the second division. The answers of the first are cleared then. `turnState.firstStrikeDealt` remembers a pause in between.
 
 `resolveCombat` is re-entrant: with a question open it returns with `pendingChoice` set. `RESOLVE_CHOICE` stores the
 answer and calls `resolveCombat` again, until combat resolves and the shared `finishCombatDamagePostSteps` runs (trigger
 queue, creatures that had to attack, win check).
 
 **AI**: `chooseBandingDamageOrder` answers. Its own creatures: all on one that survives it or dies anyway, or spread so
-that nobody dies, or else all on the least valuable. The player's: whatever kills the most value. It forms a band when a
+that nobody dies, or else all on the least valuable. The player's: whatever kills the most value, or the usual division
+if that tramples over. Rollouts (`stepOnce` in `MCTS.js`) always take the usual one. It forms a band when a
 creature worth less can protect a better one (`getBandFormationAction`).
 
 **UI**: `BandFormationPanel` (`src/ui/Card/` desktop, `src/ui/Mobile/`
@@ -349,7 +356,8 @@ mobile) renders during `COMBAT_ATTACKERS` only when a declared attacker
 actually has banding; it lets the active human player toggle a subset of
 not-yet-banded attackers and dispatches `FORM_BAND`. The 702.22j/k choices
 get a screen of their own in the Godot version (`DamagePanel.cs`): less and more for each creature, and a card takes
-all that is left. The web version only offers the one option in its `ChoiceModal`.
+all that is left. It starts with the usual division (`start` from `duelFlow.js`), or with nothing among the player's own
+creatures. The web version only offers the one option in its `ChoiceModal`.
 
 **Explicit simplifications (out of scope for phase 1, do not re-derive from
 first principles in a future session)**:
