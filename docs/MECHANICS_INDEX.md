@@ -7465,7 +7465,7 @@ Owner approved the edits to `AI.js`, `DuelCore.js` and `cards.js`. The AI often 
 - **Banding by the printed rules** (2026-12-26, `docs/SYSTEMS.md`, Section 5.4). Whoever divides the damage may put all of it on one creature. Before, each took lethal damage before the next.
   - Each damage step has its own division, also after first strike. The rest of a band stays blocked when the member that was blocked is gone. Blockers of several creatures (Two-Headed Giant, Blaze of Glory) follow the same rule.
   - Code: `getNextDamageChoice`, `askDivision`, `divideDamage` and `getBandMemberIds` in `DuelCore.js`, the question `damage` in `duelFlow.js`, `DamagePanel.cs`. Tests: `banding-core.test.js`, `AI.banding.test.js`.
-  - The AI divides with `spreadDamage` and `focusDamage`.
+  - The AI divides with `spreadDamage` and `focusDamage`. Any AI, not only an aggressive one, attacks in a band if a lesser creature with banding protects its best attacker and both together kill what could block them (`shelters`).
 - **Five cards of the original decks that the AI had no use for** (2026-12-26). It can now play every card of all 55 original decks
   that is in the game, with their abilities, Hurr Jackal's too (`cantRegenTarget`). Only Prismatic Dragon's random color goes unused.
   - Helm of Chatzuk gives banding to a small attacker that shields the best one, and they attack in a band (`bandLeader`, `shelters` in `AI.js`), or to a blocker, so that the AI divides the damage (`grantBandingEOT`).

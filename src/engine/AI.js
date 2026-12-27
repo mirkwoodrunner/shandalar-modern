@@ -1245,21 +1245,22 @@ function planMain(state, profile, phase) {
 // judgment calls (the MCR-evaluated risky-attack branch below).
 const BAND_AGGRESSION_THRESHOLD = 0.8;
 // Banding is only a clear win for the attacker when there's a lower-value
-// creature worth sacrificing (via the 702.22k damage-order choice) to
+// creature worth sacrificing (it can take all of the damage, 702.22k) to
 // protect a higher-value one -- an evenly-matched pair gains nothing and
 // eats the 702.22h downside (one block now stops the whole group) for free.
 const BAND_VALUE_GAP_RATIO = 0.6;
 
-// Helm of Chatzuk gave this creature banding for the turn, so that it attacks in a band.
-const isBandLeader = c => Boolean(c.eotBuffs?.some(b => b.keywords?.includes(KEYWORDS.BANDING.id)));
 const isMuchLess = (a, b, state) => evaluateCreatureValue(a, state) + 40 <= evaluateCreatureValue(b, state);
 
-// Whether `leader` in a band keeps `best` alive: something could block `best` and kill it, but not after the leader
-// has taken its share of the damage (CR 702.22k).
+// Whether `best` should attack in a band with `leader`, who takes all of a blocker's damage (CR 702.22k): something
+// could block `best` and kill it. Whoever blocks one of them faces both, so it has to die from that, or else the
+// leader would be lost for nothing.
 function shelters(leader, best, state) {
-  const foes = state.p.bf.filter(b => isCre(b) && !b.tapped && canBlockDuel(b, best, state.p.bf, state));
-  return leader !== best && isMuchLess(leader, best, state) && foes.some(b => foreseeFight(best, b, state).attDies)
-    && foes.every(b => getPow(b, state) - toughnessLeft(leader, state) < toughnessLeft(best, state));
+  if (leader === best || !isMuchLess(leader, best, state)) return false;
+  const foes = state.p.bf.filter(b => isCre(b) && !b.tapped && [leader, best].some(c => canBlockDuel(b, c, state.p.bf, state)));
+  const hits = [leader, best].map(c => b => (isProtectedFromSource(b, c, state) ? 0 : getPow(c, state)));
+  return foes.some(b => canBlockDuel(b, best, state.p.bf, state) && foreseeFight(best, b, state).attDies)
+    && foes.every(b => getPow(b, state) < toughnessLeft(leader, state) || hits.reduce((sum, hit) => sum + hit(b), 0) >= toughnessLeft(b, state));
 }
 
 /** Who should get banding before the attack to protect the best attacker, or null if nobody needs it. */
@@ -1278,7 +1279,7 @@ function getBandFormationAction(state, profile, attackerIds) {
   if (attackerIds.length < 2) return null;
 
   const attackers = attackerIds.map(iid => getBF(state, iid)).filter(Boolean);
-  if (profile.aggression < BAND_AGGRESSION_THRESHOLD && !attackers.some(isBandLeader)) return null;
+  if (profile.aggression < BAND_AGGRESSION_THRESHOLD) return null;
   const bandingMembers = attackers.filter(c => hasKw(c, KEYWORDS.BANDING.id, state));
   if (!bandingMembers.length) return null;
 
@@ -1302,7 +1303,7 @@ function getBandFormationAction(state, profile, attackerIds) {
   const values = eligible.map(c => evaluateCreatureValue(c, state));
   const lo = Math.min(...values);
   const hi = Math.max(...values);
-  if (lo >= hi * BAND_VALUE_GAP_RATIO && !eligible.some(isBandLeader)) return null; // evenly matched -- skip
+  if (lo >= hi * BAND_VALUE_GAP_RATIO) return null; // evenly matched -- skip
 
   return { type: 'FORM_BAND', iids: eligible.map(c => c.iid) };
 }
@@ -1810,21 +1811,19 @@ function planAttack(state, profile) {
     }
   }
 
-  // Whoever got banding for it goes with the best attacker, and neither goes without the other.
-  const leader = able.find(isBandLeader);
-  const best = leader && bestBy(able, c => evaluateCreatureValue(c, state));
-  if (!allOut && leader && shelters(leader, best, state)) {
-    const alone = [leader, best].filter(c => !attackerIds.includes(c.iid)).map(c => c.iid);
-    attackerIds.push(...alone);
-    keepBlockersHome(attackerIds, state);
-    if (![leader, best].every(c => attackerIds.includes(c.iid))) {
-      for (const iid of alone.filter(id => attackerIds.includes(id))) attackerIds.splice(attackerIds.indexOf(iid), 1);
-    }
-  } else if (!allOut) keepBlockersHome(attackerIds, state);
+  // Somebody with banding goes with the best attacker to protect it, and neither goes without the other.
+  const best = bestBy(able, c => evaluateCreatureValue(c, state));
+  const leader = allOut ? null : leastValuable(able.filter(c => hasKw(c, KEYWORDS.BANDING.id, state) && shelters(c, best, state)), state);
+  const pair = leader ? [leader.iid, best.iid] : [];
+  const together = () => pair.length > 0 && pair.every(iid => attackerIds.includes(iid));
+  const added = pair.filter(iid => !attackerIds.includes(iid));
+  attackerIds.push(...added);
+  if (!allOut) keepBlockersHome(attackerIds, state);
+  if (!together()) attackerIds.splice(0, attackerIds.length, ...attackerIds.filter(iid => !added.includes(iid)));
   if (!attackerIds.length) return passPlan(PHASE.COMBAT_ATTACKERS);
 
   const actions = [{ type: 'ATTACK', attackerIds, defenderId: 'player' }];
-  const bandAction = getBandFormationAction(state, profile, attackerIds);
+  const bandAction = together() ? { type: 'FORM_BAND', iids: pair } : getBandFormationAction(state, profile, attackerIds);
   if (bandAction) actions.push(bandAction);
   actions.push({ type: 'PASS_PRIORITY' });
 

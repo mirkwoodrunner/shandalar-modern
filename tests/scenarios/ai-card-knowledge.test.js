@@ -501,10 +501,12 @@ describe('@engine AI card knowledge: cards of the original decks that it had no 
     expect(plan.find(a => a.type === 'FORM_BAND')?.iids.sort()).toEqual(['o-hill_giant', 'o-monss_goblin_raiders']);
   });
 
-  it('Helm of Chatzuk stays unused if nothing threatens the best attacker, or if the band would not save it', () => {
+  it('Helm of Chatzuk stays unused if nothing threatens the best attacker, or if the band is no match for the blocker', () => {
     expect(first(at(giants({ p: [] })))).toBeUndefined();
     expect(first(at(giants({ p: [yours('grizzly_bears')] })))).toBeUndefined();
-    expect(first(at(giants({ p: [yours('craw_wurm')] })))).toBeUndefined();
+    // Together they don't kill what blocks them, so it would cost the Goblin for nothing.
+    expect(first(at(giants({ p: [yours('force_of_nature')] })))).toBeUndefined();
+    expect(first(at(giants({ p: [yours('craw_wurm')] })))).toMatchObject(using('helm_of_chatzuk'));
     expect(first(at(giants({ o: [mine('helm_of_chatzuk'), mine('hill_giant')] })))).toBeUndefined();
   });
 

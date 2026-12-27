@@ -53,6 +53,26 @@ describe('@engine-ai-1 AI banding heuristics (CR 702.22, phase 2)', () => {
     expect(band.iids.sort()).toEqual(['a', 'b']);
   });
 
+  describe('any AI forms a band that protects its best attacker', () => {
+    const plan = (power, toughness, over = {}) => {
+      const hero = makeCreature('hero', { controller: 'o', keywords: ['BANDING'], power: 1, toughness: 1 });
+      const giant = makeCreature('giant', { controller: 'o', keywords: [], power: 3, toughness: 3 });
+      const foe = makeCreature('foe', { controller: 'p', keywords: [], power, toughness, ...over });
+      const s = makeState({ phase: PHASE.COMBAT_ATTACKERS, active: 'o', oBf: [hero, giant], pBf: [foe] });
+      return getAIPlan({ ...s, oppArch: { id: 'DELENIA', profileId: 'DELENIA' } }, PHASE.COMBAT_ATTACKERS).actions; // aggression 0.3
+    };
+
+    it('if both together kill what could block them', () => {
+      expect(plan(4, 4).find(a => a.type === 'ATTACK').attackerIds.sort()).toEqual(['giant', 'hero']);
+      expect(plan(4, 4).find(a => a.type === 'FORM_BAND').iids).toEqual(['hero', 'giant']);
+    });
+
+    it('but not if the blocker survives, or nothing can block', () => {
+      expect(plan(5, 5).find(a => a.type === 'FORM_BAND')).toBeUndefined();
+      expect(plan(4, 4, { tapped: true }).find(a => a.type === 'FORM_BAND')).toBeUndefined();
+    });
+  });
+
   it('does not form a band when the eligible members are evenly matched in value', () => {
     const a = makeCreature('a', { controller: 'o', keywords: ['BANDING'], power: 3, toughness: 3 });
     const b = makeCreature('b', { controller: 'o', keywords: ['BANDING'], power: 3, toughness: 3 });
