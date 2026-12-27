@@ -18,8 +18,10 @@ public partial class PlayerInput
     /// <summary>For the check that plays with a gamepad.</summary>
     public string? Spot => _spot;
     public Vector2 WhereIs(string spot) => Players.TryGetValue(spot, out var player) ? Board.Camera.UnprojectPosition(player.GlobalPosition)
-        // A raised card is still one of the row it came from.
         : Board.Find(spot) is not { } card ? Vector2.Zero
+        // A graveyard belongs to the row of the creatures beside it.
+        : card.Zone == Zone.Graveyard ? Board.Camera.UnprojectPosition(card.Grip with { Z = Board.CreatureRow(card.Who) })
+        // A raised card is still one of the row it came from.
         : Board.Camera.UnprojectPosition(card.Grip) is var at && card.Zone == Zone.Hand ? at with { Y = GetViewport().GetVisibleRect().Size.Y } : at;
 
     /// <summary>Everything the gamepad can point at now. Only targets while there is something to target.</summary>
@@ -59,20 +61,32 @@ public partial class PlayerInput
             var near = _spotAt ?? GetViewport().GetVisibleRect().Size * new Vector2(0.5f, 1);
             _spot = spots.OrderBy(Rank).ThenBy(s => WhereIs(s).DistanceSquaredTo(near)).First();
         }
-        else if (step != Vector2I.Zero) _spot = Toward(step, spots) ?? _spot;
+        else if (step != Vector2I.Zero) _spot = Toward(_spot, step, spots) ?? _spot;
         _spotAt = WhereIs(_spot);
     }
 
-    /// <summary>The nearest spot in a direction, or null.</summary>
-    private string? Toward(Vector2I way, List<string> spots)
+    /// <summary>
+    /// The next spot in a direction, or null. Left and right stay in the row as long as it goes on. Up and down lead to
+    /// the next row, to whatever is the least to the side there, or to a card that this one overlaps, such as an Aura.
+    /// </summary>
+    public string? Toward(string from, Vector2I way, List<string> spots)
     {
-        var here = WhereIs(_spot!);
-        var ahead = spots.Where(s => s != _spot).Select(s => (Spot: s, To: WhereIs(s) - here))
+        var here = WhereIs(from);
+        // Creatures that fly or attack are a little higher up in the same row.
+        var row = GetViewport().GetVisibleRect().Size.Y * 0.11f;
+        var ahead = spots.Where(s => s != from).Select(s => (Spot: s, To: WhereIs(s) - here))
             .Select(s => (s.Spot, Along: s.To.Dot(way), Aside: Mathf.Abs(s.To.Cross(way)))).Where(s => s.Along > 6).ToList();
-        var straight = ahead.Where(s => s.Aside <= s.Along * 1.6f).ToList();
-        // Up and down always reach the next row, however far to the side it is.
-        if (straight.Count == 0 && way.Y != 0) straight = ahead;
-        return straight.Count == 0 ? null : straight.MinBy(s => s.Along + s.Aside * 1.8f).Spot;
+        if (ahead.Count == 0) return null;
+        if (way.Y == 0)
+        {
+            var same = ahead.Where(s => s.Aside <= row).ToList();
+            if (same.Count > 0) return same.MinBy(s => s.Along + s.Aside * 0.5f).Spot;
+            var straight = ahead.Where(s => s.Aside <= s.Along * 1.6f).ToList();
+            return straight.Count == 0 ? null : straight.MinBy(s => s.Along + s.Aside * 1.8f).Spot;
+        }
+        if (ahead.Where(s => s.Along > row || s.Aside < s.Along).ToList() is { Count: > 0 } beyond) ahead = beyond;
+        var next = ahead.Min(s => s.Along);
+        return ahead.Where(s => s.Along <= next + row).MinBy(s => s.Aside).Spot;
     }
 
     /// <summary>On to the next card that can be used, the hand first and then the table from left to right.</summary>
