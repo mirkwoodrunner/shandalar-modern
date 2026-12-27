@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest';
 import { canBlockDuel, duelReducer, getPow, getTou, hasKw, isProtectedFromSource, recomputeTypeEffects } from '../../src/engine/DuelCore.js';
 import { getCardById } from '../../src/data/cards.js';
 import { PHASE } from '../../src/engine/phases.js';
-import { makeState } from '../../src/engine/__tests__/_factory.js';
+import { makeState, usualDamage } from '../../src/engine/__tests__/_factory.js';
 
 const real = (id, controller = 'p', over = {}) => ({
   ...getCardById(id), iid: id, controller, tapped: false, summoningSick: false, attacking: false, blocking: null,
@@ -33,7 +33,7 @@ const fight = (s, blockers = []) => {
   let ns = duelReducer({ ...s, phase: PHASE.COMBAT_ATTACKERS, active: 'p' }, { type: 'DECLARE_ATTACKER', iid: att.iid });
   ns = settle({ ...ns, phase: PHASE.COMBAT_BLOCKERS });
   for (const blId of blockers) ns = duelReducer(ns, { type: 'DECLARE_BLOCKER', attId: att.iid, blId });
-  for (let i = 0; ns.phase !== PHASE.MAIN_2 && i < 9; i++) ns = next(ns);
+  for (let i = 0; ns.phase !== PHASE.MAIN_2 && i < 9; i++) ns = usualDamage(next(ns));
   return ns;
 };
 

@@ -18,11 +18,28 @@ public partial class PadCheck : MouseCheck
     protected override bool Drags => false;
     private bool _set;
 
+    /// <summary>Without a window the screen is square, and cards lie elsewhere. This makes it a Steam Deck's, or --shape=1422x800.</summary>
+    public override void _Ready()
+    {
+        base._Ready();
+        var shape = (Main.Argument("shape") ?? "1280x800").Split('x').Select(int.Parse).ToArray();
+        (GetWindow().ContentScaleSize, GetWindow().ContentScaleAspect) = (new(shape[0], shape[1]), Window.ContentScaleAspectEnum.Keep);
+    }
+
+    /// <summary>The first button of all only shows where the gamepad points.</summary>
+    private async Task Wake()
+    {
+        if (Input.Spot is not null) return;
+        await Press(this, JoyButton.DpadDown);
+        await Frames(2);
+    }
+
     /// <summary>Opens the settings during the duel, changes one, and goes back to it.</summary>
     private async Task TrySettings()
     {
         SettingsPanel? Open() => GetParent().GetChildren().OfType<SettingsPanel>().FirstOrDefault(s => !s.IsQueuedForDeletion());
         void Check(bool right, string trouble) { if (!right) throw new InvalidOperationException(trouble); }
+        await Wake();
         var spot = Input.Spot;
         await Press(this, JoyButton.Start);
         await Frames(3);
@@ -36,7 +53,7 @@ public partial class PadCheck : MouseCheck
         await Press(this, JoyButton.B);
         await Frames(3);
         Check(Open() is null, "B did not close the settings");
-        Check(Input.Spot == spot, "The gamepad played on behind the settings");
+        Check(Input.Spot == spot, $"The gamepad played on behind the settings, from {spot} to {Input.Spot}");
         GameSettings.DuelSpeed = 0;
     }
 
@@ -49,6 +66,8 @@ public partial class PadCheck : MouseCheck
     /// <summary>Reads the log once there is something to scroll, and with --give-up=main gives up when asked for that.</summary>
     protected override async Task<bool> Other(Waiting ask)
     {
+        await Frames(2);
+        MustConnect();
         if (++_asked >= 25 && !_read)
         {
             _read = true;
@@ -103,20 +122,48 @@ public partial class PadCheck : MouseCheck
         }
     }
 
+    private static readonly (Vector2I Way, JoyButton Button)[] Ways =
+        [(Vector2I.Left, JoyButton.DpadLeft), (Vector2I.Right, JoyButton.DpadRight), (Vector2I.Up, JoyButton.DpadUp), (Vector2I.Down, JoyButton.DpadDown)];
+
+    private int _ways;
+
+    /// <summary>What a player would press to get closer. Creatures that fly or attack are a little higher up in the same row.</summary>
+    private (Vector2I Way, JoyButton Button) Closer(string from, string to)
+    {
+        var way = Input.WhereIs(to) - Input.WhereIs(from);
+        return Mathf.Abs(way.Y) > Mathf.Min(GetViewport().GetVisibleRect().Size.Y * 0.11f, Mathf.Abs(way.X)) ? Ways[way.Y > 0 ? 3 : 2] : Ways[way.X > 0 ? 1 : 0];
+    }
+
+    /// <summary>The spots on the way if the player always presses toward the goal. It ends elsewhere if that never gets there.</summary>
+    private System.Collections.Generic.List<string> Obvious(string from, string to, System.Collections.Generic.List<string> spots)
+    {
+        var way = new System.Collections.Generic.List<string> { from };
+        while (way[^1] != to && Input.Toward(way[^1], Closer(way[^1], to).Way, spots) is { } next && !way.Contains(next)) way.Add(next);
+        return way;
+    }
+
+    /// <summary>Pressing toward something has to lead there, from everywhere to everywhere.</summary>
+    private void MustConnect()
+    {
+        var spots = Input.Spots();
+        foreach (var from in spots)
+            foreach (var to in spots.Where(s => s != from))
+            {
+                _ways++;
+                var way = Obvious(from, to, spots);
+                Must(way[^1] == to, $"Pressing toward {Where(to)} ends elsewhere: {string.Join(" > ", way.Select(Where))}. There are {string.Join(", ", spots.Select(Where))}");
+            }
+    }
+
     /// <summary>The way there with the D-pad alone.</summary>
     protected override async Task Reach(string iid)
     {
         await Frames(2);
-        var tried = new System.Collections.Generic.HashSet<(string?, JoyButton)>();
         var way = new System.Collections.Generic.List<string>();
         for (var i = 0; i < 40 && Input.Spot != iid; i++)
         {
             way.Add(Where(Input.Spot!));
-            var to = Input.WhereIs(iid) - Input.WhereIs(Input.Spot!);
-            var across = to.X > 0 ? JoyButton.DpadRight : JoyButton.DpadLeft;
-            var along = to.Y > 0 ? JoyButton.DpadDown : JoyButton.DpadUp;
-            await Press(this, tried.Add((Input.Spot, across)) ? across : tried.Add((Input.Spot, along)) ? along
-                : tried.Add((Input.Spot, JoyButton.DpadRight)) ? JoyButton.DpadRight : JoyButton.DpadUp);
+            await Press(this, Closer(Input.Spot!, iid).Button);
         }
         Must(Input.Spot == iid, $"The gamepad can't reach {Where(iid)}. It is at {Where(Input.Spot!)}, after {string.Join(" > ", way)}");
         await Picture(iid);
@@ -128,17 +175,15 @@ public partial class PadCheck : MouseCheck
     protected override async Task Tap(string target)
     {
         await Frames(2);
-        // The first button of all only shows where the gamepad points.
-        if (Input.Spot is null) { await Press(this, JoyButton.DpadDown); await Frames(2); }
-        // Half of the time by direction, which can get stuck between cards. The shoulder buttons reach everything.
+        await Wake();
+        MustConnect();
+        // Half of the time by direction. The shoulder buttons reach everything.
         var way = new System.Collections.Generic.List<string> { Input.Spot ?? "" };
         if (_taps++ % 2 == 0)
             for (var i = 0; i < 12 && Input.Spot != target; i++)
             {
                 var before = Input.Spot;
-                // Creatures that fly or attack are a little higher up in the same row.
-                var to = Input.WhereIs(target) - Input.WhereIs(before!);
-                await Press(this, Mathf.Abs(to.Y) > GetViewport().GetVisibleRect().Size.Y * 0.11f ? to.Y > 0 ? JoyButton.DpadDown : JoyButton.DpadUp : to.X > 0 ? JoyButton.DpadRight : JoyButton.DpadLeft);
+                await Press(this, Closer(before!, target).Button);
                 way.Add(Input.Spot!);
                 if (Input.Spot == before) break;
             }
@@ -179,6 +224,20 @@ public partial class PadCheck : MouseCheck
         await Frames(6);
     }
 
+    protected override async Task GiveRest(string iid)
+    {
+        await FocusOn(this, Hud.Damage.Buttons(iid).Card);
+        await Press(this, JoyButton.A);
+        await Picture("damage panel");
+    }
+
+    protected override async Task Change(string iid, int by)
+    {
+        await FocusOn(this, Hud.Damage.Buttons(iid).Card);
+        await Press(this, by > 0 ? JoyButton.DpadUp : JoyButton.DpadDown);
+        await Picture("dividing panel");
+    }
+
     /// <summary>One picture for each different screen.</summary>
     private async Task Picture(string of)
     {
@@ -191,6 +250,7 @@ public partial class PadCheck : MouseCheck
 
     public override void _ExitTree()
     {
+        GD.Print($"Tried {_ways} ways from one card to another, on a screen of {(Vector2I)GetViewport().GetVisibleRect().Size}.");
         if (_taps > 0) GD.Print($"The gamepad used {_taps} cards. Directions alone missed {_wandered} of {(_taps + 1) / 2} times. Seen: {string.Join(", ", _seen)}");
     }
 

@@ -47,7 +47,7 @@ export function createSandbox() {
   const pickDeck = (which, title) => () => ({
     kind: 'decks', title, lines: [],
     choices: [
-      ...decks.map(({ id, name }) => ({ id, label: name, off: id === table[which], do() { table[which] = id; page = 'table'; } })),
+      ...decks.map(({ id, name, color }) => ({ id, label: name, color, off: id === table[which], do() { table[which] = id; page = 'table'; } })),
       { id: 'back', label: 'Back', tone: 'leave', do() { page = 'table'; } },
     ],
   });

@@ -16,6 +16,7 @@ namespace ShandalarModern;
 /// -- --autoplay=mouse play it by really moving, clicking and dragging the mouse
 /// -- --autoplay=pad   play it by really pressing the buttons of a gamepad
 /// -- --shots=folder   with --autoplay=pad, save a picture of every kind of decision
+/// -- --shape=1422x800 with --autoplay=pad, a screen of this shape, or else a Steam Deck's
 /// -- --seed=7         play a particular duel
 /// -- --give-up=main  with --autoplay=pad, give up at a decision of this kind, or busy for when there is none
 /// -- --speed=4        run faster
@@ -186,8 +187,8 @@ public partial class DuelScene : Node3D
         if (_autoplay && _mouse is null) return unattended;
         _hud.Loading("");
         var picked = new TaskCompletionSource<string>();
-        var choices = decks.Select(d => new Choice(d.Id, d.Name, Color: d.Color.Length > 1 ? new("7d6426") : CardFaces.Tint(d.Color).Darkened(0.35f)));
-        _hud.Choose(question, [.. choices], id => picked.TrySetResult(id), ("Back", () => Left?.Invoke()));
+        var choices = decks.Select(d => new Choice(d.Id, d.Name, Color: d.Color));
+        _hud.Choose(question, [.. choices], id => picked.TrySetResult(id), ("Back", () => Left?.Invoke()), decks.First(d => d.Id == unattended).Color);
         if (_mouse is not null) await _mouse.Pick(unattended);
         return await picked.Task;
     }

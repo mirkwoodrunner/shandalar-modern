@@ -42,7 +42,11 @@ describe('@engine The sandbox', () => {
 
   it('remembers the table and leaves with nothing', () => {
     open();
-    expect(choose('deck').window.kind).toBe('decks');
+    const { kind, choices } = choose('deck').window;
+    expect(kind).toBe('decks');
+    // The host sorts them by color. Only the way back has none.
+    expect(choices.filter(c => c.color === undefined).map(c => c.id)).toEqual(['back']);
+    expect(choices.find(c => c.id === 'BOSS_BLUE').color).toBe('U');
     choose('BOSS_BLUE');
     choose('in:shivan_dragon');
     expect(choose('back')).toEqual({ window: null, duel: null });

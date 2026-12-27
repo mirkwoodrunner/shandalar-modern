@@ -155,7 +155,8 @@ public sealed record CardAbout(string Name, string Colors, string Kind, int Cost
 
 /// <param name="Tone">fight, leave, or null.</param>
 /// <param name="Keeper">Who does this for the player, in a town.</param>
-public sealed record WindowChoice(string Id, string Label, bool Off = false, string? Tone = null, Keeper? Keeper = null);
+/// <param name="Color">The color of a deck, empty for none. A window with these shows one color at a time.</param>
+public sealed record WindowChoice(string Id, string Label, bool Off = false, string? Tone = null, Keeper? Keeper = null, string? Color = null);
 
 /// <param name="Won">Null if the duel broke down, which then counts for nothing.</param>
 public sealed record DuelResult(bool? Won, int? Life, AnteResult? Ante = null);

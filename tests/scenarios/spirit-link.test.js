@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { duelReducer, hurt, hurtCreature } from '../../src/engine/DuelCore.js';
 import { PHASE } from '../../src/engine/phases.js';
-import { makeState, makeCreature } from '../../src/engine/__tests__/_factory.js';
+import { makeState, makeCreature, usualDamage } from '../../src/engine/__tests__/_factory.js';
 
 const link = controller => ({ iid: `link-${controller}`, name: 'Spirit Link', mod: { spiritLink: true }, controller, enterTs: 0 });
 /** The opponent's 3/3 with `links` on it. */
@@ -16,7 +16,7 @@ function attack(att, blocker) {
   let s = { ...makeState({ active: 'o', phase: PHASE.COMBAT_BLOCKERS, oBf: [{ ...att, attacking: true }], pBf: blocker ? [blocker] : [] }), attackers: [att.iid] };
   if (blocker) s = duelReducer(s, { type: 'DECLARE_BLOCKER', blId: blocker.iid, attId: att.iid });
   while (s.phase !== PHASE.COMBAT_DAMAGE) s = duelReducer(s, { type: 'ADVANCE_PHASE' });
-  return s;
+  return usualDamage(s);
 }
 const lives = s => [s.p.life, s.o.life];
 
@@ -48,7 +48,7 @@ describe('@engine Scenario: Spirit Link pays whoever cast it', () => {
       let s = { ...start, ruleset: { ...start.ruleset, triggersOnStack }, attackers: ['wurm'] };
       for (const b of blockers) s = duelReducer(s, { type: 'DECLARE_BLOCKER', blId: b.iid, attId: 'wurm' });
       for (let i = 0; i < 12 && (s.phase !== PHASE.COMBAT_DAMAGE || s.stack.length); i++) {
-        s = duelReducer({ ...s, priorityWindow: false }, { type: s.stack.length ? 'RESOLVE_STACK' : 'ADVANCE_PHASE' });
+        s = usualDamage(duelReducer({ ...s, priorityWindow: false }, { type: s.stack.length ? 'RESOLVE_STACK' : 'ADVANCE_PHASE' }));
       }
       expect([lives(s), s.o.bf.length]).toEqual([[26, 20], 0]);
     }

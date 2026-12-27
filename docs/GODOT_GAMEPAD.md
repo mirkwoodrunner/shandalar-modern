@@ -10,7 +10,7 @@ Steam, choose the Gamepad template.
 
 | Button | What it does |
 |---|---|
-| D-pad or left stick | Move to the next card in that direction. Hold to keep going |
+| D-pad or left stick | Left and right move along a row, up and down to the next row. Hold to keep going |
 | A | Play or use the card, choose the target, or pick an attacker, a blocker or a discard. On a graveyard, look through it |
 | B | Cancel what you started |
 | X | The large button: Attack, End turn, Pass, Confirm blocks |
@@ -21,6 +21,7 @@ Steam, choose the Gamepad template.
 
 - To block, press A on your creature, then A on the attacker.
   Two-Headed Giant of Foriys can take a second attacker with another A. B leaves it at one.
+- A graveyard is at the right end of its player's row of creatures. Up and down also lead to a card that lies half under another, such as an Aura.
 - For a spell with X, left and right change the number and A casts it.
 - A target choice starts on something of the opponent's. You come last.
 
@@ -53,7 +54,7 @@ Steam, choose the Gamepad template.
 | A | Move the card between the deck and the collection, or switch a color on or off |
 | Y | Letters to search with. B closes them |
 | X | Sort by cost, name or type |
-| L1, R1 | Show the deck, the collection or both |
+| L1, R1 | Show the deck, the collection or both. In a list of decks, the previous or next color |
 | B | Close the window |
 
 The window where you sell cards has the same search, without L1 and R1.
@@ -73,7 +74,8 @@ place of gamepad buttons, there is no Y.
 
 - `godot/Scripts/Pad/Pad.cs`: the button assignments, and whether the gamepad was used last
 - `godot/Scripts/Pad/PadBadge.cs`, `PadHints.cs`, `PadCursor.cs`: what is shown on the screen
-- `godot/Scripts/Duel/PlayerInput.Pad.cs`: duels
-- `godot/Scripts/Pad/PadCheck.cs`, `PadTour.cs`: the checks behind `--autoplay=pad` and `--tour`
+- `godot/Scripts/Duel/PlayerInput.Pad.cs`: duels. `Toward` picks the next card
+- `godot/Scripts/Pad/PadCheck.cs`, `PadTour.cs`: the checks behind `--autoplay=pad` and `--tour`.
+  In a duel, pressing toward a card has to lead there from every other card, at every decision. `--shape=1422x800` tries that on a 16:9 screen
 - `godot/Scripts/Ascent/AscentCheck.cs`: a whole Ascent by gamepad, behind `--ascent=check`
 - `godot/Scripts/Pad/LetterPad.cs`: the letters

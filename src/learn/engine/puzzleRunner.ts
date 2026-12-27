@@ -394,7 +394,7 @@ export function gradeDeclaredAttack(liveState: any): AttackResult | null {
 // creature on that path:
 //   - DECLARE_BLOCKER, `coinFlipOnBlock` (Ydwen Efreet): a coin flip decides
 //     whether the block stays.
-//   - resolveCombat -> getNextBandingChoice -> createPendingChoice -> makeId,
+//   - resolveCombat -> getNextDamageChoice -> createPendingChoice -> makeId,
 //     and FORM_BAND -> makeId: banding. Also banned by content rules, and the
 //     pending choice alone already stops the runner (LEARN_PENDING_CHOICE).
 // Triggered abilities that combat can fire (ON_ATTACKS_DECLARED,

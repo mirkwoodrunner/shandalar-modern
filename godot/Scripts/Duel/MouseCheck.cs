@@ -80,6 +80,7 @@ public partial class MouseCheck : Node
                 }
                 await Press(wanted.Blocks.Count == 0 ? "No blocks" : "Confirm blocks");
                 break;
+            case "divide": await Divide(wanted.Shares!, ask); break;
             case "choose": await Choose(wanted.Id!); break;
             case "discard":
                 foreach (var iid in wanted.Iids!) await Tap(iid);
@@ -94,6 +95,29 @@ public partial class MouseCheck : Node
         var given = await answer;
         if (given.Type != "forfeit" && Describe(given) != Describe(wanted)) throw new InvalidOperationException($"Wanted {Describe(wanted)} but the duel understood {Describe(given)}");
         return given;
+    }
+
+    /// <summary>Takes back what is given out already, tries to give all to one card, and then divides as wanted. The opponent comes last.</summary>
+    private async Task Divide(Dictionary<string, int> shares, Waiting ask)
+    {
+        await Press("Look at the table");
+        if (Hud.Damage.Covers) throw new InvalidOperationException("The damage still covers the table");
+        await Press("Back to the damage");
+        var first = ask.Recipients[0].Iid;
+        if (ask.Start is not null && Hud.Damage.Left != 0) throw new InvalidOperationException("The usual division isn't given out");
+        foreach (var target in ask.Recipients) while (Hud.Damage.Share(target.Iid) > 0) await Change(target.Iid, -1);
+        if (ask.Recipients.FirstOrDefault(r => r.Player) is { } early && ask.Recipients.Any(r => r.Lethal > 0 && !r.Player))
+        {
+            await GiveRest(early.Iid);
+            if (Hud.Damage.Share(early.Iid) > 0) throw new InvalidOperationException("The opponent took damage before the blockers");
+        }
+        await GiveRest(first);
+        if (Hud.Damage.Left != 0) throw new InvalidOperationException("A card did not take all that was left");
+        while (Hud.Damage.Share(first) > shares[first]) await Change(first, -1);
+        foreach (var target in ask.Recipients.Where(r => !r.Player)) while (Hud.Damage.Share(target.Iid) < shares[target.Iid]) await Change(target.Iid, 1);
+        if (ask.Recipients.FirstOrDefault(r => r.Player) is { } last && Hud.Damage.Left > 0) await GiveRest(last.Iid);
+        await Press("Deal damage");
+        GD.Print($"Divided {ask.Damage} damage: {string.Join(" and ", ask.Recipients.Select(r => shares[r.Iid] + (r.Player ? " to the opponent" : "")))}");
     }
 
     private async Task Play(PlayerAction wanted, PlayOption option)
@@ -123,6 +147,9 @@ public partial class MouseCheck : Node
     protected virtual Task Reach(string iid) => Click(On(Card(iid)));
     /// <summary>Presses a button on the screen.</summary>
     protected virtual Task Press(string button) => Click(On(button));
+    /// <summary>Gives a creature all of the damage that is left, or changes its share by one.</summary>
+    protected virtual Task GiveRest(string iid) => Click(Hud.Damage.Buttons(iid).Card.GetGlobalRect().GetCenter());
+    protected virtual Task Change(string iid, int by) => Click((by > 0 ? Hud.Damage.Buttons(iid).More : Hud.Damage.Buttons(iid).Less).GetGlobalRect().GetCenter());
     /// <summary>Picks from a list.</summary>
     protected virtual Task Choose(string id) => Click(OnChoice(id));
 
@@ -134,7 +161,7 @@ public partial class MouseCheck : Node
     }
 
     private static string Describe(PlayerAction a) =>
-        $"{a.Type} {a.Iid} {a.Id} {a.Target} {a.X} [{string.Join(",", (a.Iids ?? []).Order())}] [{string.Join(",", (a.Blocks ?? []).OrderBy(b => b.Key).Select(b => $"{b.Key}>{string.Join('+', b.Value)}"))}]";
+        $"{a.Type} {a.Iid} {a.Id} {a.Target} {a.X} [{string.Join(",", (a.Iids ?? []).Order())}] [{string.Join(",", (a.Blocks ?? []).OrderBy(b => b.Key).Select(b => $"{b.Key}>{string.Join('+', b.Value)}"))}] [{string.Join(",", (a.Shares ?? []).OrderBy(s => s.Key).Select(s => $"{s.Key}={s.Value}"))}]";
 
     // -- Where things are ---------------------------------------------------------------------------------------
 

@@ -109,7 +109,7 @@ export const CARD_DB = [
 {id:"earth_elemental",  name:"Earth Elemental",          type:"Creature",subtype:"Elemental", color:"R",cmc:5,cost:"3RR", power:4,toughness:5,keywords:[],rarity:"C",text:""},
 {id:"goblin_balloon_brigade",   name:"Goblin Balloon Brigade",   type:"Creature",subtype:"Goblin",    color:"R",cmc:1,cost:"R",   power:1,toughness:1,keywords:[],rarity:"C",text:"{R}: This creature gains flying until end of turn.",activated:{cost:"R",effect:"gainFlying"}},
 {id:"monss_goblin_raiders",      name:"Mons's Goblin Raiders",    type:"Creature",subtype:"Goblin",    color:"R",cmc:1,cost:"R",   power:1,toughness:1,keywords:[],rarity:"C",text:""},
-{id:"ball_lightning",   name:"Ball Lightning",           type:"Creature",subtype:"Elemental", color:"R",cmc:3,cost:"RRR", power:6,toughness:1,keywords:[KEYWORDS.TRAMPLE.id,KEYWORDS.HASTE.id],rarity:"R",text:"Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)\nHaste (This creature can attack and {T} as soon as it comes under your control.)\nAt the beginning of the end step, sacrifice this creature.",upkeep:"sacrificeSelf"},
+{id:"ball_lightning",   name:"Ball Lightning",           type:"Creature",subtype:"Elemental", color:"R",cmc:3,cost:"RRR", power:6,toughness:1,keywords:[KEYWORDS.TRAMPLE.id,KEYWORDS.HASTE.id],rarity:"R",text:"Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)\nHaste (This creature can attack and {T} as soon as it comes under your control.)\nAt the beginning of the end step, sacrifice this creature.",triggeredAbilities:[{id:"ball_lightning_endstep",trigger:{event:"ON_END_STEP"},effect:{type:"sacrificeSelf"}}]},
 {id:"kird_ape",         name:"Kird Ape",                 type:"Creature",subtype:"Ape",       color:"R",cmc:1,cost:"R",   power:1,toughness:1,keywords:[],rarity:"C",text:"This creature gets +1/+2 as long as you control a Forest.",layerDef:{layer:"7a",powerFn:"forestBonus",toughnessFn:"forestBonusTou"}},
 {id:"hill_giant",       name:"Hill Giant",               type:"Creature",subtype:"Giant",     color:"R",cmc:4,cost:"3R",  power:3,toughness:3,keywords:[],rarity:"C",text:""},
 {id:"ironclaw_orcs",    name:"Ironclaw Orcs",            type:"Creature",subtype:"Orc",       color:"R",cmc:2,cost:"1R",  power:2,toughness:2,keywords:[],rarity:"C",staticEffect:"ironclawOrcs",text:"This creature can't block creatures with power 2 or greater."},
@@ -1178,7 +1178,86 @@ BOSS_GREEN: {
   ],
   // Total: 4+2+4+2+2+2 + 4+2+2 + 1+1 + 14 = 40 ?
 },
+
+// --- ENEMY DECKS --------------------------------------------------------------
+// One deck for each enemy on the map, close to a deck of the 1997 game. `from`
+// names the originals. 60 cards. MONSTER_TABLE and HENCHMAN_TABLE say who plays which.
+
+// White
+PEGASUS_CAVALRY: { name: "Blessed Cavalry", color: "W", strategy: "aggro", profileId: "DELENIA", from: ["Cleric"], deck: listed({
+  amrou_kithkin: 4, benalish_hero: 4, mesa_pegasus: 4, pikemen: 3, samite_healer: 2, savannah_lions: 4, tundra_wolves: 4, disenchant: 2,
+  swords_to_plowshares: 3, crusade: 1, tawnosss_weaponry: 2, holy_armor: 2, holy_strength: 4, plains: 21 }) },
+KNIGHT_OF_THE_KEEP: { name: "Castle Walls", color: "W", strategy: "midrange", profileId: "DELENIA", from: ["Priestess", "Crusader"], deck: listed({
+  white_knight: 4, pikemen: 4, moorish_cavalry: 2, mesa_pegasus: 2, elder_land_wurm: 1, wall_of_spears: 2, wall_of_swords: 4, disenchant: 2, healing_salve: 2,
+  swords_to_plowshares: 4, animate_wall: 2, blessing: 2, castle: 2, fortified_area: 1, crusade: 1, spirit_link: 3, plains: 22 }) },
+HOLY_CRUSADER: { name: "Holy Crusade", color: "W", strategy: "aggro", profileId: "DELENIA", from: ["Crusader", "Paladin"], deck: listed({
+  benalish_hero: 4, pikemen: 4, rainbow_knights: 3, white_knight: 4, northern_paladin: 4, savannah_lions: 2, serra_angel: 2, disenchant: 2, eye_for_an_eye: 1,
+  morale: 1, swords_to_plowshares: 4, castle: 1, crusade: 4, holy_strength: 2, plains: 22 }) },
+HIGH_PRIEST: { name: "Day of Judgment", color: "W", strategy: "aggro", profileId: "DELENIA", from: ["High Priest"], deck: listed({
+  mesa_pegasus: 4, savannah_lions: 4, tundra_wolves: 4, white_knight: 4, serra_angel: 4, disenchant: 2, swords_to_plowshares: 4, healing_salve: 1,
+  armageddon: 2, balance: 1, dingus_egg: 1, fellwar_stone: 2, crusade: 4, holy_strength: 2, plains: 21 }) },
+// Blue
+REEF_DANCER: { name: "Merfolk Tide", color: "U", strategy: "aggro", profileId: "XYLOS", from: ["Merfolk Shaman"], deck: listed({
+  lord_of_atlantis: 4, merfolk_of_the_pearl_trident: 4, flying_men: 4, pirate_ship: 2, sea_serpent: 2, island_fish_jasconius: 1, segovian_leviathan: 4,
+  phantom_warrior: 2, magical_hack: 1, unsummon: 4, lifetap: 1, phantasmal_terrain: 4, unstable_mutation: 4, island: 23 }) },
+TIDAL_SORCERER: { name: "Conjurer's Workshop", color: "U", strategy: "control", profileId: "XYLOS", from: ["Conjurer"], deck: listed({
+  apprentice_wizard: 2, giant_tortoise: 2, pirate_ship: 3, prodigal_sorcerer: 4, wall_of_air: 2, wall_of_water: 2, phantom_monster: 3, air_elemental: 2,
+  counterspell: 3, unsummon: 3, control_magic: 2, aladdinss_ring: 1, fellwar_stone: 2, jayemdae_tome: 2, rod_of_ruin: 3, animate_artifact: 1, steal_artifact: 1,
+  island: 22 }) },
+XYLOSS_AGENT: { name: "Shifting Shapes", color: "U", strategy: "midrange", profileId: "XYLOS", from: ["Shapeshifter", "Mind Stealer"], deck: listed({
+  apprentice_wizard: 1, primal_clay: 4, shapeshifter: 2, clone: 1, triskelion: 3, urzass_avenger: 2, phantom_monster: 3, air_elemental: 2, mahamoti_djinn: 1,
+  unsummon: 3, fellwar_stone: 2, ivory_tower: 1, mana_vault: 2, control_magic: 4, steal_artifact: 1, unstable_mutation: 4, island: 20,
+  mishrass_factory: 4 }) },
+THOUGHT_INVOKER: { name: "Stolen Thoughts", color: "U", strategy: "control", profileId: "XYLOS", from: ["The Thought Invoker"], deck: listed({
+  ghost_ship: 4, giant_tortoise: 2, mahamoti_djinn: 2, phantom_monster: 4, time_elemental: 2, air_elemental: 2, clone: 1, mana_short: 2, power_sink: 1,
+  counterspell: 3, unsummon: 2, twiddle: 1, drain_power: 1, control_magic: 4, energy_flux: 1, power_leak: 1, psychic_venom: 2, braingeyser: 1,
+  ancestral_recall: 1, time_walk: 1, island: 22 }) },
+// Black
+RISEN_ZOMBIE: { name: "Restless Bones", color: "B", strategy: "control", profileId: "MORTIS", from: ["Witch"], deck: listed({
+  clay_statue: 3, diabolic_machine: 3, drudge_skeletons: 4, scavenging_ghoul: 3, wall_of_bone: 2, will_o_the_wisp: 4, dark_ritual: 2, drain_life: 2,
+  nevinyrral_disk: 3, throne_of_bone: 3, greed: 2, unholy_strength: 4, weakness: 3, swamp: 22 }) },
+SHADOW_SPECTER: { name: "Dark Pacts", color: "B", strategy: "midrange", profileId: "MORTIS", from: ["Warlock"], deck: listed({
+  el_hajjaj: 4, frozen_shade: 2, hypnotic_specter: 4, murk_dwellers: 4, pit_scorpion: 4, dark_ritual: 4, howl_from_beyond: 3, terror: 2, drain_life: 4,
+  tawnosss_wand: 4, fear: 2, swamp: 23 }) },
+MORTISS_SHADE: { name: "Vampire Court", color: "B", strategy: "midrange", profileId: "MORTIS", from: ["Vampire Lord", "Undead Knight"], deck: listed({
+  black_knight: 4, frozen_shade: 2, carrion_ants: 3, hypnotic_specter: 2, sengir_vampire: 4, sorceress_queen: 3, uncle_istvan: 2, vampire_bats: 2, nightmare: 2,
+  dark_ritual: 4, terror: 4, mana_vault: 1, animate_dead: 3, weakness: 2, swamp: 22 }) },
+NECROMANCER: { name: "Rise of the Dead", color: "B", strategy: "midrange", profileId: "MORTIS", from: ["Necromancer"], deck: listed({
+  bog_wraith: 4, cosmic_horror: 1, lost_soul: 2, scathe_zombies: 3, wall_of_bone: 1, zombie_master: 4, hypnotic_specter: 3, sengir_vampire: 3, dark_ritual: 3,
+  drain_life: 3, raise_dead: 1, terror: 2, animate_dead: 3, bad_moon: 3, evil_presence: 1, necropolis_of_azar: 1, swamp: 22 }) },
+// Red
+GOBLIN_RAIDER: { name: "Goblin Warband", color: "R", strategy: "aggro", profileId: "KARAG", from: ["Goblin Warlord"], deck: listed({
+  goblin_balloon_brigade: 4, goblin_king: 4, goblin_polka_band: 4, keldon_warlord: 4, monss_goblin_raiders: 4, shatter: 1, helm_of_chatzuk: 2, tawnosss_weaponry: 3,
+  giant_strength: 4, immolation: 3, manabarbs: 2, orcish_oriflamme: 3, mountain: 22 }) },
+MOUNTAIN_OGRE: { name: "Stone and Fire", color: "R", strategy: "midrange", profileId: "KARAG", from: ["Troll Shaman"], deck: listed({
+  dancing_scimitar: 2, gray_ogre: 2, hill_giant: 4, hurloon_minotaur: 2, shivan_dragon: 1, stone_giant: 4, uthden_troll: 4, lightning_bolt: 2, shatter: 2,
+  fireball: 3, conservator: 2, eternal_warrior: 3, the_brute: 3, mountain: 22, oasis: 2, strip_mine: 2 }) },
+FIRE_GIANT: { name: "Elemental Fury", color: "R", strategy: "midrange", profileId: "KARAG", from: ["Elementalist", "Kyzz'n The Dragon Lord"], deck: listed({
+  earth_elemental: 3, fire_elemental: 3, dragon_whelp: 4, shivan_dragon: 3, dragon_engine: 2, wall_of_fire: 1, wall_of_stone: 1, hill_giant: 2,
+  lightning_bolt: 4, earthquake: 3, fireball: 3, winds_of_change: 1, fellwar_stone: 2, ivory_tower: 1, mana_vault: 2, mana_flare: 2, mountain: 23 }) },
+WAR_MAGE: { name: "Storm of Fire", color: "R", strategy: "burn", profileId: "KARAG", from: ["War Mage"], deck: listed({
+  ball_lightning: 4, dragon_whelp: 4, shivan_dragon: 3, fire_elemental: 2, lightning_bolt: 4, detonate: 1, disintegrate: 3, earthquake: 3, fireball: 4,
+  wheel_of_fortune: 1, aladdinss_ring: 1, fellwar_stone: 2, sol_ring: 1, mana_vault: 2, mana_flare: 2, mountain: 23 }) },
+// Green
+FOREST_SPIDER: { name: "Webs and Fangs", color: "G", strategy: "midrange", profileId: "SYLVARA", from: ["Druid"], deck: listed({
+  durkwood_boars: 2, giant_spider: 4, grizzly_bears: 3, ironroot_treefolk: 2, ley_druid: 3, llanowar_elves: 2, nafs_asp: 3, wall_of_wood: 3, giant_growth: 3,
+  wooden_sphere: 4, instill_energy: 2, wanderlust: 3, web: 3, forest: 21, oasis: 2 }) },
+ELDER_DRUID: { name: "Elven Grove", color: "G", strategy: "midrange", profileId: "SYLVARA", from: ["Elvish Magi", "Enchantress"], deck: listed({
+  elven_riders: 4, elvish_archers: 4, giant_spider: 3, llanowar_elves: 4, killer_bees: 2, verduran_enchantress: 3, war_mammoth: 4, thicket_basilisk: 2,
+  hurricane: 2, stream_of_life: 1, giant_growth: 2, aspect_of_wolf: 4, instill_energy: 1, regeneration: 2, wild_growth: 1, forest: 21 }) },
+ANCIENT_WURM: { name: "Deadly Gaze", color: "G", strategy: "midrange", profileId: "SYLVARA", from: ["Forest Dragon"], deck: listed({
+  cockatrice: 4, craw_wurm: 4, llanowar_elves: 4, thicket_basilisk: 4, birds_of_paradise: 2, force_of_nature: 3, killer_bees: 2, war_mammoth: 4, giant_growth: 3,
+  desert_twister: 2, untamed_wilds: 1, regrowth: 1, sol_ring: 1, mox_emerald: 1, lure: 1, hurricane: 1, forest: 22 }) },
+SUMMONER: { name: "Forces of Nature", color: "G", strategy: "midrange", profileId: "SYLVARA", from: ["Summoner"], deck: listed({
+  birds_of_paradise: 4, colossus_of_sardia: 1, craw_wurm: 3, force_of_nature: 3, llanowar_elves: 4, radjan_spirit: 1, serra_angel: 4, cockatrice: 3,
+  war_mammoth: 4, disenchant: 1, swords_to_plowshares: 2, lifelace: 2, circle_of_protection_green: 2, channel: 1, sol_ring: 1, hurricane: 2, forest: 15,
+  plains: 7 }) },
 };
+
+/** A deck from the number of copies of each card. */
+function listed(cards) {
+  return Object.entries(cards).flatMap(([id, copies]) => Array(copies).fill(id));
+}
 
 // --- DEV-MODE ID VALIDATOR ---------------------------------------------------
 // Run once at game init (dev builds only) to surface ID drift early.

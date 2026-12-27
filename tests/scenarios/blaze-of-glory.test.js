@@ -270,8 +270,7 @@ describe('@engine-card-scenarios-3 Scenario: Blaze of Glory (multi-block grant)'
 
     // Exactly 2 recipients (att-1, att-2), not 3 -- att-1 isn't counted twice
     // (once from the explicit block, once from synthesis).
-    expect(s.pendingChoice.options.length).toBe(2);
-    expect(s.pendingChoice.options[0].order).toHaveLength(2);
+    expect(s.pendingChoice.options[0].shares).toEqual({ 'att-1': 3, 'att-2': 3 });
 
     s = runCombatDamage(s);
     expect(s.o.bf.some(c => c.iid === 'att-1')).toBe(false);

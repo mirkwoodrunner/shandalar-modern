@@ -162,9 +162,6 @@ describe('@engine Scenario: Wall of Shadows', () => {
     // as an effective blocker of the whole band (att-1 AND att-2) --
     // demonstrating that the prevention is keyed off the specific attacker
     // identity, not "any attacker this wall is engaged with in combat."
-    // combatDamageOrders answers the CR 702.22k damage-division choice that
-    // would otherwise pause resolveCombat before any damage is dealt (the
-    // wall's own 0 power makes the chosen order immaterial here).
     const attacker1 = makeCreature('att-1', { controller: 'o', power: 2, toughness: 2, attacking: true, tapped: true, bandId: 'band1', keywords: ['BANDING'] });
     const attacker2 = makeCreature('att-2', { controller: 'o', power: 2, toughness: 2, attacking: true, tapped: true, bandId: 'band1' });
     const wos = { ...getCardById('wall_of_shadows'), iid: 'wos-1', controller: 'p', tapped: false, damage: 0, counters: {}, eotBuffs: [], enchantments: [], blocking: 'att-1', toughness: 20 };
@@ -172,7 +169,7 @@ describe('@engine Scenario: Wall of Shadows', () => {
       ...makeState({ phase: PHASE.COMBAT_DAMAGE, active: 'o', oBf: [attacker1, attacker2], pBf: [wos] }),
       attackers: ['att-1', 'att-2'],
       blockers: { 'wos-1': 'att-1' },
-      turnState: { damageLog: [], combatDamageOrders: { 'blk_wos-1': ['att-1', 'att-2'] } },
+      turnState: { damageLog: [] },
     };
     const s1 = resolveCombat(state);
     // att-1's damage is prevented (it's the creature wos.blocking names);
@@ -199,7 +196,7 @@ describe('@engine Scenario: Wall of Vapor', () => {
       ...makeState({ phase: PHASE.COMBAT_DAMAGE, active: 'o', oBf: [attacker1, attacker2], pBf: [wov] }),
       attackers: ['att-1', 'att-2'],
       blockers: { 'wov-1': 'att-1' },
-      turnState: { damageLog: [], combatDamageOrders: { 'blk_wov-1': ['att-1', 'att-2'] } },
+      turnState: { damageLog: [] },
     };
     const s1 = resolveCombat(state);
     expect(s1.p.bf.find(c => c.iid === 'wov-1').damage).toBe(2);

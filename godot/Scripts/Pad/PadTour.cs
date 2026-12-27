@@ -209,6 +209,10 @@ public partial class PadTour : Node
         await Press(JoyButton.A);
         await Until(() => table.Open?.Kind == "decks", "The decks did not open");
         await Picture("sandbox-decks");
+        Check(table.Find("RED_BURN")!.Visible && !table.Find("GREEN_STOMPY")!.Visible, "The decks don't start with the color of the chosen one");
+        await Press(JoyButton.RightShoulder);
+        Check(!table.Find("RED_BURN")!.Visible && table.Find("GREEN_STOMPY")!.Visible, "R1 did not show the green decks");
+        await Picture("sandbox-decks-green");
         await Press(JoyButton.B);
         await Until(() => table.Open?.Kind == "sandbox", "B did not go back to the cards");
         await PadCheck.FocusOn(this, table.Find("play")!);

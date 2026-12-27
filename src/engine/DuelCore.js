@@ -427,11 +427,20 @@ function resolveDamageShieldChoice(ns, card, caster, tgtC, redirectToCreatureIid
   }
   // SIMPLIFICATION: no UI exists for the opponent to browse this picker (same
   // convention as other "no UI to choose which X" auto-decides in this file,
-  // e.g. sacArt/sacCre above); the opponent auto-chooses the first legal
+  // e.g. sacArt/sacCre above); the opponent auto-chooses the most dangerous
   // source instead of opening pendingDamageShieldChoice (which only the human
   // player's screens render).
   if (caster === 'o') {
-    const chosen = pool[0];
+    // Not one it has a shield against already: a spell that is about to hit it, then the strongest unblocked attacker.
+    const shielded = ns.turnState.damageShields?.o ?? [];
+    const onIt = tgtC ? ns.turnState.creatureDamageShields?.[tgtC.iid] ?? [] : [];
+    const fights = c => getEffectiveBlockers(ns, c.iid).some(b => b.iid === tgtC.iid) || getEffectiveBlockers(ns, tgtC.iid).some(b => b.iid === c.iid);
+    const danger = c => (c.controller !== 'p' || (tgtC ? onIt : shielded).some(e => e.chosenSourceIid === c.iid) ? 0
+      : ns.stack.some(i => i.card.iid === c.iid) ? 100
+      // For a creature, what counts is who fights it.
+      : tgtC ? (fights(c) ? getPow(c, ns) : 0)
+      : c.attacking ? (isBlocked(ns, c.iid) ? 0 : 1) + getPow(c, ns) : 0);
+    const chosen = pool.reduce((a, b) => (danger(b) > danger(a) ? b : a));
     if (tgtC) {
       const entry = { mode: 'redirect', chosenSourceIid: chosen.iid, redirectToPlayer: caster, shieldSourceIid: card.iid, shieldSourceName: card.name };
       ns = { ...ns, turnState: { ...ns.turnState, creatureDamageShields: { ...ns.turnState.creatureDamageShields, [tgtC.iid]: [...(ns.turnState.creatureDamageShields?.[tgtC.iid] || []), entry] } } };
@@ -5867,10 +5876,13 @@ return ns;
 // getBandMemberIds: all currently-attacking iids sharing attId's bandId (or
 // just [attId] if it isn't banded). Dead/removed members drop out naturally
 // because getBF returns null for them and null?.bandId never matches.
+// If attId itself has left combat, its band is still the one it was in: who
+// blocked it still blocks the others (CR 702.22h).
 function getBandMemberIds(ns, attId) {
-  const att = getBF(ns, attId);
-  if (!att?.bandId) return [attId];
-  return ns.attackers.filter(id => getBF(ns, id)?.bandId === att.bandId);
+  const att = ns.attackers.includes(attId) ? getBF(ns, attId) : null;
+  const bandId = att ? att.bandId : ns.turnState?.bandOf?.[attId];
+  if (!bandId) return [attId];
+  return ns.attackers.filter(id => getBF(ns, id)?.bandId === bandId);
 }
 
 // Two-Headed Giant of Foriys: "This creature can block an additional creature each combat." The first creature that
@@ -5937,180 +5949,102 @@ export function getEffectiveBlockers(ns, attId) {
 // Whether this attacker is blocked. It stays so when everything that blocked it has left combat (CR 509.1h).
 // `blockers` still has those, except a Ydwen Efreet that lost its coin flip: what it blocked becomes unblocked.
 export function isBlocked(ns, attId) {
-  const band = getBandMemberIds(ns, attId);
-  return allBlocks(ns).some(([, iid]) => band.includes(iid)) || getEffectiveBlockers(ns, attId).length > 0;
+  return allBlocks(ns).some(([, iid]) => iid === attId || getBandMemberIds(ns, iid).includes(attId)) || getEffectiveBlockers(ns, attId).length > 0;
 }
 
-// Small helper: all permutations of a short array. Band/blocker-side recipient
-// counts in this card pool are tiny (2-3), so a plain permutation list is
-// simpler and safer than a generic reorder-UI widget.
-function permutations(arr) {
-  if (arr.length <= 1) return [arr];
-  const out = [];
-  for (let i = 0; i < arr.length; i++) {
-    const rest = [...arr.slice(0, i), ...arr.slice(i + 1)];
-    for (const p of permutations(rest)) out.push([arr[i], ...p]);
-  }
-  return out;
+const needsToDie = (c, ns) => Math.max(0, getTou(c, ns) - (c.damage || 0));
+
+// The blockers in the order an attacker damages them if nobody chooses. The one
+// that needs the least to die comes first, so the attacker kills as many as it
+// can (CR 510.1c lets its controller divide the damage). On a tie the more
+// expensive creature comes first. SYSTEMS.md S5.
+const orderBlockersForDamage = (ns, blockers) =>
+  [...blockers].sort((a, b) => needsToDie(a, ns) - needsToDie(b, ns) || (b.cmc || 0) - (a.cmc || 0));
+
+// Lethal damage to one of `takers` after the other. All of it is assigned (CR 510.1c, d), so the last one takes the rest.
+function shareInTurn(damage, takers) {
+  let left = Math.max(0, damage);
+  return Object.fromEntries(takers.map(({ iid, lethal }, i) => {
+    const share = i === takers.length - 1 ? left : Math.min(left, lethal);
+    left -= share;
+    return [iid, share];
+  }));
 }
 
-// Resolves a stored damage-assignment order against the CURRENT recipient
-// set, preserving as much of the stored relative order as survived (a
-// recipient can only have left the set by dying between the first-strike and
-// regular damage passes -- see the resolveCombat gating comment below).
-function resolveStoredOrder(storedOrder, recipients) {
-  if (!storedOrder) return recipients;
-  const filtered = storedOrder.filter(id => recipients.includes(id));
-  return filtered.length === recipients.length ? filtered : recipients;
+const asTakers = (ns, creatures) => creatures.map(c => ({ iid: c.iid, lethal: needsToDie(c, ns) }));
+
+// How much of its combat damage `from` deals to each of `recipients`, by iid: what somebody chose, or else in turn.
+const divideDamage = (ns, from, recipients) => ns.turnState?.combatDamageShares?.[from.iid] ?? shareInTurn(getPow(from, ns), asTakers(ns, recipients));
+
+const blockedCreatures = (ns, bl) => getBlockerRecipients(ns, bl).map(iid => getBF(ns, iid)).filter(Boolean);
+
+// What every blocker deals to the creatures it blocks. All damage of a step is dealt at once, so this is worked out before any of it.
+const blockerShares = ns => Object.fromEntries([...ns.p.bf, ...ns.o.bf].map(bl => [bl.iid, blockedCreatures(ns, bl)])
+  .filter(([, blocked]) => blocked.length).map(([iid, blocked]) => [iid, divideDamage(ns, getBF(ns, iid), blocked)]));
+
+// Asks `controller` how `from` divides its damage among `recipients`. The answer is RESOLVE_CHOICE with `shares`. Any
+// division will do, also all of it to one of them (CR 510.1c, d, 702.22j, k). The one option is what happens in turn.
+function askDivision(ns, from, recipients, controller, kind) {
+  if (recipients.length < 2 || ns.turnState?.combatDamageShares?.[from.iid]) return null;
+  const damage = getPow(from, ns);
+  const shares = shareInTurn(damage, recipients);
+  const name = r => (r.player ? (r.iid === 'p' ? 'you' : 'the opponent') : getBF(ns, r.iid).name);
+  return {
+    sourceCardId: from.iid, controller, kind, damage, recipients,
+    prompt: `Divide ${damage} damage from ${from.name}`,
+    options: [{ id: 'usual', shares, label: recipients.filter(r => shares[r.iid]).map(r => `${shares[r.iid]} to ${name(r)}`).join(', ') }],
+  };
 }
 
-// The blockers in the order `attId` damages them. A stored banding choice wins.
-// Otherwise the one that needs the least to die comes first, so the attacker
-// kills as many as it can (CR 510.1c lets its controller divide the damage).
-// On a tie the more expensive creature comes first. SYSTEMS.md S5.
-function orderBlockersForDamage(ns, attId, blockers) {
-  const stored = (ns.turnState?.combatDamageOrders || {})[bandAttackerChoiceKey(attId)];
-  if (stored) return resolveStoredOrder(stored, blockers.map(b => b.iid)).map(id => blockers.find(b => b.iid === id));
-  const needs = b => getTou(b, ns) - (b.damage || 0);
-  return [...blockers].sort((a, b) => needs(a) - needs(b) || (b.cmc || 0) - (a.cmc || 0));
-}
+// All of the damage, in whole points, and only to who can get some. A player gets some once every blocker has lethal
+// damage (CR 702.19b).
+const isDivision = (shares, { recipients, damage }) => Object.keys(shares).length === recipients.length
+  && recipients.every(({ iid }) => Number.isInteger(shares[iid]) && shares[iid] >= 0)
+  && Object.values(shares).reduce((a, b) => a + b, 0) === damage
+  && (!recipients.some(r => r.player && shares[r.iid] > 0) || recipients.every(r => r.player || shares[r.iid] >= r.lethal));
 
-// CR 702.22j: if any of attId's blockers has banding, the DEFENDING player
-// (not the attacker's controller) chooses how attId's damage is divided
-// among them. Only meaningful with 2+ blockers -- a single blocker has
-// nothing to divide between.
-function bandAttackerChoiceKey(attId) { return `att_${attId}`; }
-// CR 702.22k: if a blocker is blocking 2+ band members (via 702.22h
-// propagation), the ACTIVE player chooses how the blocker's damage is
-// divided among them.
-function bandBlockerChoiceKey(blId) { return `blk_${blId}`; }
+const isGaseous = c => c.enchantments?.some(e => e.mod?.gaseousForm);
+const dealsNone = c => isGaseous(c) || c.preventCombatDamageDealt || !!c.enchantments?.some(e => e.mod?.preventCombatDamageBySelf);
 
-// getNextBandingChoice: scans current combat for the first still-unanswered
-// 702.22j/k choice, or null if none remain. "Unanswered" = no entry yet in
-// ns.turnState.combatDamageOrders under that interaction's key. Called once
-// before the first-strike pass and again before the regular pass (deaths
-// during first strike can only shrink a recipient set, never introduce a
-// pairing that wasn't already a candidate, so no third check is needed).
-function getNextBandingChoice(ns) {
-  const answered = ns.turnState?.combatDamageOrders || {};
-  for (const attId of ns.attackers) {
-    const att = getBF(ns, attId);
-    if (!att || !isCre(att)) continue;
-    const blockers = getEffectiveBlockers(ns, attId);
-    const key = bandAttackerChoiceKey(attId);
-    if (blockers.length >= 2 && blockers.some(b => hasKw(b, KEYWORDS.BANDING.id, ns)) && !answered[key]) {
-      const defW = att.controller === 'p' ? 'o' : 'p';
-      return {
-        sourceCardId: attId,
-        controller: defW,
-        kind: 'bandAttackerDamageOrder',
-        key,
-        options: permutations(blockers.map(b => b.iid)).map((order, i) => ({
-          id: `order_${i}`,
-          order,
-          label: order.map(id => getBF(ns, id)?.name || id).join(' -> '),
-        })),
-      };
-    }
-  }
-  const seenBlockers = new Set();
-  for (const w of ['p', 'o']) {
-    for (const bl of ns[w].bf) {
-      if (!bl.blocking || seenBlockers.has(bl.iid)) continue;
-      seenBlockers.add(bl.iid);
-      const recipients = getBandMemberIds(ns, bl.blocking).filter(id => ns.attackers.includes(id));
-      const key = bandBlockerChoiceKey(bl.iid);
-      if (recipients.length >= 2 && !answered[key]) {
-        return {
-          sourceCardId: bl.iid,
-          controller: ns.active,
-          kind: 'bandBlockerDamageOrder',
-          key,
-          options: permutations(recipients).map((order, i) => ({
-            id: `order_${i}`,
-            order,
-            label: order.map(id => getBF(ns, id)?.name || id).join(' -> '),
-          })),
-        };
+// The next question about the damage of this combat damage step, or null. Only creatures that deal damage in it divide
+// any (CR 510.4). The answers are in turnState.combatDamageShares.
+//   510.1c   An attacker with several blockers: its controller divides its damage. With trample, the player it attacks
+//            can take what the blockers don't need to die (702.19b), also from a single blocker.
+//   702.22j  An attacker blocked by a creature with banding: the defending player does, among the blockers.
+//   702.22k  A blocker that blocks a creature with banding: the active player does.
+//   510.1d   Any other blocker of several creatures (Blaze of Glory, Two-Headed Giant): its own controller does.
+function getNextDamageChoice(ns, firstStrike) {
+  const deals = c => isCre(c) && getPow(c, ns) > 0 && !dealsNone(c) && Boolean(hasKw(c, KEYWORDS.FIRST_STRIKE.id, ns)) === firstStrike;
+  const hasBanding = c => hasKw(c, KEYWORDS.BANDING.id, ns);
+  const tramples = c => Boolean(hasKw(c, KEYWORDS.TRAMPLE.id, ns));
+  const attackers = ns.attackers.map(iid => getBF(ns, iid)).filter(c => c && deals(c));
+  // Tramplers come last. What other attackers deal to the same blocker in this step counts as lethal damage for them.
+  const settled = [];
+  for (const att of [...attackers.filter(c => !tramples(c)), ...attackers.filter(tramples)]) {
+    const defender = att.controller === 'p' ? 'o' : 'p';
+    const blockers = getEffectiveBlockers(ns, att.iid);
+    const others = c => settled.reduce((sum, shares) => sum + (shares[c.iid] ?? 0), 0);
+    const inOrder = orderBlockersForDamage(ns, blockers);
+    let choice;
+    if (blockers.some(hasBanding)) choice = askDivision(ns, att, asTakers(ns, blockers), defender, 'bandAttackerDamageOrder');
+    else {
+      const takers = asTakers(ns, inOrder).map((r, i) => (tramples(att) ? { ...r, lethal: Math.max(0, r.lethal - others(inOrder[i])) } : r));
+      if (takers.length && tramples(att) && getPow(att, ns) > takers.reduce((sum, r) => sum + r.lethal, 0)) {
+        takers.push({ iid: defender, lethal: Math.max(0, ns[defender].life), player: true });
       }
+      choice = askDivision(ns, att, takers, att.controller, 'attackerDamageOrder');
     }
+    if (choice) return choice;
+    settled.push(divideDamage(ns, att, inOrder));
   }
-  // Blaze of Glory (general combat rule, NOT banding): if a creature with
-  // "can block any number of creatures" is blocking 2+ attackers purely via
-  // that grant (not via band membership -- that case is fully handled by
-  // the loop above, and correctly keeps controller=ns.active per CR
-  // 702.22k), its OWN controller chooses the damage assignment order. This
-  // is the ordinary, non-banding rule (CR 509.2's blocker-side mirror): the
-  // blocking creature's controller orders a blocker that's blocking
-  // multiple attackers, full stop. Reuses bandBlockerChoiceKey's storage
-  // slot -- computeBandBlockerShares reads from that key regardless of
-  // which loop produced the answer, and the two loops' trigger conditions
-  // are mutually exclusive (explicit band-recipients >=2 above vs <2 here),
-  // so there is no slot collision. Uses its own seen-set: a creature can
-  // have `.blocking` set (added to the set above) AND be blocksAllAttackers
-  // -- that combination must still reach this loop.
-  const seenBogBlockers = new Set();
-  for (const w of ['p', 'o']) {
-    for (const bl of ns[w].bf) {
-      if (!(bl.blocksAllAttackers || (bl.blocking && ns.alsoBlocks?.[bl.iid])) || seenBogBlockers.has(bl.iid)) continue;
-      seenBogBlockers.add(bl.iid);
-      const recipients = getBlockerRecipients(ns, bl);
-      const key = bandBlockerChoiceKey(bl.iid);
-      if (recipients.length >= 2 && !answered[key]) {
-        return {
-          sourceCardId: bl.iid,
-          controller: w,
-          kind: 'blazeOfGloryDamageOrder',
-          key,
-          options: permutations(recipients).map((order, i) => ({
-            id: `order_${i}`,
-            order,
-            label: order.map(id => getBF(ns, id)?.name || id).join(' -> '),
-          })),
-        };
-      }
-    }
+  for (const bl of [...ns.p.bf, ...ns.o.bf]) {
+    const blocked = blockedCreatures(ns, bl);
+    if (blocked.length < 2 || !deals(bl)) continue;
+    const choice = blocked.some(hasBanding) ? askDivision(ns, bl, asTakers(ns, blocked), ns.active, 'bandBlockerDamageOrder')
+      : askDivision(ns, bl, asTakers(ns, blocked), bl.controller, 'blazeOfGloryDamageOrder');
+    if (choice) return choice;
   }
   return null;
-}
-
-// computeBandBlockerShares: for every blocker effectively blocking 2+ band
-// members, precompute how much of its power each member receives (CR
-// 702.22k), using the same lethal-then-remainder assignment order already
-// used elsewhere in this file for an attacker dividing damage among multiple
-// blockers. Computed once per pass, off the pass's pre-damage snapshot, so
-// re-deriving it per attId iteration can't see partially-applied damage from
-// a sibling band member processed earlier in the same pass. Blockers with a
-// single recipient are skipped entirely -- callers fall back to dealing full
-// power, identical to pre-banding behavior.
-function computeBandBlockerShares(ns) {
-  const shareMap = {};
-  const answered = ns.turnState?.combatDamageOrders || {};
-  const seenBlockers = new Set();
-  for (const w of ['p', 'o']) {
-    for (const bl of ns[w].bf) {
-      // Blaze of Glory blockers may have no explicit .blocking value at all
-      // (the extra recipients are read-time synthesis, not a stored
-      // assignment) -- widened from `!bl.blocking` alone so those blockers
-      // aren't skipped before getBlockerRecipients ever runs.
-      if ((!bl.blocking && !bl.blocksAllAttackers) || seenBlockers.has(bl.iid)) continue;
-      seenBlockers.add(bl.iid);
-      const recipients = getBlockerRecipients(ns, bl);
-      if (recipients.length <= 1) continue;
-      const order = resolveStoredOrder(answered[bandBlockerChoiceKey(bl.iid)], recipients);
-      const bp = getPow(bl, ns);
-      let rem = bp;
-      for (const rid of order) {
-        const rCard = getBF(ns, rid);
-        const lethal = Math.max(0, getTou(rCard, ns) - (rCard?.damage || 0));
-        // The last one takes the rest: all of the damage is assigned (CR 510.1d).
-        const share = rid === order[order.length - 1] ? rem : Math.min(rem, lethal);
-        shareMap[`${bl.iid}|${rid}`] = share;
-        rem = Math.max(0, rem - share);
-      }
-    }
-  }
-  return shareMap;
 }
 
 // --- COMBAT RESOLUTION -------------------------------------------------------
@@ -6126,25 +6060,25 @@ for (const w of ["p","o"]) ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => 
 return ns;
 }
 
-// Pause for an unanswered CR 702.22j/k damage-division choice before doing any
-// damage math. Re-entrant: RESOLVE_CHOICE stores the answer and calls
-// resolveCombat again, so this runs once per still-unanswered choice.
-const bandingChoice = getNextBandingChoice(ns);
-if (bandingChoice) return createPendingChoice(ns, bandingChoice);
+// Each of the two damage steps first asks how damage is divided, if anybody can choose. RESOLVE_CHOICE stores the
+// answer and calls resolveCombat again, so this pauses once per question. A pause in the second step remembers that
+// the first one is over.
+const firstStepOver = Boolean(ns.turnState?.firstStrikeDealt);
+const firstChoice = !firstStepOver && getNextDamageChoice(ns, true);
+if (firstChoice) return createPendingChoice(ns, firstChoice);
 
 // Only announce the first-strike step if someone in this combat actually has
 // first strike -- the pass below is already a correctly-gated no-op otherwise,
 // but logging "First strike damage." unconditionally read as a bug report
 // (see: Goblin King mountainwalk block investigation, no first-strike
 // creatures involved at all).
-const anyFirstStrike = ns.attackers.some(attId => {
+const anyFirstStrike = !firstStepOver && ns.attackers.some(attId => {
   const att = getBF(ns, attId);
   if (att && hasKw(att, KEYWORDS.FIRST_STRIKE.id, ns)) return true;
   return getEffectiveBlockers(ns, attId).some(bl => hasKw(bl, KEYWORDS.FIRST_STRIKE.id, ns));
 });
 if (anyFirstStrike) ns = dlog(ns, "First strike damage.", "combat");
 
-const isGaseous = c => c.enchantments?.some(e => e.mod?.gaseousForm);
 // A9 Damage Prevention/Redirect sub-batch 3: three related static combat-
 // damage preventions, checked once per attacker/blocker pairing alongside
 // the existing protection checks below. Adapted from Card-Forge/forge,
@@ -6161,7 +6095,6 @@ const isGaseous = c => c.enchantments?.some(e => e.mod?.gaseousForm);
 //     Brainwash's mod.cantAttackUnlessPay).
 //   - Uncle Istvan: creatures can't damage the recipient at all.
 //   - Gaseous Form: no combat damage to the creature or by it.
-const dealsNone = c => isGaseous(c) || c.preventCombatDamageDealt || !!c.enchantments?.some(e => e.mod?.preventCombatDamageBySelf);
 const staticDamagePrevented = (recipient, source) =>
   isGaseous(recipient) || dealsNone(source) ||
   !!recipient.preventDamageFromCreatures ||
@@ -6169,10 +6102,10 @@ const staticDamagePrevented = (recipient, source) =>
   (!!recipient.preventDamageFromEnchanted && (source.enchantments?.length > 0)) ||
   (!!recipient.preventDamageFromBlocked && recipient.blocking === source.iid) ||
   (!!recipient.preventDamageFromWalls && source.subtype?.includes('Wall'));
-const fsBlockerShares = computeBandBlockerShares(ns);
+const fsBlockerShares = blockerShares(ns);
 
 // First-strike pass: only combatants with FIRST_STRIKE deal their damage here.
-for (const attId of ns.attackers) {
+for (const attId of firstStepOver ? [] : ns.attackers) {
 const att = getBF(ns, attId);
 // A permanent that stopped being a creature (e.g. an animated land reverting
 // mid-combat when its animating enchantment left) can't deal or receive combat
@@ -6182,8 +6115,7 @@ const ap = getPow(att, ns);
 const actrl = att.controller;
 const defW = actrl === "p" ? "o" : "p";
 const hasLifelink = hasKw(att, KEYWORDS.LIFELINK.id, ns) || (ns.castleMod?.name === "Death's Embrace" && actrl === "o");
-const rawBlockers = getEffectiveBlockers(ns, attId);
-const blockers = orderBlockersForDamage(ns, attId, rawBlockers);
+const blockers = orderBlockersForDamage(ns, getEffectiveBlockers(ns, attId));
 const tramples = hasKw(att, KEYWORDS.TRAMPLE.id, ns);
 const attFS = hasKw(att, KEYWORDS.FIRST_STRIKE.id, ns);
 
@@ -6197,17 +6129,10 @@ if (!isBlocked(ns, attId)) {
   }
 } else {
   let rem = ap;
+  const shares = divideDamage(ns, att, blockers);
   for (const bl of blockers) {
-    const bp = getPow(bl, ns);
-    // CR 702.22k: if bl is blocking 2+ band members (via 702.22h propagation),
-    // its power is divided among them instead of dealt in full to each --
-    // fsBlockerShares is empty/absent for an ordinary single-recipient block,
-    // so bpForAtt === bp there and nothing about non-banding combat changes.
-    const bandRecipients = getBlockerRecipients(ns, bl);
-    const bpForAtt = bandRecipients.length > 1 ? (fsBlockerShares[`${bl.iid}|${attId}`] ?? 0) : bp;
-    const bt = getTou(bl, ns);
-    // All of its damage goes somewhere: what is left over to the last blocker, or to the player if it tramples.
-    const dbl = !tramples && bl === blockers.at(-1) ? rem : Math.min(rem, bt - bl.damage);
+    const bpForAtt = fsBlockerShares[bl.iid]?.[attId] ?? 0;
+    const dbl = shares[bl.iid] ?? 0;
     const blFS = hasKw(bl, KEYWORDS.FIRST_STRIKE.id, ns);
 
     // S17.6.3: protection enforced inline, no trigger queue
@@ -6236,10 +6161,15 @@ if (!isBlocked(ns, attId)) {
 
 // State-based actions between first-strike and regular damage passes.
 ns = checkDeath(ns);
+if (!firstStepOver) ns = { ...ns, turnState: { ...ns.turnState, combatDamageShares: {} } };
+
+// Whoever died to first strike takes no part in the second division (CR 510.4).
+const secondChoice = getNextDamageChoice(ns, false);
+if (secondChoice) return createPendingChoice({ ...ns, turnState: { ...ns.turnState, firstStrikeDealt: true } }, secondChoice);
 
 // Regular damage pass: combatants without FIRST_STRIKE deal their damage here.
 ns = dlog(ns, "Combat damage resolving.", "combat");
-const regBlockerShares = computeBandBlockerShares(ns);
+const regBlockerShares = blockerShares(ns);
 
 for (const attId of ns.attackers) {
 const att = getBF(ns, attId);
@@ -6251,8 +6181,7 @@ const ap = getPow(att, ns);
 const actrl = att.controller;
 const defW = actrl === "p" ? "o" : "p";
 const hasLifelink = hasKw(att, KEYWORDS.LIFELINK.id, ns) || (ns.castleMod?.name === "Death's Embrace" && actrl === "o");
-const rawBlockers2 = getEffectiveBlockers(ns, attId);
-const blockers = orderBlockersForDamage(ns, attId, rawBlockers2);
+const blockers = orderBlockersForDamage(ns, getEffectiveBlockers(ns, attId));
 const tramples = hasKw(att, KEYWORDS.TRAMPLE.id, ns);
 const attFS = hasKw(att, KEYWORDS.FIRST_STRIKE.id, ns);
 
@@ -6266,13 +6195,10 @@ if (!isBlocked(ns, attId)) {
   }
 } else {
   let rem = ap;
+  const shares = divideDamage(ns, att, blockers);
   for (const bl of blockers) {
-    const bp = getPow(bl, ns);
-    const bandRecipients = getBlockerRecipients(ns, bl);
-    const bpForAtt = bandRecipients.length > 1 ? (regBlockerShares[`${bl.iid}|${attId}`] ?? 0) : bp;
-    const bt = getTou(bl, ns);
-    // All of its damage goes somewhere: what is left over to the last blocker, or to the player if it tramples.
-    const dbl = !tramples && bl === blockers.at(-1) ? rem : Math.min(rem, bt - bl.damage);
+    const bpForAtt = regBlockerShares[bl.iid]?.[attId] ?? 0;
+    const dbl = shares[bl.iid] ?? 0;
     const blFS = hasKw(bl, KEYWORDS.FIRST_STRIKE.id, ns);
 
     // S17.6.3: protection enforced inline, no trigger queue
@@ -6300,7 +6226,7 @@ if (!isBlocked(ns, attId)) {
 
 ns = checkDeath(ns);
 // The end of combat still has to know who fought (Clockwork Beast) and who attacked (Desert).
-ns = { ...ns, turnState: { ...ns.turnState, foughtIids: [...(ns.turnState.foughtIids ?? []), ...ns.attackers, ...Object.keys(ns.blockers)], lastAttackers: ns.attackers }, attackers:[], blockers:{}, ...(ns.alsoBlocks && { alsoBlocks: {} }) };
+ns = { ...ns, turnState: { ...ns.turnState, combatDamageShares: {}, firstStrikeDealt: false, foughtIids: [...(ns.turnState.foughtIids ?? []), ...ns.attackers, ...Object.keys(ns.blockers)], lastAttackers: ns.attackers }, attackers:[], blockers:{}, ...(ns.alsoBlocks && { alsoBlocks: {} }) };
 for (const w of ["p","o"]) ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => ({ ...c, attacking:false, blocking:null })) } };
 return ns;
 }
@@ -6308,7 +6234,7 @@ return ns;
 // Runs once combat damage has actually resolved (resolveCombat returned with
 // no pendingChoice) -- shared by advPhase's normal COMBAT_DAMAGE transition
 // and by RESOLVE_CHOICE, which re-invokes resolveCombat after storing a
-// 702.22j/k damage-order answer and must run these same post-steps once no
+// answer about dividing damage and must run these same post-steps once no
 // further choice is pending.
 function finishCombatDamagePostSteps(ns) {
   // ON_DAMAGE_DEALT triggers (El-Hajjaj, "whenever this creature deals damage,
@@ -6756,7 +6682,7 @@ if (next === PHASE.END) {
 
 if (next === PHASE.COMBAT_DAMAGE) {
 ns = resolveCombat(ns);
-// A CR 702.22j/k damage-division choice is pending (see getNextBandingChoice
+// A choice of how to divide damage is pending (see getNextDamageChoice
 // in resolveCombat) -- combat hasn't actually resolved yet. Stay here; once
 // RESOLVE_CHOICE answers it, that handler re-invokes resolveCombat and runs
 // finishCombatDamagePostSteps itself once combat truly finishes.
@@ -6775,7 +6701,7 @@ ns = { ...ns, active: nx };
 ns = dlog(ns, `-- Turn ${ns.turn + 1} — ${nx} --`, "phase");
 }
 ns = { ...ns, turn: ns.turn + 1, landsPlayed: 0, attackers: [], blockers: {}, ...(ns.alsoBlocks && { alsoBlocks: {} }), spellsThisTurn: 0,
-  turnState: { ...ns.turnState, lastAttackers: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], combatDamageOrders: {} } };
+  turnState: { ...ns.turnState, lastAttackers: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], combatDamageShares: {}, bandOf: {} } };
 // Time Vault: "If you would begin your turn while this artifact is tapped,
 // you may skip that turn instead. If you do, untap this artifact."
 // The player was asked at the top of advPhase. The AI always skips.
@@ -7370,7 +7296,6 @@ else if (others.length) ns = pitDevours(ns, weakestOf(ns, others));
 else ns = hurt(ns, w, 7, "Lord of the Pit", { sourceIid: c.iid, sourceType: inferSourceType(c) });
 break;
 }
-case "sacrificeSelf": if (ns.phase === PHASE.CLEANUP) { ns = { ...ns, turnState: { ...ns.turnState, sacrificedIids: [...(ns.turnState.sacrificedIids || []), c.iid] } }; ns = zMove(ns, c.iid, w, w, "gy"); } break;
 // "At the beginning of your upkeep, sacrifice this unless you pay <cost>."
 // The cost is the end of the name. Mana has just burned, so the player is
 // asked and can tap lands first, like Cosmic Horror below. The AI pays if it can.
@@ -8742,6 +8667,14 @@ function resolveTriggeredEffect(state, sourceCard, effect, payload) {
       if (!who) return state;
       return hurt(state, who, effect.amount, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: 'artifact', combat: false });
     }
+    // Ball Lightning: "At the beginning of the end step, sacrifice this creature."
+    // Nobody can sacrifice what they don't control, so nothing happens if somebody else took it since.
+    case 'sacrificeSelf': {
+      const who = payload.abilityController;
+      if (!state[who].bf.some(c => c.iid === sourceCard.iid)) return state;
+      const s = { ...state, turnState: { ...state.turnState, sacrificedIids: [...(state.turnState.sacrificedIids || []), sourceCard.iid] } };
+      return dlog(zMove(s, sourceCard.iid, who, who, "gy"), `${sourceCard.name} is sacrificed.`, 'death');
+    }
     // Khabál Ghoul: "put a +1/+1 counter for each creature that died this turn."
     // Adapted from Card-Forge/forge (k/khabal_ghoul.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
     case 'addCounterEqualToCreatureDeaths': {
@@ -9394,7 +9327,7 @@ function resolveTrigger(state, inst) {
     };
   }
 
-  return resolveTriggeredEffect(state, sourceCard, ability.effect, inst.eventPayload);
+  return resolveTriggeredEffect(state, sourceCard, ability.effect, { ...inst.eventPayload, abilityController: inst.controller });
 }
 
 function processTriggerQueue(state) {
@@ -10317,7 +10250,7 @@ exileNextDeath: false,
 pendingLotus: false,
 pendingLotusIid: null,
 pendingBop: false,
-turnState: { damageLog: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], damageTakenThisTurn: {}, damageBySourceType: {}, damageShields: { p: [], o: [] }, filteredDamagePrevention: { p: [], o: [] }, creatureDamageShields: {}, landDestructionShields: {}, creaturesDiedThisTurn: [], sacrificedIids: [], activatedOnceIids: [], activationCounts: {}, endOfCombatDestroy: [], endOfCombatSacrifice: [], combatDamageOrders: {} },
+turnState: { damageLog: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], damageTakenThisTurn: {}, damageBySourceType: {}, damageShields: { p: [], o: [] }, filteredDamagePrevention: { p: [], o: [] }, creatureDamageShields: {}, landDestructionShields: {}, creaturesDiedThisTurn: [], sacrificedIids: [], activatedOnceIids: [], activationCounts: {}, endOfCombatDestroy: [], endOfCombatSacrifice: [], combatDamageShares: {} },
 triggerQueue: [],
 pendingChoice: null,
 // Suspends processTriggerQueue for a triggered ability that needs a fresh
@@ -10932,7 +10865,8 @@ case "FORM_BAND": {
   if (withBanding.length < 1) return dlog(s, "Can't form a band -- at least one member must have banding.", "rule");
   if (withoutBanding.length > 1) return dlog(s, "Can't form a band -- at most one member may lack banding.", "rule");
   const bandId = `band_${makeId()}`;
-  let ns = { ...s, [side]: { ...s[side], bf: s[side].bf.map(c => iids.includes(c.iid) ? { ...c, bandId } : c) } };
+  let ns = { ...s, [side]: { ...s[side], bf: s[side].bf.map(c => iids.includes(c.iid) ? { ...c, bandId } : c) },
+    turnState: { ...s.turnState, bandOf: { ...s.turnState?.bandOf, ...Object.fromEntries(iids.map(iid => [iid, bandId])) } } };
   ns = dlog(ns, `${side} forms a band: ${members.map(c => c.name).join(', ')}.`, "effect");
   return ns;
 }
@@ -12241,19 +12175,19 @@ case "RESOLVE_CHOICE": {
     return balanceFrom(zMove({ ...s, pendingChoice: null }, action.optionId, 'p', 'p', 'gy'), choice.stage);
   }
 
-  // CR 702.22j/k: banding damage-division order choices, created directly by
-  // resolveCombat (getNextBandingChoice) rather than from a triggered ability.
-  // Stores the chosen order under its key in turnState.combatDamageOrders,
+  // How combat damage is divided (CR 510.1c, d, 702.22j/k), asked directly by
+  // resolveCombat (getNextDamageChoice) rather than from a triggered ability.
+  // Stores the chosen shares in turnState.combatDamageShares,
   // then re-invokes resolveCombat -- either another still-unanswered choice
   // comes back (kind/options differ, same pendingChoice shape) or combat
   // actually resolves, in which case the post-steps normally run from
   // advPhase's COMBAT_DAMAGE transition run here instead.
-  if (choice.kind === 'bandAttackerDamageOrder' || choice.kind === 'bandBlockerDamageOrder' || choice.kind === 'blazeOfGloryDamageOrder') {
-    const chosen = choice.options.find(o => o.id === action.optionId) || choice.options[0];
+  if (choice.recipients) {
+    if (action.shares && !isDivision(action.shares, choice)) return s;
     let ns = {
       ...s,
       pendingChoice: null,
-      turnState: { ...s.turnState, combatDamageOrders: { ...(s.turnState.combatDamageOrders || {}), [choice.key]: chosen.order } },
+      turnState: { ...s.turnState, combatDamageShares: { ...s.turnState.combatDamageShares, [choice.sourceCardId]: action.shares ?? choice.options[0].shares } },
     };
     ns = resolveCombat(ns);
     if (!ns.pendingChoice) ns = finishCombatDamagePostSteps(ns);

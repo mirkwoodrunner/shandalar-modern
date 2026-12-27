@@ -10,7 +10,7 @@ import { duelReducer, getBF, getPow, getTou, hurt, tapPermanent } from '../../sr
 import { aiDecide } from '../../src/engine/AI.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { getCardById } from '../../src/data/cards.js';
-import { makeState, makeCreature, makeLand } from '../../src/engine/__tests__/_factory.js';
+import { makeState, makeCreature, makeLand, usualDamage } from '../../src/engine/__tests__/_factory.js';
 
 const real = (id, iid, controller, over = {}) => ({
   ...getCardById(id), iid, controller, tapped: false, summoningSick: false, attacking: false, blocking: null,
@@ -18,7 +18,7 @@ const real = (id, iid, controller, over = {}) => ({
 });
 const aura = (id, controller) => ({ iid: `aura-${id}`, name: getCardById(id).name, mod: { ...getCardById(id).mod }, controller, cardData: getCardById(id), enterTs: 1 });
 const advanceTo = (s, phase) => {
-  for (let i = 0; i < 12 && s.phase !== phase; i++) s = duelReducer(s, { type: 'ADVANCE_PHASE' });
+  for (let i = 0; i < 12 && s.phase !== phase; i++) s = usualDamage(duelReducer(s, { type: 'ADVANCE_PHASE' }));
   return s;
 };
 
@@ -92,7 +92,7 @@ describe('@engine Scenario: Aspect of Wolf', () => {
   });
 });
 
-describe('@engine Scenario: combat damage among several blockers', () => {
+describe('@engine Scenario: the usual division of damage among several blockers', () => {
   function fight(attacker, blockers) {
     let s = makeState({ phase: PHASE.COMBAT_BLOCKERS, active: 'o', oBf: [{ ...attacker, attacking: true, tapped: true }], pBf: blockers });
     s = { ...s, attackers: [attacker.iid] };

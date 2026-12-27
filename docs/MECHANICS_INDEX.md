@@ -7438,3 +7438,44 @@ Settings has "Card art". Off shows the text cards all the time and downloads not
 
 Measured on the development PC: 748 pictures in 20 seconds, all cards painted in 65 seconds with no frame over 32 ms after the start. The cards of a first duel take 0.4 seconds where they took 1.2, and
 where they had to be downloaded they took over half a second each. Shops show their cards after 0.07 to 0.2 seconds.
+
+## AI-CARDS-1: what the AI knows about cards, and the enemies' decks (2026-12-26)
+
+Owner approved the edits to `AI.js`, `DuelCore.js` and `cards.js`. The AI often held cards forever, or cast them at the wrong moment or target. What it knows about each kind of card is now in
+`src/engine/aiCards.js`. That file is read-only like `AI.js`: it looks at the state and returns choices.
+
+| What | Where |
+|---|---|
+| Whose permanent an Aura or a removal spell should go on | `permanentTargets`, `spellTargets` |
+| Cards that hit both sides (Balance, Wrath of God, Hurricane, Winds of Change) are cast only when they hurt the player more | `SPELLS`, `SWEEP` |
+| What else a spell needs when it is cast, such as the word Magical Hack should change | `castExtras` |
+| The size of X: enough for a kill that is worth it, or for the player's last life. Otherwise the AI keeps the spell | `chooseX` |
+| Abilities of artifacts, creatures and lands | `planAbility`, `planBoost` |
+| Answers to a card's question, such as a color or a land type | `chooseOption`, used by `aiChoice` in `src/session/duelFlow.js` |
+| The most valuable set of cards for the mana, without cards it would only hold. Urgent cards come first when it is about to lose | `selectBestCards`, `selectPlayableCards`, `helpsNow` (`AI.js`) |
+| Removal is kept for more than small creatures, unless the AI is under pressure | `AI.js` |
+| Attacks: takes even trades, but keeps blockers home if the counterattack would kill it | `planAttack`, `keepBlockersHome` |
+| Blocks: two creatures together stop a big attacker | `planBlock` |
+| A damage shield goes against the most dangerous source | `DuelCore.js` |
+
+- **Decks:** 20 new entries in `ARCHETYPES`, from `PEGASUS_CAVALRY` to `SUMMONER`, for the 15 map enemies and 5 henchmen (`MONSTER_TABLE`, `HENCHMAN_TABLE`). `from` names the original deck. They differ
+  from the originals where a card isn't in the game or where a deck was too weak or too strong. Dungeons take their foes from the same tables (`pickFoe`). The 15 older decks stay for saves, town guests,
+  garrisons and the mages. The Ascent's rewards still come from the older decks only (`proven` in `src/session/ascent.js`).
+- **Tests:** `tests/scenarios/ai-card-knowledge.test.js`.
+- **The attacker divides its damage** (2026-12-26, `docs/SYSTEMS.md`, Section 5.4). Whoever controls an attacker with several blockers, or one that tramples, chooses where its damage goes, up to the attacked player. Before, it was always the usual division.
+  - Code: `getNextDamageChoice` (kind `attackerDamageOrder`), `shareInTurn` and `isDivision` in `DuelCore.js`, `start` in `duelFlow.js`, the opponent's tile in `DamagePanel.cs`. Tests: `banding-core.test.js`, `AI.banding.test.js`, `duelFlow.test.js`. Others answer with `usualDamage` from `_factory.js`.
+  - A single blocker with banding now keeps all of a trampler's damage (CR 702.22j).
+- **Banding by the printed rules** (2026-12-26, `docs/SYSTEMS.md`, Section 5.4). Whoever divides the damage may put all of it on one creature. Before, each took lethal damage before the next.
+  - Each damage step has its own division, also after first strike. The rest of a band stays blocked when the member that was blocked is gone. Blockers of several creatures (Two-Headed Giant, Blaze of Glory) follow the same rule.
+  - Code: `getNextDamageChoice`, `askDivision`, `divideDamage` and `getBandMemberIds` in `DuelCore.js`, the question `damage` in `duelFlow.js`, `DamagePanel.cs`. Tests: `banding-core.test.js`, `AI.banding.test.js`.
+  - The AI divides with `spreadDamage` and `focusDamage`. Any AI, not only an aggressive one, attacks in a band if a lesser creature with banding protects its best attacker and both together kill what could block them (`shelters`).
+- **Five cards of the original decks that the AI had no use for** (2026-12-26). It can now play every card of all 55 original decks
+  that is in the game, with their abilities, Hurr Jackal's too (`cantRegenTarget`). Only Prismatic Dragon's random color goes unused.
+  - Helm of Chatzuk gives banding to a small attacker that shields the best one, and they attack in a band (`bandLeader`, `shelters` in `AI.js`), or to a blocker, so that the AI divides the damage (`grantBandingEOT`).
+  - Lifelace and the other Laces turn an attacker or a spell into the color of the AI's Circle of Protection, save a target from a spell that looks at colors, and give Northern Paladin and the like something to destroy (`lace`).
+  - Jade Monolith takes the damage for a good creature if the AI has the life for it. The engine now picks the source that fights that creature, not one that attacks the AI (`resolveDamageShieldChoice`).
+  - Candelabra of Tawnos untaps lands that give more than one mana, for a card out of reach (`planBoost`).
+  - Helm of Chatzuk is back in `GOBLIN_RAIDER`, Lifelace and Circle of Protection: Green in `SUMMONER`. Both decks are as strong as before: 41 of 83 duels against 39 of 84, and 80 of 193 against 84 of 193.
+- **Ball Lightning** is now sacrificed at the beginning of the end step, as printed, in whoever's turn it is. Before, it stayed until later. It is a trigger on `ON_END_STEP` with the effect `sacrificeSelf`, so it
+  uses the stack. The AI casts it only before its attack and when at least half of the damage gets through (`strikesNow`), always attacks with it, and doesn't count on it as a blocker (`isFleeting`).
+  Tests: `tests/scenarios/ball-lightning-end-step.test.js`.

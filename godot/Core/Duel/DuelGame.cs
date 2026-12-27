@@ -62,7 +62,7 @@ public sealed record DuelRule(string Name, string Text);
 /// <summary>What the player is being asked. Which lists are set depends on <see cref="Kind"/>.</summary>
 public sealed record Waiting
 {
-    /// <summary>mulligan, main, attack, band, block, reply, discard, choice or over.</summary>
+    /// <summary>mulligan, main, attack, band, block, damage, reply, discard, choice or over.</summary>
     public required string Kind { get; init; }
     public PlayOption[] Playable { get; init; } = [];
     public bool CanAttack { get; init; }
@@ -76,6 +76,12 @@ public sealed record Waiting
     public Dictionary<string, string[]> Blocks { get; init; } = [];
     /// <summary>Which of them can block two attackers.</summary>
     public string[] Twice { get; init; } = [];
+    /// <summary>For damage: the creature that deals it, how much, and who can take some.</summary>
+    public string Source { get; init; } = "";
+    public int Damage { get; init; }
+    public DamageTarget[] Recipients { get; init; } = [];
+    /// <summary>A division to start with. Null among the player's own creatures.</summary>
+    public Dictionary<string, int>? Start { get; init; }
     public int Count { get; init; }
     /// <summary>For a choice: the question and what can be picked. For a discard: the card that causes it, if one does.</summary>
     public string Title { get; init; } = "";
@@ -86,6 +92,10 @@ public sealed record Waiting
         Attackers.Contains(iid) && (Banding.Contains(iid) || band.All(b => Banding.Contains(b)));
     public bool IsBand(IReadOnlyCollection<string> band) => band.Count > 1 && band.Count(b => !Banding.Contains(b)) <= 1;
 }
+
+/// <param name="Lethal">How much it takes to kill it.</param>
+/// <param name="Player">The opponent, who can take some once everybody else has lethal damage.</param>
+public sealed record DamageTarget(string Iid, int Lethal, bool Player = false);
 
 /// <param name="Card">Set when the option is a card, such as one found in a library.</param>
 public sealed record ChoiceOption(string Id, string Label, CardView? Card);
@@ -117,6 +127,8 @@ public sealed record PlayerAction(string Type)
     public string[]? Iids { get; init; }
     /// <summary>What each blocker blocks: one attacker, or two for those in <see cref="Waiting.Twice"/>.</summary>
     public Dictionary<string, string[]>? Blocks { get; init; }
+    /// <summary>How much damage each creature takes, and the opponent. All of it has to be divided.</summary>
+    public Dictionary<string, int>? Shares { get; init; }
 }
 
 public sealed record DuelView(

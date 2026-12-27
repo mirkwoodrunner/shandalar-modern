@@ -2,6 +2,7 @@
 // Shared test factories. Import these in all __tests__ files and scenario files.
 // Do not add game logic here -- pure data construction only.
 
+import { duelReducer } from '../DuelCore.js';
 import { PHASE } from '../phases.js';
 
 export function makePlayerState(overrides = {}) {
@@ -154,4 +155,11 @@ export function makeSpell(iid, overrides = {}) {
 
 export function makeStackItem(card, caster, targets = [], xVal = 1) {
   return { id: `stack-${Math.random().toString(36).slice(2)}`, card, caster, targets, xVal };
+}
+
+/** Answers every open question about dividing combat damage with the usual division. */
+export function usualDamage(s) {
+  let ns = s;
+  while (ns.pendingChoice?.recipients) ns = duelReducer(ns, { type: 'RESOLVE_CHOICE' });
+  return ns;
 }

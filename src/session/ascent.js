@@ -72,8 +72,8 @@ const SIGHTS = {
   fight: foe => foe.name, lair: foe => `${foe.name}'s lair`, castle: null, event: () => 'Ruins', shop: () => 'Shop', camp: () => 'Camp', treasure: () => 'Treasure', shore: () => 'Shore',
 };
 
-/** The cards that opponents have in their decks. Most of the thousand others do little on their own. */
-const proven = new Set(Object.values(ARCHETYPES).flatMap(a => a.deck));
+/** The cards of the decks that aren't after an original one. Most of the thousand others do little on their own. */
+const proven = new Set(Object.values(ARCHETYPES).filter(a => !a.from).flatMap(a => a.deck));
 const PROVEN = poolFor(false).filter(c => proven.has(c.id));
 /** What the first deck is drawn from: without cards that often have nothing to do, and with more for the colors that lack choice. */
 const IDLE = ['disenchant', 'holy_armor', 'tranquility', 'dark_ritual', 'animate_dead', 'pestilence'];

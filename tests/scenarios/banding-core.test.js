@@ -179,10 +179,8 @@ describe('@engine-banding-ante-2 Banding core (CR 702.22)', () => {
     // 702.22k: the ACTIVE player chooses (they control the blocked band).
     expect(s.pendingChoice.controller).toBe('o');
 
-    // option 1 is the [b, a] order (see permutations()): b takes lethal (2)
-    // first, a takes the 1 damage left over -- the reverse of natural order.
-    const flippedOrder = s.pendingChoice.options.find(o => o.order[0] === 'b');
-    s = duelReducer(s, { type: 'RESOLVE_CHOICE', optionId: flippedOrder.id });
+    // 1 damage to a, and the other 2 kill b -- the reverse of what happens without a choice.
+    s = duelReducer(s, { type: 'RESOLVE_CHOICE', shares: { a: 1, b: 2 } });
 
     expect(s.o.bf.some(c => c.iid === 'b')).toBe(false); // b died
     expect(s.o.gy.some(c => c.iid === 'b')).toBe(true);
@@ -191,7 +189,7 @@ describe('@engine-banding-ante-2 Banding core (CR 702.22)', () => {
 
   // -- 702.22j gating and division --------------------------------------------
 
-  it('702.22j gating: an ordinary double-block with no banding blocker queues no choice (unchanged automatic division)', () => {
+  it('510.1c: the attacking player divides the damage among ordinary blockers', () => {
     const a = makeCreature('a', { controller: 'o', keywords: [], power: 4, toughness: 4 });
     const x = makeCreature('x', { controller: 'p', keywords: [], power: 1, toughness: 1 });
     const y = makeCreature('y', { controller: 'p', keywords: [], power: 1, toughness: 1 });
@@ -203,9 +201,8 @@ describe('@engine-banding-ante-2 Banding core (CR 702.22)', () => {
     s = duelReducer(s, { type: 'ADVANCE_PHASE' });
     s = duelReducer(s, { type: 'ADVANCE_PHASE' }); // -> COMBAT_DAMAGE
 
-    expect(s.pendingChoice).toBeFalsy();
-    // Natural order [x,y]: x takes lethal (1) first, then y takes lethal (1);
-    // the remaining 2 power is not assigned (no trample) -- both die.
+    expect(s.pendingChoice).toMatchObject({ kind: 'attackerDamageOrder', controller: 'o', options: [{ shares: { x: 1, y: 3 } }] });
+    s = duelReducer(s, { type: 'RESOLVE_CHOICE' }); // without shares it is the usual division
     expect(s.p.bf.some(c => c.iid === 'x')).toBe(false);
     expect(s.p.bf.some(c => c.iid === 'y')).toBe(false);
   });
@@ -226,7 +223,8 @@ describe('@engine-banding-ante-2 Banding core (CR 702.22)', () => {
     expect(s.pendingChoice.kind).toBe('bandAttackerDamageOrder');
     // 702.22j: the DEFENDING player chooses, not a's controller.
     expect(s.pendingChoice.controller).toBe('p');
-    expect(s.pendingChoice.options.length).toBe(2); // 2! permutations of [x,y]
+    expect(s.pendingChoice.recipients).toEqual([{ iid: 'x', lethal: 3 }, { iid: 'y', lethal: 3 }]);
+    expect(s.pendingChoice.options[0].shares).toEqual({ x: 3, y: 1 });
   });
 
   it('702.22j: resolving with a different order changes which blocker dies', () => {
@@ -241,9 +239,8 @@ describe('@engine-banding-ante-2 Banding core (CR 702.22)', () => {
     s = duelReducer(s, { type: 'ADVANCE_PHASE' });
     s = duelReducer(s, { type: 'ADVANCE_PHASE' }); // pauses for the choice
 
-    // Natural order would be [x,y] (x dies). Pick the [y,x] order instead.
-    const flippedOrder = s.pendingChoice.options.find(o => o.order[0] === 'y');
-    s = duelReducer(s, { type: 'RESOLVE_CHOICE', optionId: flippedOrder.id });
+    // Without a choice x would die. Kill y instead.
+    s = duelReducer(s, { type: 'RESOLVE_CHOICE', shares: { x: 1, y: 3 } });
 
     expect(s.p.bf.some(c => c.iid === 'y')).toBe(false); // y died instead
     expect(s.p.gy.some(c => c.iid === 'y')).toBe(true);
@@ -252,7 +249,7 @@ describe('@engine-banding-ante-2 Banding core (CR 702.22)', () => {
 
   // -- 702.22k gating ----------------------------------------------------------
 
-  it('702.22k gating: a lone banding attacker (no band formed) double-blocked queues no choice', () => {
+  it('702.22j: the banding of a lone attacker changes nothing, so its controller divides the damage', () => {
     const a = makeCreature('a', { controller: 'o', keywords: ['BANDING'], power: 4, toughness: 4 });
     const x = makeCreature('x', { controller: 'p', keywords: [], power: 1, toughness: 1 });
     const y = makeCreature('y', { controller: 'p', keywords: [], power: 1, toughness: 1 });
@@ -264,7 +261,8 @@ describe('@engine-banding-ante-2 Banding core (CR 702.22)', () => {
     s = duelReducer(s, { type: 'ADVANCE_PHASE' });
     s = duelReducer(s, { type: 'ADVANCE_PHASE' }); // -> COMBAT_DAMAGE
 
-    expect(s.pendingChoice).toBeFalsy();
+    expect(s.pendingChoice).toMatchObject({ kind: 'attackerDamageOrder', controller: 'o' });
+    s = duelReducer(s, { type: 'RESOLVE_CHOICE' });
     expect(s.p.bf.some(c => c.iid === 'x')).toBe(false);
     expect(s.p.bf.some(c => c.iid === 'y')).toBe(false);
   });
@@ -309,6 +307,133 @@ describe('@engine-banding-ante-2 Banding core (CR 702.22)', () => {
 
     // b still counts as blocked via propagation despite a no longer having banding.
     expect(s.p.life).toBe(20);
+  });
+
+  // -- Any division will do (CR 702.22j/k), in each damage step (CR 510.4) ----
+
+  const creature = (iid, controller, power, toughness, ...keywords) => makeCreature(iid, { name: iid, controller, power, toughness, keywords });
+  /** Everybody of 'o' attacks, in a band if there is `band`. Stops at the first question about damage. */
+  const fight = (attackers, blockers, blocks, band) => {
+    let s = makeState({ phase: PHASE.COMBAT_ATTACKERS, active: 'o', oBf: attackers, pBf: blockers });
+    for (const { iid } of attackers) s = duelReducer(s, { type: 'DECLARE_ATTACKER', iid });
+    if (band) s = duelReducer(s, { type: 'FORM_BAND', iids: attackers.map(c => c.iid) });
+    s = toBlockersPhase(s);
+    for (const [blId, attId] of blocks) s = duelReducer(s, { type: 'DECLARE_BLOCKER', attId, blId });
+    return duelReducer(duelReducer(s, { type: 'ADVANCE_PHASE' }), { type: 'ADVANCE_PHASE' });
+  };
+  const answer = (s, shares) => duelReducer(s, { type: 'RESOLVE_CHOICE', shares });
+  const find = (s, iid) => [...s.p.bf, ...s.o.bf].find(c => c.iid === iid);
+
+  it('702.22k: a 1/1 can take all of the damage for the other one in its band', () => {
+    const s = answer(fight([creature('small', 'o', 1, 1, 'BANDING'), creature('big', 'o', 3, 3)], [creature('x', 'p', 6, 4)], [['x', 'big']], true), { small: 6, big: 0 });
+    expect([find(s, 'small'), find(s, 'big').damage, find(s, 'x')]).toEqual([undefined, 0, undefined]);
+  });
+
+  it('702.22j: all of the damage of an attacker with trample can go to one blocker, and none to the player', () => {
+    const s = answer(fight([creature('a', 'o', 8, 8, 'TRAMPLE')], [creature('x', 'p', 1, 1, 'BANDING'), creature('y', 'p', 2, 2)], [['x', 'a'], ['y', 'a']]), { x: 8, y: 0 });
+    expect([find(s, 'x'), find(s, 'y').damage, s.p.life]).toEqual([undefined, 0, 20]);
+  });
+
+  it('takes any division of all of the damage, and nothing else', () => {
+    const three = fight([creature('a', 'o', 5, 9)], [creature('x', 'p', 1, 3, 'BANDING'), creature('y', 'p', 1, 3), creature('z', 'p', 1, 3)], [['x', 'a'], ['y', 'a'], ['z', 'a']]);
+    expect(three.pendingChoice).toMatchObject({ prompt: 'Divide 5 damage from a', damage: 5, controller: 'p' });
+    const s = answer(three, { x: 2, y: 1, z: 2 });
+    expect(['x', 'y', 'z'].map(iid => find(s, iid).damage)).toEqual([2, 1, 2]);
+    for (const wrong of [{ x: 2, y: 1, z: 1 }, { x: 5 }, { x: 6, y: -1, z: 0 }, { x: 2.5, y: 2.5, z: 0 }, { x: 5, y: 0, a: 0 }, { x: 5, y: 0, z: 0, a: 0 }]) expect(answer(three, wrong)).toBe(three);
+  });
+
+  it('510.4: who died to first strike gets none of the damage of the second step', () => {
+    // x strikes first and kills a, so b is the only one that y still blocks.
+    const over = fight([creature('a', 'o', 1, 1, 'BANDING'), creature('b', 'o', 0, 5)], [creature('x', 'p', 1, 9, 'FIRST_STRIKE'), creature('y', 'p', 3, 9)], [['x', 'a'], ['y', 'a']], true);
+    expect(over.pendingChoice.prompt).toBe('Divide 1 damage from x');
+    const s = answer(over, { a: 1, b: 0 });
+    expect(s.pendingChoice).toBeFalsy();
+    expect([find(s, 'a'), find(s, 'b').damage]).toEqual([undefined, 3]);
+  });
+
+  it('510.4: a question in the second step leaves the damage of the first one as it is', () => {
+    const second = answer(fight([creature('a', 'o', 0, 4, 'BANDING'), creature('b', 'o', 0, 4)], [creature('x', 'p', 2, 9, 'FIRST_STRIKE'), creature('y', 'p', 2, 9)], [['x', 'a'], ['y', 'a']], true), { a: 2, b: 0 });
+    expect([second.pendingChoice.prompt, find(second, 'a').damage]).toEqual(['Divide 2 damage from y', 2]);
+    const s = answer(second, { a: 0, b: 2 });
+    expect([find(s, 'a').damage, find(s, 'b').damage]).toEqual([2, 2]);
+    expect(s.turnState).toMatchObject({ combatDamageShares: {}, firstStrikeDealt: false });
+  });
+
+  it('702.22k: without banding when damage is dealt, the controller of the blocker divides it', () => {
+    let s = fight([creature('a', 'o', 1, 4, 'BANDING'), creature('b', 'o', 1, 4)], [creature('x', 'p', 2, 9)], [['x', 'a']], true);
+    expect(s.pendingChoice.controller).toBe('o');
+    s = { ...s, pendingChoice: null, phase: PHASE.COMBAT_AFTER_BLOCKERS, o: { ...s.o, bf: s.o.bf.map(c => ({ ...c, keywords: [] })) } };
+    expect(duelReducer(s, { type: 'ADVANCE_PHASE' }).pendingChoice.controller).toBe('p');
+  });
+
+  it('702.22h: the rest of a band stays blocked when the member that was blocked is gone', () => {
+    const asked = fight([creature('a', 'o', 1, 4, 'BANDING'), creature('b', 'o', 3, 4)], [creature('x', 'p', 2, 9)], [['x', 'a']], true);
+    const without = (who, iid) => bf => (bf[0].controller === who ? bf.filter(c => c.iid !== iid) : bf);
+    const gone = (...cut) => {
+      const s = { ...asked, pendingChoice: null, phase: PHASE.COMBAT_AFTER_BLOCKERS, attackers: ['b'] };
+      const bf = list => cut.reduce((left, remove) => (left.length ? remove(left) : left), list);
+      return duelReducer({ ...s, p: { ...s.p, bf: bf(s.p.bf) }, o: { ...s.o, bf: bf(s.o.bf) } }, { type: 'ADVANCE_PHASE' });
+    };
+    const s = gone(without('o', 'a'));
+    expect([s.p.life, find(s, 'b').damage, find(s, 'x').damage]).toEqual([20, 2, 3]);
+    expect(gone(without('o', 'a'), without('p', 'x')).p.life).toBe(20);
+  });
+
+  // -- Ordinary attackers (CR 510.1c) and trample (702.19b) --------------------
+
+  const two = (x = 2, y = 3) => [creature('x', 'p', 0, x), creature('y', 'p', 0, y)];
+  const bothBlock = [['x', 'a'], ['y', 'a']];
+
+  it('510.1c: an attacker may leave a blocker alone, and deal all of its damage to another', () => {
+    const s = answer(fight([creature('a', 'o', 3, 3)], two(), bothBlock), { x: 0, y: 3 });
+    expect(s.p.bf.map(c => [c.iid, c.damage])).toEqual([['x', 0]]);
+  });
+
+  it('702.19b: trample asks also with one blocker, and reaches the player only over lethal damage', () => {
+    const asked = fight([creature('a', 'o', 5, 5, 'TRAMPLE')], [creature('x', 'p', 0, 2)], [['x', 'a']]);
+    expect(asked.pendingChoice).toMatchObject({ controller: 'o', damage: 5, options: [{ shares: { x: 2, p: 3 }, label: '2 to x, 3 to you' }] });
+    expect(asked.pendingChoice.recipients).toEqual([{ iid: 'x', lethal: 2 }, { iid: 'p', lethal: 20, player: true }]);
+    expect(answer(asked, { x: 1, p: 4 })).toBe(asked);
+    expect(answer(asked, { x: 2, p: 3 }).p.life).toBe(17);
+    expect(answer(asked, { x: 5, p: 0 }).p.life).toBe(20);
+  });
+
+  it('702.19b: over two blockers, or with too little damage for both', () => {
+    const enough = fight([creature('a', 'o', 6, 6, 'TRAMPLE')], two(), bothBlock);
+    expect(answer(enough, { x: 2, y: 0, p: 4 })).toBe(enough);
+    expect(answer(enough, { x: 2, y: 3, p: 1 }).p.life).toBe(19);
+    expect(fight([creature('a', 'o', 4, 4, 'TRAMPLE')], two(), bothBlock).pendingChoice.recipients.map(r => r.iid)).toEqual(['x', 'y']);
+  });
+
+  it('702.19b: what another attacker deals to the same blocker counts', () => {
+    // x blocks the whole band. a deals it 3 damage, so b doesn't have to deal it any.
+    const s = fight([creature('b', 'o', 4, 4, 'TRAMPLE'), creature('a', 'o', 3, 3, 'BANDING')], [creature('x', 'p', 0, 3)], [['x', 'a']], true);
+    expect(s.pendingChoice).toMatchObject({ sourceCardId: 'b', recipients: [{ iid: 'x', lethal: 0 }, { iid: 'p', player: true }] });
+    const after = answer(s, { x: 0, p: 4 });
+    expect([after.p.life, find(after, 'x')]).toEqual([16, undefined]);
+  });
+
+  it('510.4: each step of a trampler with first strike among others asks once', () => {
+    const asked = fight([creature('a', 'o', 3, 3, 'TRAMPLE', 'FIRST_STRIKE'), creature('b', 'o', 3, 3, 'TRAMPLE')], two(1, 1), [['x', 'a'], ['y', 'b']]);
+    expect(asked.pendingChoice.sourceCardId).toBe('a');
+    const second = answer(asked, { x: 1, p: 2 });
+    expect([second.pendingChoice.sourceCardId, second.p.life]).toEqual(['b', 18]);
+    expect(answer(second, { y: 1, p: 2 }).p.life).toBe(16);
+  });
+
+  it('702.22j: a single blocker with banding keeps all of the damage of a trampler', () => {
+    const s = fight([creature('a', 'o', 5, 5, 'TRAMPLE')], [creature('x', 'p', 0, 1, 'BANDING')], [['x', 'a']]);
+    expect([s.pendingChoice, s.p.life]).toEqual([null, 20]);
+  });
+
+  it('asks nothing for one blocker, for trample that kills nothing to spare, or when all of the damage is prevented', () => {
+    expect(fight([creature('a', 'o', 3, 3)], [creature('x', 'p', 0, 2)], [['x', 'a']]).pendingChoice).toBeFalsy();
+    expect(fight([creature('a', 'o', 2, 3, 'TRAMPLE')], [creature('x', 'p', 0, 2)], [['x', 'a']]).pendingChoice).toBeFalsy();
+    expect(fight([{ ...creature('a', 'o', 3, 3), preventCombatDamageDealt: true }], two(), bothBlock).pendingChoice).toBeFalsy();
+  });
+
+  it('asks nothing for a creature that deals no damage', () => {
+    expect(fight([creature('a', 'o', 1, 4, 'BANDING'), creature('b', 'o', 1, 4)], [creature('wall', 'p', 0, 9)], [['wall', 'a']], true).pendingChoice).toBeFalsy();
   });
 
 });

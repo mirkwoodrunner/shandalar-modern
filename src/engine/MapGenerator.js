@@ -133,29 +133,29 @@ export const DUNGEON_ARCHETYPES = [
 export const MONSTER_TABLE = {
 // hp is legacy display only; duel life is computed from difficulty.tierLife at encounter time
 PLAINS:   [
-{ name:"Pegasus Cavalry",    hp:10, archKey:"WHITE_WEENIE",    tier:1 },
-{ name:"Knight of the Keep", hp:14, archKey:"WHITE_WEENIE",    tier:2 },
-{ name:"Holy Crusader",      hp:18, archKey:"WHITE_WEENIE",    tier:3 },
+{ name:"Pegasus Cavalry",    hp:10, archKey:"PEGASUS_CAVALRY", tier:1 },
+{ name:"Knight of the Keep", hp:14, archKey:"KNIGHT_OF_THE_KEEP", tier:2 },
+{ name:"Holy Crusader",      hp:18, archKey:"HOLY_CRUSADER", tier:3 },
 ],
 FOREST:   [
-{ name:"Forest Spider",      hp:10, archKey:"GREEN_STOMPY",    tier:1 },
-{ name:"Elder Druid",        hp:14, archKey:"GREEN_STOMPY",    tier:2 },
-{ name:"Ancient Wurm",       hp:18, archKey:"GREEN_STOMPY",    tier:3 },
+{ name:"Forest Spider",      hp:10, archKey:"FOREST_SPIDER", tier:1 },
+{ name:"Elder Druid",        hp:14, archKey:"ELDER_DRUID", tier:2 },
+{ name:"Ancient Wurm",       hp:18, archKey:"ANCIENT_WURM", tier:3 },
 ],
 SWAMP:    [
-{ name:"Risen Zombie",       hp:10, archKey:"BLACK_CONTROL",   tier:1 },
-{ name:"Shadow Specter",     hp:14, archKey:"BLACK_REANIMATOR",tier:2 },
-{ name:"Mortis's Shade",     hp:18, archKey:"BLACK_REANIMATOR",tier:3 },
+{ name:"Risen Zombie",       hp:10, archKey:"RISEN_ZOMBIE", tier:1 },
+{ name:"Shadow Specter",     hp:14, archKey:"SHADOW_SPECTER", tier:2 },
+{ name:"Mortis's Shade",     hp:18, archKey:"MORTISS_SHADE", tier:3 },
 ],
 MOUNTAIN: [
-{ name:"Goblin Raider",      hp:10, archKey:"RED_AGGRO",       tier:1 },
-{ name:"Mountain Ogre",      hp:14, archKey:"RED_BURN",        tier:2 },
-{ name:"Fire Giant",         hp:18, archKey:"RED_BURN",        tier:3 },
+{ name:"Goblin Raider",      hp:10, archKey:"GOBLIN_RAIDER", tier:1 },
+{ name:"Mountain Ogre",      hp:14, archKey:"MOUNTAIN_OGRE", tier:2 },
+{ name:"Fire Giant",         hp:18, archKey:"FIRE_GIANT", tier:3 },
 ],
 ISLAND:   [
-{ name:"Reef Dancer",        hp:10, archKey:"BLUE_TEMPO",      tier:1 },
-{ name:"Tidal Sorcerer",     hp:14, archKey:"BLUE_CONTROL",    tier:2 },
-{ name:"Xylos's Agent",      hp:18, archKey:"BLUE_CONTROL",    tier:3 },
+{ name:"Reef Dancer",        hp:10, archKey:"REEF_DANCER", tier:1 },
+{ name:"Tidal Sorcerer",     hp:14, archKey:"TIDAL_SORCERER", tier:2 },
+{ name:"Xylos's Agent",      hp:18, archKey:"XYLOSS_AGENT", tier:3 },
 ],
 };
 
@@ -173,11 +173,11 @@ export function pickMonster(tier, rand) {
 }
 
 export const HENCHMAN_TABLE = [
-{ name:'High Priest',     hp:24, archKey:'WHITE_WEENIE',    tier:4, color:'W' },
-{ name:'Thought Invoker', hp:24, archKey:'BLUE_CONTROL',    tier:4, color:'U' },
-{ name:'Necromancer',     hp:26, archKey:'BLACK_REANIMATOR',tier:4, color:'B' },
-{ name:'War Mage',        hp:26, archKey:'RED_BURN',        tier:4, color:'R' },
-{ name:'Summoner',        hp:27, archKey:'GREEN_STOMPY',    tier:4, color:'G' },
+{ name:'High Priest',     hp:24, archKey:'HIGH_PRIEST', tier:4, color:'W' },
+{ name:'Thought Invoker', hp:24, archKey:'THOUGHT_INVOKER', tier:4, color:'U' },
+{ name:'Necromancer',     hp:26, archKey:'NECROMANCER', tier:4, color:'B' },
+{ name:'War Mage',        hp:26, archKey:'WAR_MAGE', tier:4, color:'R' },
+{ name:'Summoner',        hp:27, archKey:'SUMMONER', tier:4, color:'G' },
 ];
 
 // Town and dungeon name pools

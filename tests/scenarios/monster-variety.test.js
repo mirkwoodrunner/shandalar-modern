@@ -20,7 +20,7 @@ function rotatingRand(seq) {
 
 describe('@overworld-generation pickMonster (terrain-decoupled monster variety)', () => {
   it('indexes the correct tier within a list', () => {
-    // rand -> 0 always selects the first biome list (PLAINS: WHITE_WEENIE).
+    // rand -> 0 always selects the first biome list (PLAINS: PEGASUS_CAVALRY).
     const zero = () => 0;
     expect(pickMonster(1, zero)).toBe(LISTS[0][0]);
     expect(pickMonster(2, zero)).toBe(LISTS[0][1]);
@@ -45,11 +45,11 @@ describe('@overworld-generation pickMonster (terrain-decoupled monster variety)'
     }
     // All five biome lists are reachable -> at least 5 distinct tier-1 archetypes.
     expect(archetypes.size).toBe(N);
-    expect(archetypes.has('WHITE_WEENIE')).toBe(true);
-    expect(archetypes.has('GREEN_STOMPY')).toBe(true);
-    expect(archetypes.has('BLACK_CONTROL')).toBe(true);
-    expect(archetypes.has('RED_AGGRO')).toBe(true);
-    expect(archetypes.has('BLUE_TEMPO')).toBe(true);
+    expect(archetypes.has('PEGASUS_CAVALRY')).toBe(true);
+    expect(archetypes.has('FOREST_SPIDER')).toBe(true);
+    expect(archetypes.has('RISEN_ZOMBIE')).toBe(true);
+    expect(archetypes.has('GOBLIN_RAIDER')).toBe(true);
+    expect(archetypes.has('REEF_DANCER')).toBe(true);
   });
 
   it('takes no terrain argument (selection is terrain-independent)', () => {

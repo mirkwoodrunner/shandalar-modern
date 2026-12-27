@@ -62,6 +62,8 @@ public partial class Board : Node3D
     }
 
     public static Vector3 PlayerSpot(string who) => who == "p" ? new(0, 0.45f, 2.5f) : new(0, 0.45f, -3.35f);
+    /// <summary>How far down the table someone's creatures lie.</summary>
+    public static float CreatureRow(string who) => who == "p" ? 0.98f : -1.55f;
     private static Vector3 LibrarySpot(string who) => who == "p" ? new(6.2f, 0, 0.1f) : new(6.3f, 0, -3.3f);
     /// <summary>The two stakes lie side by side, across the table from the libraries.</summary>
     private static Vector3 StakeSpot(string who) => new(-6.35f, 0.02f, who == "p" ? 0.62f : -0.62f);
@@ -197,7 +199,7 @@ public partial class Board : Node3D
         for (var i = 0; i < row.Count; i++)
         {
             var card = row[i];
-            var at = new Vector3(places[i], 0.03f, who == "p" ? 0.98f : -1.55f);
+            var at = new Vector3(places[i], 0.03f, CreatureRow(who));
             if (Attacking.Contains(card.Iid)) at += new Vector3(0, 0.22f, front * 0.52f);
             card.Home = OnTable(card, at, Creature);
         }
@@ -210,7 +212,7 @@ public partial class Board : Node3D
             for (var i = 0; i < blockers.Count; i++)
             {
                 var x = attackers.Average(a => a.Home.Origin.X) + (i - (blockers.Count - 1) / 2f) * 0.95f;
-                blockers[i].Home = OnTable(blockers[i], new(x, 0.3f + i * 0.02f, (who == "p" ? 0.98f : -1.55f) + front * 0.3f), Creature);
+                blockers[i].Home = OnTable(blockers[i], new(x, 0.3f + i * 0.02f, CreatureRow(who) + front * 0.3f), Creature);
             }
         }
     }

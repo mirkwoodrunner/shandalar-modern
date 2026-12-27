@@ -27,11 +27,11 @@ const attackOn = (defender, attackers, others = [], giant = {}, life = 20) => {
 };
 const block = (s, ...pairs) => pairs.reduce((ns, [blId, attId]) => duelReducer(ns, { type: 'DECLARE_BLOCKER', blId, attId }), s);
 const find = (s, iid) => [...s.p.bf, ...s.o.bf].find(c => c.iid === iid);
-/** Answers with the order that puts `first` first. */
+/** All of the damage goes to `first`, if there is one. */
 const finish = (s, first) => {
   let ns = s;
   for (let i = 0; ns.phase !== PHASE.MAIN_2 && i < 40; i++) {
-    if (ns.pendingChoice) ns = duelReducer(ns, { type: 'RESOLVE_CHOICE', optionId: (ns.pendingChoice.options.find(o => o.order?.[0] === first) ?? ns.pendingChoice.options[0]).id });
+    if (ns.pendingChoice) ns = duelReducer(ns, { type: 'RESOLVE_CHOICE', ...(first && { shares: Object.fromEntries(ns.pendingChoice.recipients.map(r => [r.iid, r.iid === first ? ns.pendingChoice.damage : 0])) }) });
     else if (ns.stack.length) ns = duelReducer(ns, { type: 'RESOLVE_STACK' });
     else ns = duelReducer({ ...ns, priorityWindow: false }, { type: 'ADVANCE_PHASE' });
   }
@@ -57,7 +57,7 @@ describe('@engine Scenario: Two-Headed Giant of Foriys', () => {
   it('deals all of its damage, the rest to the last one', () => {
     const s = block(attackOn('p', ['grizzly_bears', ['gray_ogre', { toughness: 9 }]], [], { power: 7, toughness: 9 }), [GIANT, 'grizzly_bears'], [GIANT, 'gray_ogre']);
     const damaged = duelReducer({ ...s, phase: PHASE.COMBAT_AFTER_BLOCKERS }, { type: 'ADVANCE_PHASE' });
-    const answered = damaged.pendingChoice ? duelReducer(damaged, { type: 'RESOLVE_CHOICE', optionId: damaged.pendingChoice.options.find(o => o.order[0] === 'grizzly_bears').id }) : damaged;
+    const answered = damaged.pendingChoice ? duelReducer(damaged, { type: 'RESOLVE_CHOICE', optionId: damaged.pendingChoice.options[0].id }) : damaged;
     expect([find(answered, 'grizzly_bears'), find(answered, 'gray_ogre').damage]).toEqual([undefined, 5]);
   });
 
