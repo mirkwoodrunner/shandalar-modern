@@ -95,6 +95,16 @@ public partial class Director : Node
                 case "leave": await Leave(e.Left); break;
                 case "discard": await Discard(e); break;
                 case "stats": await Stats(e); break;
+                case "subgame":
+                    // Another table for a while, or this one again.
+                    Hud.Banner(e.Winner is null ? "A Game Within" : "The Duel Goes On", new("d8b4ff"));
+                    Arrow.Visible = false;
+                    Board.Sync(step.View);
+                    foreach (var (who, now) in new[] { ("p", step.View.You.Life), ("o", step.View.Opponent.Life) })
+                        Players[who].SetLife(events.FirstOrDefault(x => x.Type == "life" && x.Who == who)?.Was ?? now);
+                    Hud.ShowDuel(step.View);
+                    await Pause(1);
+                    break;
                 case "over": await Over(step.View); break;
             }
         }
@@ -112,7 +122,7 @@ public partial class Director : Node
     /// <summary>The life total of whoever lost blows up.</summary>
     private async Task Over(DuelView end)
     {
-        var winner = end.Winner;
+        var winner = end.Victor;
         Ambience.Turn(null);
         if (winner is null) { await Pause(0.7f); return; }
         var loser = Players[winner == "p" ? "o" : "p"];

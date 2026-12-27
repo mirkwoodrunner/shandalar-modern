@@ -449,7 +449,10 @@ export function createCampaign() {
       return result();
     },
 
-    /** The duel is over: { won, life, ante? }. See settle for the ante. A duel that broke down has no won, and changes nothing. */
+    /**
+     * The duel is over: { won, life, ante? }. See settle for the ante. A draw has no won, and changes nothing but who owns what a card
+     * in the duel gave away for good. Neither does a duel that broke down, which has no ante either.
+     */
     finishDuel(resultJson) {
       if (!run.duel) throw new Error('No duel was started.');
       const { won, life, ante } = JSON.parse(resultJson);
@@ -461,7 +464,11 @@ export function createCampaign() {
         if (won) progress('duel_wins');
         call(outcomes, run.outcome, won);
         if (staked && ante) settle(won, ante);
-      } else if (run.dungeon) campaign.dungeon.remove(run.outcome[1]); // Or they would meet again at once.
+      } else {
+        if (life != null) say('Nobody wins.');
+        if (staked && ante) settle(false, { ...ante, yours: [] });
+        if (run.dungeon) campaign.dungeon.remove(run.outcome[1]); // Or they would meet again at once.
+      }
       world.rest();
       return result();
     },

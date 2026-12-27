@@ -7479,3 +7479,53 @@ Owner approved the edits to `AI.js`, `DuelCore.js` and `cards.js`. The AI often 
 - **Ball Lightning** is now sacrificed at the beginning of the end step, as printed, in whoever's turn it is. Before, it stayed until later. It is a trigger on `ON_END_STEP` with the effect `sacrificeSelf`, so it
   uses the stack. The AI casts it only before its attack and when at least half of the damage gets through (`strikesNow`), always attacks with it, and doesn't count on it as a blocker (`isFleeting`).
   Tests: `tests/scenarios/ball-lightning-end-step.test.js`.
+
+## CARDS-MISSING-1: the cards of the pool that the game didn't have (2026-12-26)
+
+Owner asked for the missing cards. `scryfall/Shandalar Cardpool.txt` lists 901 cards, and 164 of them were not in `src/data/cards.js`. Now all are. They went in as four batches, from `aerathi_berserker` to the end of `CARD_DB`. The first has 87 of them.
+
+| What | Where |
+|---|---|
+| Spells that say when they may be cast (Festival, Teleport, Disharmony) | `castOnly`, `CAST_ONLY`, `castableNow` in `DuelCore.js` |
+| Counterspells that look at the spell (Flash Counter, Avoid Fate, Rust, Mana Drain, Ring of Immortals) | `CAN_COUNTER` |
+| Several targets (Part Water, Touch of Darkness and its like, Dust to Dust) | `moreTargets`, `moreTgts`, `tgt2`; `prepareSpell` in `duelFlow.js` |
+| Discounts (Stone Calendar, Planar Gate, Mana Matrix, Power Artifact) and `{X}{X}` | `applyCostTax`, `cheaperAbility`, `xToPay` |
+| Spells that cost more or are countered (Nether Void, In the Eye of Chaos, Presence of the Master) | `taxesSpells`, `spellTaxes` |
+| Abilities paid with a card (Diamond Valley, Dark Heart of the Wood, Horror of Horrors, Orc General, Necropolis, City of Shadows) | `price`, `ABILITY_PRICES`, `payersFor` |
+| Who may attack or block (Arboria, Caverns of Despair, Evil Eye of Orms-by-Gore, Akron Legionnaire, Festival) | `attackBan`, `fightersAllowed`, `canBlockDuel`. The question carries `most`, which Godot shows as "Choose up to 2 attackers" |
+| Lands that make more or no mana (City of Shadows, Diamond Valley, The Tabernacle at Pendrell Vale) | `manaPerTap`, `makesNoMana`; `mana.js`, `landMana` in `AI.js` |
+| Questions (Cleansing, Recall, Preacher, Goblin Wizard, Triassic Egg) | `MORE_ANSWERS`, `chooseOption` in `aiCards.js` |
+
+- **The AI** uses all of them. It also no longer wastes mana on Spell Blast, Sacrifice and Reset, no longer tries to attack with walls or with creatures that Moat stops, and gets something for its Transmute Artifact, which stopped the duel before (`transmutePlan`).
+- **Fixed on the way:** Ancestral Recall and Timetwister drew cards with code of their own, so Fasting and Aladdin's Lamp didn't notice. An AI spell of two colors stopped the duel if the player had an Iron Star or the like.
+- **Simplified:** Cleansing asks only for the player's own lands. Preacher's opponent chooses when the ability resolves. Power Artifact doesn't lower an {X}. Two Tabernacles ask for {2} at once. With Library of Leng, Recall returns the best cards without a question.
+- **Tests:** `tests/scenarios/missing-cards-rules.test.js`, `missing-cards-ai.test.js`, `src/session/__tests__/missingCards.test.js`, and `Caverns_of_Despair_allows_two_attackers_and_two_blockers` in `DuelGameTests.cs`.
+
+### The other 77
+
+The later batches are in `missing-cards-2-rules.test.js` (creatures, Auras and Glyphs), `missing-cards-3-rules.test.js` (from Firestorm Phoenix to Sorrow's Path) and `missing-cards-4-rules.test.js` (from Adventurers' Guildhouse on).
+
+| What | Where in `DuelCore.js`, if nothing else is said |
+|---|---|
+| Effects, and the questions they ask | `MORE_EFFECTS`; `QUESTIONS` and `askLater`, `SECOND_ANSWERS`, `SECOND_RUNS`; answers of the AI in `ANSWERS` in `aiCards.js` |
+| Revealed hands and libraries (Revelation, Field of Dreams) | `isRevealed`, `topIsRevealed`; `shown` and `top` in `duelView.js`. Godot lays the cards face up |
+| Sets (City in a Bottle, Golgothian Sylex) | `src/data/printedIn.js` |
+| Exchanges (Juxtapose, Gauntlets of Chaos, Sorrow's Path) | `swapsFor`, `partnersFor`, `changeControl` |
+| "Bands with other" (five lands, Master of the Hunt, Shelkin Brownie) | `BAND_QUALITIES`, `hasBandsWithOther`, `bandGroups`; `groups` in the question about bands |
+| Cards that are flipped (Chaos Orb, Falling Star) | `flippedOnto`, `FLIPPED` |
+| Face-down creatures (Illusionary Mask) | `disguised`, `castMasked`, `turnUp`, `unmasked`; `hidden` in `duelView.js` |
+| A game within the game (Shahrazad) | `startSubgame`, `afterSubgame`, `state.outerGame`; `changeGame` in `duelFlow.js` and the event `subgame` |
+| Playing a card for the opponent (Word of Command) | `playCommanded`, `landsFor`; `commandTargets` in `cardSupport.js`, `commandPlan` in `aiCards.js` |
+| Piles of blockers (Camouflage) | `turnState.camouflaged`, `shufflePiles` |
+| A draw (Divine Intervention, Shahrazad) | `over.winner` is null, and `draw` in the view. The stakes go back, the place stays as it was, and nobody loses life |
+
+- **Fixed on the way:** a copy of Lurker or its like was refused, because the copy counted as aimed. Island Sanctuary let the player pick attackers that the engine then refused.
+- **Simplified:**
+  - Chaos Orb and Falling Star turn over 9 times in 10 and hit what they are aimed at 3 times in 4. Each card beside it in its row is touched 1 time in 4.
+  - Illusionary Mask takes exactly what the card costs, and nobody can answer its ability.
+  - With Camouflage, a pile has only creatures that can block its attacker.
+  - With Word of Command, the opponent makes the choices that the card asks for when it resolves.
+  - Shahrazad's game has no mulligans and no ante.
+  - Metamorphosis' mana pays for anything. Eureka puts no Auras down. Petra Sphinx and Nebuchadnezzar offer a list of names.
+  - Several choices are made on resolution instead of on casting: the second target of Gauntlets of Chaos and Sorrow's Path, Blood of the Martyr, and Orcish Catapult's targets, which are drawn by lot.
+  - Frankenstein's Monster exiles cards, and Backdraft finds its sorcery, without a question. Glyph of Delusion finds its Wall the same way. Axelrod Gunnarson always hurts the opponent.

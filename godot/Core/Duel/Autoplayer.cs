@@ -14,7 +14,7 @@ public static class Autoplayer
     private static readonly HashSet<string> Helpful = ["holy_strength", "holy_armor", "blessing", "firebreathing", "giant_growth", "berserk", "ancestral_recall"];
     /// <summary>Abilities worth using on sight. Each taps its card, so none can go on forever.</summary>
     private static readonly HashSet<string> UseOnSight =
-        ["prodigal_sorcerer", "rod_of_ruin", "royal_assassin", "icy_manipulator", "jayemdae_tome", "disrupting_scepter", "clockwork_beast"];
+        ["prodigal_sorcerer", "rod_of_ruin", "royal_assassin", "icy_manipulator", "jayemdae_tome", "disrupting_scepter", "clockwork_beast", "illusionary_mask", "chaos_orb", "master_of_the_hunt"];
 
     public static PlayerAction Choose(DuelStep step)
     {
@@ -26,9 +26,10 @@ public static class Autoplayer
             case "discard": return new("discard") { Iids = view.You.Hand.TakeLast(ask.Count).Select(c => c.Iid).ToArray() };
             case "block": return new("block") { Blocks = Blocks(ask, view) };
             case "band":
-                // The first with banding takes the strongest other along.
-                var strongest = ask.Attackers.Where(iid => iid != ask.Banding[0]).MaxBy(iid => Find(view, iid)?.Power ?? 0)!;
-                return new("band") { Iids = [ask.Banding[0], strongest] };
+                // The first that can lead a band takes the strongest other along.
+                var (leader, others) = ask.Banding.Length > 0 ? (ask.Banding[0], ask.Attackers) : (ask.Groups[0].Able[0], ask.Groups[0].All);
+                var strongest = others.Where(iid => iid != leader).MaxBy(iid => Find(view, iid)?.Power ?? 0)!;
+                return new("band") { Iids = [leader, strongest] };
             case "damage": return new("divide") { Shares = Shares(ask, view) };
             case "choice": return new("choose") { Id = Pick(ask, view) };
             case "attack":
@@ -36,11 +37,13 @@ public static class Autoplayer
                     .Select(c => c.Power).DefaultIfEmpty(0).Max();
                 return new("attack")
                 {
-                    Iids = ask.Attackers.Where(iid => Find(view, iid) is { } c && c.Power > 0 && (c.Flying || c.Toughness > biggestBlocker || c.Power >= 3)).ToArray(),
+                    Iids = ask.Attackers.Where(iid => Find(view, iid) is { } c && c.Power > 0 && (c.Flying || c.Toughness > biggestBlocker || c.Power >= 3)).Take(ask.Most).ToArray(),
                 };
         }
 
         var play = ask.Playable.FirstOrDefault(o => o.Kind == "land")
+            // Or no creature would be left for it.
+            ?? ask.Playable.FirstOrDefault(o => o.Kind == "ability" && IdOf(o, view) == "illusionary_mask")
             ?? ask.Playable.Where(o => o.Kind == "spell" && Worthwhile(o, view)).MaxBy(o => InHand(o, view).Cost.Length)
             ?? ask.Playable.FirstOrDefault(o => o.Kind == "ability" && WorthUsing(o, view))
             // Only for something it can then cast, or the rest would burn.
@@ -119,6 +122,7 @@ public static class Autoplayer
         var chosen = new Dictionary<string, string[]>();
         foreach (var (blocker, attackers) in ask.Blocks)
         {
+            if (chosen.Count >= ask.Most) break;
             var mine = Find(view, blocker)!;
             var good = attackers.Where(a => !chosen.Values.Any(c => c.Contains(a))).Select(a => Find(view, a)!)
                 .Where(a => mine.Power >= a.Toughness - a.Damage || mine.Toughness > a.Power || view.You.Life <= 8);

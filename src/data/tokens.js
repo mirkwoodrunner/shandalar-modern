@@ -116,4 +116,39 @@ export const TOKEN_DB = [
     color: "B",
     keywords: [KEYWORDS.SWAMPWALK.id],
   },
+  // Stangg: "create Stangg Twin, a legendary 3/4 red and green Human Warrior creature token." DuelCore ties the two together.
+  {
+    tokenId: "stangg_twin",
+    name: "Stangg Twin",
+    type: "Legendary Creature",
+    subtype: "Human Warrior",
+    power: 3,
+    toughness: 4,
+    color: "RG",
+    keywords: [],
+  },
+  // Master of the Hunt: "Create a 1/1 green Wolf creature token named Wolves of the Hunt." See bandsWithOther in DuelCore.
+  {
+    tokenId: "wolves_of_the_hunt",
+    name: "Wolves of the Hunt",
+    type: "Creature",
+    subtype: "Wolf",
+    power: 1,
+    toughness: 1,
+    color: "G",
+    keywords: [],
+    bandsWithOther: "wolves",
+    text: "Bands with other creatures named Wolves of the Hunt.",
+  },
+  // Not a token: what a creature card looks like that Illusionary Mask hides. See castMasked in DuelCore.
+  {
+    tokenId: "face_down",
+    name: "Face-Down Creature",
+    type: "Creature",
+    subtype: "",
+    power: 2,
+    toughness: 2,
+    color: "",
+    keywords: [],
+  },
 ];

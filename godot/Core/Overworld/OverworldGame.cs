@@ -158,7 +158,7 @@ public sealed record CardAbout(string Name, string Colors, string Kind, int Cost
 /// <param name="Color">The color of a deck, empty for none. A window with these shows one color at a time.</param>
 public sealed record WindowChoice(string Id, string Label, bool Off = false, string? Tone = null, Keeper? Keeper = null, string? Color = null);
 
-/// <param name="Won">Null if the duel broke down, which then counts for nothing.</param>
+/// <param name="Won">Null after a draw, or if the duel broke down. It then counts for nothing.</param>
 public sealed record DuelResult(bool? Won, int? Life, AnteResult? Ante = null);
 
 /// <summary>What was at stake, as card ids. What becomes of it is decided in src/session/campaign.js.</summary>

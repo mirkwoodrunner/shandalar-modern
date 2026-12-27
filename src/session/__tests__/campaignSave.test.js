@@ -68,7 +68,7 @@ describe('@engine @overworld Campaign save', () => {
       if (view.duel) { kinds.add('duel'); both('finishDuel', JSON.stringify({ won: input() < 0.8, life: 1 + roll(20) })); continue; }
       if (view.window) {
         kinds.add(view.window.kind);
-        const open = [...view.window.choices, ...view.window.cards ?? []].filter(c => !c.off);
+        const open = [...view.window.choices, ...view.window.cards ?? []].filter(c => !c.off && !c.fixed);
         both('choose', open[roll(open.length)].id);
         continue;
       }

@@ -7,7 +7,7 @@
 // iid in every zone, which is what makes the comparison reliable.
 
 import { computeCharacteristics } from '../engine/layers.js';
-import { blocksOf, hasKw, isCre, isLand } from '../engine/DuelCore.js';
+import { blocksOf, hasKw, isCre, isLand, isRevealed, topIsRevealed } from '../engine/DuelCore.js';
 import { ARCHETYPES, CARD_DB } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
 import { TOKEN_DB } from '../data/tokens.js';
@@ -21,7 +21,7 @@ const KEYWORD_IDS = Object.values(KEYWORDS).map(k => k.id);
 const MAKES_TOKEN = {
   the_hive: 'wasp', serpent_generator: 'snake_poison', boris_devilboon: 'minor_demon', rukh_egg: 'bird_rukh',
   tetravus: 'tetravite', hazezon_tamar: 'sand_warrior', bottle_of_suleiman: 'djinn_suleiman', necropolis_of_azar: 'spawn_of_azar',
-  whimsy: ['wasp', 'djinn_suleiman'],
+  whimsy: ['wasp', 'djinn_suleiman'], master_of_the_hunt: 'wolves_of_the_hunt', illusionary_mask: 'face_down',
 };
 
 /** What the printed text can't say about a permanent: how its luck turned out, and which counters it has. */
@@ -72,6 +72,7 @@ function cardView(card, state, onBattlefield = false) {
     tapped: Boolean(card.tapped),
     sick: creature && Boolean(card.summoningSick) && !hasKw(card, KEYWORDS.HASTE.id, state),
     damage: card.damage ?? 0,
+    hidden: card.masked && card.controller === 'p' ? cardView(card.ownCard, state) : null,
     regenerating: Boolean(card.regenerating),
     attacking: fighting && state.attackers.includes(card.iid),
     blocking: fighting && card.blocking ? blocksOf(state, card.iid) : [],
@@ -129,37 +130,47 @@ export function deckList() {
   return Object.entries(ARCHETYPES).map(([id, a]) => ({ id, name: a.name, color: a.color }));
 }
 
-/** Everything the player may see. The opponent's hand is card backs only. */
+/** Everything the player may see. The opponent's hand is card backs, except for those `shown` to both players. */
 export function duelView(state) {
+  // Field of Dreams
+  const top = w => (topIsRevealed(state) && state[w].lib.length ? cardView(state[w].lib[0], state) : null);
+  // With Shahrazad, the stakes are those of the duel that all this is in.
+  let whole = state;
+  while (whole.outerGame) whole = whole.outerGame;
   return {
     turn: state.turn,
     active: state.active,
     phase: state.phase,
-    winner: state.over?.winner ?? null,
+    // Or 'draw'.
+    winner: state.over ? state.over.winner ?? 'draw' : null,
     // What a castle does to the duel.
-    rule: state.castleMod ? { name: state.castleMod.name, text: state.castleMod.desc } : null,
+    rule: state.outerGame ? { name: 'A game within the game', text: "Shahrazad: whoever doesn't win it loses half their life in the other one." }
+      : state.castleMod ? { name: state.castleMod.name, text: state.castleMod.desc } : null,
     you: {
       life: state.p.life,
       library: state.p.lib.length,
       mana: Object.entries(state.p.mana).map(([color, n]) => color.repeat(n)).join(''),
       hand: state.p.hand.map(c => cardView(c, state)),
       graveyard: state.p.gy.map(c => cardView(c, state)),
+      top: top('p'),
     },
     opponent: {
       name: state.oppArch?.name ?? 'Opponent',
       life: state.o.life,
       library: state.o.lib.length,
       hand: state.o.hand.map(c => c.iid),
+      shown: state.o.hand.filter(c => isRevealed(c, state, 'o')).map(c => cardView(c, state)),
       graveyard: state.o.gy.map(c => cardView(c, state)),
+      top: top('o'),
     },
     battlefield: SIDES.flatMap(w => state[w].bf.map(c => cardView(c, state, true))),
     stack: state.stack.map(item => stackView(item, state)),
-    ante: state.anteEnabled ? {
-      yours: stakeOf(state, 'p').map(c => cardView(c, state)),
-      theirs: stakeOf(state, 'o').map(c => cardView(c, state)),
+    ante: whole.anteEnabled ? {
+      yours: stakeOf(whole, 'p').map(c => cardView(c, whole)),
+      theirs: stakeOf(whole, 'o').map(c => cardView(c, whole)),
       // Cards with a new owner for good, whoever wins.
-      gained: state.ownershipChanges.filter(c => c.newOwner === 'p').map(c => cardView(c.card, state)),
-      lost: state.ownershipChanges.filter(c => c.newOwner === 'o').map(c => cardView(c.card, state)),
+      gained: whole.ownershipChanges.filter(c => c.newOwner === 'p').map(c => cardView(c.card, whole)),
+      lost: whole.ownershipChanges.filter(c => c.newOwner === 'o').map(c => cardView(c.card, whole)),
     } : null,
   };
 }
@@ -352,9 +363,10 @@ export function duelEvents(prev, next) {
   for (const m of moved.filter(x => x.zone === 'ante')) events.push({ type: 'ante', who: m.who, card: show(m.iid), from: m.from });
 
   for (const m of [...moved.filter(x => x.zone === 'hand'), ...handedOver]) {
-    // Never reveal which card the opponent drew.
-    events.push({ type: 'draw', who: m.who, iid: m.iid, card: m.who === 'p' ? show(m.iid) : null, from: m.from });
+    // Never reveal which card the opponent drew, unless both players see their hand.
+    const seen = m.who === 'p' || isRevealed(m.card, next, 'o');
+    events.push({ type: 'draw', who: m.who, iid: m.iid, card: seen ? show(m.iid) : null, from: m.from });
   }
-  if (next.over && !prev.over) events.push({ type: 'over', winner: next.over.winner });
+  if (next.over && !prev.over) events.push({ type: 'over', winner: next.over.winner ?? 'draw' });
   return events;
 }

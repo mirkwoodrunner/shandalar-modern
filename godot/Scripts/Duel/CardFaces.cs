@@ -270,6 +270,7 @@ public sealed partial class CardFaces
 
     private static void PaintFull(Painter p, CardView card, Texture2D? art, string? artist)
     {
+        if (card.Id == "face_down") { PaintBack(p); return; }
         // Without art, the rules text gets its room too, and the type goes above it.
         var window = art is null ? Nowhere : new Rect2(58, 74, 396, 318);
         var box = art is null ? new Rect2(58, 118, 396, 514) : new(58, 432, 396, 200);
@@ -293,6 +294,13 @@ public sealed partial class CardFaces
 
     private static void PaintTile(Painter p, CardView card, Texture2D? art)
     {
+        if (card.Id == "face_down")
+        {
+            // The middle of the back.
+            p.DrawSetTransform(new(0, (TileSize.Y - FullSize.Y) / 2f));
+            PaintBack(p);
+            return;
+        }
         // Creatures get a deeper lower edge, where CardNode writes their current strength.
         var window = new Rect2(30, 72, 452, card.Creature ? 292 : 334);
         p.OldFrame(LookOf(card), 12, art is null ? Nowhere : window, art is null ? window : new());

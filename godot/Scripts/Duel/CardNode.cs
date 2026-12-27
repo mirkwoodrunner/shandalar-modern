@@ -55,6 +55,8 @@ public partial class CardNode : Node3D
     public Transform3D Home { get; set; } = Transform3D.Identity;
     /// <summary>The permanent this Aura enchants. It is drawn tucked under that one.</summary>
     public string? AttachedTo { get; set; }
+    /// <summary>A card of the opponent's hand that both players see.</summary>
+    public bool Shown { get; set; }
     /// <summary>The card this one is tucked under, once the board has laid it out.</summary>
     public CardNode? Host { get; set; }
 
@@ -136,6 +138,7 @@ public partial class CardNode : Node3D
         var auras = data.Band is not null ? [] : data.Auras.Length > 1 ? [$"{data.Auras.Length} Auras"] : data.Auras;
         _note.Text = string.Join(", ", auras
             .Concat(data.Regenerating ? ["Regenerating"] : Array.Empty<string>())
+            .Concat(data.Hidden is null ? [] : new[] { data.Hidden.Name })
             .Concat(data.Band is null ? [] : new[] { "Banded" }));
     }
 

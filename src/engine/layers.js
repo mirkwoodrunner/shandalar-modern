@@ -86,6 +86,8 @@ export const CDA_EVALUATORS = {
   // Adapted from Card-Forge/forge (s/shapeshifter.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   shapeshifterPower: (card) => card.chosenNumber ?? 0,
   shapeshifterToughness: (card) => 7 - (card.chosenNumber ?? 0),
+  // Nameless Race: the life paid as it entered. Wood Elemental: the Forests sacrificed.
+  paidOnEntering: (card) => card.chosenNumber ?? 0,
   // Titania's Song: affected artifacts have power and toughness each equal to
   // their own mana value. mana value never changes with type/subtype, so this
   // reads the printed cmc directly regardless of whether the effect is
@@ -118,6 +120,7 @@ function matchesGlobalTypeFilter(card, filter) {
   const baseType = card.type ?? '';
   const isBaseLand = baseType === 'Land' || baseType.includes('Land');
   if (!isBaseLand) return false;
+  if (filter === 'land') return true; // Living Plane
   const sub = card.subtype ?? '';
   if (filter === 'Forest') return sub.includes('Forest');
   if (filter === 'Swamp') return sub.includes('Swamp');
@@ -265,8 +268,11 @@ function collectEffects(card, state) {
   const p1p0 = card.counters?.P1P0 ?? 0; // Clockwork Beast
   const m0m2 = card.counters?.M0M2 ?? 0; // Spirit Shackle
   const m0m1 = card.counters?.M0M1 ?? 0; // Takklemaggot, Faerie Dragon
-  if (p1p1 !== 0 || m1m1 !== 0 || p1p0 !== 0 || m0m2 !== 0 || m0m1 !== 0) {
-    effects.push({ layer: '7c', power: p1p1 - m1m1 + p1p0, toughness: p1p1 - m1m1 - 2 * m0m2 - m0m1, enterTs: 0 });
+  const p0p1 = card.counters?.P0P1 ?? 0; // Living Armor, Necropolis
+  const p2p0 = card.counters?.P2P0 ?? 0; // Frankenstein's Monster, which has these two and P1P1
+  const p0p2 = card.counters?.P0P2 ?? 0;
+  if (p1p1 !== 0 || m1m1 !== 0 || p1p0 !== 0 || m0m2 !== 0 || m0m1 !== 0 || p0p1 !== 0 || p2p0 !== 0 || p0p2 !== 0) {
+    effects.push({ layer: '7c', power: p1p1 - m1m1 + p1p0 + 2 * p2p0, toughness: p1p1 - m1m1 - 2 * m0m2 - m0m1 + p0p1 + 2 * p0p2, enterTs: 0 });
   }
 
   // 6. textSwap: persistent text-word substitution (Sleight of Mind, Magical Hack).
@@ -293,6 +299,13 @@ function collectEffects(card, state) {
   if (isCre(card) && !card.tapped) {
     const castles = named(ownBf, 'Castle');
     if (castles) effects.push({ layer: '7c', toughness: 2 * castles, enterTs: 0 });
+    // Arcades Sabboth: "Each untapped creature you control gets +0/+2 as long as it's not attacking."
+    const arcades = card.attacking ? 0 : (ownBf ?? []).filter(x => x.id === 'arcades_sabboth' && !x.abilitiesLost).length;
+    if (arcades) effects.push({ layer: '7c', toughness: 2 * arcades, enterTs: 0 });
+  }
+  // Johan: "attacking doesn't cause creatures you control to tap this combat if Johan is untapped."
+  if (isCre(card) && ownBf?.some(x => !x.tapped && x.eotBuffs?.some(b => b.staysBack))) {
+    effects.push({ layer: 6, addKeywords: [KEYWORDS.VIGILANCE.id], enterTs: 0 });
   }
 
   // 9. Fortified Area: "Wall creatures you control get +1/+0 and have banding."
@@ -492,6 +505,24 @@ function collectEffects(card, state) {
   //     Adapted from Card-Forge/forge (h/hidden_path.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   if (isCre(card) && hasColor(card, 'G') && [...(state.p?.bf ?? []), ...(state.o?.bf ?? [])].some(h => h.name === 'Hidden Path')) {
     effects.push({ layer: 6, addKeywords: [KEYWORDS.FORESTWALK.id], enterTs: 0 });
+  }
+
+  // 16a. Concordant Crossroads: "All creatures have haste." Gravity Sphere: "All creatures lose flying."
+  if (isCre(card)) {
+    for (const src of allBf) {
+      if (src.name === 'Concordant Crossroads') effects.push({ layer: 6, addKeywords: [KEYWORDS.HASTE.id], enterTs: src.enterTs ?? 0 });
+      if (src.name === 'Gravity Sphere') effects.push({ layer: 6, removeKeywords: [KEYWORDS.FLYING.id], enterTs: src.enterTs ?? 0 });
+    }
+  }
+
+  // 16b. Goblin Caves, Goblin Shrine: "As long as enchanted land is a basic Mountain, Goblin creatures get ..."
+  if (isCre(card) && subOf(card).split(' ').includes('Goblin')) {
+    for (const land of allBf) {
+      if (!land.enchantments?.length || !(land.subtype ?? '').includes('Basic') || !subOf(land).includes('Mountain')) continue;
+      for (const aura of land.enchantments) {
+        if (aura.mod?.boostsGoblins) effects.push({ layer: '7c', ...aura.mod.boostsGoblins, enterTs: aura.enterTs ?? 0 });
+      }
+    }
   }
 
   // 17. Ashnod's Battle Gear / Tawnos's Weaponry: "Target creature gets +X/+Y

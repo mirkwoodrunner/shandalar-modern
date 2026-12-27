@@ -308,10 +308,11 @@ public partial class DuelScene : Node3D
             await director.Play(step);
         }
 
-        var won = step.View.Winner == "p";
-        _hud.Finale(won);
-        _hud.Banner(won ? "Victory" : "Defeat", won ? new("ffce6b") : new("c9cede"), stay: true);
-        GD.Print($"{(won ? "Won" : "Lost")} on turn {step.View.Turn}");
+        bool? won = step.View.Victor is { } victor ? victor == "p" : null;
+        if (won is { } decided) _hud.Finale(decided);
+        var (ending, tint) = won switch { true => ("Victory", new Color("ffce6b")), false => ("Defeat", new("c9cede")), null => ("Draw", new("e6dcc4")) };
+        _hud.Banner(ending, tint, stay: true);
+        GD.Print($"{won switch { true => "Won", false => "Lost", null => "Drawn" }} on turn {step.View.Turn}");
         await _effects.Pause(1);
         if (step.View.Ante is { } ante)
         {

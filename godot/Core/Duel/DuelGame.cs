@@ -72,6 +72,8 @@ public sealed record Waiting
     public string[] Attackers { get; init; } = [];
     /// <summary>For a band: which of the attackers have banding.</summary>
     public string[] Banding { get; init; } = [];
+    /// <summary>For a band: attackers of a kind that can band with each other.</summary>
+    public BandGroup[] Groups { get; init; } = [];
     /// <summary>Each creature that can block, with the attackers it can block.</summary>
     public Dictionary<string, string[]> Blocks { get; init; } = [];
     /// <summary>Which of them can block two attackers.</summary>
@@ -83,15 +85,24 @@ public sealed record Waiting
     /// <summary>A division to start with. Null among the player's own creatures.</summary>
     public Dictionary<string, int>? Start { get; init; }
     public int Count { get; init; }
+    /// <summary>For attackers and blockers: how many there can be. Caverns of Despair allows two.</summary>
+    public int Most { get; init; } = int.MaxValue;
     /// <summary>For a choice: the question and what can be picked. For a discard: the card that causes it, if one does.</summary>
     public string Title { get; init; } = "";
     public ChoiceOption[] Options { get; init; } = [];
 
-    /// <summary>May this creature join these in a band? Only one member may lack banding.</summary>
+    /// <summary>May this creature join these in a band? Only one member may lack banding, unless all of them are of a kind.</summary>
     public bool CanJoin(IReadOnlyCollection<string> band, string iid) =>
-        Attackers.Contains(iid) && (Banding.Contains(iid) || band.All(b => Banding.Contains(b)));
-    public bool IsBand(IReadOnlyCollection<string> band) => band.Count > 1 && band.Count(b => !Banding.Contains(b)) <= 1;
+        Attackers.Contains(iid) && (Partners(band, iid) || Groups.Any(g => band.Append(iid).All(g.All.Contains)));
+    private bool Partners(IReadOnlyCollection<string> band, string iid) =>
+        Banding.Contains(iid) ? band.Count(b => !Banding.Contains(b)) <= 1 : Banding.Length > 0 && band.All(b => Banding.Contains(b));
+    public bool IsBand(IReadOnlyCollection<string> band) => band.Count > 1
+        && (band.Count(b => !Banding.Contains(b)) <= 1 || Groups.Any(g => band.All(g.All.Contains) && band.Any(g.Able.Contains)));
 }
+
+/// <summary>Attackers that share a quality, such as being legendary.</summary>
+/// <param name="Able">Those with "bands with other". A band needs one of them.</param>
+public sealed record BandGroup(string[] All, string[] Able);
 
 /// <param name="Lethal">How much it takes to kill it.</param>
 /// <param name="Player">The opponent, who can take some once everybody else has lethal damage.</param>
@@ -131,13 +142,16 @@ public sealed record PlayerAction(string Type)
     public Dictionary<string, int>? Shares { get; init; }
 }
 
+/// <param name="Winner">Null until the duel is over. Then p, o or draw.</param>
 public sealed record DuelView(
     int Turn, string Active, string Phase, string? Winner,
     PlayerView You, OpponentView Opponent, CardView[] Battlefield, StackItem[] Stack)
 {
+    /// <summary>Who has won. Null while the duel goes on, and after a draw.</summary>
+    public string? Victor => Winner is "p" or "o" ? Winner : null;
     /// <summary>Null if nothing is at stake.</summary>
     public AnteView? Ante { get; init; }
-    /// <summary>Null unless a castle changes the duel.</summary>
+    /// <summary>Null unless a castle changes the duel, or Shahrazad has started a game within the game.</summary>
     public DuelRule? Rule { get; init; }
 }
 
@@ -147,15 +161,17 @@ public sealed record DuelView(
 /// </summary>
 public sealed record AnteView(CardView[] Yours, CardView[] Theirs, CardView[] Gained, CardView[] Lost)
 {
-    public CardView[] Won(bool won) => won ? [.. Gained, .. Theirs] : Gained;
-    public CardView[] Gone(bool won) => won ? Lost : [.. Lost, .. Yours];
+    /// <param name="won">Null after a draw, when the stakes go back.</param>
+    public CardView[] Won(bool? won) => won == true ? [.. Gained, .. Theirs] : Gained;
+    public CardView[] Gone(bool? won) => won == false ? [.. Lost, .. Yours] : Lost;
 }
 
 /// <param name="Mana">Unspent mana, one letter each.</param>
-public sealed record PlayerView(int Life, int Library, string Mana, CardView[] Hand, CardView[] Graveyard);
+/// <param name="Top">The top card of the library, while both players see it.</param>
+public sealed record PlayerView(int Life, int Library, string Mana, CardView[] Hand, CardView[] Graveyard, CardView? Top = null);
 
-/// <param name="Hand">Iids only. The opponent's cards are never revealed to the host.</param>
-public sealed record OpponentView(string Name, int Life, int Library, string[] Hand, CardView[] Graveyard);
+/// <param name="Hand">Iids only. The host learns nothing more about the opponent's hand, except for the cards <paramref name="Shown"/> to both players.</param>
+public sealed record OpponentView(string Name, int Life, int Library, string[] Hand, CardView[] Graveyard, CardView[]? Shown = null, CardView? Top = null);
 
 /// <param name="Trigger">What it does, if this ability triggered by itself.</param>
 public sealed record StackItem(string Id, CardView Card, string Who, string[] Targets, int? X, bool Ability, string? Trigger);
@@ -186,6 +202,8 @@ public sealed record CardView
     public bool Regenerating { get; init; }
     public bool Attacking { get; init; }
     public string[] Blocking { get; init; } = [];
+    /// <summary>What a face-down creature of the player's really is.</summary>
+    public CardView? Hidden { get; init; }
     /// <summary>Shared by the attackers of one band.</summary>
     public string? Band { get; init; }
     /// <summary>What this Aura enchants.</summary>

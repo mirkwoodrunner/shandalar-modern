@@ -116,6 +116,23 @@ public class DuelGameTests
     }
 
     [Test]
+    public async Task Caverns_of_Despair_allows_two_attackers_and_two_blockers()
+    {
+        var step = await _game.BeginAsync(new()
+        {
+            Seed = 5, PlayerArchetype = "RED_BURN", Opponent = "GREEN_STOMPY", Hand = ["caverns_of_despair", "mountain", "mountain", "mountain", "mountain", "monss_goblin_raiders"],
+        });
+        var limits = new HashSet<int>();
+        while (step.Waiting?.Kind != "over")
+        {
+            if (step.Waiting is { Kind: "attack" or "block" } ask && step.View.Battlefield.Any(c => c.Id == "caverns_of_despair")) limits.Add(ask.Most);
+            // The duel refuses a third one, which would fail this test.
+            step = step.Waiting is null ? await _game.NextAsync() : await _game.ActAsync(Autoplayer.Choose(step));
+        }
+        Assert.That(limits, Is.EqualTo(new[] { 2 }));
+    }
+
+    [Test]
     public void Only_one_member_of_a_band_may_lack_banding()
     {
         var ask = new Waiting { Kind = "band", Attackers = ["hero", "pegasus", "giant", "lions"], Banding = ["hero", "pegasus"] };
@@ -126,6 +143,26 @@ public class DuelGameTests
         Assert.That(ask.IsBand(["hero"]), Is.False);
         Assert.That(ask.IsBand(["hero", "pegasus", "giant"]), Is.True);
         Assert.That(ask.IsBand(["hero", "giant", "lions"]), Is.False);
+    }
+
+    [Test]
+    public void Attackers_of_a_kind_band_if_one_of_them_can_lead()
+    {
+        var ask = new Waiting { Kind = "band", Attackers = ["able", "legend", "other", "giant"], Groups = [new(["able", "legend", "other"], ["able"])] };
+        Assert.That(ask.CanJoin([], "giant"), Is.False);
+        Assert.That(ask.CanJoin(["legend"], "other"), Is.True);
+        Assert.That(ask.CanJoin(["legend", "other"], "giant"), Is.False);
+        Assert.That(ask.IsBand(["legend", "other"]), Is.False);
+        Assert.That(ask.IsBand(["legend", "other", "able"]), Is.True);
+    }
+
+    [Test]
+    public void After_a_draw_the_stakes_go_back()
+    {
+        static CardView Card(string id) => new() { Iid = id, Id = id, Name = id };
+        var ante = new AnteView([Card("yours")], [Card("theirs")], [Card("gained")], [Card("lost")]);
+        Assert.That((ante.Won(null).Length, ante.Gone(null).Length), Is.EqualTo((1, 1)));
+        Assert.That((ante.Won(true).Length, ante.Gone(false).Length), Is.EqualTo((2, 2)));
     }
 
     private static void AssertComplete(DuelEvent e)

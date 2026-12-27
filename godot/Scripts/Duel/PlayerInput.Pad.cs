@@ -22,7 +22,7 @@ public partial class PlayerInput
         // A graveyard belongs to the row of the creatures beside it.
         : card.Zone == Zone.Graveyard ? Board.Camera.UnprojectPosition(card.Grip with { Z = Board.CreatureRow(card.Who) })
         // A raised card is still one of the row it came from.
-        : Board.Camera.UnprojectPosition(card.Grip) is var at && card.Zone == Zone.Hand ? at with { Y = GetViewport().GetVisibleRect().Size.Y } : at;
+        : Board.Camera.UnprojectPosition(card.Grip) is var at && card is { Zone: Zone.Hand, Who: "p" } ? at with { Y = GetViewport().GetVisibleRect().Size.Y } : at;
 
     /// <summary>Everything the gamepad can point at now. Only targets while there is something to target.</summary>
     public List<string> Spots()
@@ -31,7 +31,7 @@ public partial class PlayerInput
         if (_aiming is { } aim) return [.. aim.Targets!.Where(t => Players.ContainsKey(t) || Board.Find(t) is not null)];
         if (_blocker is not null) return [.. _ask.Blocks[_blocker.Iid].Where(a => CanBlock(a) && Board.Find(a) is not null)];
         var graves = Board.Cards.Where(c => c.Zone == Zone.Graveyard).GroupBy(c => c.Who).Select(g => g.MaxBy(c => c.Order)!);
-        return [.. Board.Cards.Where(c => c.Zone is Zone.Battlefield or Zone.Stack or Zone.Ante || c is { Zone: Zone.Hand, Who: "p" }).Concat(graves).Select(c => c.Iid)];
+        return [.. Board.Cards.Where(c => c.Zone is Zone.Battlefield or Zone.Stack or Zone.Ante or Zone.Library || c is { Zone: Zone.Hand, Who: "p" } or { Zone: Zone.Hand, Shown: true }).Concat(graves).Select(c => c.Iid)];
     }
 
     /// <summary>Whether A does something there.</summary>

@@ -88,9 +88,9 @@ public partial class PlayerInput : Node
                 Hud.Ask(Board.View?.Stack.Length > 0 ? "Reply?" : "Play something?", (PassLabel(_ask), () => Answer(new("pass"))));
                 break;
             case "attack":
-                Hud.Ask("Choose attackers",
+                Hud.Ask($"Choose {UpTo}attackers",
                     (_picked.Count == 0 ? "No attack" : $"Attack with {_picked.Count}", () => Answer(new("attack") { Iids = [.. _picked] })),
-                    _picked.Count == _ask.Attackers.Length ? null : ("Attack with all", AttackWithAll));
+                    _picked.Count == _ask.Attackers.Length || _ask.Attackers.Length > _ask.Most ? null : ("Attack with all", AttackWithAll));
                 break;
             case "band":
                 Hud.Ask(_picked.Count == 0 ? "Form a band? Pick who attacks as one." : "Blocking one blocks them all",
@@ -99,7 +99,7 @@ public partial class PlayerInput : Node
                     _picked.Count == 0 ? null : ("Cancel", () => { _picked.Clear(); Refresh(); }));
                 break;
             case "block":
-                Hud.Ask(_blocker is null ? "Choose blockers" : BlocksOne ? "Block a second attacker too?" : "Block which attacker?",
+                Hud.Ask(_blocker is null ? $"Choose {UpTo}blockers" : BlocksOne ? "Block a second attacker too?" : "Block which attacker?",
                     (Board.Blocks.Count == 0 ? "No blocks" : "Confirm blocks", () => Answer(new("block") { Blocks = new(Board.Blocks) })));
                 break;
             case "discard":
@@ -139,12 +139,12 @@ public partial class PlayerInput : Node
         {
             "main" or "reply" when Option(card) is not null => CanPlay,
             "attack" when _picked.Contains(card.Iid) => CanTarget,
-            "attack" when _ask.Attackers.Contains(card.Iid) => CanPlay,
+            "attack" when _ask.Attackers.Contains(card.Iid) && Room => CanPlay,
             "band" when _picked.Contains(card.Iid) => Chosen,
             "band" when _ask.CanJoin(_picked, card.Iid) => CanPlay,
             "block" when CanBlock(card.Iid) => CanTarget,
             "block" when card == _blocker || Board.Blocks.ContainsKey(card.Iid) => Chosen,
-            "block" when _ask.Blocks.ContainsKey(card.Iid) => CanPlay,
+            "block" when CanTake(card.Iid) => CanPlay,
             "discard" when _picked.Contains(card.Iid) => CanTarget,
             "discard" when card is { Zone: Zone.Hand, Who: "p" } => CanPlay,
             _ => null,
@@ -164,7 +164,7 @@ public partial class PlayerInput : Node
         var raised = Board.Raised is { Zone: Zone.Hand } r && r.Hit(from, along) is not null ? r : null;
         if (raised is not null && (CardNode.Hit(Board.RaisedFrom, raised.CardSize, from, along) is not null || !Board.Cards.Any(c => c.OnTable && c.Hit(from, along) is not null))) return raised;
         return Board.Cards
-            .Where(c => c != raised && (c.Zone != Zone.Hand || c.Who == "p"))
+            .Where(c => c != raised && (c.Zone != Zone.Hand || c.Who == "p" || c.Shown))
             .Select(c => (Card: c, At: c.Hit(from, along)))
             .Where(h => h.At is not null)
             .OrderBy(h => h.At).Select(h => h.Card).FirstOrDefault();
@@ -180,7 +180,7 @@ public partial class PlayerInput : Node
         if (_ask.Kind != "block" || top is null || !Board.Blocks.ContainsKey(top.Iid)) return top;
         var (from, along) = Ray(mouse);
         return Board.Cards
-            .Where(c => c.OnTable && (_blocker is null ? _ask.Blocks.ContainsKey(c.Iid) && !Board.Blocks.ContainsKey(c.Iid) : CanBlock(c.Iid)))
+            .Where(c => c.OnTable && (_blocker is null ? CanTake(c.Iid) && !Board.Blocks.ContainsKey(c.Iid) : CanBlock(c.Iid)))
             .Where(c => c.Hit(from, along) is not null)
             .MinBy(c => c.Hit(from, along)) ?? top;
     }
@@ -209,15 +209,15 @@ public partial class PlayerInput : Node
         _hoveredFor = card == _hovered ? _hoveredFor + (float)delta : 0;
         _hovered = card;
 
-        var raised = _aiming is null && Board.Held is null && card is { Zone: Zone.Hand } ? card : null;
+        var raised = _aiming is null && Board.Held is null && card is { Zone: Zone.Hand, Who: "p" } ? card : null;
         if (raised != Board.Raised)
         {
             Board.Raised = raised;
             Board.Layout();
         }
         // Only while the player is deciding, so it never hides what is happening.
-        var show = _answer is not null && card is { Data: not null } && card.Zone is Zone.Battlefield or Zone.Graveyard or Zone.Ante && _hoveredFor > 0.22f && _aiming is null;
-        Hud.Preview(Hud.Pointed ?? (show ? Board.Faces[card!.Data!.Id].Full : null), show && Hud.Pointed is null && (card!.Zone == Zone.Ante || OnTheLeft(card)));
+        var show = _answer is not null && card is { Data: not null } && (card.Zone is Zone.Battlefield or Zone.Graveyard or Zone.Ante or Zone.Library || card is { Who: "o", Shown: true }) && _hoveredFor > 0.22f && _aiming is null;
+        Hud.Preview(Hud.Pointed ?? (show ? Board.Faces[(card!.Data!.Hidden ?? card.Data).Id].Full : null), show && Hud.Pointed is null && (card!.Zone == Zone.Ante || OnTheLeft(card)));
 
         if (_pressed is { Zone: Zone.Hand } held && Option(held) is { } option && mouse.DistanceTo(_pressedAt) > DragStarts)
         {
@@ -298,8 +298,14 @@ public partial class PlayerInput : Node
             return;
         }
         (_pressed, _pressedAt) = (BlockAt(at), at);
-        if (_ask.Kind == "block" && _pressed is not null && (_blocker is null || BlocksOne && _pressed != _blocker) && _ask.Blocks.ContainsKey(_pressed.Iid)) PickUp(_pressed);
+        if (_ask.Kind == "block" && _pressed is not null && (_blocker is null || BlocksOne && _pressed != _blocker) && CanTake(_pressed.Iid)) PickUp(_pressed);
     }
+
+    /// <summary>Caverns of Despair: whether one more creature can attack or block.</summary>
+    private bool Room => (_ask.Kind == "block" ? Board.Blocks.Count : _picked.Count) < _ask.Most;
+    private string UpTo => _ask.Most == int.MaxValue ? "" : $"up to {_ask.Most} ";
+    /// <summary>Whether this creature can block, or be taken back from where it blocks.</summary>
+    private bool CanTake(string iid) => _ask.Blocks.ContainsKey(iid) && (Room || Board.Blocks.ContainsKey(iid));
 
     /// <summary>The creature being placed blocks one attacker, and may block another.</summary>
     private bool BlocksOne => _blocker is not null && Board.Blocks.ContainsKey(_blocker.Iid);
@@ -350,7 +356,7 @@ public partial class PlayerInput : Node
 
     private bool CanToggle(CardNode card) => _ask.Kind switch
     {
-        "attack" => _ask.Attackers.Contains(card.Iid),
+        "attack" => _picked.Contains(card.Iid) || _ask.Attackers.Contains(card.Iid) && Room,
         "band" => _picked.Contains(card.Iid) || _ask.CanJoin(_picked, card.Iid),
         "discard" => card is { Zone: Zone.Hand, Who: "p" } && (_picked.Contains(card.Iid) || _picked.Count < _ask.Count),
         _ => false,
