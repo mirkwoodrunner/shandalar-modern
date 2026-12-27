@@ -89,11 +89,9 @@ Builds land in `godot/build/`. To give players a new version, see `docs/GODOT_UP
 | Duel animation speed | `godot/Scripts/Duel/Director.cs` and `Effects.cs` |
 
 **Then build**, in the suggested order:
-1. **Dungeon modifiers.** The six in the map data do nothing in a duel. Making them work needs edits to `DuelCore.js`,
-   which the owner has to approve.
-2. **Duel adjustments.** Bugs found by playing are fixed. Any other wishes for how it looks and feels are still open.
-3. **The rest of G3.** 737 of 744 cards can appear. The other 7 are for ante. Ante is missing.
-4. **Sound.** There is none yet.
+1. **Duel adjustments.** Bugs found by playing are fixed. Any other wishes for how it looks and feels are still open.
+2. **The rest of G3.** 737 of 744 cards can appear. The other 7 are for ante. Ante is missing.
+3. **Sound.** There is none yet.
 
 The campaign is saved in `%APPDATA%\Godot\app_userdata\Shandalar Modern\campaign.json`.
 

@@ -15,7 +15,7 @@
 // - The AI is asked to declare blocks on the player's turn.
 
 import AI, {
-  aiDecide, buildTapActions, chooseBandingDamageOrder, chooseCopyTarget, chooseGYCardReturn, chooseLegendRuleKeep, chooseRiverDivide, evaluateCreatureValue,
+  aiDecide, buildTapActions, chooseBandingDamageOrder, chooseCopyTarget, chooseGYCardReturn, chooseLegendRuleKeep, chooseRiverDivide, chooseRiverSides, evaluateCreatureValue,
 } from '../engine/AI.js';
 import { chooseOption, commandPlan, transmutePlan } from '../engine/aiCards.js';
 import {
@@ -194,6 +194,8 @@ export function createDuelFlow(host) {
   let sphereMana = 0;
   // Which side of the Raging River each attacker takes, while the player decides.
   let riverSides = {};
+  // And the pile of each of their own creatures, when the AI attacks.
+  let riverPiles = {};
   // The moments at which the player has answered about Guardian Angel.
   let angelsAsked = new Set();
   // The player has given up. DuelCore knows nothing of that, so its state stays as it was.
@@ -490,6 +492,9 @@ export function createDuelFlow(host) {
     if (s.pendingRiverDivide?.defender === 'o') {
       return apply({ type: 'RIVER_DIVIDE', who: 'o', ...chooseRiverDivide(s.pendingRiverDivide.nonFlyerIids, s, AI.AI_PROFILES.GENERIC) });
     }
+    if (s.pendingRiverSides?.chooser === 'o') {
+      return apply({ type: 'RIVER_SIDES', who: 'o', sides: chooseRiverSides(s.pendingRiverSides.attackerIids, s, AI.AI_PROFILES.GENERIC) });
+    }
     if (s.pendingTriggerTarget?.controller === 'o') {
       // Vesuvan Doppelganger becomes something better, or stays as it is.
       const self = getBF(s, s.pendingTriggerTarget.sourceCardId);
@@ -576,6 +581,28 @@ export function createDuelFlow(host) {
       return {
         title: "Ring of Ma'ruf: take which card?", options: owned.map(c => cardOption({ ...c, iid: c.id })),
         answer: id => apply({ type: 'MARUF_PICK', id }),
+      };
+    }
+    if (s.pendingRiverDivide?.defender === 'p') {
+      // The engine lists everything without flying. Only creatures can block, so nothing else is worth a question.
+      const { nonFlyerIids } = s.pendingRiverDivide;
+      const creatures = nonFlyerIids.filter(iid => isCre(getBF(s, iid)));
+      const divide = () => {
+        const inPile = side => nonFlyerIids.filter(iid => (riverPiles[iid] ?? 'left') === side);
+        const piles = { leftIids: inPile('left'), rightIids: inPile('right') };
+        riverPiles = {};
+        apply({ type: 'RIVER_DIVIDE', who: 'p', ...piles });
+      };
+      const iid = creatures.find(id => !riverPiles[id]);
+      if (!iid) return { answer: divide };
+      const pile = side => creatures.filter(id => riverPiles[id] === side).map(id => getBF(s, id).name).join(', ') || 'nobody';
+      return {
+        title: `Raging River: ${getBF(s, iid).name} goes to which side?`,
+        options: [option('left', `Left, with ${pile('left')}`), option('right', `Right, with ${pile('right')}`)],
+        answer(side) {
+          riverPiles[iid] = side;
+          if (creatures.every(id => riverPiles[id])) divide();
+        },
       };
     }
     if (s.pendingRiverSides?.chooser === 'p') {
@@ -1123,6 +1150,7 @@ export function createDuelFlow(host) {
       channeled = false;
       sphereMana = 0;
       riverSides = {};
+      riverPiles = {};
       angelsAsked = new Set();
       gaveUp = false;
       cards = new Map();

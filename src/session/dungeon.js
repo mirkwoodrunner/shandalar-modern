@@ -74,7 +74,7 @@ export function createDungeon(campaign, { reached }) {
       const all = [{ type: 'ENTRANCE', ...start, roomIndex: 0 }, ...entities.filter(e => e.type !== 'TREASURE' || e.roomIndex > 0)]
         .map((entity, id) => ({ ...entity, id }));
       campaign.run.dungeon = {
-        id: seed, name: tile.dungeonData.name, tiles: grid,
+        id: seed, name: tile.dungeonData.name, rule: tile.dungeonData.mod?.id ?? null, tiles: grid,
         foes: all.filter(e => e.type === 'ENEMY').map(({ id, x, y, name, tier, archKey, roomIndex }) => ({
           id, x, y, name, tier, deck: archKey, room: roomIndex, color: ARCHETYPES[archKey].color[0] ?? '',
         })),

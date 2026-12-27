@@ -84,9 +84,44 @@ describe('@engine Scenario: the AI casts enchantments when they help', () => {
     expect(playOut(s).o.bf.map(c => c.iid)).toContain('dragon');
   });
 
+  it('Raging River once it has two creatures to attack with, and only one of them', () => {
+    const s = (n, more = []) => board({ oHand: [real('raging_river')], oBf: [...lands('R', 2), ...['bear', 'wolf'].slice(0, n).map(iid => mine(iid)), ...more] });
+    expect(first(s(2))).toMatchObject({ iid: 'raging_river' });
+    expect(first(s(1))).toBeUndefined();
+    expect(first(s(2, [real('raging_river', 'river')]))).toBeUndefined();
+  });
+
   it('keeps a card it has no rule for', () => {
     expect(first(board({ oHand: [real('seeker')], oBf: [...lands('W', 4), mine('bear')], pBf: [yours('ogre')] }))).toBeUndefined();
     expect(first(board({ oHand: [real('relic_barrier')], oBf: lands('R', 2) }))).toBeUndefined();
+  });
+});
+
+describe("@engine Scenario: the AI plans around the player's Kismet", () => {
+  const kismet = real('kismet', 'kismet', { controller: 'p' });
+  /** What it casts, without and with Kismet in play. Everything it tries has to work. */
+  const casts = position => [[], [kismet]].map(pBf => {
+    const s = board({ ...position, pBf: [...pBf, ...(position.pBf ?? [])] });
+    const all = aiDecide(s);
+    all.reduce((state, a) => {
+      const next = duelReducer(state, a);
+      if (a.type === 'CAST_SPELL') expect(next.stack.some(i => i.card.iid === a.iid)).toBe(true);
+      return a.type === 'CAST_SPELL' ? duelReducer(next, { type: 'RESOLVE_STACK' }) : next;
+    }, s);
+    return all.filter(a => a.type === 'CAST_SPELL').map(a => a.iid);
+  });
+
+  it('counts no mana from a land it has just played', () => {
+    expect(casts({ oHand: [real('mountain'), real('hill_giant')], oBf: lands('R', 3) })).toEqual([['hill_giant'], []]);
+    expect(casts({ oHand: [real('mountain'), real('hill_giant')], oBf: lands('R', 4) })).toEqual([['hill_giant'], ['hill_giant']]);
+  });
+
+  it('nor from a Mox', () => {
+    expect(casts({ oHand: [real('mox_ruby'), real('hill_giant')], oBf: lands('R', 3) })).toEqual([['mox_ruby', 'hill_giant'], ['mox_ruby']]);
+  });
+
+  it('keeps Ball Lightning, which could not attack', () => {
+    expect(casts({ oHand: [real('ball_lightning')], oBf: lands('R', 3) })).toEqual([['ball_lightning'], []]);
   });
 });
 

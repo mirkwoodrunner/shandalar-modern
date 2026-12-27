@@ -53,6 +53,8 @@ public partial class CardNode : Node3D
     /// <summary>Position among the cards of the same zone. Set when the card enters it.</summary>
     public int Order { get; set; }
     public Transform3D Home { get; set; } = Transform3D.Identity;
+    /// <summary>Where a card in the player's hand lies while none is raised. The mouse goes by this.</summary>
+    public Transform3D Rest { get; set; } = Transform3D.Identity;
     /// <summary>The permanent this Aura enchants. It is drawn tucked under that one.</summary>
     public string? AttachedTo { get; set; }
     /// <summary>A card of the opponent's hand that both players see.</summary>

@@ -16,7 +16,7 @@ namespace ShandalarModern;
 /// -- --autoplay=mouse play it by really moving, clicking and dragging the mouse
 /// -- --autoplay=pad   play it by really pressing the buttons of a gamepad
 /// -- --shots=folder   with --autoplay=pad, save a picture of every kind of decision
-/// -- --shape=1422x800 with --autoplay=pad, a screen of this shape, or else a Steam Deck's
+/// -- --shape=1422x800 with --autoplay=mouse or pad, a screen of this shape, or else a Steam Deck's
 /// -- --seed=7         play a particular duel
 /// -- --give-up=main  with --autoplay=pad, give up at a decision of this kind, or busy for when there is none
 /// -- --speed=4        run faster
@@ -24,6 +24,7 @@ namespace ShandalarModern;
 /// -- --ante           play for ante, as a campaign can
 /// -- --rules=MODERN   play by another ruleset
 /// -- --field=SWAMP    fight there (see Battlefield). CASTLE:U is the blue mage's
+/// -- --dungeon=SILENCE   fight by the rule of a dungeon (DUNGEON_MODIFIERS in MapGenerator.js)
 /// -- --foe=Mortis     fight against this one, by the name on the map (see Opponent)
 /// -- --you=RED_BURN --opponent=BOSS_BLUE   skip the deck screen
 /// -- --hand=mountain,shivan_dragon   start with these cards, on top of the deck
@@ -79,7 +80,7 @@ public partial class DuelScene : Node3D
             {
                 // The one card that can bring in others the player owns.
                 var extra = Setup.PlayerDeck!.Contains("ring_of_maruf") ? Setup.BinderIds ?? [] : [];
-                await PrepareCards([.. Setup.PlayerDeck!, .. extra, Setup.Opponent]);
+                await PrepareCards([.. Setup.PlayerDeck!, .. extra, Setup.Opponent, .. CardsOf(Setup.DungeonMod)]);
                 await PlayDuel(Setup);
                 return;
             }
@@ -96,9 +97,9 @@ public partial class DuelScene : Node3D
                 you ??= await PickDeck("Choose your deck", decks, "RED_BURN");
                 opponent ??= await PickDeck("Choose your opponent", decks, "WHITE_WEENIE");
                 var hand = Argument("hand")?.Split(',') ?? [];
-                await PrepareCards([you, opponent, .. hand]);
+                await PrepareCards([you, opponent, .. hand, .. CardsOf(Argument("dungeon"))]);
                 GD.Print($"Duel seed {seed}, {you} against {opponent}");
-                var again = await PlayDuel(new() { Seed = seed++, PlayerArchetype = you, Opponent = opponent, Ante = Argument("ante") is not null, Ruleset = Ruleset, Hand = hand });
+                var again = await PlayDuel(new() { Seed = seed++, PlayerArchetype = you, Opponent = opponent, Ante = Argument("ante") is not null, Ruleset = Ruleset, Hand = hand, DungeonMod = Argument("dungeon") });
                 if (_autoplay) { GetTree().Quit(0); return; }
                 if (!again) (you, opponent) = (null, null);
             }
@@ -248,6 +249,9 @@ public partial class DuelScene : Node3D
 
     /// <summary>For so many seconds a duel waits for card art. What comes later shows up during the duel.</summary>
     private const double Patience = 4;
+
+    /// <summary>The cards that the rule of a dungeon shows, though they are in nobody's deck.</summary>
+    private static string[] CardsOf(string? rule) => rule == "POWER_STRUGGLE" ? ["power_struggle"] : [];
 
     private async Task PrepareCards(params string[] decks)
     {

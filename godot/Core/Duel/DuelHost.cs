@@ -24,6 +24,8 @@ public sealed record DuelSetup
     public string[]? Hand { get; init; }
     /// <summary>The rule a castle adds, handed through from the campaign.</summary>
     public JsonElement? CastleMod { get; init; }
+    /// <summary>The id of the rule that a dungeon adds, handed through from the campaign.</summary>
+    public string? DungeonMod { get; init; }
     public bool Ante { get; init; }
     public int? AiIterations { get; init; }
     /// <summary>The land it is fought on, or CASTLE or DUNGEON. Changes nothing but the look.</summary>

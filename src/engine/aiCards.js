@@ -20,7 +20,7 @@ import KEYWORDS from '../data/keywords.js';
 import {
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
   isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, foesOf, payersFor, CAN_COUNTER, blockedByWall, willRegenerate,
-  blocksOf, canReflect, castableNow, disguised, duelReducer, hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
+  blocksOf, canReflect, castableNow, payMana, disguised, duelReducer, hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
 } from './DuelCore.js';
 import { PRINTED_IN } from '../data/printedIn.js';
 import { PHASE } from './phases.js';
@@ -38,6 +38,9 @@ const value = (c, state) => evaluateCreatureValue(c, state);
 const worthOf = (c, state) => (isCre(c) ? value(c, state) : isLand(c) ? 60 : 30 + 15 * (c.cmc || 0));
 const creatures = (state, who) => state[who].bf.filter(isCre);
 const count = (state, who, is) => state[who].bf.filter(is).length;
+/** Whether a card that the AI plays enters tapped: by its own text, or because the player has Kismet. */
+export const arrivesTapped = (card, state) => Boolean(card.entersTapped)
+  || ((isLand(card) || isArt(card) || isCre(card)) && state.p.bf.some(c => c.name === 'Kismet'));
 const inPlay = (state, who, id) => state[who].bf.some(c => c.id === id);
 const withBuff = (c, buff) => ({ ...c, eotBuffs: [...(c.eotBuffs || []), buff] });
 const without = keywords => ({ enterTs: Number.MAX_SAFE_INTEGER, layerDef: { layer: 6, removeKeywords: keywords } });
@@ -224,6 +227,7 @@ const WHEN = {
   fortified_area: state => count(state, 'o', c => c.subtype?.includes('Wall')) >= 1,
   orcish_oriflamme: state => creatures(state, 'o').length >= 2,
   greed: state => state.o.life >= 8,
+  raging_river: state => creatures(state, 'o').length >= 2,
   howling_mine: state => state.o.hand.length <= state.p.hand.length + 1,
   ivory_tower: true,
   black_vise: state => state.p.hand.length >= 4 || state.turn <= 6,
@@ -1388,16 +1392,16 @@ export function planBoost(state, wanted) {
     return { ...from, o: { ...from.o, mana: pool } };
   };
   const options = [];
-  // `cost` is paid from other sources first, and whatever floats after that is ignored.
-  const add = (action, mana, own, waits, spent = true) => action
-    && options.push({ action, waits, after: plus(tapped(state, new Set([...(spent ? (action._tapActions ?? []).map(a => a.iid) : []), ...own])), mana) });
+  // `cost` is what the pool pays of the ability, as far as it can. The taps pay the rest, and whatever floats after that is ignored.
+  const add = (action, mana, own, waits, spent = true, cost = '') => action && options.push({ action, waits, after: plus(
+    tapped({ ...state, o: { ...state.o, mana: payMana(state.o.mana, cost) } }, new Set([...(spent ? (action._tapActions ?? []).map(a => a.iid) : []), ...own])), mana) });
 
   for (const card of state.o.bf) {
     for (const ability of [card.activated, ...(card.activatedAbilities ?? [])]) {
       if (!ability || !isUsable(card, ability, state)) continue;
       if (ability.effect === 'paidMana') {
         for (const mana of ability.mana === 'any' ? ['W', 'U', 'B', 'R', 'G'] : [ability.mana]) {
-          add(use(card, ability, state, { extra: ability.mana === 'any' ? { chosenColor: mana } : {} }), mana, [card.iid], false);
+          add(use(card, ability, state, { extra: ability.mana === 'any' ? { chosenColor: mana } : {} }), mana, [card.iid], false, true, manaIn(ability.cost));
         }
       } else if (ability.effect === 'batteryMana') {
         const xVal = (card.counters?.CHARGE || 0) + 1;

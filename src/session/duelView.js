@@ -8,6 +8,7 @@
 
 import { computeCharacteristics } from '../engine/layers.js';
 import { blocksOf, hasKw, isCre, isLand, isRevealed, topIsRevealed } from '../engine/DuelCore.js';
+import { dungeonRule } from '../engine/MapGenerator.js';
 import { ARCHETYPES, CARD_DB } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
 import { TOKEN_DB } from '../data/tokens.js';
@@ -132,6 +133,7 @@ export function deckList() {
 
 /** Everything the player may see. The opponent's hand is card backs, except for those `shown` to both players. */
 export function duelView(state) {
+  const rule = state.castleMod ?? dungeonRule({ id: state.dungeonMod });
   // Field of Dreams
   const top = w => (topIsRevealed(state) && state[w].lib.length ? cardView(state[w].lib[0], state) : null);
   // With Shahrazad, the stakes are those of the duel that all this is in.
@@ -143,9 +145,9 @@ export function duelView(state) {
     phase: state.phase,
     // Or 'draw'.
     winner: state.over ? state.over.winner ?? 'draw' : null,
-    // What a castle does to the duel.
+    // What a castle or a dungeon does to the duel.
     rule: state.outerGame ? { name: 'A game within the game', text: "Shahrazad: whoever doesn't win it loses half their life in the other one." }
-      : state.castleMod ? { name: state.castleMod.name, text: state.castleMod.desc } : null,
+      : rule && { name: rule.name, text: rule.desc },
     you: {
       life: state.p.life,
       library: state.p.lib.length,

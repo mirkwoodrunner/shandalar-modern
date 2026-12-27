@@ -798,14 +798,13 @@ The deterministic event-driven system responsible for detecting, ordering, and r
 | Card | Event | Behavior |
 |------|-------|---------|
 | Sengir Vampire | `ON_DAMAGE_DEALT` → `ON_CREATURE_DIES` | Logs damage source; adds +1/+1 counter when a damaged creature dies this turn |
-| Force of Nature | `ON_UPKEEP_START` | Opens `ChoiceModal`: pay GGGG or take 8 damage; AI auto-resolves; suppressed by SILENCE modifier |
+| Force of Nature | `ON_UPKEEP_START` | Opens `ChoiceModal`: pay GGGG or take 8 damage; AI auto-resolves |
 
 ---
 
 ### Strict Constraints
 - All trigger evaluation is synchronous and deterministic
 - No timers, defaults, or implicit auto-resolution for player choices (`Determinism Requirement` §17.5.3)
-- SILENCE dungeon modifier suppresses `ON_UPKEEP_START` emission
 - Protection is enforced inline (not through trigger queue) — see §17.6
 
 ---
@@ -1821,6 +1820,7 @@ src/ui/duel/TransmutePayModal.tsx: mana payment UI
   timeout-based fallback for any other/future AI-turn deadlock that isn't a thrown
   error, so it surfaces a diagnosable overlay instead of hanging silently.
 - Regression test: `PW-05c` in `src/engine/__tests__/phase6.test.js`.
+- **Superseded 2026-12-27** by DUNGEON-RULES-1: Silence no longer stops priority windows, so `PW-05b` and `PW-05c` are gone.
 
 ### Fix: Demonic Hordes upkeep drawback fires on wrong player's turn (DH-UPKEEP-1)
 
@@ -6932,7 +6932,7 @@ shops, rewards and starting decks.
 |---|---|---|
 | What each effect may be aimed at, and when to stop for it | `SPELLS`, `ABILITIES`, `momentOf` in `src/session/cardSupport.js` | `src/session/__tests__/cardSupport.test.js` |
 | Questions before a play: which ability, what to sacrifice, which word, a sphere's mana | `prepareSpell`, `activate` in `src/session/duelFlow.js` | same |
-| Questions from the engine: Transmute Artifact, Aladdin's Lamp, Ring of Ma'ruf, Raging River, damage shields, Channel | `cardChoice` in `duelFlow.js` | same |
+| Questions from the engine: Transmute Artifact, Aladdin's Lamp, Ring of Ma'ruf, Raging River (either side of it), damage shields, Channel | `cardChoice` in `duelFlow.js` | same |
 | Upkeep costs | `UPKEEP` in `duelFlow.js` | same |
 | Lands that make more, less or no mana | `landYields` in `src/session/mana.js` | same |
 | Faces for tokens | `deckFaces` in `src/session/duelView.js` | same |
@@ -7479,6 +7479,9 @@ Owner approved the edits to `AI.js`, `DuelCore.js` and `cards.js`. The AI often 
 - **Ball Lightning** is now sacrificed at the beginning of the end step, as printed, in whoever's turn it is. Before, it stayed until later. It is a trigger on `ON_END_STEP` with the effect `sacrificeSelf`, so it
   uses the stack. The AI casts it only before its attack and when at least half of the damage gets through (`strikesNow`), always attacks with it, and doesn't count on it as a blocker (`isFleeting`).
   Tests: `tests/scenarios/ball-lightning-end-step.test.js`.
+- **Raging River and Kismet** (2026-12-27). The AI casts Raging River with two creatures or more (`WHEN` in `aiCards.js`). It knows which
+  of its cards enter tapped (`arrivesTapped`), so it pays with no land or Mox that arrives under Kismet, and keeps Ball Lightning.
+  Tests: `tests/scenarios/ai-artifacts-enchantments.test.js`.
 
 ## CARDS-MISSING-1: the cards of the pool that the game didn't have (2026-12-26)
 
@@ -7529,3 +7532,28 @@ The later batches are in `missing-cards-2-rules.test.js` (creatures, Auras and G
   - Metamorphosis' mana pays for anything. Eureka puts no Auras down. Petra Sphinx and Nebuchadnezzar offer a list of names.
   - Several choices are made on resolution instead of on casting: the second target of Gauntlets of Chaos and Sorrow's Path, Blood of the Martyr, and Orcish Catapult's targets, which are drawn by lot.
   - Frankenstein's Monster exiles cards, and Backdraft finds its sorcery, without a question. Glyph of Delusion finds its Wall the same way. Axelrod Gunnarson always hurts the opponent.
+
+---
+
+## The Rules of Dungeons -- 2026-12-27 (DUNGEON-RULES-1)
+
+Each dungeon always had a rule in the map data, but it did nothing in a duel. All six work now, for both players.
+What they do is in `docs/SYSTEMS.md`, Section 9.5.
+
+| What | Where |
+|---|---|
+| The rule of a duel | `dungeonMod` in the setup (`duelHost.js`), then in the state (`buildDuelState`) |
+| Silence | `castableNow` |
+| Overload | `overloaded` in `applyCostTax`, and `xToPay` for X |
+| Eternal Twilight | `attackBan` |
+| Mana Surge | `manaSurge` in `buildDuelState` and `enterPhase`; `surge` in `burnMana` |
+| Cursed Ground | `cursed` in `entered`, `createToken`, Dance of Many and Transmute Artifact; `settled` after a choice |
+| Power Struggle | `exchangeAtRandom`, set off in `enterPhase`; `exchangeable` for what can be traded |
+| Names and texts | `DUNGEON_MODIFIERS`, `dungeonRule` in `MapGenerator.js` |
+| Telling the player | the windows `dungeon` and `encounter` in `campaignPlaces.js` and `campaign.js`; `rule` in `duelView.js` |
+
+- **The AI** keeps Ball Lightning until it may attack (`strikesNow`). In Silence it saves no mana for counterspells
+  (`canCounter`) and no longer tries to regenerate with an instant. It no longer counts {1} from its pool twice when
+  Standing Stones turns it into another color (`planBoost` in `aiCards.js`), which Mana Surge had made common.
+- **Removed:** the old Silence, which stopped priority windows and all upkeep triggers. No duel ever had it.
+- **Tests:** `src/session/__tests__/dungeonRules.test.js`, and `PW-05` in `phase6.test.js`.

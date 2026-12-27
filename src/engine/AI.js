@@ -385,7 +385,7 @@ const isFleeting = c => Boolean(c.triggeredAbilities?.some(t => t.trigger.event 
 
 // Whether such an attack does something now: at least half of its damage gets through, or it kills.
 function strikesNow(card, state, phase) {
-  if (phase !== PHASE.MAIN_1 || state.active !== 'o') return false;
+  if (phase !== PHASE.MAIN_1 || state.active !== 'o' || attackBan(state, card) || cards.arrivesTapped(card, state)) return false;
   const able = state.p.bf.filter(b => isCre(b) && !b.tapped && canBlockDuel(b, card, state.p.bf, state));
   const power = getPow(card, state);
   const past = able.some(b => hasKw(b, KEYWORDS.FIRST_STRIKE.id, state) && getPow(b, state) >= getTou(card, state)) ? 0
@@ -477,7 +477,7 @@ function planSweep(state) {
 const COUNTER_EFFECTS = new Set(['counter', 'counterCreature', 'powerSink', 'manaDrain', 'counterInstant']);
 
 // How many counterspells in hand the AI could pay for.
-const canCounter = state => state.o.hand.filter(c => COUNTER_EFFECTS.has(c.effect) && buildTapActions(state, c.cost.replace(/X/gi, '')).affordable).length;
+const canCounter = state => state.o.hand.filter(c => COUNTER_EFFECTS.has(c.effect) && castableNow(c, state, 'o') && buildTapActions(state, c.cost.replace(/X/gi, '')).affordable).length;
 
 // Mana for a counterspell in hand is better kept.
 export function keepsCounterMana(state, tapActions) {
@@ -1127,7 +1127,7 @@ function planMain(state, profile, phase) {
       o: {
         ...virtualState.o,
         hand: virtualState.o.hand.filter(h => h.iid !== land.iid),
-        bf: [...virtualState.o.bf, { ...land, tapped: false, summoningSick: false }],
+        bf: [...virtualState.o.bf, { ...land, tapped: cards.arrivesTapped(land, virtualState), summoningSick: false }],
       },
       landsPlayed: 1,
     };
@@ -1149,7 +1149,7 @@ function planMain(state, profile, phase) {
       const { o } = cast.newVirtualState;
       virtualState = { ...cast.newVirtualState, o: { ...o,
         hand: o.hand.filter(c => c.iid !== card.iid),
-        bf: [...o.bf, { ...card, controller: 'o', tapped: false }],
+        bf: [...o.bf, { ...card, controller: 'o', tapped: cards.arrivesTapped(card, virtualState) }],
       } };
     }
   }
@@ -1675,7 +1675,7 @@ function planRegenerationOf(c, state) {
         : onLand && ready && (c.subtypeEff ?? c.subtype ?? '').includes('Elephant') ? use(source, '', { abilityId: onLand.id }) : null;
     if (plan) return plan;
   }
-  const ward = state.o.hand.find(x => x.effect === 'regenerateTarget' && isInst(x) && canTarget(c, x, state));
+  const ward = state.o.hand.find(x => x.effect === 'regenerateTarget' && isInst(x) && castableNow(x, state, 'o') && canTarget(c, x, state));
   return ward ? pay(ward.cost, { type: 'PLAY_CARD', cardId: ward.iid, targets: [c.iid], _xVal: null }) : null;
 }
 

@@ -18,7 +18,7 @@
 //
 // Cards the hosted duel can't play yet (cardSupport.js) never turn up here.
 
-import { COLORS, MAGE_NAMES } from '../engine/MapGenerator.js';
+import { COLORS, MAGE_NAMES, dungeonRule } from '../engine/MapGenerator.js';
 import { ARCHETYPES, POWERED_NINE_IDS } from '../data/cards.js';
 import DIFFICULTIES from '../data/difficulties.js';
 import { createOverworld } from './overworld.js';
@@ -199,8 +199,12 @@ export function createCampaign() {
     show('encounter', met, outcome, flee);
   }
 
+  /** What the dungeon that the player is in does to its duels. Visits from before the rules worked have none. */
+  const ruleHere = () => dungeonRule({ id: run.dungeon?.rule });
+
   function encounter(foe, outcome, flee) {
-    const { name, tier, mod, life, price, flavor, color } = foe;
+    const { name, tier, life, price, flavor, color } = foe;
+    const mod = foe.mod ?? ruleHere();
     return {
       kind: 'encounter', title: name, color,
       lines: [
@@ -247,7 +251,7 @@ export function createCampaign() {
   const duelWith = foe => ({
     // An encounter in an older save has no seed yet.
     seed: foe.seed ?? roll(2 ** 31), opponent: foe.deck, foe: foe.name, opponentLife: foe.life,
-    playerDeck: deckFor(foe), life: foe.ownLife ?? run.you.life, binderIds: [...run.binder], castleMod: foe.mod,
+    playerDeck: deckFor(foe), life: foe.ownLife ?? run.you.life, binderIds: [...run.binder], castleMod: foe.mod, dungeonMod: ruleHere()?.id,
     handBonus: owns('focus') ? 1 : 0, ante: Boolean(foe.ante), ruleset: run.ruleset,
     ...fieldOf(foe),
   });
