@@ -20,6 +20,13 @@ public partial class MouseCheck : Node
     public required Hud Hud { get; init; }
     public required Dictionary<string, Medallion> Players { get; init; }
 
+    /// <summary>Without a window the screen is square, and cards lie elsewhere. This makes it a Steam Deck's, or --shape=1422x800.</summary>
+    public override void _Ready()
+    {
+        var shape = (Main.Argument("shape") ?? "1280x800").Split('x').Select(int.Parse).ToArray();
+        (GetWindow().ContentScaleSize, GetWindow().ContentScaleAspect) = (new(shape[0], shape[1]), Window.ContentScaleAspectEnum.Keep);
+    }
+
     /// <summary>Picks from a list that is already on screen.</summary>
     public async Task Pick(string id)
     {
@@ -55,6 +62,7 @@ public partial class MouseCheck : Node
     public async Task<PlayerAction> Give(PlayerAction wanted, Waiting ask, Task<PlayerAction> answer)
     {
         await Frames(3);
+        foreach (var card in Board.Cards.Where(c => c is { Zone: Zone.Hand, Who: "p" })) StaysClear(card);
         if (await Other(ask)) return await answer;
         await LookThrough(ask, answer);
         switch (wanted.Type)
@@ -125,8 +133,8 @@ public partial class MouseCheck : Node
         var card = Card(wanted.Iid!);
         var drag = Drags && card.Zone == Zone.Hand && _plays++ % 2 == 0;
         var aims = option.NeedsAim(Board.View!);
-        if (drag && aims) await Drag(On(card), On(wanted.Target!, true));
-        else if (drag) await Drag(On(card), GetViewport().GetVisibleRect().Size * new Vector2(0.45f, 0.45f));
+        if (drag && aims) await Drag(await PointAt(card), On(wanted.Target!, true));
+        else if (drag) await Drag(await PointAt(card), GetViewport().GetVisibleRect().Size * new Vector2(0.45f, 0.45f));
         else
         {
             await Tap(card.Iid);
@@ -142,7 +150,8 @@ public partial class MouseCheck : Node
 
     protected virtual bool Drags => true;
     /// <summary>Uses a card, or a player as a target.</summary>
-    protected virtual Task Tap(string target) => Click(On(target, true));
+    protected virtual async Task Tap(string target) =>
+        await Click(Board.Find(target) is { Zone: Zone.Hand, Who: "p" } card ? await PointAt(card) : On(target, true));
     /// <summary>Uses a card that is not needed for anything.</summary>
     protected virtual Task Reach(string iid) => Click(On(Card(iid)));
     /// <summary>Presses a button on the screen.</summary>
@@ -154,10 +163,11 @@ public partial class MouseCheck : Node
     protected virtual Task Choose(string id) => Click(OnChoice(id));
 
     private string Where(string? iid) => Board.Find(iid) is { } card ? $"{card.Data?.Name} in {card.Zone} at {On(card)}, topmost there: {Topmost(On(card))}" : iid ?? "nothing";
-    private string Topmost(Vector2 at)
+    private string Topmost(Vector2 at) => TopCard(at) is { } top ? $"{top.Data?.Name} in {top.Zone}" : "nothing";
+    private CardNode? TopCard(Vector2 at)
     {
         var (from, along) = (Board.Camera.ProjectRayOrigin(at), Board.Camera.ProjectRayNormal(at));
-        return Board.Cards.Where(c => c.Hit(from, along) is not null).MinBy(c => c.Hit(from, along)) is { } top ? $"{top.Data?.Name} in {top.Zone}" : "nothing";
+        return Board.Cards.Where(c => c.Hit(from, along) is not null).MinBy(c => c.Hit(from, along));
     }
 
     private static string Describe(PlayerAction a) =>
@@ -173,6 +183,51 @@ public partial class MouseCheck : Node
     private Vector2 OnChoice(string id) => (Hud.FindChoice(id) ?? throw new InvalidOperationException($"{id} is not among the choices")).GetGlobalRect().GetCenter();
 
     // -- The mouse ----------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Moves from the table onto a card in the hand and returns where that was. Its middle can be under the next card,
+    /// behind a button or below the screen, so this looks for a spot that shows. Fails if the card rises for none.
+    /// </summary>
+    private async Task<Vector2> PointAt(CardNode card)
+    {
+        var spots = from x in Enumerable.Range(-4, 9) from y in Enumerable.Range(-5, 11) select new Vector2(x * 0.11f, y * 0.095f);
+        await LeaveHand();
+        foreach (var spot in spots.OrderBy(s => s.LengthSquared()))
+        {
+            var at = Board.Camera.UnprojectPosition(card.GlobalTransform * new Vector3(spot.X * card.CardSize.X, spot.Y * card.CardSize.Y, 0));
+            if (!GetViewport().GetVisibleRect().HasPoint(at) || TopCard(at) != card) continue;
+            await Move(at);
+            if (GetViewport().GuiGetHoveredControl() is null && Board.Raised == card)
+            {
+                foreach (var other in Board.Cards.Where(c => c is { Zone: Zone.Hand, Who: "p" })) StaysClear(other);
+                return at;
+            }
+            await LeaveHand();
+        }
+        throw new InvalidOperationException($"The mouse can't reach {Where(card.Iid)}, one of {Board.Cards.Count(c => c is { Zone: Zone.Hand, Who: "p" })} cards in the hand");
+    }
+
+    /// <summary>Fails if a card of the hand belongs where a button takes the clicks, or partly beside the screen.</summary>
+    private void StaysClear(CardNode card)
+    {
+        var corners = new Vector2[] { new(-1, 1), new(1, 1), new(1, -1), new(-1, -1) }
+            .Select(c => Board.Camera.UnprojectPosition(card.Home * new Vector3(c.X * CardNode.FullSize.X / 2, c.Y * CardNode.FullSize.Y / 2, 0))).ToArray();
+        if (corners.Any(c => c.X < 0 || c.X > GetViewport().GetVisibleRect().Size.X)) throw new InvalidOperationException($"{card.Data?.Name} sticks out beside the screen");
+        foreach (var button in Hud.Actions.Where(b => b.IsVisibleInTree()))
+        {
+            var rect = button.GetGlobalRect();
+            Vector2[] edge = [rect.Position, new(rect.End.X, rect.Position.Y), rect.End, new(rect.Position.X, rect.End.Y)];
+            if (Geometry2D.IntersectPolygons(corners, edge).Count > 0)
+                throw new InvalidOperationException($"{card.Data?.Name} lies behind \"{button.Text}\", in a hand of {Board.Cards.Count(c => c is { Zone: Zone.Hand, Who: "p" })}");
+        }
+    }
+
+    /// <summary>Moves off the hand and waits until its cards lie still, because a raised one pushes the others aside.</summary>
+    private async Task LeaveHand()
+    {
+        await Move(GetViewport().GetVisibleRect().Size * 0.45f);
+        await Frames(12);
+    }
 
     private async Task Click(Vector2 at)
     {

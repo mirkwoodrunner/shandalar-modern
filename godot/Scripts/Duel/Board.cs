@@ -59,7 +59,10 @@ public partial class Board : Node3D
             SetLibrary(who, 40);
         }
         AddChild(_ante);
+        GetViewport().SizeChanged += Layout;
     }
+
+    public override void _ExitTree() => GetViewport().SizeChanged -= Layout;
 
     public static Vector3 PlayerSpot(string who) => who == "p" ? new(0, 0.45f, 2.5f) : new(0, 0.45f, -3.35f);
     /// <summary>How far down the table someone's creatures lie.</summary>
@@ -81,6 +84,8 @@ public partial class Board : Node3D
 
     public void Put(CardNode card, Zone zone, string? who = null)
     {
+        // Lands never reach the stack, where a spell leaves the player's hand.
+        if (card == Held) Held = null;
         card.Zone = zone;
         card.Who = who ?? card.Who;
         card.Order = _order++;
@@ -284,17 +289,25 @@ public partial class Board : Node3D
     private void LayHand()
     {
         var mine = In(Zone.Hand, "p", c => c != Held);
-        var spacing = Math.Min(0.86f, 5.4f / Math.Max(1, mine.Count));
+        const float roomy = 0.86f;
+        // Each card lies a little nearer than the one before it.
+        var (from, to) = Room(6.5f - mine.Count * 0.012f, 0.61f);
+        var spacing = Math.Min(roomy, Math.Min(5.4f / Math.Max(1, mine.Count), Math.Max(0.1f, (to - from) / Math.Max(1, mine.Count - 1))));
+        // In the middle, or as far to the left of it as the buttons in the corner need.
+        var middle = Math.Min(0, to - (mine.Count - 1) / 2f * spacing);
         var raised = Raised is null ? -1 : mine.IndexOf(Raised);
+        var large = Room(5.9f, 0.68f);
         for (var i = 0; i < mine.Count; i++)
         {
-            var off = i - (mine.Count - 1) / 2f;
-            var x = off * spacing;
+            var aside = (i - (mine.Count - 1) / 2f) * spacing;
+            var x = middle + aside;
+            // The arc follows the distance, not the count, or the outer cards of a large hand sink below the screen.
+            var arc = aside / roomy;
             // Neighbours make room for the raised card.
-            if (raised >= 0 && i != raised) x += Math.Sign(i - raised) * 0.34f / Math.Abs(i - raised);
-            var rest = Facing(new(x, -2.08f - off * off * 0.022f, -6.5f + i * 0.012f), -off * 2.6f, 1.02f);
+            if (raised >= 0 && i != raised) x = Math.Max(from, Math.Min(to, x + Math.Sign(i - raised) * 0.34f / Math.Abs(i - raised)));
+            var rest = Facing(new(x, -2.08f - arc * arc * 0.022f, -6.5f + i * 0.012f), -arc * 2.6f, 1.02f);
             if (i == raised) RaisedFrom = rest;
-            mine[i].Home = i == raised ? Facing(new(x, -1.19f, -5.9f), 0, 1.36f) : rest;
+            mine[i].Home = i == raised ? Facing(new(Math.Max(large.From, Math.Min(large.To, x)), -1.19f, -5.9f), 0, 1.36f) : rest;
         }
         var theirs = In(Zone.Hand, "o");
         for (var i = 0; i < theirs.Count; i++)
@@ -304,6 +317,18 @@ public partial class Board : Node3D
             // The ones that both players see show the player their face, the right way up and smaller, so their names are on the screen.
             theirs[i].Home = theirs[i].Shown ? Facing(new(off * 0.36f, 2.11f, -7.4f + i * 0.01f), 0, 0.48f) : new(at.Basis * new Basis(Vector3.Up, Mathf.Pi), at.Origin);
         }
+    }
+
+    /// <summary>
+    /// How far to the left and right the middle of a card can be this far from the camera, so that all of it, half as
+    /// wide as given, is on the screen and beside the buttons in the corner. Those are as wide on every screen.
+    /// </summary>
+    private (float From, float To) Room(float away, float half)
+    {
+        const float gap = 10;
+        var screen = GetViewport().GetVisibleRect().Size;
+        float Across(float pixel) => (pixel - screen.X / 2) / (screen.Y / 2) * Mathf.Tan(Mathf.DegToRad(Camera.Fov / 2)) * away;
+        return (Across(gap) + half, Across(screen.X - Hud.ActionsWide - gap) - half);
     }
 
     /// <summary>A place in front of the camera, facing it.</summary>

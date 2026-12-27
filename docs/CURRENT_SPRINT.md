@@ -2,6 +2,15 @@
 
 ## Focus (priority order)
 
+## Completed (2026-12-27)
+- **Cards in the hand rise again after a land is dragged into play** -- the land still counted as held, so no card rose under the mouse until a spell was cast. `Board.Put` lets go of a card that changes zones. The owner asked for it.
+  - Checks: `MouseCheck` now fails if a card of the hand doesn't rise when it is pointed at, and did without the fix. The duels, `--ascent=check` and `--tour` below exit 0 with it.
+- **No card of the hand lies behind the "End turn" button** -- it covered the right end of the hand and took the clicks, from an opening hand of 7 on. The hand now ends beside the buttons, on every screen shape, and moves to the left of the middle only when it needs to. The raised card stays clear of them too, and of the player's graveyard. The owner ran into it. `LayHand` and `Room` in `Board.cs`, `Hud.ActionsWide`.
+  - Checks: `MouseCheck` and `PadCheck` fail if a card of the hand belongs behind a button or beside the screen. They did with the old layout. Now 23 duels by mouse and gamepad exit 0, with up to 20 cards, on 16:10, 16:9 and 4:3 screens, and so do `--ascent=check` and `--tour`. Not run: C# and Vitest, because nothing in `Core` or `src` changed.
+- **Every card of a large hand stays on the screen** -- from 13 cards on, the outer ones sank below it and couldn't be played with the mouse. The arc now follows how far a card is from the middle, not how many cards are between. Hands of up to 6 keep the arc they had. `LayHand` in `Board.cs`.
+  - Checks: `MouseCheck` looks for a spot of the card that shows, starting from the table, and fails if there is none. It has the screen shape of a Steam Deck too, or `--shape`. With the old arc it fails with 13, 16 and 20 cards. Now 13 duels by mouse and 7 by gamepad exit 0, with up to 20 cards, on 16:10 and 16:9 screens. Not run: C# and Vitest, because nothing in `Core` or `src` changed.
+  - Not changed, and worked out from the layout only: with about 9 cards or more, moving the mouse along the hand from left to right can skip some. From the table or from the right it doesn't.
+
 ## Completed (2026-12-26)
 - **Version 0.4.4 of the Godot game** -- Everything since 0.4.3: towns to walk into and what happens in them, opponents at the table, enemy decks close to the original game's, a smarter AI, dividing combat damage, and all 901 cards of the pool.
   - Checked before publishing: a copy of the published 0.4.3 updated itself to 0.4.4 with every file right, and passed `--engine-check`, `--walk=check`, `--ascent=check`, `--tour` and duels by mouse and gamepad. `--tour` failed 1 time in 5: it read the deck window at a moment when that was closed, so the check looks at fault and not the game. A draw, a band of legends, Word of Command, a face-down creature and Shahrazad were looked at on screen. Not tried on a Steam Deck.
