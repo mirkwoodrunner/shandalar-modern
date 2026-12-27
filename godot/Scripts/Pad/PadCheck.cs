@@ -18,14 +18,6 @@ public partial class PadCheck : MouseCheck
     protected override bool Drags => false;
     private bool _set;
 
-    /// <summary>Without a window the screen is square, and cards lie elsewhere. This makes it a Steam Deck's, or --shape=1422x800.</summary>
-    public override void _Ready()
-    {
-        base._Ready();
-        var shape = (Main.Argument("shape") ?? "1280x800").Split('x').Select(int.Parse).ToArray();
-        (GetWindow().ContentScaleSize, GetWindow().ContentScaleAspect) = (new(shape[0], shape[1]), Window.ContentScaleAspectEnum.Keep);
-    }
-
     /// <summary>The first button of all only shows where the gamepad points.</summary>
     private async Task Wake()
     {

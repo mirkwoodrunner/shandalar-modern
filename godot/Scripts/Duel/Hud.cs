@@ -83,6 +83,10 @@ public partial class Hud : CanvasLayer
     }
     public bool PickingX => _picker.Visible;
     public int X => _value;
+    /// <summary>The buttons in the corner that answer what the duel asks.</summary>
+    public IEnumerable<Button> Actions => [_main, _second];
+    /// <summary>How much of the right side of the screen those buttons take. The hand stays out of it.</summary>
+    public const float ActionsWide = 268;
     public bool Choosing => _choices.Visible;
     /// <summary>The card under the mouse in a list of cards.</summary>
     public Texture2D? Pointed { get; private set; }
@@ -126,7 +130,7 @@ public partial class Hud : CanvasLayer
         Pin(root, _prompt, 1, 1, 1, 1, -560, -254, -28, -180);
         Pin(root, _spell, 1, 0, 1, 0, -620, 22, -28, 60);
         Pin(root, _second, 1, 1, 1, 1, -228, -176, -28, -130);
-        Pin(root, _main, 1, 1, 1, 1, -268, -118, -28, -44);
+        Pin(root, _main, 1, 1, 1, 1, -ActionsWide, -118, -28, -44);
         _finale.Material = new ShaderMaterial { Shader = Held.Load<Shader>("res://Shaders/finale.gdshader") }.Kept();
         _ribbon.Material = new ShaderMaterial { Shader = Held.Load<Shader>("res://Shaders/ribbon.gdshader") }.Kept();
         _finale.Material.Set("shader_parameter/amount", 0f);

@@ -16,7 +16,7 @@ namespace ShandalarModern;
 /// -- --autoplay=mouse play it by really moving, clicking and dragging the mouse
 /// -- --autoplay=pad   play it by really pressing the buttons of a gamepad
 /// -- --shots=folder   with --autoplay=pad, save a picture of every kind of decision
-/// -- --shape=1422x800 with --autoplay=pad, a screen of this shape, or else a Steam Deck's
+/// -- --shape=1422x800 with --autoplay=mouse or pad, a screen of this shape, or else a Steam Deck's
 /// -- --seed=7         play a particular duel
 /// -- --give-up=main  with --autoplay=pad, give up at a decision of this kind, or busy for when there is none
 /// -- --speed=4        run faster
