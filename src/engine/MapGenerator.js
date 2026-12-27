@@ -117,9 +117,8 @@ ARZ: { name:"Dominion",        desc:"Arzakon commands all five colors. The final
 };
 
 // The rule that a dungeon adds to every duel in it, for both players (docs/SYSTEMS.md S9.5). DuelCore.js goes by the id.
-// unfinished: not built yet, so dungeons with it play by the usual rules. See dungeonRule.
 export const DUNGEON_MODIFIERS = [
-{ id:"POWER_STRUGGLE", name:"Power Struggle",  desc:"Each turn a random card swaps between hands.", unfinished:true, icon:"🔀" },
+{ id:"POWER_STRUGGLE", name:"Power Struggle",  desc:"In each upkeep, the players trade random permanents of the same type.", icon:"🔀" },
 { id:"CURSED_GROUND",  name:"Cursed Ground",   desc:"Creatures enter with a -1/-1 counter, unless that would kill them.", icon:"☠" },
 { id:"MANA_SURGE",     name:"Mana Surge",      desc:"Each player gets one extra colorless mana as their main phase begins. It never burns.", icon:"⚡" },
 { id:"SILENCE",        name:"Silence",         desc:"Nobody can cast instants. Abilities still work.", icon:"🔇" },
@@ -129,8 +128,7 @@ export const DUNGEON_MODIFIERS = [
 
 /** The rule of a dungeon from its `mod`, or null. By id, because saved maps still have the text they were made with. */
 export function dungeonRule(mod) {
-  const rule = DUNGEON_MODIFIERS.find(m => m.id === mod?.id);
-  return rule && !rule.unfinished ? rule : null;
+  return DUNGEON_MODIFIERS.find(m => m.id === mod?.id) ?? null;
 }
 
 export const DUNGEON_ARCHETYPES = [

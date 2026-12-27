@@ -983,7 +983,7 @@ duel in that dungeon**, and nowhere else. `state.dungeonMod` is its id, and `Due
 | `TWILIGHT` | Eternal Twilight | Nobody can attack during the first six turns of the duel, which are three for each player. Extra turns count. |
 | `MANA_SURGE` | Mana Surge | {C} for the active player as their first main phase begins, also in the very first turn. It is gone with the phase like any mana, but doesn't burn. If other colorless mana is left as well, one of it doesn't burn. |
 | `CURSED_GROUND` | Cursed Ground | Each creature enters with a -1/-1 counter, unless its toughness would drop to 0 or less. This goes for tokens, copies, face-down creatures and creatures that come back from a graveyard. A creature with a choice about what it is (Clone, Primal Clay, Shapeshifter) gets it after the choice. A permanent that becomes a creature later doesn't get one. |
-| `POWER_STRUGGLE` | Power Struggle | **Not built yet.** A dungeon with it plays by the usual rules and doesn't mention it. |
+| `POWER_STRUGGLE` | Power Struggle | As if the enchantment Power Struggle were always out, on nobody's side. In each upkeep, the active player exchanges a random artifact, creature or land of theirs for a random permanent of the opponent's that shares one of those types. It is a trigger that resolves after the other upkeep triggers, and its source is blue. If the first pick has no match, nothing is exchanged. If no type is on both sides, it doesn't trigger. Cards that leave the battlefield go to their owner. |
 
 - The names and texts are in `DUNGEON_MODIFIERS` in `MapGenerator.js`. `dungeonRule` looks them up by id, because saved
   maps still have older texts.

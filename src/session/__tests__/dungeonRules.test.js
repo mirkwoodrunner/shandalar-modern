@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getCardById } from '../../data/cards.js';
 import { applyCostTax, attackBan, castableNow, getPow, getTou, xToPay } from '../../engine/DuelCore.js';
 import { aiDecide, keepsCounterMana } from '../../engine/AI.js';
-import { DUNGEON_MODIFIERS, dungeonRule } from '../../engine/MapGenerator.js';
+import { DUNGEON_MODIFIERS } from '../../engine/MapGenerator.js';
 import { createCampaign } from '../campaign.js';
 import { createDuelHost } from '../duelHost.js';
 import { createDuelFlow } from '../duelFlow.js';
@@ -265,6 +265,86 @@ describe('@engine Cursed Ground', () => {
   });
 });
 
+describe('@engine Power Struggle', () => {
+  beforeEach(() => { begin('POWER_STRUGGLE'); });
+  /** The upkeep of `active`, with these permanents. `upkeep` lets everything in it happen, and says what waited on the stack. */
+  function begins(p, o, active = 'p') {
+    const s = now();
+    const empty = { hand: [], gy: [], exile: [], life: 20 };
+    host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { phase: 'UNTAP', active, turn: 9, stack: [], priorityWindow: false, p: { ...s.p, ...empty, bf: p }, o: { ...s.o, ...empty, bf: o } } });
+    host.apply({ type: 'ADVANCE_PHASE' });
+    expect(now().phase).toBe('UPKEEP');
+  }
+  function upkeep(...sides) {
+    begins(...sides);
+    const waited = now().stack.map(i => i.card.id);
+    while (now().stack.length) host.apply({ type: 'RESOLVE_STACK' });
+    return waited;
+  }
+  const side = who => now()[who].bf.map(c => c.iid).sort();
+
+  it('trades a random artifact, creature or land for one of the same type, in every upkeep', () => {
+    for (const active of ['p', 'o']) {
+      expect(upkeep([real('hill_giant')], [real('grizzly_bears', 'o')], active)).toEqual(['power_struggle']);
+      expect([side('p'), side('o')]).toEqual([['grizzly_bears'], ['hill_giant']]);
+      expect([on('grizzly_bears').owner, on('hill_giant').owner]).toEqual(['o', 'p']);
+    }
+    upkeep([real('mountain')], [real('grizzly_bears', 'o'), real('plains', 'o')]);
+    expect([side('p'), side('o')]).toEqual([['plains'], ['grizzly_bears', 'mountain']]);
+  });
+
+  it('trades nothing if the opponent has no match for what luck picks', () => {
+    const traded = Array.from({ length: 30 }, () => {
+      upkeep([real('hill_giant'), real('mox_ruby')], [real('grizzly_bears', 'o')]);
+      expect(on('mox_ruby').controller).toBe('p');
+      return on('hill_giant').controller === 'o';
+    });
+    expect(new Set(traded)).toEqual(new Set([true, false]));
+  });
+
+  it('does nothing, without a word, if no type is on both sides', () => {
+    expect(upkeep([real('hill_giant')], [real('mox_ruby', 'o'), real('plains', 'o')])).toEqual([]);
+    expect(upkeep([], [real('plains', 'o')])).toEqual([]);
+    expect(upkeep([real('bad_moon')], [real('bad_moon', 'o', { iid: 'moon2' })])).toEqual([]);
+  });
+
+  it('adds to the enchantment, which trades as well', () => {
+    expect(upkeep([real('power_struggle'), real('hill_giant')], [real('grizzly_bears', 'o')])).toHaveLength(2);
+    expect(side('p')).toEqual(['hill_giant', 'power_struggle']); // There and back.
+  });
+
+  it('leaves upkeep costs to whoever had the card until then', () => {
+    begins([real('force_of_nature')], [real('grizzly_bears', 'o')]);
+    untilAsked(); // Without green mana there is nothing to choose.
+    expect([now().p.life, now().o.life, on('force_of_nature').controller]).toEqual([12, 20, 'o']);
+  });
+
+  it('sends a traded creature to the graveyard of its owner', () => {
+    upkeep([real('hill_giant')], [real('grizzly_bears', 'o')]);
+    start({ bf: [on('grizzly_bears'), real('mountain')], hand: [real('lightning_bolt')], gy: [] }, { gy: [] }, { turn: 9 });
+    play('lightning_bolt', { target: 'grizzly_bears' });
+    expect(now().p.gy.map(c => c.iid)).toEqual(['lightning_bolt']);
+    expect(now().o.gy.map(c => c.iid)).toEqual(['grizzly_bears']);
+  });
+
+  it('shows the player what came and went', () => {
+    begins([real('hill_giant')], [real('grizzly_bears', 'o')]);
+    const events = [];
+    const log = [];
+    while (on('hill_giant').controller === 'p') {
+      const step = parse(flow.next());
+      events.push(...step.events);
+      log.push(...step.log.map(l => l.text));
+      if (step.waiting) act({ type: 'pass' });
+    }
+    const step = parse(flow.next());
+    events.push(...step.events);
+    log.push(...step.log.map(l => l.text));
+    expect(events.filter(e => e.type === 'control').map(e => [e.who, e.iid]).sort()).toEqual([['o', 'hill_giant'], ['p', 'grizzly_bears']]);
+    expect(log).toEqual(expect.arrayContaining(['You take control of Grizzly Bears.', 'Your opponent takes control of Hill Giant.']));
+  });
+});
+
 describe('@engine The AI under these rules', () => {
   const lands = (id, n) => copies(id, n, 'o');
   /** What it casts, with and without the rule. */
@@ -338,7 +418,7 @@ describe('@engine @overworld The rule of a dungeon', () => {
   }
 
   it('is shown at the entrance and before each duel, and goes into the duel', () => {
-    for (const { id, name, desc } of DUNGEON_MODIFIERS.filter(m => !m.unfinished)) {
+    for (const { id, name, desc } of DUNGEON_MODIFIERS) {
       const line = `${name}. ${desc}`;
       expect(visit(id).window.lines).toContain(line);
       expect(challenge().window.lines).toContain(line);
@@ -346,15 +426,6 @@ describe('@engine @overworld The rule of a dungeon', () => {
       expect(run().duel.dungeonMod).toBe(id);
       expect(begin(id).view.rule).toEqual({ name, text: desc });
     }
-  });
-
-  it('is not there while Power Struggle is unfinished', () => {
-    expect(dungeonRule({ id: 'POWER_STRUGGLE' })).toBeNull();
-    expect(visit('POWER_STRUGGLE').window.lines).toHaveLength(2);
-    expect(challenge().window.lines.join(' ')).not.toMatch('Power Struggle');
-    campaign.choose('fight');
-    expect(run().duel.dungeonMod).toBeUndefined();
-    expect(begin(undefined).view.rule).toBeNull();
   });
 
   it('is not there in a visit that began before dungeons had rules', () => {

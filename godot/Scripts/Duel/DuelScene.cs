@@ -80,7 +80,7 @@ public partial class DuelScene : Node3D
             {
                 // The one card that can bring in others the player owns.
                 var extra = Setup.PlayerDeck!.Contains("ring_of_maruf") ? Setup.BinderIds ?? [] : [];
-                await PrepareCards([.. Setup.PlayerDeck!, .. extra, Setup.Opponent]);
+                await PrepareCards([.. Setup.PlayerDeck!, .. extra, Setup.Opponent, .. CardsOf(Setup.DungeonMod)]);
                 await PlayDuel(Setup);
                 return;
             }
@@ -97,7 +97,7 @@ public partial class DuelScene : Node3D
                 you ??= await PickDeck("Choose your deck", decks, "RED_BURN");
                 opponent ??= await PickDeck("Choose your opponent", decks, "WHITE_WEENIE");
                 var hand = Argument("hand")?.Split(',') ?? [];
-                await PrepareCards([you, opponent, .. hand]);
+                await PrepareCards([you, opponent, .. hand, .. CardsOf(Argument("dungeon"))]);
                 GD.Print($"Duel seed {seed}, {you} against {opponent}");
                 var again = await PlayDuel(new() { Seed = seed++, PlayerArchetype = you, Opponent = opponent, Ante = Argument("ante") is not null, Ruleset = Ruleset, Hand = hand, DungeonMod = Argument("dungeon") });
                 if (_autoplay) { GetTree().Quit(0); return; }
@@ -249,6 +249,9 @@ public partial class DuelScene : Node3D
 
     /// <summary>For so many seconds a duel waits for card art. What comes later shows up during the duel.</summary>
     private const double Patience = 4;
+
+    /// <summary>The cards that the rule of a dungeon shows, though they are in nobody's deck.</summary>
+    private static string[] CardsOf(string? rule) => rule == "POWER_STRUGGLE" ? ["power_struggle"] : [];
 
     private async Task PrepareCards(params string[] decks)
     {

@@ -7534,8 +7534,8 @@ The later batches are in `missing-cards-2-rules.test.js` (creatures, Auras and G
 
 ## The Rules of Dungeons -- 2026-12-27 (DUNGEON-RULES-1)
 
-Each dungeon always had a rule in the map data, but it did nothing in a duel. Five of the six work now, for both players.
-What they do is in `docs/SYSTEMS.md`, Section 9.5. Power Struggle is a later step.
+Each dungeon always had a rule in the map data, but it did nothing in a duel. All six work now, for both players.
+What they do is in `docs/SYSTEMS.md`, Section 9.5.
 
 | What | Where |
 |---|---|
@@ -7545,6 +7545,7 @@ What they do is in `docs/SYSTEMS.md`, Section 9.5. Power Struggle is a later ste
 | Eternal Twilight | `attackBan` |
 | Mana Surge | `manaSurge` in `buildDuelState` and `enterPhase`; `surge` in `burnMana` |
 | Cursed Ground | `cursed` in `entered`, `createToken`, Dance of Many and Transmute Artifact; `settled` after a choice |
+| Power Struggle | `exchangeAtRandom`, set off in `enterPhase`; `exchangeable` for what can be traded |
 | Names and texts | `DUNGEON_MODIFIERS`, `dungeonRule` in `MapGenerator.js` |
 | Telling the player | the windows `dungeon` and `encounter` in `campaignPlaces.js` and `campaign.js`; `rule` in `duelView.js` |
 

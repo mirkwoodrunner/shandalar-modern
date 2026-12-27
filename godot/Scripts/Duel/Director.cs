@@ -68,7 +68,7 @@ public partial class Director : Node
                 case "cast": await Cast(e.Item!); break;
                 case "resolve": await Resolve(e); break;
                 case "countered": await Countered(e.Item!); break;
-                case "control": await ChangeSides(e); break;
+                case "control": await ChangeSides(e, i > 0 && Exchanged(e, events[i - 1]), i + 1 < events.Length && Exchanged(e, events[i + 1])); break;
                 case "attack":
                     Board.Attacking.UnionWith(e.Iids);
                     foreach (var iid in e.Iids)
@@ -365,12 +365,21 @@ public partial class Director : Node
         await Pause(0.55f);
     }
 
-    /// <summary>A permanent is stolen: it is pulled across the table.</summary>
-    private async Task ChangeSides(DuelEvent e)
+    /// <summary>Whether these two permanents went opposite ways at the same time.</summary>
+    private static bool Exchanged(DuelEvent one, DuelEvent other) => other.Type == "control" && other.Who != one.Who;
+
+    /// <summary>A permanent is stolen: it is pulled across the table. Two that are exchanged pass each other, without a fuss.</summary>
+    private async Task ChangeSides(DuelEvent e, bool second, bool first)
     {
         if (Board.Find(e.Iid) is not { } card) return;
         Board.Put(card, Zone.Battlefield, e.Who);
         Board.Layout();
+        if (first || second)
+        {
+            card.Fly(0.6f, first ? 1.1f : 1.8f);
+            await Pause(first ? 0.1f : 0.65f);
+            return;
+        }
         card.Fly(0.75f, 1.8f, landed: () => Effects.Slam(card.Home.Origin, card.Data?.BasePower ?? 1, new("5aa8ff")));
         await Pause(0.85f);
     }

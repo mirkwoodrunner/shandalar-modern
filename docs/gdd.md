@@ -560,12 +560,12 @@ Six archetypes with curated ~40-card lists:
 - No HP restoration is available inside the dungeon.
 - HP restores are only available at town inns.
 
-**Six modifiers, one for each dungeon, for both players in all its duels.** Five work, Power Struggle doesn't yet.
+**Six modifiers, one for each dungeon, for both players in all its duels.**
 Exact rules in `docs/SYSTEMS.md`, Section 9.5.
 
 | ID | Name | Effect |
 |----|------|--------|
-| `POWER_STRUGGLE` | Power Struggle | Not built yet. Idea: a random card swaps between hands each turn |
+| `POWER_STRUGGLE` | Power Struggle | In each player's upkeep, they trade a random artifact, creature or land for one of the same type. Works like the card of that name |
 | `CURSED_GROUND` | Cursed Ground | Creatures enter with a -1/-1 counter, unless that would kill them |
 | `MANA_SURGE` | Mana Surge | One extra colorless mana as your main phase begins, which never burns |
 | `SILENCE` | Silence | Nobody can cast instants |

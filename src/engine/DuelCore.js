@@ -7810,13 +7810,13 @@ function abyssDestroys(state, creature) {
 
 // Power Struggle: the player whose upkeep it is gives a random artifact, creature or
 // land for a random permanent of the opponent's that shares one of those types with it.
+const EXCHANGED_KINDS = [isArt, isCre, isLand];
+const exchangeable = (state, who, source) => state[who].bf.filter(c => EXCHANGED_KINDS.some(is => is(c)) && !isProtectedFromSource(c, source, state));
 function exchangeAtRandom(state, source) {
   const who = state.active;
   const other = who === "p" ? "o" : "p";
-  const kinds = [isArt, isCre, isLand];
-  const free = w => state[w].bf.filter(c => !isProtectedFromSource(c, source, state));
-  const given = pickRandom(free(who).filter(c => kinds.some(is => is(c))));
-  const taken = given && pickRandom(free(other).filter(c => kinds.some(is => is(c) && is(given))));
+  const given = pickRandom(exchangeable(state, who, source));
+  const taken = given && pickRandom(exchangeable(state, other, source).filter(c => EXCHANGED_KINDS.some(is => is(c) && is(given))));
   if (!taken) return dlog(state, `${source.name}: there is nothing to exchange.`, "effect");
   const ns = changeControl(changeControl(state, given.iid, other), taken.iid, who);
   return checkLegendRule(recomputeTypeEffects(dlog(ns, `${source.name}: ${who} exchanges ${given.name} for ${taken.name}.`, "effect")));
@@ -9372,6 +9372,16 @@ if (ns.fogActive) ns = { ...ns, fogActive: false };
 // Power Struggle, after the upkeep costs of whoever controlled each permanent until now.
 for (const struggle of [...ns.p.bf, ...ns.o.bf].filter(c => c.id === "power_struggle")) {
   ns = trigger(ns, { card: struggle, controller: struggle.controller, run: 'exchangeAtRandom' }, { source: struggle });
+}
+// The rule of some dungeons (docs/SYSTEMS.md S9.5) is one more of them, on nobody's side. It keeps quiet if it can do nothing.
+if (ns.dungeonMod === "POWER_STRUGGLE") {
+  const rule = { ...CARD_DB.find(c => c.id === "power_struggle"), iid: "dungeon_rule", controller: ns.active };
+  if (EXCHANGED_KINDS.some(is => exchangeable(ns, "p", rule).some(is) && exchangeable(ns, "o", rule).some(is))) {
+    const others = ns.triggerQueue.length;
+    ns = trigger(ns, { card: rule, controller: ns.active, run: 'exchangeAtRandom' }, { source: rule });
+    // At the bottom of the stack, so that it resolves last.
+    ns = { ...ns, triggerQueue: [...ns.triggerQueue.slice(others), ...ns.triggerQueue.slice(0, others)] };
+  }
 }
 }
 
