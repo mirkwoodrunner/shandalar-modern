@@ -56,6 +56,31 @@ public partial class MouseCheck : Node
         }
     }
 
+    private readonly HashSet<int> _swept = [];
+
+    /// <summary>Moves along the hand from left to right and back, once for each size. Every card has to rise in its turn.</summary>
+    private async Task Sweep()
+    {
+        var hand = Board.Cards.Where(c => c is { Zone: Zone.Hand, Who: "p" }).OrderBy(c => c.Order).ToList();
+        if (hand.Count < 2 || !_swept.Add(hand.Count)) return;
+        var screen = GetViewport().GetVisibleRect().Size;
+        foreach (var back in new[] { false, true })
+        {
+            await LeaveHand();
+            var risen = new List<CardNode>();
+            for (var x = 4f; x < screen.X - Hud.ActionsWide - 4; x += 8)
+            {
+                await Move(new(back ? screen.X - Hud.ActionsWide - x : x, screen.Y * 0.97f));
+                if (Board.Raised is { } card && risen.LastOrDefault() != card) risen.Add(card);
+            }
+            if (back) risen.Reverse();
+            if (!risen.SequenceEqual(hand))
+                throw new InvalidOperationException($"Moving along a hand of {hand.Count} to the {(back ? "left" : "right")} raised {string.Join(" ", risen.Select(c => hand.IndexOf(c) + 1))}");
+        }
+        await LeaveHand();
+        GD.Print($"Moved along a hand of {hand.Count}");
+    }
+
     /// <summary>Does what else can be done during a duel. True if that ended it.</summary>
     protected virtual Task<bool> Other(Waiting ask) => Task.FromResult(false);
 
@@ -65,6 +90,7 @@ public partial class MouseCheck : Node
         foreach (var card in Board.Cards.Where(c => c is { Zone: Zone.Hand, Who: "p" })) StaysClear(card);
         if (await Other(ask)) return await answer;
         await LookThrough(ask, answer);
+        if (Drags && ask.Kind == "main") await Sweep();
         switch (wanted.Type)
         {
             case "play": await Play(wanted, ask.Playable.First(o => o.Iid == wanted.Iid)); break;

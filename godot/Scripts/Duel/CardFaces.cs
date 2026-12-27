@@ -465,6 +465,10 @@ public sealed partial class CardFaces
             {
                 case "W": Sun(at, radius); break;
                 case "R": Flame(at, radius); break;
+                case "U": Drop(at, radius); break;
+                case "B": Skull(at, radius); break;
+                case "G": Tree(at, radius); break;
+                case "C": Diamond(at, radius); break;
                 default:
                     DrawString(NameFont, at + new Vector2(-radius, radius * 0.6f), symbol, HorizontalAlignment.Center, radius * 2, (int)(radius * 1.75f), Ink);
                     break;
@@ -491,6 +495,44 @@ public sealed partial class CardFaces
             Vector2[] heart = [new(0.08f, -0.16f), new(0.3f, 0.2f), new(0.16f, 0.52f), new(-0.14f, 0.54f), new(-0.26f, 0.26f)];
             DrawColoredPolygon([.. flame.Select(v => at + v * radius)], new("1d120f"));
             DrawColoredPolygon([.. heart.Select(v => at + v * radius)], new("c4502f"));
+        }
+
+        private void Drop(Vector2 at, float radius)
+        {
+            // Round below, and drawn out to a point above.
+            Vector2[] Shape(float size, Vector2 middle) => [at + (middle + new Vector2(0, -1.95f * size)) * radius,
+                .. Enumerable.Range(0, 25).Select(i => at + (middle + Vector2.FromAngle(Mathf.DegToRad(-32 + i * 244 / 24f)) * size) * radius)];
+            DrawColoredPolygon(Shape(0.5f, new(0, 0.24f)), new("0e1a2a"));
+            DrawArc(at + new Vector2(0, 0.24f) * radius, radius * 0.31f, Mathf.DegToRad(75), Mathf.DegToRad(165), 12, new("9cc8ec"), radius * 0.11f, true);
+        }
+
+        private void Skull(Vector2 at, float radius)
+        {
+            var (bone, hole) = (new Color("120e10"), new Color("a59c96"));
+            DrawCircle(at + new Vector2(0, -0.17f) * radius, radius * 0.58f, bone, true, -1, true);
+            DrawRect(new(at + new Vector2(-0.32f, 0.2f) * radius, new Vector2(0.64f, 0.52f) * radius), bone);
+            foreach (var side in new[] { -1, 1 })
+            {
+                DrawCircle(at + new Vector2(side * 0.24f, -0.1f) * radius, radius * 0.17f, hole, true, -1, true);
+                DrawLine(at + new Vector2(side * 0.11f, 0.46f) * radius, at + new Vector2(side * 0.11f, 0.72f) * radius, hole, radius * 0.07f, true);
+            }
+            DrawColoredPolygon([at + new Vector2(0, 0.08f) * radius, at + new Vector2(0.09f, 0.27f) * radius, at + new Vector2(-0.09f, 0.27f) * radius], hole);
+        }
+
+        private void Tree(Vector2 at, float radius)
+        {
+            var dark = new Color("0d1f10");
+            foreach (var (x, y, size) in new[] { (0f, -0.42f, 0.36f), (-0.36f, -0.12f, 0.31f), (0.36f, -0.12f, 0.31f), (0f, 0f, 0.34f) })
+                DrawCircle(at + new Vector2(x, y) * radius, radius * size, dark, true, -1, true);
+            Vector2[] trunk = [new(-0.1f, 0.2f), new(0.1f, 0.2f), new(0.13f, 0.56f), new(0.4f, 0.78f), new(-0.4f, 0.78f), new(-0.13f, 0.56f)];
+            DrawColoredPolygon([.. trunk.Select(v => at + v * radius)], dark);
+        }
+
+        private void Diamond(Vector2 at, float radius)
+        {
+            Vector2[] Shape(float size) => [.. new Vector2[] { new(0, -0.8f), new(0.58f, 0), new(0, 0.8f), new(-0.58f, 0) }.Select(v => at + v * size * radius)];
+            DrawColoredPolygon(Shape(1), new("1d1814"));
+            DrawColoredPolygon(Shape(0.55f), new("b9b2a6"));
         }
 
         /// <summary>The card's art, cropped to fill.</summary>

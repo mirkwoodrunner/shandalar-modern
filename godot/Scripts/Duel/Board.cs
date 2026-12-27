@@ -34,8 +34,6 @@ public partial class Board : Node3D
     public Dictionary<string, string[]> Blocks { get; } = [];
     public HashSet<string> Attacking { get; } = [];
     public CardNode? Raised { get; set; }
-    /// <summary>Where the raised card belongs in the hand.</summary>
-    public Transform3D RaisedFrom { get; private set; }
     /// <summary>A hand card the player is dragging or aiming, which has left the fan.</summary>
     public CardNode? Held { get; set; }
 
@@ -303,11 +301,11 @@ public partial class Board : Node3D
             var x = middle + aside;
             // The arc follows the distance, not the count, or the outer cards of a large hand sink below the screen.
             var arc = aside / roomy;
+            Transform3D At(float across) => Facing(new(across, -2.08f - arc * arc * 0.022f, -6.5f + i * 0.012f), -arc * 2.6f, 1.02f);
+            mine[i].Rest = At(x);
             // Neighbours make room for the raised card.
             if (raised >= 0 && i != raised) x = Math.Max(from, Math.Min(to, x + Math.Sign(i - raised) * 0.34f / Math.Abs(i - raised)));
-            var rest = Facing(new(x, -2.08f - arc * arc * 0.022f, -6.5f + i * 0.012f), -arc * 2.6f, 1.02f);
-            if (i == raised) RaisedFrom = rest;
-            mine[i].Home = i == raised ? Facing(new(Math.Max(large.From, Math.Min(large.To, x)), -1.19f, -5.9f), 0, 1.36f) : rest;
+            mine[i].Home = i == raised ? Facing(new(Math.Max(large.From, Math.Min(large.To, x)), -1.19f, -5.9f), 0, 1.36f) : At(x);
         }
         var theirs = In(Zone.Hand, "o");
         for (var i = 0; i < theirs.Count; i++)

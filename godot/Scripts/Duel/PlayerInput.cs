@@ -160,11 +160,16 @@ public partial class PlayerInput : Node
     private CardNode? CardAt(Vector2 mouse)
     {
         var (from, along) = Ray(mouse);
-        // A raised card keeps the mouse, except over something in play that it only covers because it is raised.
-        var raised = Board.Raised is { Zone: Zone.Hand } r && r.Hit(from, along) is not null ? r : null;
-        if (raised is not null && (CardNode.Hit(Board.RaisedFrom, raised.CardSize, from, along) is not null || !Board.Cards.Any(c => c.OnTable && c.Hit(from, along) is not null))) return raised;
+        // Each card of the hand keeps the strip it shows at rest, or a raised one would hide those beside it from the mouse.
+        var mine = Board.Cards.Where(c => c is { Zone: Zone.Hand, Who: "p" } && c != Board.Held)
+            .Select(c => (Card: c, At: CardNode.Hit(c.Rest, c.CardSize, from, along)))
+            .Where(h => h.At is not null)
+            .OrderBy(h => h.At).Select(h => h.Card).FirstOrDefault();
+        if (mine is not null) return mine;
+        // Above those, a raised card keeps the mouse, except over something in play that it only covers because it is raised.
+        if (Board.Raised is { Zone: Zone.Hand } raised && raised.Hit(from, along) is not null && !Board.Cards.Any(c => c.OnTable && c.Hit(from, along) is not null)) return raised;
         return Board.Cards
-            .Where(c => c != raised && (c.Zone != Zone.Hand || c.Who == "p" || c.Shown))
+            .Where(c => c.Zone != Zone.Hand || c.Shown)
             .Select(c => (Card: c, At: c.Hit(from, along)))
             .Where(h => h.At is not null)
             .OrderBy(h => h.At).Select(h => h.Card).FirstOrDefault();
