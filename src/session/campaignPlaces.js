@@ -5,7 +5,7 @@
 
 import {
   CASTLE_MODIFIERS, CASTLE_NAMES, MAGE_ARCHS, MAGE_BOSS_ARCHS, MAGE_NAMES, MAGE_TITLES,
-  WORLD_MAGICS, pickMonster,
+  WORLD_MAGICS, dungeonRule, pickMonster,
 } from '../engine/MapGenerator.js';
 import { isArt, isCre, isEnch, isInst, isLand } from '../engine/DuelCore.js';
 import { CARDS } from './cardPool.js';
@@ -579,9 +579,12 @@ export function createPlaces(campaign, threats) {
     };
   };
 
-  const dungeon = tile => ({
+  const dungeon = (tile, rule = dungeonRule(tile.dungeonData.mod)) => ({
     kind: 'dungeon', title: tile.dungeonData.name,
-    lines: ['A place of shadow and terrible power.', 'Your life carries over from duel to duel, and there is nowhere to rest.'],
+    lines: [
+      'A place of shadow and terrible power.', 'Your life carries over from duel to duel, and there is nowhere to rest.',
+      ...(rule ? [`${rule.name}. ${rule.desc}`] : []),
+    ],
     choices: [
       { id: 'enter', label: 'Enter', tone: 'fight', do() { close(); campaign.dungeon.enter(tile); } },
       leave(),

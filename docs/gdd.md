@@ -560,16 +560,17 @@ Six archetypes with curated ~40-card lists:
 - No HP restoration is available inside the dungeon.
 - HP restores are only available at town inns.
 
-**Six modifiers (all implemented):**
+**Six modifiers, one for each dungeon, for both players in all its duels.** Five work, Power Struggle doesn't yet.
+Exact rules in `docs/SYSTEMS.md`, Section 9.5.
 
 | ID | Name | Effect |
 |----|------|--------|
-| `POWER_STRUGGLE` | Power Struggle | Random card swaps between hands each turn |
-| `CURSED_GROUND` | Cursed Ground | All creatures enter with –1/–1 counter |
-| `MANA_SURGE` | Mana Surge | Both players gain +1 mana per turn |
-| `SILENCE` | Silence | No instants may be cast |
-| `TWILIGHT` | Eternal Twilight | No creatures may attack until turn 3 |
-| `OVERLOAD` | Overload | All spells cost 1 less (minimum 1) |
+| `POWER_STRUGGLE` | Power Struggle | Not built yet. Idea: a random card swaps between hands each turn |
+| `CURSED_GROUND` | Cursed Ground | Creatures enter with a -1/-1 counter, unless that would kill them |
+| `MANA_SURGE` | Mana Surge | One extra colorless mana as your main phase begins, which never burns |
+| `SILENCE` | Silence | Nobody can cast instants |
+| `TWILIGHT` | Eternal Twilight | Nobody can attack during their first three turns |
+| `OVERLOAD` | Overload | Spells cost 1 less, but never less than 1 |
 
 **Loot:** 0–1 TREASURE entity per room. Rooms 0–1: 50% C / 30% U / 20% none. Rooms 2+: 20% C / 40% U / 40% R. Gold: 20 + (tier × 15)g.
 
@@ -913,7 +914,7 @@ These items were identified during playtesting and are being addressed before Ph
 - Sengir Vampire — `triggeredAbilities` entry added to `cards.js`; `ON_CREATURE_DIES` event + `damageLog` condition already in engine; `addCounter` effect handler already in `resolveTriggeredEffect()`; no engine surgery required
 - Force of Nature — `triggeredAbilities` entry added to `cards.js`; `ON_UPKEEP_START` event emitted in `advPhase()`; `requiresChoice: true` suspends trigger queue; `RESOLVE_CHOICE` reducer case added; `ChoiceModal` component added to `DuelScreen.jsx`; AI auto-resolves (pays if able, takes damage if not)
 - `payMana` effect type added to `resolveTriggeredEffect()` for GGGG deduction
-- SILENCE dungeon modifier suppresses `ON_UPKEEP_START` trigger emission
+- SILENCE dungeon modifier suppresses `ON_UPKEEP_START` trigger emission (no longer, since 2026-12-27)
 
 **Deliverable P3 — Force of Nature Upkeep Choice UI (dedicated modal)** ✅ Complete
 - Replaced double-handling (triggered ability + upkeep switch conflict) with single `forceOfNatureUpkeep` upkeep switch case

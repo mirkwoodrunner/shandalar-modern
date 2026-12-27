@@ -24,6 +24,7 @@ namespace ShandalarModern;
 /// -- --ante           play for ante, as a campaign can
 /// -- --rules=MODERN   play by another ruleset
 /// -- --field=SWAMP    fight there (see Battlefield). CASTLE:U is the blue mage's
+/// -- --dungeon=SILENCE   fight by the rule of a dungeon (DUNGEON_MODIFIERS in MapGenerator.js)
 /// -- --foe=Mortis     fight against this one, by the name on the map (see Opponent)
 /// -- --you=RED_BURN --opponent=BOSS_BLUE   skip the deck screen
 /// -- --hand=mountain,shivan_dragon   start with these cards, on top of the deck
@@ -98,7 +99,7 @@ public partial class DuelScene : Node3D
                 var hand = Argument("hand")?.Split(',') ?? [];
                 await PrepareCards([you, opponent, .. hand]);
                 GD.Print($"Duel seed {seed}, {you} against {opponent}");
-                var again = await PlayDuel(new() { Seed = seed++, PlayerArchetype = you, Opponent = opponent, Ante = Argument("ante") is not null, Ruleset = Ruleset, Hand = hand });
+                var again = await PlayDuel(new() { Seed = seed++, PlayerArchetype = you, Opponent = opponent, Ante = Argument("ante") is not null, Ruleset = Ruleset, Hand = hand, DungeonMod = Argument("dungeon") });
                 if (_autoplay) { GetTree().Quit(0); return; }
                 if (!again) (you, opponent) = (null, null);
             }

@@ -116,14 +116,22 @@ G:   { name:"Overgrowth",      desc:"All lands tap for 2 mana instead of 1." },
 ARZ: { name:"Dominion",        desc:"Arzakon commands all five colors. The final battle begins." },
 };
 
+// The rule that a dungeon adds to every duel in it, for both players (docs/SYSTEMS.md S9.5). DuelCore.js goes by the id.
+// unfinished: not built yet, so dungeons with it play by the usual rules. See dungeonRule.
 export const DUNGEON_MODIFIERS = [
-{ id:"POWER_STRUGGLE", name:"Power Struggle",  desc:"Each turn a random card swaps between hands.", icon:"🔀" },
-{ id:"CURSED_GROUND",  name:"Cursed Ground",   desc:"All creatures enter with a -1/-1 counter.",   icon:"☠" },
-{ id:"MANA_SURGE",     name:"Mana Surge",      desc:"Both players gain +1 mana each turn.",         icon:"⚡" },
-{ id:"SILENCE",        name:"Silence",         desc:"No instants may be cast.",                     icon:"🔇" },
-{ id:"TWILIGHT",       name:"Eternal Twilight", desc:"No creatures may attack until turn 3.",        icon:"🌙" },
-{ id:"OVERLOAD",       name:"Overload",         desc:"All spells cost 1 less (minimum 1).",          icon:"✨" },
+{ id:"POWER_STRUGGLE", name:"Power Struggle",  desc:"Each turn a random card swaps between hands.", unfinished:true, icon:"🔀" },
+{ id:"CURSED_GROUND",  name:"Cursed Ground",   desc:"Creatures enter with a -1/-1 counter, unless that would kill them.", icon:"☠" },
+{ id:"MANA_SURGE",     name:"Mana Surge",      desc:"Each player gets one extra colorless mana as their main phase begins. It never burns.", icon:"⚡" },
+{ id:"SILENCE",        name:"Silence",         desc:"Nobody can cast instants. Abilities still work.", icon:"🔇" },
+{ id:"TWILIGHT",       name:"Eternal Twilight", desc:"Nobody can attack during their first three turns.", icon:"🌙" },
+{ id:"OVERLOAD",       name:"Overload",         desc:"Spells cost 1 less mana, but never less than 1.", icon:"✨" },
 ];
+
+/** The rule of a dungeon from its `mod`, or null. By id, because saved maps still have the text they were made with. */
+export function dungeonRule(mod) {
+  const rule = DUNGEON_MODIFIERS.find(m => m.id === mod?.id);
+  return rule && !rule.unfinished ? rule : null;
+}
 
 export const DUNGEON_ARCHETYPES = [
 "WHITE_WEENIE","BLUE_CONTROL","BLUE_TEMPO","BLACK_REANIMATOR",

@@ -2,6 +2,12 @@
 
 ## Focus (priority order)
 
+## Completed (2026-12-27)
+- **Dungeons have their rules** -- five of the six rules in the map data work now, for both players in every duel of the dungeon: Silence, Overload, Eternal Twilight, Mana Surge and Cursed Ground. Saved campaigns have them too. The window at the entrance, the one before each duel and the corner of the table say what the rule is. Power Struggle is a later step, and its dungeons play by the usual rules. The owner approved the rules and the edits to `DuelCore.js` and `AI.js`. See `docs/SYSTEMS.md`, Section 9.5, and `docs/MECHANICS_INDEX.md`, DUNGEON-RULES-1.
+  - Balance: the computer played both sides of 1,326 duels among the nine dungeon decks, 221 for each rule and 221 without one. Only BLUE_CONTROL suffers clearly: it won 16% in Silence and 40% without a rule. Each number is from about 42 duels, so expect 15 points either way.
+  - `--dungeon=SILENCE` starts a duel in Godot with a rule.
+  - Checks: C# 174 passed. Vitest `(engine || overworld) && !learn` 3145 passed, 1 failed: PROT-20 (a known Windows failure). `--engine-check`, `--walk=check`, `--tour` and `--ascent=check` exit 0, and so does `--autoplay` by mouse or pad under each rule. `--walk=check` also went from the entrance of a dungeon with Silence into its first duel. About 1,500 duels of random play under the rules without an error. Not run: Playwright, `test:audit`, a Steam Deck.
+
 ## Completed (2026-12-26)
 - **Version 0.4.4 of the Godot game** -- Everything since 0.4.3: towns to walk into and what happens in them, opponents at the table, enemy decks close to the original game's, a smarter AI, dividing combat damage, and all 901 cards of the pool.
   - Checked before publishing: a copy of the published 0.4.3 updated itself to 0.4.4 with every file right, and passed `--engine-check`, `--walk=check`, `--ascent=check`, `--tour` and duels by mouse and gamepad. `--tour` failed 1 time in 5: it read the deck window at a moment when that was closed, so the check looks at fault and not the game. A draw, a band of legends, Word of Command, a face-down creature and Shahrazad were looked at on screen. Not tried on a Steam Deck.

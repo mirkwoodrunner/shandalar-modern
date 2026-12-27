@@ -973,8 +973,22 @@ DungeonMap.jsx is presentation only.
 - Exit tile is always in the final generated room.
 
 ## 9.5 Dungeon Modifier
-- The modifier from MapGenerator (POWER_STRUGGLE, CURSED_GROUND, etc.) is passed through
-  to every duel triggered inside the dungeon, identical to the existing dungeon duel flow.
+Each dungeon has one rule, drawn when the map is made (`tile.dungeonData.mod`). It holds for **both players in every
+duel in that dungeon**, and nowhere else. `state.dungeonMod` is its id, and `DuelCore.js` applies it.
+
+| Id | Name | Effect |
+|---|---|---|
+| `SILENCE` | Silence | Nobody can cast instants. Abilities can still be activated, and triggers happen as usual. |
+| `OVERLOAD` | Overload | Each spell costs {1} less, but never less than one mana in total. Only generic mana gets less, X included. A spell that is free stays free. This comes after Gloom's tax and other discounts. Abilities cost the same. |
+| `TWILIGHT` | Eternal Twilight | Nobody can attack during the first six turns of the duel, which are three for each player. Extra turns count. |
+| `MANA_SURGE` | Mana Surge | {C} for the active player as their first main phase begins, also in the very first turn. It is gone with the phase like any mana, but doesn't burn. If other colorless mana is left as well, one of it doesn't burn. |
+| `CURSED_GROUND` | Cursed Ground | Each creature enters with a -1/-1 counter, unless its toughness would drop to 0 or less. This goes for tokens, copies, face-down creatures and creatures that come back from a graveyard. A creature with a choice about what it is (Clone, Primal Clay, Shapeshifter) gets it after the choice. A permanent that becomes a creature later doesn't get one. |
+| `POWER_STRUGGLE` | Power Struggle | **Not built yet.** A dungeon with it plays by the usual rules and doesn't mention it. |
+
+- The names and texts are in `DUNGEON_MODIFIERS` in `MapGenerator.js`. `dungeonRule` looks them up by id, because saved
+  maps still have older texts.
+- The game within the game of Shahrazad is played without the rule, as with castles.
+- The web game doesn't pass the rule to its duels.
 
 ---
 
@@ -1464,13 +1478,8 @@ Two fields added to GameState (initialized in `buildDuelState`):
 
 ## 18.3 SILENCE Suppression
 
-`OPEN_PRIORITY_WINDOW` is a no-op (returns state unchanged) when:
-
-```
-s.castleMod?.name === 'SILENCE'  OR  s.dungeonMod === 'SILENCE'
-```
-
-The window is silently skipped; `requestPhaseAdvance()` will have dispatched nothing, so the caller must handle this case. In practice DuelScreen's `useEffect` auto-advance does not fire (window never opened), so a separate direct `ADVANCE_PHASE` must follow. This is handled inside `requestPhaseAdvance()` which falls back to direct advance when the dispatcher no-ops.
+Superseded 2026-12-27. Silence no longer stops priority windows or upkeep triggers. It only forbids casting instants
+(Section 9.5).
 
 ## 18.4 Smart Suppression Rule
 
@@ -3794,7 +3803,9 @@ differ or were open:
   leaving pays the hoard: 20 to 59 gold, 1 or 2 gems and a rare card. Only that counts as clearing a dungeon. On the
   web, reaching the exit is enough, and pays nothing.
 - The deck can't be changed inside, and World Magics can't be used, as on the web.
-- The six dungeon modifiers have no effect in a duel, on the web or here, so the window doesn't mention them.
+- The dungeon's rule (Section 9.5) holds in all its duels. The window at the entrance tells it, so the deck can still be
+  changed, and so do the window before each duel and the corner of the table. A visit that was saved before
+  2026-12-27 has no rule until the player comes back.
 - Losing a duel leads back to the land with half the maximum life. What was found stays with the player.
 - The dungeon is saved with everything in it (Section 34.7).
 

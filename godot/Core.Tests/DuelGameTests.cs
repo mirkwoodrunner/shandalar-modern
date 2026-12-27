@@ -76,6 +76,16 @@ public class DuelGameTests
         Assert.That(step.Log.Select(l => l.Text), Is.EqualTo(new[] { "You give up.", "You lose." }));
     }
 
+    [Test]
+    public async Task A_dungeon_adds_its_rule_to_the_duel()
+    {
+        var setup = System.Text.Json.JsonSerializer.Deserialize<DuelSetup>(
+            """{"seed":3,"opponent":"RED_BURN","playerArchetype":"GREEN_STOMPY","dungeonMod":"MANA_SURGE"}""", System.Text.Json.JsonSerializerOptions.Web)!;
+        var step = await _game.BeginAsync(setup);
+        Assert.That(step.View.Rule?.Name, Is.EqualTo("Mana Surge"));
+        Assert.That(step.View.You.Mana, Is.EqualTo("C"));
+    }
+
     private async Task<HashSet<string>> PlayOut(DuelStep step)
     {
         var seen = new HashSet<string>();

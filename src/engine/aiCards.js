@@ -20,7 +20,7 @@ import KEYWORDS from '../data/keywords.js';
 import {
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
   isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, foesOf, payersFor, CAN_COUNTER, blockedByWall, willRegenerate,
-  blocksOf, canReflect, castableNow, disguised, duelReducer, hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
+  blocksOf, canReflect, castableNow, payMana, disguised, duelReducer, hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
 } from './DuelCore.js';
 import { PRINTED_IN } from '../data/printedIn.js';
 import { PHASE } from './phases.js';
@@ -1388,16 +1388,16 @@ export function planBoost(state, wanted) {
     return { ...from, o: { ...from.o, mana: pool } };
   };
   const options = [];
-  // `cost` is paid from other sources first, and whatever floats after that is ignored.
-  const add = (action, mana, own, waits, spent = true) => action
-    && options.push({ action, waits, after: plus(tapped(state, new Set([...(spent ? (action._tapActions ?? []).map(a => a.iid) : []), ...own])), mana) });
+  // `cost` is what the pool pays of the ability, as far as it can. The taps pay the rest, and whatever floats after that is ignored.
+  const add = (action, mana, own, waits, spent = true, cost = '') => action && options.push({ action, waits, after: plus(
+    tapped({ ...state, o: { ...state.o, mana: payMana(state.o.mana, cost) } }, new Set([...(spent ? (action._tapActions ?? []).map(a => a.iid) : []), ...own])), mana) });
 
   for (const card of state.o.bf) {
     for (const ability of [card.activated, ...(card.activatedAbilities ?? [])]) {
       if (!ability || !isUsable(card, ability, state)) continue;
       if (ability.effect === 'paidMana') {
         for (const mana of ability.mana === 'any' ? ['W', 'U', 'B', 'R', 'G'] : [ability.mana]) {
-          add(use(card, ability, state, { extra: ability.mana === 'any' ? { chosenColor: mana } : {} }), mana, [card.iid], false);
+          add(use(card, ability, state, { extra: ability.mana === 'any' ? { chosenColor: mana } : {} }), mana, [card.iid], false, true, manaIn(ability.cost));
         }
       } else if (ability.effect === 'batteryMana') {
         const xVal = (card.counters?.CHARGE || 0) + 1;

@@ -158,7 +158,8 @@ for (let i = 0; i < count; i++) {
   const inst = { ...token, ...(change && { ...change, copyValues: change }), tapped: kismetTaps(ns, token, controller), enterTs: ts, sourceIid: sourceIid ?? undefined };
   ns = { ...ns, layerClock: ts, [controller]: { ...ns[controller], bf: [...ns[controller].bf, inst] } };
 }
-return checkLegendRule(recomputeTypeEffects(ns));
+const made = ns[controller].bf.slice(state[controller].bf.length);
+return checkLegendRule(made.reduce((s, token) => cursed(s, token.iid), recomputeTypeEffects(ns)));
 }
 
 // --- MANA SYSTEM --------------------------------------------------------------
@@ -230,9 +231,13 @@ export function applyCostTax(costStr, targetCard, state, requireEnchantment = fa
 if (!costStr) return costStr;
 const cost = gloomTax(costStr, targetCard, state, requireEnchantment);
 if (requireEnchantment) return cheaperAbility(cost, targetCard);
-const price = cheaperBy(cost, spellDiscount(targetCard, state));
+const price = overloaded(cheaperBy(cost, spellDiscount(targetCard, state)), state);
 return state[targetCard.controller]?.northStar ? inAnyMana(price) : price;
 }
+
+// Overload, a rule of some dungeons (docs/SYSTEMS.md S9.5): each spell costs {1} less, but never less than one mana in all.
+const manaIn = cost => Object.values(parseMana(cost)).reduce((sum, n) => sum + n, 0);
+const overloaded = (price, state) => (state.dungeonMod === "OVERLOAD" && manaIn(price) > 1 ? cheaperBy(price, 1) : price);
 
 // North Star: "you may spend mana as though it were mana of any type". The same amount, all of it generic.
 const inAnyMana = cost => (cost.match(/X/gi) ?? []).join("") + String(Object.values(parseMana(cost)).reduce((sum, n) => sum + n, 0));
@@ -270,8 +275,13 @@ const spellDiscount = (card, state) => (state[card.controller]?.bf ?? [])
 export function xToPay(card, state, x) {
 const owed = x * (card.cost?.match(/X/gi) ?? []).length;
 if (xManaOf(card)) return owed;
-const spare = spellDiscount(card, state) - parseMana(gloomTax(card.cost, card, state, false)).generic;
-return Math.max(0, owed - Math.max(0, spare));
+const taxed = gloomTax(card.cost, card, state, false);
+const spare = spellDiscount(card, state) - parseMana(taxed).generic;
+const due = Math.max(0, owed - Math.max(0, spare));
+if (state.dungeonMod !== "OVERLOAD" || !due) return due;
+// Overload takes its {1} off X when the rest of the cost has no generic mana to spare.
+const rest = cheaperBy(taxed, spellDiscount(card, state));
+return overloaded(rest, state) === rest && manaIn(rest) + due > 1 ? due - 1 : due;
 }
 
 // --- STATE QUERIES ------------------------------------------------------------
@@ -1379,11 +1389,26 @@ return freedHost ? checkDeath(moved) : moved;
 // A permanent has entered the battlefield: played, cast or put there. Ankh of Mishra and Electric Eel wait for that.
 // Arboria needs to know whether players did anything on their own turn. See attackBan.
 function entered(state, iid) {
-  const c = getBF(state, iid);
-  if (!c) return state;
-  const ns = whenPermanentEnters(c.isToken ? state : notedDeed(state, c.controller), c);
+  if (!getBF(state, iid)) return state;
+  const marked = cursed(state, iid);
+  const c = getBF(marked, iid);
+  const ns = whenPermanentEnters(c.isToken ? marked : notedDeed(marked, c.controller), c);
   return emitEvent(ns, { type: 'ON_PERMANENT_ENTERS', payload: { cardId: iid, who: c.controller } });
 }
+
+// Cursed Ground, a rule of some dungeons (docs/SYSTEMS.md S9.5): creatures enter with a -1/-1 counter, unless that would
+// kill them. Whoever is still asked what the creature is (Clone, Primal Clay, Shapeshifter) answers first. See settled.
+const ASKED_WHAT_IT_IS = new Set(['enterAsCopy', 'primalClayChoice', 'numberChoice']);
+function cursed(state, iid) {
+  const c = getBF(state, iid);
+  if (state.dungeonMod !== "CURSED_GROUND" || !c) return state;
+  const { pendingChoice: asked } = state;
+  if (asked?.sourceCardId === iid && ASKED_WHAT_IT_IS.has(asked.kind)) return altered(state, iid, () => ({ unsettled: true }));
+  if (!isCre(c) || getTou(c, state) <= 1) return state;
+  return dlog(addCounters(state, iid, "M1M1", 1), `Cursed Ground: ${c.name} enters with a -1/-1 counter.`, "effect");
+}
+const settled = (state, iid) => (getBF(state, iid)?.unsettled ? cursed(altered(state, iid, () => ({ unsettled: undefined })), iid) : state);
+
 const notedDeed = (state, who) => (who === state.active && !state.turnState.didSomething
   ? { ...state, turnState: { ...state.turnState, didSomething: true } } : state);
 
@@ -1730,11 +1755,20 @@ export function checkLegendRule(state) {
 }
 
 export function burnMana(s, who, ruleset) {
-if (!ruleset.manaBurn) return { ...s, [who]: { ...s[who], mana: { W:0,U:0,B:0,R:0,G:0,C:0 } } };
-const u = Object.values(s[who].mana).reduce((a, b) => a + b, 0);
-let ns = { ...s, [who]: { ...s[who], mana: { W:0,U:0,B:0,R:0,G:0,C:0 } } };
-if (u > 0) ns = hurt(ns, who, u, "mana burn");
-return ns;
+const { surge, ...side } = s[who];
+const emptied = { ...s, [who]: { ...side, mana: { W:0,U:0,B:0,R:0,G:0,C:0 } } };
+if (!ruleset.manaBurn) return emptied;
+const u = Object.values(side.mana).reduce((a, b) => a + b, 0) - (surge ? Math.min(1, side.mana.C) : 0);
+return u > 0 ? hurt(emptied, who, u, "mana burn") : emptied;
+}
+
+// Mana Surge, a rule of some dungeons (docs/SYSTEMS.md S9.5): {C} as each player's main phase begins. Nobody asked for
+// it, so what is left of it doesn't burn.
+function manaSurge(state) {
+  if (state.dungeonMod !== "MANA_SURGE") return state;
+  const { active: who } = state;
+  const side = state[who];
+  return dlog({ ...state, [who]: { ...side, surge: true, mana: { ...side.mana, C: (side.mana.C || 0) + 1 } } }, `Mana Surge: ${who} gets {C}.`, "effect");
 }
 
 // --- WIN CONDITIONS -----------------------------------------------------------
@@ -2392,7 +2426,9 @@ const CAST_ONLY = {
   ownAttack: (state, who) => state.active === who && CAST_ONLY.attackersDeclared(state),
 };
 export const castableNow = (card, state, who) => (!card.castOnly || CAST_ONLY[card.castOnly](state, who))
-  && !state[who].grounded?.includes(card.iid) && !isBottled(card, state);
+  && !state[who].grounded?.includes(card.iid) && !isBottled(card, state)
+  // Silence, a rule of some dungeons (docs/SYSTEMS.md S9.5): nobody can cast instants.
+  && !(state.dungeonMod === "SILENCE" && isInst(card));
 
 /** Which spells Nether Void and its like trigger on (`taxesSpells`). */
 const TAXED_SPELLS = {
@@ -2430,6 +2466,8 @@ export function attackBan(state, c) {
   const all = everyone(state);
   const own = state[c.controller].bf;
   const foe = c.controller === "p" ? "o" : "p";
+  // A rule of some dungeons (docs/SYSTEMS.md S9.5). `turn` counts the turns of both players: three each.
+  if (state.dungeonMod === "TWILIGHT" && state.turn <= 6) return "Eternal Twilight hides everyone for the first three turns";
   if (state.turnState.noAttacks) return "creatures can't attack this turn (Festival)";
   if (c.eotBuffs?.some(b => b.staysBack)) return "he stays back to cover the others";
   // Island Sanctuary: "...you can't be attacked except by creatures with flying
@@ -5197,7 +5235,7 @@ case "danceOfManyCopy": {
   };
   // skipEtbPush: if the token goes at once (a Mold Demon without Swamps), Dance of Many has been sacrificed by then.
   ns = { ...ns, skipEtbPush: true, [caster]: { ...ns[caster], bf: [...ns[caster].bf, newToken, domPerm] } };
-  ns = enterEffect(dlog(ns, `${card.name} creates a token copy of ${tgtC.name}.`, "effect"), newToken);
+  ns = cursed(enterEffect(dlog(ns, `${card.name} creates a token copy of ${tgtC.name}.`, "effect"), newToken), tokenIid);
   break;
 }
 // Hazezon Tamar: "create X Sand Warrior tokens at the beginning of your next
@@ -8288,10 +8326,8 @@ for (const w of ["p", "o"]) {
     return back.eotBuffs?.some(lapses) ? { ...back, eotBuffs: back.eotBuffs.filter(b => !lapses(b)) } : back;
   }) } };
 }
-if (!ns.dungeonMod || ns.dungeonMod !== 'SILENCE') {
-  ns = emitEvent(ns, { type: 'ON_UPKEEP_START', payload: { activePlayer: ns.active } });
-  ns = processTriggerQueue(ns);
-}
+ns = emitEvent(ns, { type: 'ON_UPKEEP_START', payload: { activePlayer: ns.active } });
+ns = processTriggerQueue(ns);
 // Hazezon Tamar: "create X Sand Warrior tokens at the beginning of your next
 // upkeep." Drained here (filtered to the entering player's own upkeep, not
 // every upkeep) rather than PHASE.END like Rukh Egg's pendingEndStepTokens,
@@ -9303,6 +9339,7 @@ function upkeepAbilities(state) {
 
 // The rest of what happens on entering a phase. advPhase has done everything up to the upkeep abilities.
 function enterPhase(ns, next) {
+if (next === PHASE.MAIN_1) ns = manaSurge(ns);
 if ((next === PHASE.MAIN_1 || next === PHASE.MAIN_2) && ns[ns.active].drainedMana?.length) {
   const who = ns.active;
   const { drainedMana } = ns[who];
@@ -11491,7 +11528,7 @@ const NUMBER_CHOICE_HANDLERS = {
     const owner = s.p.bf.some(c => c.iid === choice.iid) ? 'p' : (s.o.bf.some(c => c.iid === choice.iid) ? 'o' : null);
     if (!owner) return s;
     const ns = { ...s, [owner]: { ...s[owner], bf: s[owner].bf.map(c => c.iid === choice.iid ? { ...c, chosenNumber: n } : c) } };
-    return dlog(ns, `Shapeshifter becomes ${n}/${7 - n}.`, "effect");
+    return settled(dlog(ns, `Shapeshifter becomes ${n}/${7 - n}.`, "effect"), choice.iid);
   },
   // Magnetic Mountain: untaps N tapped blue creatures the player controls
   // (auto-selected), paying {4} per creature.
@@ -11693,7 +11730,8 @@ function queueUpkeepChoice(state, choice) {
 
 // --- DUEL STATE BUILDER -------------------------------------------------------
 
-export function buildDuelState(pDeckIds, oppArchKey, ruleset, overworldHP, castleMod, anteEnabled, oppLife, binderIds = [], handBonus = 0) {
+// dungeonMod: the id of a rule in MapGenerator.js's DUNGEON_MODIFIERS. It goes for both players.
+export function buildDuelState(pDeckIds, oppArchKey, ruleset, overworldHP, castleMod, anteEnabled, oppLife, binderIds = [], handBonus = 0, dungeonMod = null) {
 const pd = shuffle(pDeckIds.map(id => makeCardInstance(id, "p")).filter(Boolean));
 const od = shuffle((ARCHETYPES[oppArchKey]?.deck || ARCHETYPES.RED_BURN.deck).map(id => makeCardInstance(id, "o")).filter(Boolean));
 // handBonus: Mage's Focus, extra cards in the player's opening hand and after each mulligan.
@@ -11708,8 +11746,10 @@ const anteO = anteEnabled && od.length ? od[0] : null;
 if (anteP) pd.splice(0, 1);
 if (anteO) od.splice(0, 1);
 
-return {
+// The duel begins in a main phase.
+return manaSurge({
 ruleset,
+...(dungeonMod && { dungeonMod }),
 phase: PHASE.MAIN_1,
 active: "p",
 turn: 1,
@@ -11809,7 +11849,7 @@ pendingTutor: null,
 pendingTransmuteSacrifice: null,
 pendingTransmutePay: null,
 pendingSphereTrigger: null,
-};
+});
 }
 
 // Phases where mana tapping and non-mana ability activation are illegal.
@@ -12511,9 +12551,6 @@ case "DECLARE_BLOCKER": {
 }
 
 case "OPEN_PRIORITY_WINDOW":
-  if (s.castleMod?.name === 'SILENCE' || s.dungeonMod === 'SILENCE') {
-    return dlog(s, 'Silence prevents a priority window from opening.', 'info');
-  }
   return { ...s, priorityWindow: true, priorityPasser: null };
 
 case "PASS_PRIORITY": {
@@ -13591,7 +13628,7 @@ case "CHOOSE_TUTOR_TRANSMUTE": {
     ns = dlog(ns, `${chosen.name} enters the battlefield (no additional payment required).`, 'effect');
     // CR 704.5j: Transmute Artifact's direct tutor-to-bf push isn't routed
     // through zMove or RESOLVE_STACK -- thread explicitly.
-    return checkLegendRule(ns);
+    return checkLegendRule(cursed(ns, chosen.iid));
   }
 
   ns = {
@@ -13642,7 +13679,7 @@ case "CONFIRM_TRANSMUTE_PAY": {
   ns = dlog(ns, `${tutored.name} enters the battlefield. (${required} mana paid.)`, 'effect');
   // CR 704.5j: same direct tutor-to-bf push as CHOOSE_TUTOR_TRANSMUTE's
   // diff<=0 branch above, just on the paid-the-difference path.
-  return checkLegendRule(ns);
+  return checkLegendRule(cursed(ns, tutored.iid));
 }
 
 case "DECLINE_TRANSMUTE_PAY": {
@@ -13824,7 +13861,7 @@ case "RESOLVE_CHOICE": {
     ns = { ...ns, [owner]: { ...ns[owner], bf: ns[owner].bf.map(c => c.iid === targetIid ? {
       ...c, ...form(c), copyValues: { ...c.copyValues, ...form(c) },
     } : c) } };
-    return dlog(ns, `Primal Clay becomes a ${mode.label}.`, "effect");
+    return settled(dlog(ns, `Primal Clay becomes a ${mode.label}.`, "effect"), targetIid);
   }
 
   // A Clone, Doppelganger or Copy Artifact that came back without being cast. See askWhatToCopy.
@@ -13834,7 +13871,7 @@ case "RESOLVE_CHOICE": {
     const card = getBF(ns, choice.sourceCardId);
     const target = getBF(ns, action.optionId);
     if (!card || !target) return processTriggerQueue(ns);
-    return processTriggerQueue(checkLegendRule(recomputeTypeEffects(enterAsCopy(ns, card, target, card.controller))));
+    return processTriggerQueue(checkLegendRule(settled(recomputeTypeEffects(enterAsCopy(ns, card, target, card.controller)), card.iid)));
   }
 
   // Modal spells ("choose one --"): created directly from resolveEff (modalChoice),
