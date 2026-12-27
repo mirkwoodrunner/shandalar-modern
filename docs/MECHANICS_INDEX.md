@@ -7479,6 +7479,9 @@ Owner approved the edits to `AI.js`, `DuelCore.js` and `cards.js`. The AI often 
 - **Ball Lightning** is now sacrificed at the beginning of the end step, as printed, in whoever's turn it is. Before, it stayed until later. It is a trigger on `ON_END_STEP` with the effect `sacrificeSelf`, so it
   uses the stack. The AI casts it only before its attack and when at least half of the damage gets through (`strikesNow`), always attacks with it, and doesn't count on it as a blocker (`isFleeting`).
   Tests: `tests/scenarios/ball-lightning-end-step.test.js`.
+- **Raging River and Kismet** (2026-12-27). The AI casts Raging River with two creatures or more (`WHEN` in `aiCards.js`). It knows which
+  of its cards enter tapped (`arrivesTapped`), so it pays with no land or Mox that arrives under Kismet, and keeps Ball Lightning.
+  Tests: `tests/scenarios/ai-artifacts-enchantments.test.js`.
 
 ## CARDS-MISSING-1: the cards of the pool that the game didn't have (2026-12-26)
 

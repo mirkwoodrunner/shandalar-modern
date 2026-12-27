@@ -3,7 +3,10 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-27)
-- **Raging River in the AI's hands** -- a duel stopped with an error when the AI attacked with its own Raging River in play. Now the player divides their creatures, one question each, and the AI picks a side for each attacker (`duelFlow.js`). The AI never casts the card itself, but Eureka can put it into play.
+- **The AI casts Raging River and plans around Kismet** -- It casts Raging River once it has two creatures. Against Kismet it no longer counts mana from the land or Mox it is about to play, and keeps Ball Lightning. The owner approved the edits to `AI.js`.
+  - Checks: 255 random duels with both cards, and 202 with random cards, without an error. The AI cast Raging River 185 times, and nothing it tried under Kismet was refused. C# 174 passed. Vitest `(engine || overworld) && !learn` 3157 passed, 1 failed: PROT-20 (a known Windows failure). `--engine-check` and `--autoplay` by mouse and pad exit 0.
+  - Left alone: the AI spreads its attackers over both sides of the river without looking at the piles.
+- **Raging River in the AI's hands** -- a duel stopped with an error when the AI attacked with its own Raging River in play. Now the player divides their creatures, one question each, and the AI picks a side for each attacker (`duelFlow.js`).
   - Checks: 483 random duels with Raging River in both decks without an error. Vitest `(engine || overworld) && !learn` 3153 passed, 1 failed: PROT-20 (a known Windows failure).
 - **Power Struggle, the sixth dungeon rule** -- in each upkeep, the active player exchanges a random artifact, creature or land for one of the opponent's of the same type, like the card of that name. The owner chose the card's own effect over a swap between hands. In Godot, two exchanged permanents now cross the table together. See `docs/SYSTEMS.md`, Section 9.5.
   - Balance: 690 simulated duels with the rule and 690 without. Both last about 20 turns. BLACK_REANIMATOR drops from 57% to 33% wins and BLUE_CONTROL from 51% to 34%. ARTIFACT_CONTROL gains most, from 39% to 51%.

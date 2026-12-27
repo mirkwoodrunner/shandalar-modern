@@ -38,6 +38,9 @@ const value = (c, state) => evaluateCreatureValue(c, state);
 const worthOf = (c, state) => (isCre(c) ? value(c, state) : isLand(c) ? 60 : 30 + 15 * (c.cmc || 0));
 const creatures = (state, who) => state[who].bf.filter(isCre);
 const count = (state, who, is) => state[who].bf.filter(is).length;
+/** Whether a card that the AI plays enters tapped: by its own text, or because the player has Kismet. */
+export const arrivesTapped = (card, state) => Boolean(card.entersTapped)
+  || ((isLand(card) || isArt(card) || isCre(card)) && state.p.bf.some(c => c.name === 'Kismet'));
 const inPlay = (state, who, id) => state[who].bf.some(c => c.id === id);
 const withBuff = (c, buff) => ({ ...c, eotBuffs: [...(c.eotBuffs || []), buff] });
 const without = keywords => ({ enterTs: Number.MAX_SAFE_INTEGER, layerDef: { layer: 6, removeKeywords: keywords } });
@@ -224,6 +227,7 @@ const WHEN = {
   fortified_area: state => count(state, 'o', c => c.subtype?.includes('Wall')) >= 1,
   orcish_oriflamme: state => creatures(state, 'o').length >= 2,
   greed: state => state.o.life >= 8,
+  raging_river: state => creatures(state, 'o').length >= 2,
   howling_mine: state => state.o.hand.length <= state.p.hand.length + 1,
   ivory_tower: true,
   black_vise: state => state.p.hand.length >= 4 || state.turn <= 6,
