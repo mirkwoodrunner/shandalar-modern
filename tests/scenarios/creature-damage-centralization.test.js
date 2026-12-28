@@ -15,7 +15,6 @@ import {
   duelReducer, resolveEff, hurtCreature, consumeCreatureDamageShields,
 } from '../../src/engine/DuelCore.js';
 import { PHASE } from '../../src/engine/phases.js';
-import { isCreatureOnlyTarget } from '../../src/hooks/useDuelController';
 import {
   makeState, makeCreature, makeLand, makeStackItem,
 } from '../../src/engine/__tests__/_factory.js';
@@ -461,24 +460,6 @@ describe('@engine-combat-2 Scenario: Jade Monolith', () => {
     const s1 = hurtCreature(state, 'tc-1', 4, 'Threat', { sourceIid: 'threat-1', sourceType: 'creature' });
     expect(s1.o.bf.find(c => c.iid === 'tc-1').damage).toBe(0);
     expect(s1.p.life).toBe(16);
-  });
-
-  it('CARD-03: isCreatureOnlyTarget flags Jade Monolith\'s activated-ability effect so the click-routing guard rejects non-creature clicks', () => {
-    // Mirrors the exact shape DuelScreen.tsx/DuelScreenMobile.tsx read off the
-    // battlefield permanent during an 'ability'-kind castFlow (card.activated.effect,
-    // not card.effect -- Jade Monolith has no top-level effect of its own).
-    const jm = makeJadeMonolith('jm-1');
-    const land = makeLand('land-1');
-    const creature = makeCreature('cre-1');
-    expect(isCreatureOnlyTarget(jm)).toBe(true);
-    // The guard used at both screens' click handlers is:
-    //   isCreatureOnlyTarget(castingCard) && !isCre(card)
-    // A land click must be rejected (illegal); a creature click must be allowed.
-    expect(isCreatureOnlyTarget(jm) && land.type !== 'Creature').toBe(true); // land click: illegal, no-op
-    expect(isCreatureOnlyTarget(jm) && creature.type !== 'Creature').toBe(false); // creature click: legal
-    // A card with no matching effect must never trigger the restriction.
-    const unrelated = { id: 'grizzly_bears', activated: { cost: '1', effect: 'pumpCreature' } };
-    expect(isCreatureOnlyTarget(unrelated)).toBe(false);
   });
 
   it('CARD-04: resolve-time defense-in-depth rejects a non-creature target dispatched directly, bypassing the UI', () => {

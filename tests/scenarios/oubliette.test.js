@@ -25,13 +25,6 @@ import { duelReducer, zMove, recomputeTypeEffects, isCre } from '../../src/engin
 import { PHASE } from '../../src/engine/phases.js';
 import { makeState, makeCreature, makeLand } from '../../src/engine/__tests__/_factory.js';
 import { getCardById, CARD_DB } from '../../src/data/cards.js';
-import {
-  needsExplicitTarget,
-  needsAnyTarget,
-  isCreatureOnlyTarget,
-  EXPLICIT_TARGET_EFFECTS,
-  CREATURE_ONLY_TARGET_EFFECTS,
-} from '../../src/hooks/useDuelController';
 
 // Oubliette as a hand card ready to cast.
 function oublietteInHand(iid) {
@@ -381,27 +374,6 @@ describe("@engine-card-scenarios-1 Scenario: Oubliette (one-shot phasing)", () =
 
   // -- Targeting/UI (OUB-17..20) -----------------------------------------------
 
-  it('OUB-17: casting Oubliette opens castFlow with a required target (EXPLICIT_TARGET_EFFECTS registration)', () => {
-    const oub = getCardById('oubliette');
-    expect(EXPLICIT_TARGET_EFFECTS.has('oubliettePhaseOut')).toBe(true);
-    expect(needsExplicitTarget(oub)).toBe(true);
-    expect(needsAnyTarget(oub)).toBe(true);
-  });
-
-  it('OUB-18: clicking a non-creature permanent during targeting is a no-op (CREATURE_ONLY_TARGET_EFFECTS guard), driven through the controller-hook guard both screens consume', () => {
-    const oub = getCardById('oubliette');
-    expect(CREATURE_ONLY_TARGET_EFFECTS.has('oubliettePhaseOut')).toBe(true);
-    expect(isCreatureOnlyTarget(oub, null)).toBe(true);
-    // Mirror of the screens' click-routing guard:
-    // if (isCreatureOnlyTarget(castingCard, abilityId) && !isCre(card)) return;
-    const land = makeLand('land-1');
-    const bear = makeCreature('bear-1');
-    const rejectsLand = isCreatureOnlyTarget(oub, null) && !isCre(land);
-    const acceptsBear = !(isCreatureOnlyTarget(oub, null) && !isCre(bear));
-    expect(rejectsLand).toBe(true);
-    expect(acceptsBear).toBe(true);
-  });
-
   it('OUB-19: resolve-time defense-in-depth -- an invalid/missing target fizzles at the isCre check; Oubliette still enters via the normal ETB push with no tracking fields', () => {
     const bear = makeCreature('bear-1', { controller: 'o' });
     let state = makeState({ phase: PHASE.MAIN_1, active: 'p', oBf: [bear], pHand: [oublietteInHand('oub-1')] });
@@ -415,19 +387,6 @@ describe("@engine-card-scenarios-1 Scenario: Oubliette (one-shot phasing)", () =
     expect(oubs[0].exiledCreatureIid).toBeUndefined();
     expect(s.o.bf.some(c => c.iid === 'bear-1')).toBe(true); // nothing phased out
     expect(s.log.some(e => e.text.includes('fizzles'))).toBe(true);
-  });
-
-  it('OUB-20: with zero creatures on either battlefield the cast cannot complete -- no selectable target (engine-wide target-at-cast convention, documented)', () => {
-    // In paper Magic, Oubliette could be cast with no creatures anywhere and
-    // its enters trigger would simply have no target. This engine chooses
-    // targets at CAST time for every when-enters-targeted permanent (a
-    // pre-existing documented simplification, not new to this card): the
-    // targeting step opens and, with no legal creature to click, the cast
-    // cannot be committed.
-    const state = makeState({ phase: PHASE.MAIN_1, active: 'p', pHand: [oublietteInHand('oub-1')] });
-    expect(needsExplicitTarget(getCardById('oubliette'))).toBe(true);
-    const legalTargets = [...state.p.bf, ...state.o.bf].filter(isCre);
-    expect(legalTargets).toHaveLength(0);
   });
 
   // -- Regression/meta (OUB-21..24) ---------------------------------------------
@@ -494,5 +453,4 @@ describe("@engine-card-scenarios-1 Scenario: Oubliette (one-shot phasing)", () =
     expect(ring, 'expected ring_of_maruf in CARD_DB').toBeTruthy();
     expect(ring.effect).not.toBe('STUB');
   });
-
 });

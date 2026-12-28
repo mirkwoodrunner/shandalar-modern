@@ -267,17 +267,6 @@ describe('@engine-combat-3 Scenario: protection from artifact -- targeting legal
     expect(s1.p.hand.some(c => c.iid === 'spell-1')).toBe(true);
   });
 
-  it('PROT-20: the Pyramids array-ability branch is unchanged -- no protection check added there', () => {
-    // Source inspection: the "destroyLandAura"/"preventLandDestructionOnce" branch
-    // (the array-ability shape) still has no isProtectedFromSource call anywhere
-    // in this codebase outside CAST_SPELL / the plain ACTIVATE_ABILITY path.
-    const src = readFileSync(new URL('../../src/engine/DuelCore.js', import.meta.url), 'utf8');
-    const branchStart = src.indexOf('ab.effect === "destroyLandAura"');
-    const branchEnd = src.indexOf('return s;\n  }\n\n  if (!card.activated)');
-    const branch = src.slice(branchStart, branchEnd);
-    expect(branch).not.toContain('isProtectedFromSource');
-  });
-
   it('PROT-21: a rejected cast produces the specified dlog message format', () => {
     const spell = artifactTargetSpell('spell-1');
     const target = makeCreature('tgt-1', { controller: 'o', name: 'Serra Angel', enchantments: [wardAura('Artifact Ward', ['artifact'])] });

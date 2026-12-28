@@ -14,6 +14,28 @@ Cross-referenced from `CLAUDE.md` -- Targeted and audit scripts.
 
 ---
 
+## 2026-12-28 -- All known failures evaluated, web and Learn Mode tests removed
+
+The owner asked to evaluate all failures, to eliminate false ones, and to remove the tests of Learn Mode and those that
+only concern the web version. The entries below about Playwright and `@learn` are history from here on.
+
+| Failure | Finding | Done |
+|---|---|---|
+| PROT-20 | False. It looked for text in `DuelCore.js` that is no longer there, so it searched most of the file. | removed |
+| `AI.sim.test.js` "is deterministic", now and then | False. Two games were compared without the same random numbers. It failed with 9 of 42 shuffles. | seeded, 42 of 42 pass |
+| `tests/ai-refactor-parity.mjs` "removal targets highest-threat creature" | False. Its creatures had `pow` and `tou` instead of `power` and `toughness`. Nobody saw it, because the file had no tag. | corrected, both `.mjs` files tagged |
+| `@learn-persist-5`, date boundary | False. It only passed in the UTC time zone. | removed with Learn Mode |
+| 28 more `@learn` tests | Real. Since `93717b5`, combat with several blockers asks how to divide the damage, and the lesson runner has no answer. The blocking lessons of Learn Mode are broken. | removed with Learn Mode, not repaired |
+| About 200 Playwright specs | Not evaluated again. They only test the web version. | removed |
+
+**Removed:** `tests/e2e/` (111 files), `src/learn/__tests__/`, the tests of `useDuelController`, of the Phaser hand, the
+Pixi board, `scryfallArt.js` and the web's terrain, `ai-fatal-error-handling.test.js` (it tested a copy of web code),
+cases about the web's click filters in ten scenario files, `playwright.config.js`, `scripts/learn-check.js`, and
+`scripts/build-test-tags.js` with its list. The tags `@mobile` and `@learn` had nothing left. `test:targeted` and
+`test:audit` run Vitest only, and now work on Windows.
+
+---
+
 ## 2026-12-23 -- `npm run test:audit -- @engine` (285 more cards in the Godot duel)
 
 **Originating change:** branch `claude/godot-card-support-2026-12-23`, `src/session/` and one line in

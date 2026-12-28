@@ -23,7 +23,6 @@ import { describe, it, expect } from 'vitest';
 import { duelReducer, makeCardInstance } from '../../src/engine/DuelCore.js';
 import { chooseGYCardReturn } from '../../src/engine/AI.js';
 import { PHASE } from '../../src/engine/phases.js';
-import { ACTIVATE_TARGET_EFFECTS } from '../../src/hooks/useDuelController';
 import { makeState, makeCreature } from '../../src/engine/__tests__/_factory.js';
 
 function makeReadyInstance(id, controller, overrides = {}) {
@@ -32,10 +31,6 @@ function makeReadyInstance(id, controller, overrides = {}) {
 }
 
 describe('@engine Scenario: legendary-creatures-bugfixes -- Bug 1: Ramses Overdark', () => {
-  it('destroyEnchantedCreature is registered in ACTIVATE_TARGET_EFFECTS, so beginActivateFlow now opens a targeting step instead of activating with no target', () => {
-    expect(ACTIVATE_TARGET_EFFECTS.has('destroyEnchantedCreature')).toBe(true);
-  });
-
   it('destroyEnchantedCreature destroys a target creature with an aura attached, but fizzles against a creature with no enchantments', () => {
     const ramsesA = makeReadyInstance('ramses_overdark', 'p', { iid: 'ro-a' });
     const bare = makeCreature('bare-1', { controller: 'o' });

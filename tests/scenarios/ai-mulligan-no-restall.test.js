@@ -16,10 +16,6 @@
 //   3. New MULLIGAN_KEEP action sets the flag when the AI keeps its opening hand.
 //   4. Controller's instant-response effect rejects MULLIGAN/MULLIGAN_KEEP during
 //      an open priority window (defense-in-depth), falling back to PASS_PRIORITY.
-//
-// Playwright eject: _factory.js exposes no seed/force-hand mechanism, so
-// the e2e version of this test would depend on RNG-determined hand quality.
-// These unit tests cover the engine and AI behaviour directly.
 
 import { describe, it, expect } from 'vitest';
 import { duelReducer } from '../../src/engine/DuelCore.js';

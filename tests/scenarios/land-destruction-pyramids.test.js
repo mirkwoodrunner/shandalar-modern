@@ -18,9 +18,6 @@ import {
 import { getCardById } from '../../src/data/cards.js';
 import { PHASE } from '../../src/engine/phases.js';
 import {
-  getEffectiveAbilityEffect, isCreatureOnlyTarget, isLandOnlyTarget,
-} from '../../src/hooks/useDuelController';
-import {
   makeState, makeCreature, makeLand, makeStackItem,
 } from '../../src/engine/__tests__/_factory.js';
 
@@ -114,20 +111,6 @@ describe('@engine-card-scenarios-6 Scenario: destroyLand -- landDestructionShiel
   });
 });
 
-describe('@engine-card-scenarios-6 Scenario: getEffectiveAbilityEffect -- three-shape priority', () => {
-  it('LAND-07: returns the array-sourced effect, the single activated.effect, or card.effect, in priority order', () => {
-    const pyr = makePyramids('pyr-1');
-    expect(getEffectiveAbilityEffect(pyr, 'pyramids_prevent_destruction')).toBe('preventLandDestructionOnce');
-    expect(getEffectiveAbilityEffect(pyr, 'pyramids_destroy_aura')).toBe('destroyLandAura');
-
-    const jm = { id: 'jade_monolith', activated: { cost: '1', effect: 'chooseDamageShieldSourceForTarget' } };
-    expect(getEffectiveAbilityEffect(jm)).toBe('chooseDamageShieldSourceForTarget');
-
-    const bolt = { id: 'lightning_bolt', effect: 'damage3' };
-    expect(getEffectiveAbilityEffect(bolt)).toBe('damage3');
-  });
-});
-
 describe('@engine-card-scenarios-6 Scenario: land destruction centralization -- migration tripwire', () => {
   it('LAND-08: none of the 9 migrated sites still contain their pre-migration raw zMove(...,"gy") call', () => {
     expect(SRC).not.toContain('if (tgtC && isLand(tgtC)) { ns = zMove(ns, tgtC.iid, tgtC.controller, tgtC.controller, "gy"); ns = dlog(ns, `${card.name} destroys ${tgtC.name}.`, "effect"); }');
@@ -141,18 +124,6 @@ describe('@engine-card-scenarios-6 Scenario: land destruction centralization -- 
     expect(SRC).not.toContain('let s = zMove(state, hostIid, hostOwner, hostOwner, "gy");\n      return dlog(s, "Blight destroys the enchanted land.", \'effect\');');
     // Kudzu's own move to the graveyard is not a land's.
     expect(SRC).toContain('return dlog(zMove(s, iid, w, w, "gy"), `${kudzu.name} has no land to grow on.`, "effect");');
-  });
-
-  it('LAND-09: getEffectiveAbilityEffect refactor does not change Jade Monolith\'s existing creature-only click restriction', () => {
-    const jm = { id: 'jade_monolith', activated: { cost: '1', effect: 'chooseDamageShieldSourceForTarget' } };
-    const land = makeLand('land-1');
-    const creature = makeCreature('cre-1');
-    // No abilityId involved -- Jade Monolith uses the single activated.effect shape.
-    expect(isCreatureOnlyTarget(jm)).toBe(true);
-    expect(isCreatureOnlyTarget(jm) && land.type !== 'Creature').toBe(true); // land click: illegal, no-op
-    expect(isCreatureOnlyTarget(jm) && creature.type !== 'Creature').toBe(false); // creature click: legal
-    const unrelated = { id: 'grizzly_bears', activated: { cost: '1', effect: 'pumpCreature' } };
-    expect(isCreatureOnlyTarget(unrelated)).toBe(false);
   });
 });
 
@@ -355,21 +326,9 @@ describe('@engine-card-scenarios-6 Scenario: Pyramids', () => {
     expect(s2.p.bf.some(c => c.iid === 'l2')).toBe(false); // not shielded, destroyed
   });
 
-  it('PYR-03: clicking a creature or artifact during mode 2\'s targeting step is a no-op (isLandOnlyTarget guard), driven through the actual controller hook', () => {
+  it('PYR-03: mode 2 does nothing to a creature', () => {
     const pyr = makePyramids('pyr-1');
     const creature = makeCreature('cre-1');
-    const artifact = { id: 'some_artifact', type: 'Artifact' };
-    const land = makeLand('land-1');
-    // Mirrors the guard used at both screens' click handlers:
-    //   isLandOnlyTarget(castingCard, castFlow.abilityId) && !isLand(card)
-    expect(isLandOnlyTarget(pyr, 'pyramids_prevent_destruction')).toBe(true);
-    expect(isLandOnlyTarget(pyr, 'pyramids_prevent_destruction') && creature.type !== 'Land').toBe(true); // creature click: illegal, no-op
-    expect(isLandOnlyTarget(pyr, 'pyramids_prevent_destruction') && artifact.type !== 'Land').toBe(true); // artifact click: illegal, no-op
-    expect(isLandOnlyTarget(pyr, 'pyramids_prevent_destruction') && land.type !== 'Land').toBe(false); // land click: legal
-    // Mode 1's abilityId must not trigger the land-only guard.
-    expect(isLandOnlyTarget(pyr, 'pyramids_destroy_aura')).toBe(false);
-
-    // Resolve-time defense-in-depth: a non-land target dispatched directly (bypassing the UI) fizzles.
     const base = makeState({ phase: PHASE.MAIN_1, active: 'p', pBf: [pyr, creature] });
     const state = { ...base, p: { ...base.p, mana: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 2 } } };
     const s1 = duelReducer(state, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'pyr-1', tgt: 'cre-1', abilityId: 'pyramids_prevent_destruction' });

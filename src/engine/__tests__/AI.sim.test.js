@@ -5,7 +5,7 @@
 // Headless AI-vs-AI simulation tests.
 // Detects infinite loops, illegal terminal states, and non-determinism.
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { duelReducer, buildDuelState } from '../DuelCore.js';
 import { aiDecide } from '../AI.js';
 import { setMCTSIterCap } from '../MCTS.js';
@@ -16,6 +16,7 @@ import { setMCTSIterCap } from '../MCTS.js';
 import { getAIPlan } from '../AI.js'; // eslint-disable-line no-unused-vars
 import { RULESETS } from '../../data/rulesets.js';
 import { ARCHETYPES } from '../../data/cards.js';
+import { createSeededRandom } from '../../session/seededRandom.js';
 
 // --- Sim helper --------------------------------------------------------------
 
@@ -113,14 +114,17 @@ describe('@engine-ai-1 AI simulation — game termination', () => {
     expect(Number.isFinite(finalState.o.life)).toBe(true);
   }, 30000);
 
-  it('is deterministic given the same initial state', () => {
-    // Both clones start from the identical shuffled state so the KARAG
-    // profile's fully-deterministic decisions must produce identical outcomes.
+  it('is deterministic given the same initial state and seed', () => {
+    // Cards and the AI use random numbers, so both games need the same ones, as in a real duel (duelHost.js).
+    const seeded = game => {
+      const random = vi.spyOn(Math, 'random').mockImplementation(createSeededRandom(7));
+      try { return runSimGame(game); } finally { random.mockRestore(); }
+    };
     const clone1 = JSON.parse(JSON.stringify(initialState));
     const clone2 = JSON.parse(JSON.stringify(initialState));
 
-    const run1 = runSimGame(clone1);
-    const run2 = runSimGame(clone2);
+    const run1 = seeded(clone1);
+    const run2 = seeded(clone2);
 
     expect(run1.finalState.over.winner).toBe(run2.finalState.over.winner);
     expect(run1.steps).toBe(run2.steps);
