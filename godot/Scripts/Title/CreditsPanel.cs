@@ -22,12 +22,26 @@ public partial class CreditsPanel : CanvasLayer
         ("Sound effects",
         [
             ("Kenney", "54 Casino sound effects, 50 RPG sound effects"),
-            ("rubberduck", "100 CC0 SFX, 80 CC0 RPG SFX"),
+            ("rubberduck", "100 CC0 SFX, 80 CC0 RPG SFX, 25 CC0 mud sfx"),
             ("artisticdude", "RPG Sound Pack"),
+            ("Fantozzi", "Fantozzi's Footsteps"),
+        ]),
+        ("Surroundings",
+        [
+            ("isaiah658", "Ambient Bird Sounds"),
+            ("jasinski", "Beach Ocean Waves"),
+            ("Luke.RUSTLTD", "wind1"),
+            ("Wolfgang_", "Crickets Ambient Noise"),
+            ("LokiF", "Swamp Environment Audio"),
+            ("JaggedStone", "Loopable Dungeon Ambience"),
         ]),
     ];
 
+    private readonly PanelContainer _box = new();
     private Action _closed = null!;
+
+    /// <summary>The whole page is on the screen.</summary>
+    public bool Fits => GetViewport().GetVisibleRect().Encloses(_box.GetGlobalRect());
 
     /// <summary>The way back, for the check that plays with a gamepad.</summary>
     public Button Back { get; private set; } = null!;
@@ -43,30 +57,38 @@ public partial class CreditsPanel : CanvasLayer
     public override void _Ready()
     {
         var shade = new ColorRect { Color = new(0.03f, 0.02f, 0.04f, 0.55f), MouseFilter = Control.MouseFilterEnum.Stop };
-        var box = new PanelContainer();
-        box.AddThemeStyleboxOverride("panel", Hud.Box(new("17121af4"), new("c39447"), 14, 24));
+        _box.AddThemeStyleboxOverride("panel", Hud.Box(new("17121af4"), new("c39447"), 14, 24));
         var column = new VBoxContainer();
         column.AddThemeConstantOverride("separation", 14);
         column.AddChild(Text("Credits", 34));
         column.AddChild(new ColorRect { Color = new("c39447"), CustomMinimumSize = new(0, 3) });
+        // Two pages side by side, or they would not fit on the screen. With any more names, it has to scroll instead (the owner's wish).
+        var (pages, page) = (new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center }, (VBoxContainer?)null);
+        pages.AddThemeConstantOverride("separation", 34);
+        column.AddChild(pages);
         foreach (var (heading, people) in Credits)
         {
+            if (page is null || heading == "Surroundings")
+            {
+                pages.AddChild(page = new());
+                page.AddThemeConstantOverride("separation", 12);
+            }
             var title = Text(heading, 24);
             title.Modulate = new("ffd98a");
-            column.AddChild(title);
+            page.AddChild(title);
             var rows = new GridContainer { Columns = 2 };
-            rows.AddThemeConstantOverride("h_separation", 26);
+            rows.AddThemeConstantOverride("h_separation", 18);
             rows.AddThemeConstantOverride("v_separation", 6);
             foreach (var (name, work) in people)
             {
                 var who = Text(name, 22, HorizontalAlignment.Right);
-                who.CustomMinimumSize = new(210, 0);
+                who.CustomMinimumSize = new(170, 0);
                 var what = Text(work, 21, HorizontalAlignment.Left);
                 what.AddThemeFontOverride("font", CardFaces.Body);
                 rows.AddChild(who);
                 rows.AddChild(what);
             }
-            column.AddChild(rows);
+            page.AddChild(rows);
         }
         var thanks = Text("They gave their work to the public domain on OpenGameArt.org. Thank you!", 20);
         thanks.AddThemeFontOverride("font", CardFaces.Body);
@@ -76,13 +98,13 @@ public partial class CreditsPanel : CanvasLayer
         Back.Pressed += Close;
         PadBadge.On(Back, JoyButton.B);
         column.AddChild(Back);
-        box.AddChild(column);
+        _box.AddChild(column);
         var root = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
         root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(root);
         Hud.Pin(root, shade, 0, 0, 1, 1, 0, 0, 0, 0);
-        Hud.Pin(root, box, 0.5f, 0.5f, 0.5f, 0.5f, -390, 0, 390, 0);
-        box.GrowVertical = Control.GrowDirection.Both;
+        Hud.Pin(root, _box, 0.5f, 0.5f, 0.5f, 0.5f, -390, 0, 390, 0);
+        _box.GrowHorizontal = _box.GrowVertical = Control.GrowDirection.Both;
         Back.GrabFocus();
     }
 

@@ -102,6 +102,8 @@ public partial class WindowPanel : Control
         var again = _last?.Kind == window.Kind && _last.Title == window.Title;
         var (scrolled, at, spot) = (_scroll.ScrollVertical, _answer, _faces.FindIndex(f => f.Button == Find(_answer ?? "")));
         (Open, _last, _picked) = (window, window, picked);
+        // Back out of a building, its door closes.
+        if (!again && (Outside(window) && _visited is not null ? "door" : TravelSounds.Opening(window)) is { } sound) Sounds.Play(sound);
         var accent = window.Color is null ? new Color("c39447") : CardFaces.Tint(window.Color).Lightened(0.1f);
         _box.AddThemeStyleboxOverride("panel", Hud.Box(new("17121af4"), accent, 14, 24));
         (_title.Text, _rule.Color) = (window.Title, accent);

@@ -45,6 +45,7 @@ public partial class PadTour : Node
             {
                 await Pick("credits");
                 await Until(() => Credits()?.Back.HasFocus() == true, "The credits did not open");
+                Check(Credits()!.Fits, "The credits do not fit on the screen");
                 await Picture("credits");
                 await Press(button);
                 await Until(() => Credits() is null && Updates.Visible, $"{button} did not close the credits");
@@ -178,6 +179,7 @@ public partial class PadTour : Node
                 await Until(() => Start.Choosing && Start.FindChoice("continue") is null, "A broken save did not lead back to the start");
                 await Picture("broken");
             }
+            GD.Print($"Heard {string.Join(", ", Sounds.Heard)}");
             GD.Print("The whole tour worked with the gamepad");
             GetTree().Quit(0);
         }

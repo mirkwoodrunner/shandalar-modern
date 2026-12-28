@@ -298,6 +298,7 @@ public partial class DuelScene : Node3D
         }
         ShowLife();
         _hud.Reveal();
+        Sounds.Surround(null);
         Sounds.PlayMusic(Sounds.Battle(body.Who, field), loop: true);
         if (Argument("from-turn") is { } turn)
         {

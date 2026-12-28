@@ -62,6 +62,9 @@ public partial class WalkCheck : Node
                 if (Map.View.Dungeon is null) throw new InvalidOperationException($"{dungeon.Name} did not open");
                 await Dungeon();
             }
+            Listen(Map.View);
+            if (Sounds.Prepare() is { Length: > 0 } silent) throw new InvalidOperationException($"No sound for {string.Join(", ", silent)}");
+            GD.Print($"Heard {string.Join(", ", Sounds.Heard)}");
             if (Map.Store is not null && Map.Setup is not null) await LeaveAndContinue();
             else GetTree().Quit(0);
         }
@@ -70,6 +73,30 @@ public partial class WalkCheck : Node
             GD.PrintErr(e);
             GetTree().Quit(1);
         }
+    }
+
+    /// <summary>What rarely happens on a short walk has its sound too. Two moments that differ in it are enough to tell.</summary>
+    private static void Listen(MapView now)
+    {
+        now = now with { News = [], Attacks = [], Window = null, Mages = [new("R", "Karag", 1, false)] };
+        var chest = new DungeonThing(1, 0, 0, "CHEST", false);
+        MapWindow Window(string kind) => new() { Kind = kind, Title = "" };
+        (string Sound, MapView Before, MapView After)[] moments =
+        [
+            ("chest", now with { Dungeon = new(1, "", [], 0, [chest]) }, now with { Dungeon = new(1, "", [], 0, [chest with { Open = true }]) }),
+            ("freed", now, now with { Mages = [new("R", "Karag", 0, false)] }),
+            ("freed", now, now with { Mages = [new("R", "Karag", 1, true)] }),
+            ("siege", now, now with { Attacks = [new(1, "R", "", "", 0, 0, 60)] }),
+            ("coins", now, now with { You = now.You with { Gold = now.You.Gold + 1 }, News = [new("", "good")] }),
+            ("bad", now, now with { You = now.You with { Gold = now.You.Gold - 1 }, News = [new("", "bad")] }),
+            ("gem", now, now with { You = now.You with { Gems = now.You.Gems + 1 } }),
+            ("rest", now with { Window = Window("inn") }, now with { You = now.You with { Life = now.You.Life + 1 }, News = [new("", "good")] }),
+            ("good", now, now with { News = [new("", "good")] }),
+        ];
+        foreach (var (sound, before, after) in moments)
+            if (TravelSounds.Sign(before, after) != sound) throw new InvalidOperationException($"{TravelSounds.Sign(before, after) ?? "Nothing"} is heard instead of {sound}");
+        if (TravelSounds.Sign(now, now) is { } odd) throw new InvalidOperationException($"{odd} is heard when nothing happens");
+        foreach (var kind in new[] { "encounter", "castle", "ruin", "shop", "inn", "market", "reward", "town", "deck" }) if (TravelSounds.Opening(Window(kind)) is not { } name || !Sounds.Has(name)) throw new InvalidOperationException($"A window of the kind {kind} is silent");
     }
 
     private async Task LeaveAndContinue()

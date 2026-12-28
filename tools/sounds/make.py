@@ -20,6 +20,7 @@ LOUDNESS = -14  # dB, of the loudest 50 ms
 ROOT = Path(__file__).resolve().parents[2]
 CARDS, RPG = 'kenney_casino-audio/Audio', 'RPGsounds_Kenney/OGG'
 MORE, FANTASY = '100-CC0-SFX_0', '80-CC0-RPG-SFX_0'
+STEPS, PACK = 'fantozzi/Fantozzi-footsteps/ogg', 'rpg_sound_pack/RPG Sound Pack'
 
 
 # -- Building blocks ----------------------------------------------------------------------------------------
@@ -169,6 +170,15 @@ def flame(file, pitch=1.0):
     return mix((load(file, pitch), 0.7), (crackle(0.6, 12, 60), 0.12))
 
 
+def toll(pitch, seconds):
+    """A heavy bell, whose partials are not in tune with each other."""
+    return bell(pitch, seconds, ((0.5, 0.5), (1, 1), (1.19, 0.6), (1.5, 0.35), (2, 0.6), (2.74, 0.25), (4.1, 0.12)))
+
+
+def step(file, pitch, high):
+    return fade(band(load(file, pitch), 90, high)[:int(0.26 * RATE)], 0.002, 0.08)
+
+
 EFFECTS = {
     # Barely there
     'draw': lambda: [load(f'{CARDS}/card-slide-{n}.ogg') for n in (1, 2, 4, 5)],
@@ -200,6 +210,107 @@ EFFECTS = {
     'angel': lambda: [room(mix((choir([293.66, 369.99, 440, 587.33], 2.8, 0.4), 0.8), (bell(1174.7, 1.4), 0.2, 0.9), (load('rpg_sound_pack/RPG Sound Pack/battle/sword-unsheathe5.wav'), 0.15, 0.95)), 1.6, 0.35)],
     'dragon': lambda: [room(mix((load(f'{FANTASY}/creature_roar_03.ogg', 0.62), 0.9), (load(f'{FANTASY}/creature_roar_01.ogg', 0.5), 0.5, 0.15), (whoosh(1.5, 120, 2600, 0.35, 80), 0.5, 1.0), (crackle(1.4, 81, 110), 0.25, 1.1), (boom(1.0, 80, 32, 0.5, 82), 0.5)), 1.2, 0.2, 3000)],
     'break': lambda: [room(mix((boom(1.4, 120, 28, 0.9, 85), 1), (load(f'{MORE}/glass_05.ogg', 0.7), 0.45), (load(f'{FANTASY}/stones_03.ogg', 0.8), 0.4, 0.05)), 1.1, 0.25, 3000)],
+
+    # On the way. Steps are barely there.
+    'step_grass': lambda: [step(f'{STEPS}/Fantozzi-Sand{n}.ogg', 1, 4500) for n in ('L1', 'L2', 'L3', 'R1', 'R2', 'R3')],
+    'step_stone': lambda: [step(f'{STEPS}/Fantozzi-Stone{n}.ogg', 1, 4000) for n in ('L1', 'L2', 'L3', 'R1', 'R2', 'R3')],
+    'step_mud': lambda: [step(f'mud/mud_{n}.ogg', 1, 3000) for n in ('06', '08', '10', '13', '24', '25')],
+    'step_cave': lambda: [room(step(f'{STEPS}/Fantozzi-Stone{n}.ogg', 0.9, 3000), 1.1, 0.3, 2500) for n in ('L1', 'L2', 'L3', 'R1', 'R2', 'R3')],
+    'press': lambda: [fade(band(load(f'{CARDS}/chip-lay-{n}.ogg', 0.8), 200, 4500), 0.001, 0.05) for n in (1, 2, 3)],
+    'open': lambda: [load(f'{RPG}/bookFlip{n}.ogg') for n in (1, 2, 3)],
+    'cards': lambda: [load(f'{CARDS}/card-fan-{n}.ogg') for n in (1, 2)],
+    # In towns
+    'town': lambda: [room(mix((toll(392, 2.2), 0.6), (toll(392, 2.0), 0.4, 0.75)), 1.6, 0.5, 3000)],
+    'door': lambda: [load(f'{RPG}/doorOpen_{n}.ogg') for n in (1, 2)],
+    'shop': lambda: [mix((load(f'{RPG}/doorOpen_1.ogg'), 0.45), (room(mix((bell(2093, 0.7), 0.6), (bell(2637, 0.6), 0.5, 0.1), (bell(2093, 0.5), 0.35, 0.22)), 0.6, 0.2, 8000), 0.5, 0.12))],
+    'stall': lambda: [load(f'{RPG}/cloth{n}.ogg') for n in (1, 3)],
+    'coins': lambda: [load(f'{FANTASY}/item_coins_0{n}.ogg') for n in (1, 2, 3)],
+    'gem': lambda: [room(mix((load(f'{FANTASY}/item_gem_04.ogg'), 0.4), (bell(1760, 0.6), 0.35), (bell(2637, 0.6), 0.25, 0.07)), 0.7, 0.3, 8000)],
+    'good': lambda: [room(mix((bell(587.33, 0.8), 0.5), (bell(880, 1.0), 0.45, 0.13)), 1.0, 0.35)],
+    'bad': lambda: [room(mix((bell(220, 0.9), 0.6), (bell(174.6, 1.1), 0.6, 0.16)), 1.0, 0.3, 2500)],
+    # At other places
+    'gate': lambda: [room(mix((load(f'{MORE}/door_01.ogg', 0.75), 0.6), (boom(1.0, 75, 32, 0.5, 90), 0.6, 1.5)), 1.6, 0.35, 2500)],
+    'stones': lambda: [room(mix((load(f'{FANTASY}/stones_0{n}.ogg', 0.8), 0.8), (whoosh(1.0, 150, 1200, 0.5, 91), 0.2)), 1.0, 0.3, 3000) for n in (1, 4)],
+    'chest': lambda: [room(mix((load(f'{FANTASY}/lock_02.ogg'), 0.35), (load(f'{RPG}/creak1.ogg', 0.9), 0.4, 0.12), (load(f'{MORE}/wooded_box_open.ogg', 0.8), 0.7, 0.3)), 1.2, 0.3, 4000)],
+    'sail': lambda: [room(mix((load('beach_waves/wave_01_cc0-18363__jasinski__alkaibeach.flac'), 0.8), (load(f'{RPG}/creak2.ogg', 0.7), 0.3, 0.5), (whoosh(2.2, 200, 1800, 0.4, 92), 0.4, 0.3)), 0.8, 0.15)],
+    'rest': lambda: [room(mix((load(f'{RPG}/cloth4.ogg'), 0.35), (bell(440, 1.0), 0.45, 0.25), (bell(369.99, 1.0), 0.4, 0.55), (bell(293.66, 1.4), 0.45, 0.85)), 1.2, 0.35, 3000)],
+    # Something is about to happen, or has happened
+    'alarm': lambda: [room(mix((load(f'{PACK}/battle/sword-unsheathe{n}.wav'), 0.5), (boom(0.8, 95, 40, 0.4, 93), 0.8), (boom(0.8, 95, 40, 0.4, 94), 0.8, 0.28)), 0.8, 0.2, 5000) for n in ('', 3)],
+    'siege': lambda: [room(mix(*((toll(233, 1.8), 0.7, t) for t in (0, 0.55, 1.1))), 1.6, 0.4, 3000)],
+    'freed': lambda: [room(mix(*((toll(f, 2.2), v, t) for f, v, t in ((294, 0.6, 0), (440, 0.5, 0.22), (370, 0.5, 0.44), (587, 0.5, 0.66), (440, 0.45, 0.9), (587, 0.55, 1.12))), (choir([293.66, 440, 587.33], 2.6, 0.4), 0.3, 0.5)), 1.8, 0.4)],
+}
+
+
+# -- Surroundings -------------------------------------------------------------------------------------------
+
+AIR = 40  # seconds until they start over
+
+
+def wide(make):
+    """A loop in stereo. Each side is made with its own seed, and its end runs over into its start."""
+    n, over, sides = AIR * RATE, 3 * RATE, []
+    for side in (0, 1):
+        x = make(side)[:n + over]
+        ramp = np.sin(np.linspace(0, np.pi / 2, over))
+        y = x[:n].copy()
+        y[:over] = x[:over] * ramp + x[n:n + over] * ramp[::-1]
+        sides.append(y)
+    # A little of each side in the other, or it is tiring in headphones.
+    return np.stack([sides[0] + 0.35 * sides[1], sides[1] + 0.35 * sides[0]], 1)
+
+
+def even(x):
+    return x / np.sqrt((x ** 2).mean())
+
+
+def bed(file, side, low=0, high=20000, start=0.0):
+    """A long recording, over and over if need be, from another place on each side."""
+    x, rate = sf.read(PACKS / file, always_2d=True)
+    x = x.mean(1)
+    x = np.interp(np.arange(0, len(x) - 1, rate / RATE), np.arange(len(x)), x)
+    fold = min(RATE, len(x) // 4)
+    ramp = np.sin(np.linspace(0, np.pi / 2, fold))
+    loop = x[:-fold].copy()
+    loop[:fold] = loop[:fold] * ramp + x[-fold:] * ramp[::-1]
+    at = int((start + side * len(loop) / RATE * 0.43) * RATE)
+    return even(band(loop[(np.arange((AIR + 3) * RATE) + at) % len(loop)], low, high))
+
+
+def gusts(side, high, seed, depth=0.6):
+    """Wind that comes and goes."""
+    slow = band(noise(AIR + 3, seed), 0, 0.14)
+    return bed('wind/wind1.wav', side, 60, high) * np.clip(1 + depth * slow / slow.std(), 0.15, 3)
+
+
+def now_and_then(sounds, seed, side, every, spread=0.5):
+    """Single sounds at random moments, louder on one side."""
+    rng, out = np.random.default_rng(seed), np.zeros((AIR + 3) * RATE)
+    at = rng.uniform(0.5, every)
+    while at < AIR - 1:
+        x, place, loud = sounds[rng.integers(len(sounds))], rng.uniform(-spread, spread), rng.uniform(0.4, 1)
+        i = int(at * RATE)
+        x = x[:len(out) - i]
+        out[i:i + len(x)] += x * loud * (0.5 + place * (1 if side else -1))
+        at += rng.uniform(0.5, 1.5) * every
+    return out
+
+
+def surf(side):
+    waves = [fade(load(f'beach_waves/wave_0{n}_cc0-18363__jasinski__alkaibeach.flac', p), 0.5, 0.9) for n in (1, 2, 3, 4) for p in (0.8, 0.95)]
+    return now_and_then(waves, 100, side, 1.7, 0.4) + 0.05 * band(noise(AIR + 3, 101 + side), 50, 500) / 0.1
+
+
+BIRDS = 'birds_isaiah658/birds-isaiah658.ogg'
+AIRS = {
+    'air_plains': lambda side: gusts(side, 900, 110) + 0.5 * bed(BIRDS, side, 1500, 7000),
+    'air_forest': lambda side: 0.5 * gusts(side, 2500, 111) + 0.95 * bed(BIRDS, side, 1200, 8000, 7),
+    'air_swamp': lambda side: 0.8 * bed('crickets/crickets-oneloop.mp3', side, 800, 5000) + 0.3 * gusts(side, 500, 112)
+        + now_and_then([even(load(f'swamp/{f}.ogg')) for f in ('bug_1', 'cicada_1', 'cicada_2', 'cricket_1')], 113, side, 7, 0.4) * 0.5
+        + now_and_then([even(band(load(f'mud/mud_{n}.ogg', 0.6), 80, 900)) for n in ('03', '11', '18')], 114, side, 4, 0.4) * 0.5,
+    'air_mountain': lambda side: gusts(side, 700, 115, 0.8) + 0.35 * gusts(side, 3000, 116, 1),
+    'air_sea': lambda side: even(surf(side)) + 0.25 * gusts(side, 900, 117),
+    'air_night': lambda side: 0.6 * bed('crickets/crickets-oneloop.mp3', side, 1500, 6000) + 0.7 * gusts(side, 600, 118),
+    'air_cave': lambda side: bed('dungeon/dungeon_ambient_1.ogg', side, 40, 6000),
 }
 
 # The music: the file, and how it ends. A loop starts over after so many seconds, and what is left rings on over
@@ -257,6 +368,14 @@ def main():
         x = x * 10 ** (-17 / 20) / np.sqrt((x ** 2).mean())
         write(ROOT / f'godot/Music/{name}.ogg', np.clip(x, -0.98, 0.98), 0.45)
         print(name, f'{len(x) / RATE:.1f}s')
+
+
+    for name, make in AIRS.items():
+        if wanted and name not in wanted: continue
+        x = wide(make)
+        x = np.tanh(x / np.sqrt((x ** 2).mean()) * 10 ** (-20 / 20) * 1.5) / 1.5
+        write(ROOT / f'godot/Music/{name}.ogg', x, 0.2)
+        print(name, f'{len(x) / RATE:.1f}s', f'peak {abs(x).max():.2f}')
 
 
 if __name__ == '__main__':

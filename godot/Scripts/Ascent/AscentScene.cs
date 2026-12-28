@@ -88,7 +88,7 @@ public partial class AscentScene : Node3D, IJourney
                     return;
                 }
             }
-            AddChild(_you = new() { Who = "You", Color = new("35508f") });
+            AddChild(_you = new() { Who = "You", Color = new("35508f"), Stepped = () => Sounds.Play(TravelSounds.Step(Ground)) });
             Settle(start.View);
             await CardFaces.Shared.PrepareAsync(GetParent(), [], _closing.Token);
             _hud.Hint(Pad.InUse || OS.HasFeature("steamdeck") ? "Choose a path with the left stick, and set out with A" : "Click where you want to go");
@@ -143,6 +143,7 @@ public partial class AscentScene : Node3D, IJourney
         while (!_closing.IsCancellationRequested)
         {
             var sails = _view is not null && _view.Act!.Number != view.Act!.Number;
+            TravelSounds.Hear(_view, view);
             _view = view;
             if (sails) await _hud.Change(() => Settle(view));
             if (_closing.IsCancellationRequested) return;
@@ -225,7 +226,13 @@ public partial class AscentScene : Node3D, IJourney
 
     private int? Under(Vector2 mouse) => Open.Select(s => (s.Id, Far: OnScreen(s.Id).DistanceTo(mouse))).Where(s => s.Far < Near).OrderBy(s => s.Far).Select(s => (int?)s.Id).FirstOrDefault();
 
-    public override void _Process(double delta) => Step(Pad.Step(delta).Y);
+    private string Ground => TravelSounds.LandOf(_view!.Act!.Color);
+
+    public override void _Process(double delta)
+    {
+        if (_view is not null) Sounds.Surround(TravelSounds.Air(Ground));
+        Step(Pad.Step(delta).Y);
+    }
 
     public override void _UnhandledInput(InputEvent @event)
     {

@@ -3,6 +3,10 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-28)
+- **The map, towns, dungeons, the Ascent and the menus have sound** -- 23 effects: steps by the ground, buttons, pages, doors, coins, chests, and bells when a mage attacks a town or a town is free. Around the player are birds, wind, waves, crickets or a cave, seven quiet loops that turn into each other and stop for duels. The title screen has the sea. This is the second of three steps the owner agreed to. `godot/Scripts/Sound/TravelSounds.cs`, `Sounds.Surround`, `AIRS` in `tools/sounds/make.py`.
+  - Seven more people are in the credits. All recordings are CC0. The surroundings are 2.9 MB beside the pack.
+  - All effects are loaded when the game starts. A button on the update page also has a sound, and nothing can be loaded there once an update is in place.
+  - Checks: `--walk=check` (now fails if a sound has no file, or a chest, siege, freed town, gem or night's rest is not heard), `--tour` (now fails if the credits do not fit on the screen, which they first did not), `--ascent=check`, `--engine-check` and duels exit 0, also in an exported Windows build. C# 174 passed. A recorded walk peaks at 0.18 without clipping, with the surroundings around -42 dB. Nobody has listened to it yet. Not run: Vitest, because nothing in `src` changed, and a Steam Deck.
 - **The menu opens in towns** -- it did nothing while any window was open, and a town is one. Now the Menu button and the gamepad's Start open it over every window, on the map and in the Ascent. It offers "Carry on", "Settings" and "Save and leave", and the window waits below. A campaign that was left in a town continues in that town. Escape still leaves the town. The widest windows, like the deck and the card shop, cover the button, and there only Start works. The owner ran into it. `MapScene.OpenMenu`, `MapHud.OpenMenu`, `WindowPanel.Locked`.
 - **Credits on the title screen** -- everybody who made a sound or a piece of music, by name. The export stops if somebody in the `SOURCES.md` lists is missing there. The owner asked for it. `godot/Scripts/Title/CreditsPanel.cs`, `scripts/godot-licenses.mjs`.
 - **Three more pieces for ordinary duels** -- Battle Theme A, QaziJamJam and A Knight's Challenge, which the owner liked too. That makes five, and never the same twice in a row. The music beside the pack is now 11 MB.
@@ -10,7 +14,7 @@
 - **Duels have sound and battle music** -- 31 effects in 59 variants. Routine plays are barely heard, and only big moments are loud. Ordinary duels have one of several pieces, the mages and their castles have their own, and winning and losing have one each. The settings have a volume each for sound and music. The game is silent while its window is in the background. The owner asked for it. `godot/Scripts/Sound/Sounds.cs`, `tools/sounds/make.py`, and `SOURCES.md` in `godot/Sounds` and `godot/Music`.
   - The pack grows by 0.8 MB. The 4.4 MB of music lie beside it, so an update downloads them only once.
   - Checks: C# 174 passed. `--engine-check`, `--walk=check`, `--tour`, `--ascent=check` and 12 duels by mouse and gamepad exit 0, and so do two duels and `--engine-check` in an exported Windows build. In a recorded duel nothing clips. The owner listened to all of it and likes it. Not run: Vitest, because nothing in `src` changed, and a Steam Deck.
-  - Next: sounds for the map, towns, dungeons, the Ascent and the menus, then their music.
+  - Next: music for the map, towns, dungeons and castles.
 
 ## Completed (2026-12-27)
 - **Version 0.4.5 of the Godot game** -- Everything since 0.4.4: the six dungeon rules, large hands that stay in reach, symbols for all mana, and an AI that plays Raging River and plans around Kismet. Published 2026-12-28.

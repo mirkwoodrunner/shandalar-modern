@@ -82,6 +82,7 @@ public partial class AscentCheck : Node
             await Press(JoyButton.A);
             await Until(() => !IsInstanceValid(Ascent) || !Ascent.IsInsideTree(), "It did not close at the end");
             await Seconds(0.5);
+            GD.Print($"Heard {string.Join(", ", Sounds.Heard)}");
             GD.Print("The whole Ascent worked with the gamepad");
             GetTree().Quit(0);
         }

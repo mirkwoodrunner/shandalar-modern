@@ -10,6 +10,9 @@ and choir are computed by the script, which is part of this project and under it
 | `RPGsounds_Kenney` | [50 RPG sound effects](https://opengameart.org/content/50-rpg-sound-effects) | Kenney (kenney.nl) | CC0 |
 | `100-CC0-SFX_0` | [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx) | rubberduck | CC0 |
 | `80-CC0-RPG-SFX_0` | [80 CC0 RPG SFX](https://opengameart.org/content/80-cc0-rpg-sfx) | rubberduck | CC0 |
+| `mud` | [25 CC0 mud sfx](https://opengameart.org/content/25-cc0-mud-sfx) | rubberduck | CC0 |
+| `fantozzi` | [Fantozzi's Footsteps](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone) | Fantozzi | CC0 |
+| `beach_waves` | [Beach Ocean Waves](https://opengameart.org/content/beach-ocean-waves) | jasinski | CC0 |
 | `rpg_sound_pack` | [RPG Sound Pack](https://opengameart.org/content/rpg-sound-pack) | artisticdude | CC0 |
 
 | Files | From |
@@ -25,3 +28,16 @@ and choir are computed by the script, which is part of this project and under it
 | `die`, `quake`, `dragon` | `80-CC0-RPG-SFX_0`, computed |
 | `break` | `100-CC0-SFX_0`, `80-CC0-RPG-SFX_0`, computed |
 | `angel` | `rpg_sound_pack`, computed |
+| `step_grass`, `step_stone` | `fantozzi` |
+| `step_cave` | `fantozzi`, computed |
+| `step_mud` | `mud` |
+| `press`, `cards` | `kenney_casino-audio` |
+| `open`, `door`, `stall` | `RPGsounds_Kenney` |
+| `shop`, `rest` | `RPGsounds_Kenney`, computed |
+| `coins` | `80-CC0-RPG-SFX_0` |
+| `gem`, `stones` | `80-CC0-RPG-SFX_0`, computed |
+| `gate` | `100-CC0-SFX_0`, computed |
+| `chest` | `100-CC0-SFX_0`, `80-CC0-RPG-SFX_0`, `RPGsounds_Kenney`, computed |
+| `sail` | `beach_waves`, `RPGsounds_Kenney`, computed |
+| `alarm` | `rpg_sound_pack`, computed |
+| `town`, `good`, `bad`, `siege`, `freed` | computed |

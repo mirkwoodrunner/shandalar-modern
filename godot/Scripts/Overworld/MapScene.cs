@@ -128,7 +128,7 @@ public partial class MapScene : Node3D, IJourney
             AddChild(_land);
             _scenery.Build(_land, _map);
             AddChild(_scenery);
-            _you = new() { Who = "You", Color = new("35508f") };
+            _you = new() { Who = "You", Color = new("35508f"), Stepped = () => Sounds.Play(_cave is null ? TravelSounds.Step(View.Ground) : "step_cave") };
             AddChild(_you);
             _marker.Mesh = new TorusMesh { InnerRadius = 0.13f, OuterRadius = 0.17f, Material = new StandardMaterial3D { AlbedoColor = new("ffe3a0"), EmissionEnabled = true, Emission = new("ffcf6a"), EmissionEnergyMultiplier = 1.2f }.Kept() }.Kept();
             AddChild(_marker);
@@ -200,6 +200,7 @@ public partial class MapScene : Node3D, IJourney
             else if (owed > 0 && !_asking) Ask(() => _game!.PassAsync(owed, Steering()));
         }
         Draw();
+        Sounds.Surround(_square?.Town is { } town ? town.Held is null ? TravelSounds.Air(town.Land) : "night" : _cave is null ? TravelSounds.Air(View.Ground) : "cave");
         var ease = 1 - Mathf.Exp(-6 * (float)delta);
         _looking = _looking.Lerp(_you.Position, ease);
         if (!_stopped && Pad.Zoom is not 0 and var push) _zoomWanted = Mathf.Clamp(_zoomWanted * Mathf.Exp(-push * 1.4f * (float)delta), 7, 20);
@@ -248,6 +249,7 @@ public partial class MapScene : Node3D, IJourney
         for (var first = true; ; first = false)
         {
             if (_closing.IsCancellationRequested) return;
+            TravelSounds.Hear(View, view);
             if (view.Dungeon?.Id != _cave?.Id)
             {
                 await _hud.Change(() => Settle(view));
