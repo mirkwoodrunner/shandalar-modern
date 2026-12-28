@@ -3,6 +3,9 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-27)
+- **Version 0.4.5 of the Godot game** -- Everything since 0.4.4: the six dungeon rules, large hands that stay in reach, symbols for all mana, and an AI that plays Raging River and plans around Kismet. Built and signed, and not published yet.
+  - Checks: a copy of the published 0.4.4 updated itself to 0.4.5 with every file right, and another went back to 0.4.4. The updated copy passed `--engine-check`, `--walk=check` twice (once into a Power Struggle dungeon), `--ascent=check`, five of `--tour`, and 7 duels by mouse and gamepad. One of those was in a window and was looked at. C# 174 passed. Vitest `(engine || overworld) && !learn` 3157 passed, 1 failed: PROT-20 (a known Windows failure). The build for the Steam Deck was only compared with its zip. Not tried on a Steam Deck.
+  - Left alone: the opponent's leftmost land can lie partly behind the text of a dungeon's rule.
 - **The AI casts Raging River and plans around Kismet** -- It casts Raging River once it has two creatures. Against Kismet it no longer counts mana from the land or Mox it is about to play, and keeps Ball Lightning. The owner approved the edits to `AI.js`.
   - Checks: 255 random duels with both cards, and 202 with random cards, without an error. The AI cast Raging River 185 times, and nothing it tried under Kismet was refused. C# 174 passed. Vitest `(engine || overworld) && !learn` 3157 passed, 1 failed: PROT-20 (a known Windows failure). `--engine-check` and `--autoplay` by mouse and pad exit 0.
   - Left alone: the AI spreads its attackers over both sides of the river without looking at the piles.
