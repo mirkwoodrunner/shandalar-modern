@@ -257,9 +257,9 @@ Combat is resolved entirely by DuelCore:
 - An attacker that was blocked stays blocked, also when its blockers have left combat (`isBlocked`, CR 509.1h). Without
   trample it then deals no damage. A creature that Ydwen Efreet doesn't block after all is unblocked
 - A creature that regenerates leaves combat (CR 701.19)
-- A creature blocks one attacker. One that "can block an additional creature" can block two (`canBlockTwo`): declaring a
-  second attacker adds it, a third takes the second one's place, and declaring the same one again takes it back.
-  `state.blockers` has the first and `state.alsoBlocks` the second. `blocksOf` and `allBlocks` read both. Its controller
+- A creature blocks one attacker. One that "can block an additional creature" can block two, and Three-Headed Cyclops
+  three (`mostBlocks`): declaring another one adds it, declaring the same one again takes it back, and one too many
+  replaces the last. `state.blockers` has the first and `state.alsoBlocks` a list of the others. `blocksOf` and `allBlocks` read both. Its controller
   divides its damage among them (CR 510.1d, Section 5.4)
 - Unblocked attackers deal damage directly to player
 - The controller of an attacker with several blockers, or with trample, divides its damage (Section 5.4). The usual
@@ -710,7 +710,7 @@ rulesets may modify:
 
 ## 8.5 Spectral Chaos
 
-The set that was never released. 325 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
+The set that was never released. 341 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
 in Classic. It is hidden (Section 8.4) until it has enemy decks. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
@@ -903,6 +903,15 @@ Rules that only this set has:
 - **Perimeterradactyl** (`sizes`): in each of its controller's upkeeps the game asks for a number from 0 to 10.
 - **Ring of Undoing**: a permanent that the opponent has taken can go back to its owner's hand too.
 - **Mystical Runes** (`moreHandSize`): both players keep two cards fewer, but never fewer than none.
+- **Three-Headed Cyclops** (`blocksMore`) can block three creatures, see Section 5.2.
+- **Madness**: its creature attacks each turn if it can, and none of its abilities with {T} work, those for mana included.
+- **Shield Bearer** asks as it enters and in each of its controller's upkeeps. The choice can be any creature that it can target.
+- **Elvish Ranger**: the price is the whole mana cost with its colors. X counts as what was chosen for it.
+- **Greater Demon** asks for the land first and then for the creature. Without both, or if either is refused, it deals 11 damage.
+- **Ion Storm** (`softensDamage`) prevents 1 damage of each source separately, also in combat.
+- **Acid Rain** (`sacrificeIfNoCreatures`) is sacrificed as soon as there are no creatures, not only at the end of the turn.
+- **Thief of Baghdad** keeps the artifact if it leaves. It stays tapped as long as its controller controls one that it took.
+- **Poltergeist**: the artifact is destroyed at the end step even if it is no creature any more, and can't be regenerated.
 
 ---
 

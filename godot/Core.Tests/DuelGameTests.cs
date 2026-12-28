@@ -115,7 +115,7 @@ public class DuelGameTests
         while (twice is null && step.Waiting?.Kind != "over")
         {
             var answer = step.Waiting is null ? null : Autoplayer.Choose(step);
-            if (step.Waiting is { Kind: "block", Twice.Length: > 0 }) twice = answer;
+            if (step.Waiting is { Kind: "block", Several.Count: > 0 }) twice = answer;
             step = answer is null ? await _game.NextAsync() : await _game.ActAsync(answer);
         }
         Assert.That(twice, Is.Not.Null, "The Giant never got the chance.");

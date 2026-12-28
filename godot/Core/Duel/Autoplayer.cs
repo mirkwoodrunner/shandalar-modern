@@ -126,7 +126,7 @@ public static class Autoplayer
             var mine = Find(view, blocker)!;
             var good = attackers.Where(a => !chosen.Values.Any(c => c.Contains(a))).Select(a => Find(view, a)!)
                 .Where(a => mine.Power >= a.Toughness - a.Damage || mine.Toughness > a.Power || view.You.Life <= 8);
-            string[] blocked = [.. good.Take(ask.Twice.Contains(blocker) ? 2 : 1).Select(a => a.Iid)];
+            string[] blocked = [.. good.Take(ask.Several.GetValueOrDefault(blocker, 1)).Select(a => a.Iid)];
             if (blocked.Length > 0) chosen[blocker] = blocked;
         }
         return chosen;

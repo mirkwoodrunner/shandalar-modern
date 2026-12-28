@@ -342,4 +342,10 @@ describe('@engine Spectral Chaos in the duel', () => {
     choose('p-hill_giant');
     expect(now().p.hand.map(c => c.id).sort()).toEqual(['craw_wurm', 'hill_giant']);
   });
+
+  it('Madness keeps a creature from tapping, and Pettey\'s Hex goes on any permanent', () => {
+    const mad = { ...real('prodigal_sorcerer', 'p'), toughness: 3, enchantments: [{ iid: 'm', name: 'Madness', mod: { mad: true }, controller: 'o' }] };
+    expect(offered(start({ p: { bf: [mad] }, o: { bf: ['hill_giant'] } }))).toEqual([]);
+    expect(targetsOf(start({ p: { bf: ['underground_sea', 'swamp', 'swamp'], hand: ['petteys_hex'] }, o: { bf: ['howling_mine', 'forest'] } }), 'petteys_hex')).toEqual(expect.arrayContaining(['o-howling_mine', 'o-forest']));
+  });
 });

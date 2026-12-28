@@ -19,7 +19,7 @@ import AI, {
 } from '../engine/AI.js';
 import { chooseOption, commandPlan, transmutePlan } from '../engine/aiCards.js';
 import {
-  abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, bandGroups, canBlockDuel, canBlockTwo, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, isQuick, mirrorCost, pitVictims, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, xToPay,
+  abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, bandGroups, canBlockDuel, mostBlocks, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, isQuick, mirrorCost, pitVictims, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, xToPay,
 } from '../engine/DuelCore.js';
 import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { ALL_CARDS } from '../data/cards.js';
@@ -493,8 +493,8 @@ export function createDuelFlow(host) {
   function aiChoice() {
     const s = state();
     if (s.pendingConditionalCounter?.targetCaster === 'o') {
-      const { cost, costColor, canPay: paid } = s.pendingConditionalCounter;
-      const { tapActions: taps, affordable } = buildTapActions(s, costColor ?? String(cost));
+      const { cost, costColor, price, canPay: paid } = s.pendingConditionalCounter;
+      const { tapActions: taps, affordable } = buildTapActions(s, price ?? costColor ?? String(cost));
       if (!paid && affordable) taps.forEach(apply);
       return apply({ type: 'CONDITIONAL_COUNTER_CHOICE', paid: paid || affordable });
     }
@@ -725,8 +725,7 @@ export function createDuelFlow(host) {
       return { title: 'Three mana of which color?', options: colors, answer: color => apply({ type: 'CHOOSE_LOTUS_COLOR', color }) };
     }
     if (s.pendingConditionalCounter?.targetCaster === 'p') {
-      const { cardName, cost, costColor } = s.pendingConditionalCounter;
-      const price = costColor ?? String(cost);
+      const { cardName, cost, costColor, price = costColor ?? String(cost) } = s.pendingConditionalCounter;
       const settle = paid => apply({ type: 'CONDITIONAL_COUNTER_CHOICE', paid });
       if (cost === 0) return { answer: () => settle(true) };
       if (!affords(price)) return { answer: () => settle(false) };
@@ -961,8 +960,8 @@ export function createDuelFlow(host) {
     }
     if (s.phase === PHASE.COMBAT_BLOCKERS) {
       const possible = blocks();
-      const twice = Object.keys(possible).filter(iid => possible[iid].length > 1 && canBlockTwo(getBF(s, iid)));
-      if (Object.keys(possible).length) return { kind: 'block', blocks: possible, ...(twice.length && { twice }), ...most() };
+      const several = Object.fromEntries(Object.keys(possible).map(iid => [iid, Math.min(possible[iid].length, mostBlocks(getBF(s, iid)))]).filter(([, n]) => n > 1));
+      if (Object.keys(possible).length) return { kind: 'block', blocks: possible, ...(Object.keys(several).length && { several }), ...most() };
     } else if (aiActs() && (asking || state().stack.length)) {
       return null;
     }
@@ -1201,7 +1200,7 @@ export function createDuelFlow(host) {
       if (Object.keys(chosen).length > fightersAllowed(state())) throw new Error('No more than two creatures can block.');
       for (const [blId, attIds] of Object.entries(chosen).map(([iid, at]) => [iid, [at].flat()])) {
         if (!attIds.every(attId => able[blId]?.includes(attId))) throw new Error("That creature can't block it.");
-        if (attIds.length > (canBlockTwo(getBF(state(), blId)) ? 2 : 1) || new Set(attIds).size < attIds.length) throw new Error("That creature can't block that many.");
+        if (attIds.length > mostBlocks(getBF(state(), blId)) || new Set(attIds).size < attIds.length) throw new Error("That creature can't block that many.");
         for (const attId of attIds) apply({ type: 'DECLARE_BLOCKER', blId, attId });
       }
       apply({ type: 'ADVANCE_PHASE' });

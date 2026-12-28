@@ -76,8 +76,8 @@ public sealed record Waiting
     public BandGroup[] Groups { get; init; } = [];
     /// <summary>Each creature that can block, with the attackers it can block.</summary>
     public Dictionary<string, string[]> Blocks { get; init; } = [];
-    /// <summary>Which of them can block two attackers.</summary>
-    public string[] Twice { get; init; } = [];
+    /// <summary>How many attackers each of them can block, for those that can block more than one.</summary>
+    public Dictionary<string, int> Several { get; init; } = [];
     /// <summary>For damage: the creature that deals it, how much, and who can take some.</summary>
     public string Source { get; init; } = "";
     public int Damage { get; init; }
@@ -136,7 +136,7 @@ public sealed record PlayerAction(string Type)
     public string? Target { get; init; }
     public int? X { get; init; }
     public string[]? Iids { get; init; }
-    /// <summary>What each blocker blocks: one attacker, or two for those in <see cref="Waiting.Twice"/>.</summary>
+    /// <summary>What each blocker blocks: one attacker, or more for those in <see cref="Waiting.Several"/>.</summary>
     public Dictionary<string, string[]>? Blocks { get; init; }
     /// <summary>How much damage each creature takes, and the opponent. All of it has to be divided.</summary>
     public Dictionary<string, int>? Shares { get; init; }

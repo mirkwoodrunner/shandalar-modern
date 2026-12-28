@@ -53,6 +53,7 @@ export const otherLandwalks = kw => LANDWALKS.filter(other => other !== kw);
 
 /** An Aura says what it goes on: a creature, or a Wall, a land, an artifact, an enchantment. */
 const ENCHANTS = {
+  permanent: () => true,
   Wall: isWall,
   land: isLand,
   artifact: isArt,
@@ -194,6 +195,8 @@ const TARGETS = {
   land: (s, card) => permanents(s, card, isLand),
   enchantment: (s, card) => permanents(s, card, isEnch),
   noSwamp: (s, card) => permanents(s, card, c => isLand(c) && !isLandOf(c, 'Swamp')),
+  forest: (s, card) => permanents(s, card, c => isLandOf(c, 'Forest')),
+  ownArtifact: (s, card) => permanents(s, card, c => isArt(c) && isMine(c)),
   dryLand: (s, card) => permanents(s, card, c => isLand(c) && !isLandOf(c, 'Forest')),
   tappedLand: (s, card) => permanents(s, card, c => isLand(c) && c.tapped),
   drySoil: (s, card) => permanents(s, card, c => isLand(c) && !isLandOf(c, 'Swamp')),
@@ -309,7 +312,7 @@ const SPELLS = {
   destroyThenSacrifice: 'enchantment',
   parch: 'none',
   // -- Multicolor spells of Spectral Chaos --
-  ...each(['solarFlare', 'totalRecall', 'lifegeyser', 'destroyEverything', 'returnEverything', 'resonance', 'antimana'], 'none'),
+  ...each(['solarFlare', 'totalRecall', 'lifegeyser', 'destroyEverything', 'returnEverything', 'resonance', 'antimana', 'massResurrection', 'afterlife'], 'none'),
   naturalDefenses: 'creature bns',
   rampageAttackers: 'none n',
   alterLand: 'basicType',
@@ -398,7 +401,7 @@ const SPELLS = {
     'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'destroyAllArtifacts',
     'jovialEvil', 'eternalFlameDrain', 'syphonSoul', 'typhoon', 'manaClash', 'martyrsCry', 'mindBomb',
     'fetchBasicToBf', 'transmute', 'addManaFromSacrificedValue', 'globalTypeEffect', 'sphereTrigger',
-    'chooseSize', 'jihadETB', 'psychicAllergyETB', 'lichETB', 'shapeshifterETB', 'primalClayChoice', 'moldDemonETB',
+    'chooseSize', 'guardOne', 'jihadETB', 'psychicAllergyETB', 'lichETB', 'shapeshifterETB', 'primalClayChoice', 'moldDemonETB',
     'destroyAllOfType', 'cleansing', 'hellfire', 'recallCards', 'tapAllLegends',
     'hazezonTamarEtb', 'guardianBeast', 'callFromTheGrave', 'whimsy',
     'subgame', 'hallowsEve', 'eureka', 'juxtapose', 'metamorphosis', 'stitchTogether', 'payLifeToEnter', 'fellForests',
@@ -443,6 +446,14 @@ const ABILITIES = {
   spite: 'anyOther bns',
   avenge: 'killer bnde',
   ophionMark: 'creature bnse',
+  // -- Multicolor creatures of Spectral Chaos --
+  burnForest: 'forest',
+  copySelf: 'none e',
+  possess: 'ownArtifact',
+  jamArtifact: 'artifactAbility s',
+  counterUnlessPaidAgain: 'coloredSpell s',
+  destroyAnything: 'anyPermanent',
+  pilfer: 'artifact e',
   // -- Artifacts and lands of Spectral Chaos --
   ...each(['makeMana', 'addOwnCounter', 'loseOwnCounter', 'giveUpSelf'], 'none'),
   boostSelf: 'none bns',
@@ -666,6 +677,7 @@ export const stakeOf = (s, w) => (w === 'p' ? [s.anteP, ...s.anteExtraP] : [s.an
 /** Effects that would do nothing, or aren't allowed, unless this holds. They aren't offered then. */
 const ONLY_IF = {
   fog: (_, s) => fighting(s),
+  massResurrection: (_, s) => s.p.gy.some(isCre),
   loseOwnCounter: card => Object.values(card.counters ?? {}).some(n => n > 0),
   trampleSelf: (card, s) => !hasKw(card, KEYWORDS.TRAMPLE.id, s),
   riseVillage: card => !isCre(card),
@@ -766,7 +778,7 @@ const PROTECTS = new Set([
 ]);
 const SWEEPERS = new Set([
   'earthquake', 'hurricane', 'inferno6', 'pestilence', 'volcanicEruption', 'wrathAll', 'destroyAllLands', 'armageddonDisk',
-  'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'debuffNonwhiteEOT', 'destroyAllOfType', 'cleansing', 'hellfire', 'greatFlood', 'destroyEverything', 'returnEverything', 'resonance', 'massUnsummon', 'deathshriek', 'satansReward', 'vileIncantation', 'shockWave', 'tempest', 'spontaneousCombustion',
+  'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'debuffNonwhiteEOT', 'destroyAllOfType', 'cleansing', 'hellfire', 'greatFlood', 'destroyEverything', 'returnEverything', 'resonance', 'afterlife', 'massUnsummon', 'deathshriek', 'satansReward', 'vileIncantation', 'shockWave', 'tempest', 'spontaneousCombustion',
 ]);
 const threatens = (item, s) => SWEEPERS.has(item.card.effect) || (item.targets ?? []).some(t => t === 'p' || s.p.bf.some(c => c.iid === t));
 

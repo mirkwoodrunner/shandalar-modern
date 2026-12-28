@@ -10,7 +10,7 @@ Ban list (33 cards) stored as `legal:false` entries. See `docs/CURRENT_SPRINT.md
 
 ---
 
-## Spectral Chaos, first 325 cards (2026-12-28)
+## Spectral Chaos, first 341 cards (2026-12-28)
 
 Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tests/scenarios/spectral-chaos.test.js`,
 `src/session/__tests__/spectralChaos.test.js`.
@@ -109,6 +109,11 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 | Village in the Clouds, Ethereal Shifter | `takesNoDamage`, `canBlockDuel`, `hurtCreature` in `DuelCore.js` |
 | Perimeterradactyl, Segalasaurus, Jaccartel | `chooseSize` in `DuelCore.js`, `CDA_EVALUATORS` in `layers.js` |
 | The Rings, Annihilator Orb, Time Bomb, Jayellem Tome, Symbols, Staff of Odin | `bounceOwn`, `returnTwo`, `annihilate`, `timeBomb`, `everyoneDraws`, `preventTwo`, `pingFoe`, `drawGame` in `DuelCore.js` |
+| Three-Headed Cyclops | `mostBlocks`, a list in `alsoBlocks`, in `DuelCore.js`; `several` in the block question (`duelFlow.js`, `PlayerInput.cs`) |
+| Madness, Pettey's Hex, Acid Rain, Ion Storm | `isMad`, `whenUntapped`, `dryAcidRain`, `softened` in `DuelCore.js` |
+| Shield Bearer, Greater Demon | `guardOne`, `greatToll` in `DuelCore.js`, 11a in `layers.js` |
+| Arsonist, Water Lilies, Poltergeist, Gremlin, Elvish Ranger, Great Bearded Hulker, Thief of Baghdad | `burnForest`, `copySelf`, `possess`, `jamArtifact`, `counterUnlessPaidAgain`, `destroyAnything`, `pilfer` in `DuelCore.js` |
+| Mass Resurrection, Afterlife | `massResurrection`, `afterlife` in `DuelCore.js` |
 | Other green cards | `tempest`, `regenerateRed`, `onlyWallsBlock`, `tapOrUntap`, `hardenAtACost` in `DuelCore.js` |
 | Other red cards | `twoMana`, `pumpPower2`, `grantFirstStrikeBlack`, `fireGreen`, `groundAndBurn`, `spontaneousCombustion`, `prometheus`, `demonToll`, `fixedXOf`, `whenCombatEnds` (Killer Bee) in `DuelCore.js` |
 | Other black cards | `deathshriek`, `satansReward`, `pumpAllBlack`, `eelCounter`, `flySelf`, `grantTrampleBlue`, `grantPlainswalkRed` in `DuelCore.js` |
@@ -7505,6 +7510,8 @@ The opponents got stronger by this. STRENGTH-1 has the measurements.
 for the web's AI loop. `AI.sim.test.js` now resolves what the AI activates, as both duel loops do.
 
 ## TWO-BLOCKS-1: Two-Headed Giant of Foriys blocks two creatures (2026-12-25)
+
+Since Three-Headed Cyclops (2026-12-28), `alsoBlocks` holds a list, `mostBlocks` replaces `canBlockTwo`, and the block question has `several` in place of `twice`.
 
 - **`DuelCore.js`:** `alsoBlocks` holds the second attacker of a blocker, beside `blockers` (`docs/SYSTEMS.md` Section 5.2). New exports: `canBlockTwo`, which reads the card's text, `blocksOf`
   and `allBlocks`. `DECLARE_BLOCKER`, `getBlockerRecipients`, `isBlocked`, rampage, Giant Badger and the like, Abu Ja'far, Sewers of Estark and Feint count both blocks.

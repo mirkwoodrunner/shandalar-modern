@@ -19,9 +19,9 @@
 import KEYWORDS from '../data/keywords.js';
 import {
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
-  isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, blockedByWall, willRegenerate,
+  isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, counterColorOf, blockedByWall, willRegenerate,
   blocksOf, canReflect, castableNow, payMana, disguised, duelReducer, hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
-  abilityManaWith, burnsOf, floats, fuelIn, hasKilled, inCombat, isAnt, isTimeFor, ownsIt, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, manaMade, parseMana,
+  abilityManaWith, burnsOf, floats, fuelIn, hasKilled, inCombat, isAnt, isMad, isTimeFor, ownsIt, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, manaMade, parseMana,
 } from './DuelCore.js';
 import { getCardById } from '../data/cards.js';
 import { PRINTED_IN } from '../data/printedIn.js';
@@ -134,6 +134,10 @@ const AURAS = {
   // Two damage, and the wings.
   air_turbulence: { foe: (c, state) => (flies(c, state) && !takesNoDamage(c) && toughnessLeft(c, state) <= 2 ? value(c, state) * 0.7 : 0) },
   injury: { foe: (c, state) => value(c, state) * ({ 1: 0.7, 2: 0.4 }[toughnessLeft(c, state)] ?? 0.25) },
+  // It kills the smallest, and stops what works by tapping. Whoever is weak has to attack into the AI's creatures.
+  madness: { foe: (c, state) => (toughnessLeft(c, state) === 1 && !willRegenerate(c, state) ? value(c, state) * 0.8
+    : /(^|,)T(,|$)/.test(c.activated?.cost ?? '') || c.activatedAbilities?.some(a => a.cost?.tap) ? value(c, state) * 0.5
+      : getPow(c, state) <= 1 && creatures(state, 'o').length > 1 ? value(c, state) * 0.3 : 0) },
   // It costs more every turn, so sooner or later it takes the creature.
   illusion: { foe: (c, state) => (c.enchantments?.some(e => e.mod?.toll) ? 0 : value(c, state) * 0.6) },
   // The player's best creature is out of the duel then.
@@ -213,6 +217,7 @@ const OTHER_AURAS = {
   blight: (card, state) => theirLand(card, state),
   blight_spectral: (card, state) => theirLand(card, state),
   psychic_venom: (card, state) => theirLand(card, state),
+  petteys_hex: (card, state) => theirLand(card, state),
   cursed_land: (card, state) => theirLand(card, state),
   evil_presence: (card, state) => theirLand(card, state, c => !isLandOf(c, 'Swamp')),
   phantasmal_terrain: (card, state) => theirLand(card, state),
@@ -396,6 +401,13 @@ const WHEN = {
   gaeas_touch: state => inHand(state, c => isLandOf(c, 'Forest')) >= 1,
   triassic_egg: true,
   runesword: state => creatures(state, 'o').length >= 1,
+  // It comes for the AI's creatures too, so only with fewer to lose.
+  acid_rain_spectral: state => worthLost(state, c => isCre(c) && toughnessLeft(c, state) <= 3) >= 60,
+  // For whoever has the bigger creatures.
+  ion_storm: state => {
+    const strength = who => { const all = creatures(state, who); return all.length ? totalPower(all, state) / all.length : 0; };
+    return strength('o') >= strength('p');
+  },
   // -- Artifacts of Spectral Chaos --
   ...Object.fromEntries(['crystal_sceptre', 'iron_rose', 'ivory_chalice', 'crown_of_bone', 'ivy_sphere', 'soul_gate', 'rainbow_orb', 'mana_magnet', 'scroll_of_papyrus',
     'annihilator_orb', 'the_hill', 'symbol_of_protection', 'symbol_of_pain'].map(id => [id, true])),
@@ -622,6 +634,16 @@ const SPELLS = {
   },
   sayersInfluence: (card, state) => (ownMain(state) && state.p.lib.length > 1 ? ['p'] : null),
   greatFlood: (card, state) => (ownMain(state) && worthLost(state, c => isCre(c) && !floats(c, state)) >= 90 ? [] : null),
+  // Ten life and a card for each, so they have to be big.
+  massResurrection(card, state) {
+    const back = state.o.gy.filter(isCre);
+    const power = back.reduce((sum, c) => sum + (c.power ?? 0), 0);
+    return ownMain(state) && back.length && power >= 4 * back.length && powerOf(state, 'o') + power > powerOf(state, 'p') ? [] : null;
+  },
+  afterlife(card, state) {
+    const rise = who => state[who].gy.filter(isCre).reduce((sum, c) => sum + presence(c, state), 0);
+    return ownMain(state) && rise('o') - rise('p') + worthLost(state, isCre) >= 100 ? [] : null;
+  },
   massUnsummon: (card, state) => (ownMain(state) && worthLost(state, isCre) >= 110 ? [] : null),
   // -- Black cards of Spectral Chaos --
   // Mana for something blue. See planBoost.
@@ -1285,6 +1307,7 @@ export const addCosts = (a, b) => `${(parseInt(a, 10) || 0) + (parseInt(b, 10) |
 function isUsable(card, ability, state) {
   if (card.abilitiesLost || card.landTypeOverride) return false;
   const taps = typeof ability.cost === 'string' ? ability.cost.split(',').includes('T') : ability.cost?.tap;
+  if (taps && isMad(card)) return false;
   if (taps && (isLand(card) && !isCre(card) ? card.tapped : !isReady(card, state))) return false;
   if (ability.removes && !(card.counters?.[ability.removes] > 0) && ability.effect !== 'batteryMana') return false;
   if (ability.myTurnOnly && state.active !== 'o') return false;
@@ -1450,6 +1473,41 @@ const ABILITIES = {
   hardenSelf(card, state, ability) {
     const doomed = ownDying(state, c => c.iid === card.iid)[0];
     return doomed && doomed.missing <= (computeAvailableMana(state)[ability.mana ?? ability.cost] ?? 0) ? { urgent: true } : null;
+  },
+  // -- Multicolor creatures of Spectral Chaos --
+  // Arsonist costs itself, so early on or when it is about to die.
+  burnForest(card, state) {
+    const theirs = state.p.bf.filter(c => isLandOf(c, 'Forest') && canTarget(c, card, state));
+    const doomed = ownDying(state, c => c.iid === card.iid).length > 0;
+    if (!theirs.length || !(doomed || (ownMain(state) && count(state, 'p', isLand) <= 4))) return null;
+    return { targets: [selectLandToDestroy({ ...state, p: { ...state.p, bf: theirs } }).iid], urgent: doomed };
+  },
+  copySelf: (card, state) => (spareMana(state) ? {} : null),
+  // The artifact is gone afterwards, so to win, or for one that is worth little.
+  possess(card, state) {
+    if (!beforeAttack(state) || state.phase !== PHASE.MAIN_1) return null;
+    const guarded = creatures(state, 'p').some(c => !c.tapped && (flies(c, state) || hasKw(c, KEYWORDS.REACH.id, state)));
+    const able = guarded ? [] : state.o.bf.filter(c => isArt(c) && !isCre(c) && !c.tapped && !c.summoningSick && canTarget(c, card, state));
+    const best = bestBy(able, c => c.cmc ?? 0);
+    const cheap = bestBy(able.filter(c => worthOf(c, state) <= 45), c => c.cmc ?? 0);
+    return best && best.cmc + 1 >= state.p.life ? at([best.iid]) : at(first(cheap));
+  },
+  jamArtifact(card, state) {
+    const item = top(state);
+    return item?.caster === 'p' && item.isAbility && isArt(item.card) ? { targets: [item.id], urgent: true } : null;
+  },
+  counterUnlessPaidAgain(card, state) {
+    const item = top(state);
+    return item?.caster === 'p' && !item.isAbility && item.card.color?.includes(counterColorOf(card)) ? { targets: [item.id], urgent: true } : null;
+  },
+  destroyAnything(card, state) {
+    const best = ownMain(state) ? bestBy(state.p.bf.filter(c => canTarget(c, card, state) && !hasKw(c, KEYWORDS.INDESTRUCTIBLE.id, state)), c => worthOf(c, state)) : null;
+    return best ? { targets: [best.iid] } : null;
+  },
+  // Thief of Baghdad stays tapped for it, so not for a trifle.
+  pilfer(card, state) {
+    const best = ownMain(state) ? bestBy(state.p.bf.filter(c => isArt(c) && canTarget(c, card, state)), c => worthOf(c, state)) : null;
+    return best && worthOf(best, state) >= 50 ? { targets: [best.iid] } : null;
   },
   // -- Artifacts and lands of Spectral Chaos --
   // Viscous Blob, with mana that nothing in the hand needs. Mana Magnet, with what is left of the turn.
@@ -2269,6 +2327,17 @@ const ANSWERS = {
   // Unspent mana would burn it.
   skull: (choice, state) => (state.ruleset?.manaBurn ? 'NO' : 'YES'),
   // Five damage, or the creature that it can best do without.
+  // Greater Demon: a cheap creature first, and the demon itself before eleven damage gets dangerous.
+  greatToll(choice, state, ids) {
+    const lands = state.o.bf.filter(c => isLand(c) && ids.includes(c.iid));
+    const prey = creatures(state, 'o').filter(c => c.iid !== choice.landIid && (choice.landIid ? ids.includes(c.iid) : true));
+    const least = bestBy(prey, c => (c.iid === choice.source.iid ? -10000 : -value(c, state)));
+    const holds = state.o.life > 11 + powerOf(state, 'p');
+    if (!least || (holds && (least.iid === choice.source.iid || value(least, state) > 200))) return 'NONE';
+    return choice.landIid ? least.iid : bestBy(lands, c => (c.tapped ? 1 : 0) - 2 * landColors(c, state).length)?.iid ?? 'NONE';
+  },
+  // Shield Bearer: the best of the AI's own.
+  guardOne: (choice, state, ids) => bestBy(creatures(state, 'o').filter(c => ids.includes(c.iid)), c => value(c, state) + 40 * ownDying(state).filter(d => d.c.iid === c.iid).length)?.iid,
   demonToll(choice, state, ids) {
     // Lesser Red Demon: the same with lands. It needs some to go on.
     const lands = state.o.bf.filter(c => isLand(c) && ids.includes(c.iid));

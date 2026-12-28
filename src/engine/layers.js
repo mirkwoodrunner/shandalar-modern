@@ -387,6 +387,12 @@ function collectEffects(card, state) {
       if (src.id === 'groaning_demon' && !src.abilitiesLost && !subOf(card).split(' ').includes('Demon')) {
         effects.push({ layer: '7c', power: -1, toughness: -1, enterTs: src.enterTs ?? 0 });
       }
+      // Greater Demon: "All other Demons get +1/+1."
+      if (src.id === 'greater_demon' && src.iid !== card.iid && !src.abilitiesLost && subOf(card).split(' ').includes('Demon')) {
+        effects.push({ layer: '7c', power: 1, toughness: 1, enterTs: src.enterTs ?? 0 });
+      }
+      // Shield Bearer: "The last chosen creature gets +0/+4 for as long as Shield Bearer remains on the battlefield."
+      if (src.shieldsIid === card.iid) effects.push({ layer: '7c', toughness: 4, enterTs: src.enterTs ?? 0 });
       // Elvish Aura: "All non-black creatures you control have protection from black."
       if (src.id === 'elvish_aura' && src.controller === card.controller && !hasColor(card, 'B')) {
         effects.push({ layer: 6, addProtection: ['black'], enterTs: src.enterTs ?? 0 });

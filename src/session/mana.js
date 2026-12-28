@@ -5,14 +5,14 @@
 // Unspent mana hurts under the classic rules, so a source that makes two mana
 // is only tapped when both are needed, unless nothing else will do.
 
-import { dolphinHelp, hasKw, isCre, isLand, isLandOf, isTimeFor, landColors, makesNoMana, manaPerTap, parseMana, reflectedColor } from '../engine/DuelCore.js';
+import { dolphinHelp, hasKw, isCre, isLand, isLandOf, isMad, isTimeFor, landColors, makesNoMana, manaPerTap, parseMana, reflectedColor } from '../engine/DuelCore.js';
 import { KEYWORDS } from '../data/keywords.js';
 
 const COLORS = ['W', 'U', 'B', 'R', 'G', 'C'];
 const sum = pool => Object.values(pool).reduce((a, b) => a + b, 0);
 
 /** Has a cost that needs this card untapped, and may it pay it yet? */
-export const canTap = (card, state) => !card.tapped
+export const canTap = (card, state) => !card.tapped && !isMad(card)
   && (!isCre(card) || !card.summoningSick || hasKw(card, KEYWORDS.HASTE.id, state));
 
 export const isManaAbility = card => !isLand(card) && !card.abilitiesLost && /^(add(Mana|BB)|sacrificeForMana|paidMana)/.test(card.activated?.effect ?? '');

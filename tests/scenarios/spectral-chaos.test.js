@@ -4,7 +4,7 @@
 // The rules that only Spectral Chaos needs (docs/SYSTEMS.md S8.5), and its first cards.
 
 import { describe, it, expect } from 'vitest';
-import { applyCostTax, attackBan, canBlockDuel, duelReducer, isArt, isChaotic, isCre, isEnch, isInst, isLand, isLegendary, isSort, getPow, getTou, hasKw, hackPlaces, hackWord, landColors, recomputeTypeEffects } from '../../src/engine/DuelCore.js';
+import { applyCostTax, attackBan, blocksOf, canBlockDuel, duelReducer, isArt, isChaotic, isCre, isEnch, isInst, isLand, isLegendary, isSort, getPow, getTou, hasKw, hackPlaces, hackWord, landColors, recomputeTypeEffects } from '../../src/engine/DuelCore.js';
 import { aiDecide } from '../../src/engine/AI.js';
 import { chooseOption } from '../../src/engine/aiCards.js';
 import { ALL_CARDS, CARD_DB, getCardById } from '../../src/data/cards.js';
@@ -40,6 +40,12 @@ const until = (s, phase) => {
   return ns;
 };
 const EMPTY = { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 };
+/** Through combat. Whoever is asked how to divide damage does it as it is suggested. */
+const fought = s => {
+  let ns = s;
+  for (let i = 0; ns.phase !== PHASE.MAIN_2 && i < 20; i++) ns = settle(duelReducer(ns, ns.pendingChoice ? { type: 'RESOLVE_CHOICE' } : { type: 'ADVANCE_PHASE' }));
+  return ns;
+};
 
 describe('White cards', () => {
   const ids = (s, who = 'p') => s[who].bf.map(c => c.id);
@@ -1441,6 +1447,112 @@ describe('Artifacts and lands', () => {
   });
 });
 
+describe('The other cards that cost no decision', () => {
+  const ids = (s, who = 'p') => s[who].bf.map(c => c.id);
+  const answer = (s, optionId) => settle(duelReducer(s, { type: 'RESOLVE_CHOICE', optionId }));
+  const nextUpkeep = s => until(until({ ...s, active: 'o' }, PHASE.CLEANUP), PHASE.UPKEEP);
+  const foesSpell = (id, over = {}) => ({ id: 'x', card: real(id, 'o'), caster: 'o', targets: [], xVal: 0, ...over });
+
+  it('Arsonist is lost over a Forest of the opponent, but not over one\'s own', () => {
+    const s = board(['arsonist', 'forest'], ['forest']);
+    const theirs = duelReducer(duelReducer(s, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'arsonist', tgt: 'o-forest' }), { type: 'RESOLVE_STACK' });
+    expect([ids(theirs), ids(theirs, 'o'), theirs.p.mana.R]).toEqual([['forest'], [], 2]);
+    expect(ids(use(s, 'arsonist', 'forest'))).toEqual(['arsonist']);
+  });
+
+  it('Shield Bearer shields the last creature that was chosen, until it is gone', () => {
+    const s = answer(cast(board(['grizzly_bears', 'hill_giant']), 'shield_bearer_spectral'), 'grizzly_bears');
+    expect(size(s, 'grizzly_bears')).toEqual([2, 6]);
+    const moved = answer(nextUpkeep(s), 'hill_giant');
+    expect([size(moved, 'grizzly_bears'), size(moved, 'hill_giant')]).toEqual([[2, 2], [3, 7]]);
+    expect(size(cast(moved, 'terror', 'new-shield_bearer_spectral'), 'hill_giant')).toEqual([3, 3]);
+  });
+
+  it('Water Lilies multiply, and Poltergeist wears out an artifact', () => {
+    expect(use(board(['water_lilies']), 'water_lilies').p.bf.map(c => [c.id, c.isToken ?? false])).toEqual([['water_lilies', false], ['water_lilies', true]]);
+    const s = use(board(['poltergeist', 'howling_mine']), 'poltergeist', 'howling_mine');
+    expect([size(s, 'howling_mine'), hasKw(find(s, 'howling_mine'), 'FLYING', s)]).toEqual([[3, 3], true]);
+    expect(ids(until(s, PHASE.END))).toEqual(['poltergeist']);
+  });
+
+  it("Pettey's Hex hurts whoever untaps the permanent", () => {
+    const s = cast(board([], [real('forest', 'o', { tapped: true })]), 'petteys_hex', 'o-forest');
+    expect(until({ ...s, active: 'p' }, PHASE.CLEANUP).o.life).toBe(20);
+    expect(until(until(s, PHASE.CLEANUP), PHASE.UPKEEP).o.life).toBe(18);
+  });
+
+  it('Three-Headed Cyclops blocks three', () => {
+    const foes = ['gray_ogre', 'grizzly_bears', 'hill_giant', 'craw_wurm'].map(id => real(id, 'o', { attacking: true, tapped: true }));
+    let s = { ...board(['three_headed_cyclops'], foes), active: 'o', phase: PHASE.COMBAT_BLOCKERS, attackers: foes.map(c => c.iid) };
+    for (const { iid } of foes.slice(0, 3)) s = duelReducer(s, { type: 'DECLARE_BLOCKER', blId: 'three_headed_cyclops', attId: iid });
+    expect(blocksOf(s, 'three_headed_cyclops')).toEqual(['o-gray_ogre', 'o-grizzly_bears', 'o-hill_giant']);
+    expect(fought(s).p.life).toBe(14);
+  });
+
+  it('Madness: has to attack, and cannot tap for anything', () => {
+    const mad = id => ({ iid: `mad-${id}`, name: 'Madness', mod: getCardById('madness').mod, controller: 'o' });
+    const s = board([real('prodigal_sorcerer', 'p', { enchantments: [mad('a')], toughness: 3 }), real('llanowar_elves', 'p', { enchantments: [mad('b')], toughness: 3 })], ['hill_giant'], { phase: PHASE.MAIN_1 });
+    expect(size(s, 'prodigal_sorcerer')).toEqual([2, 2]);
+    expect(find(use(s, 'prodigal_sorcerer', 'o-hill_giant'), 'prodigal_sorcerer').tapped).toBe(false);
+    expect(duelReducer(s, { type: 'TAP_ART_MANA', who: 'p', iid: 'llanowar_elves' }).p.mana.G).toBe(0);
+    expect(until(s, PHASE.COMBAT_ATTACKERS).attackers).toEqual(['prodigal_sorcerer', 'llanowar_elves']);
+  });
+
+  it('Elvish Ranger: the whole cost again, in its colors', () => {
+    const s = mana => ({ ...board(['elvish_ranger_spectral']), stack: [foesSpell('hypnotic_specter')], o: { ...board([]).o, mana: { ...EMPTY, ...mana } } });
+    const asked = mana => duelReducer(duelReducer(s(mana), { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'elvish_ranger_spectral', tgt: 'x' }), { type: 'RESOLVE_STACK' });
+    expect([asked({ B: 3 }), asked({ B: 1, R: 2 })].map(a => a.pendingConditionalCounter)).toMatchObject([{ price: '1BB', canPay: true }, { price: '1BB', canPay: false }]);
+    const pay = paid => duelReducer(asked({ B: 3 }), { type: 'CONDITIONAL_COUNTER_CHOICE', paid });
+    expect([pay(true).stack.length, pay(true).o.mana.B, pay(false).o.gy.length]).toEqual([1, 0, 1]);
+  });
+
+  it('Gremlin counters the ability and destroys the artifact', () => {
+    const s = { ...board(['gremlin'], ['aladdinss_ring']), stack: [foesSpell('aladdinss_ring', { card: real('aladdinss_ring', 'o'), isAbility: true, targets: ['p'] })] };
+    const jammed = use(s, 'gremlin', 'x');
+    expect([jammed.p.life, ids(jammed, 'o')]).toEqual([20, []]);
+  });
+
+  it('Acid Rain grows, and dries up without creatures', () => {
+    const s = nextUpkeep(board(['acid_rain_spectral', 'llanowar_elves'], ['craw_wurm']));
+    expect([ids(s), find(s, 'o-craw_wurm').damage]).toEqual([['acid_rain_spectral'], 1]);
+    expect(ids(cast(s, 'terror', 'o-craw_wurm'))).toEqual([]);
+  });
+
+  it('Great Bearded Hulker takes a turn off, and Thief of Baghdad stays with the loot', () => {
+    const struck = use(board(['great_bearded_hulker'], ['forest']), 'great_bearded_hulker', 'o-forest');
+    expect([ids(struck, 'o'), find(nextUpkeep(struck), 'great_bearded_hulker').tapped]).toEqual([[], true]);
+    const theft = use(board(['thief_of_baghdad'], ['howling_mine']), 'thief_of_baghdad', 'o-howling_mine');
+    expect([ids(theft), find(nextUpkeep(theft), 'thief_of_baghdad').tapped]).toEqual([['thief_of_baghdad', 'howling_mine'], true]);
+    expect(find(nextUpkeep(cast(theft, 'shatter', 'o-howling_mine')), 'thief_of_baghdad').tapped).toBe(false);
+  });
+
+  it('Greater Demon wants a land and a creature, or eleven life', () => {
+    const asked = nextUpkeep(board(['greater_demon', 'grizzly_bears', 'forest']));
+    expect(size(board(['greater_demon', 'lesser_red_demon']), 'lesser_red_demon')).toEqual([6, 6]);
+    const fed = answer(answer(asked, 'forest'), 'grizzly_bears');
+    expect([fed.p.gy.map(c => c.id).sort(), asked.p.life - fed.p.life]).toEqual([['forest', 'grizzly_bears'], 0]);
+    for (const refused of [answer(asked, 'NONE'), answer(answer(asked, 'forest'), 'NONE')]) expect([asked.p.life - refused.p.life, refused.p.gy.length]).toEqual([11, 0]);
+  });
+
+  it('Ion Storm takes one off each source of damage', () => {
+    const s = board(['ion_storm'], ['craw_wurm']);
+    expect([cast(s, 'lightning_bolt', 'o').o.life, find(cast(s, 'lightning_bolt', 'o-craw_wurm'), 'o-craw_wurm').damage]).toEqual([18, 2]);
+    const fight = { ...board(['ion_storm', 'hill_giant', 'grizzly_bears'], [real('craw_wurm', 'o', { attacking: true, tapped: true })]), active: 'o', phase: PHASE.COMBAT_BLOCKERS, attackers: ['o-craw_wurm'] };
+    const after = fought(['hill_giant', 'grizzly_bears'].reduce((ns, blId) => duelReducer(ns, { type: 'DECLARE_BLOCKER', blId, attId: 'o-craw_wurm' }), fight));
+    expect(find(after, 'o-craw_wurm').damage).toBe(3);
+  });
+
+  it('Mass Resurrection and Afterlife bring the dead back', () => {
+    const lib = Array.from({ length: 5 }, (_, i) => real('forest', 'o', { iid: `lib${i}` }));
+    const base = board(['hill_giant'], ['gray_ogre']);
+    const s = { ...base, p: { ...base.p, gy: cards(['craw_wurm', 'grizzly_bears', 'forest'], 'p') }, o: { ...base.o, lib, gy: cards(['serra_angel'], 'o') } };
+    const risen = cast(s, 'mass_resurrection');
+    expect([ids(risen), risen.o.life, risen.o.hand.length]).toEqual([['hill_giant', 'craw_wurm', 'grizzly_bears'], 40, 2]);
+    const traded = cast(s, 'afterlife_spectral');
+    expect([ids(traded), ids(traded, 'o'), traded.o.gy.map(c => c.id)]).toEqual([['craw_wurm', 'grizzly_bears'], ['serra_angel'], ['gray_ogre']]);
+  });
+});
+
 describe('Homesickness', () => {
   const homesick = (p, o = []) => board(['homesickness', ...p], o, { phase: PHASE.COMBAT_ATTACKERS });
   const ban = (id, p, o) => { const s = homesick([id, ...p], o); return attackBan(s, find(s, id)); };
@@ -1713,10 +1825,28 @@ describe('@engine Spectral Chaos: the AI', () => {
 
   it('every creature and artifact that costs no choice: cast when there is mana', () => {
     // Those that only help sometimes are below. Holy Grail costs ten life, and nobody destroys their own.
-    const sometimes = ['mystical_runes', 'ring_of_unsummoning', 'time_bomb_spectral', 'ring_of_undoing', 'symbol_of_power', 'round_table', 'staff_of_odin', 'segalasaurus', 'holy_grail'];
+    const sometimes = ['mystical_runes', 'ring_of_unsummoning', 'time_bomb_spectral', 'ring_of_undoing', 'symbol_of_power', 'round_table', 'staff_of_odin', 'segalasaurus', 'holy_grail', 'greater_demon'];
     const plain = CARD_DB_SPECTRAL_CHAOS.filter(c => /Creature|Artifact/.test(c.type) && !c.additionalCost && !/Land/.test(c.type) && !sometimes.includes(c.id));
     const kept = plain.filter(c => !plays({ hand: [c.id], mana: 'WWWWUUUUUBBBBRRRRGGGG', o: ['fen', 'order', 'grizzly_bears'], p: ['fen', 'forest', 'ornithopter'] }).length).map(c => c.id);
     expect(kept).toEqual([]);
+  });
+
+  it('the last multicolor cards that cost no decision', () => {
+    const ring = { id: 'x', card: real('aladdinss_ring'), caster: 'p', targets: ['o'], isAbility: true };
+    expect(uses({ o: ['arsonist'], p: ['forest', 'island'] })).toEqual([['o-arsonist', 'forest']]);
+    expect(uses({ o: ['great_bearded_hulker'], p: ['craw_wurm', 'forest'] })).toEqual([['o-great_bearded_hulker', 'craw_wurm']]);
+    expect(uses({ o: ['thief_of_baghdad'], p: ['howling_mine', 'forest'] })).toEqual([['o-thief_of_baghdad', 'howling_mine']]);
+    expect(uses({ o: ['gremlin'], p: ['aladdinss_ring'], active: 'p', stack: [ring] })).toEqual([['o-gremlin', 'x']]);
+    expect(uses({ o: ['elvish_ranger_spectral'], active: 'p', stack: [{ id: 'x', card: real('hypnotic_specter'), caster: 'p', targets: [] }] })).toEqual([['o-elvish_ranger_spectral', 'x']]);
+    expect(uses({ o: ['poltergeist', 'howling_mine'], mana: 'UB', pLife: 3 })).toEqual([['o-poltergeist', 'o-howling_mine']]);
+    expect(uses({ o: ['water_lilies'], mana: 'UUU', active: 'p', phase: PHASE.END })).toEqual([['o-water_lilies', null]]);
+    expect(plays({ hand: ['madness'], mana: 'BR', p: ['craw_wurm', 'prodigal_sorcerer'] })).toEqual([['madness', 'prodigal_sorcerer']]);
+    expect(plays({ hand: ['petteys_hex'], mana: 'UBB', p: ['forest'] })).toEqual([['petteys_hex', 'forest']]);
+    expect(plays({ hand: ['acid_rain_spectral'], mana: 'BBBG', p: ['llanowar_elves', 'grizzly_bears'] }).length).toBe(1);
+    expect(plays({ hand: ['ion_storm'], mana: 'RRRW', o: ['craw_wurm'] }).length).toBe(1);
+    expect(plays({ hand: ['greater_demon'], mana: 'BBBBRRRR' })).toEqual([]);
+    const dead = position => { const s = at(position); s.o.gy = cards(['craw_wurm', 'force_of_nature'], 'o'); return aiDecide(s).filter(a => a.type === 'CAST_SPELL').length; };
+    expect([dead({ hand: ['mass_resurrection'], mana: 'GGGW' }), dead({ hand: ['afterlife_spectral'], mana: 'WWWBB', p: ['hill_giant'] })]).toEqual([1, 1]);
   });
 
   it('artifacts that only help sometimes', () => {

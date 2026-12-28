@@ -18,7 +18,7 @@ import { ARCHETYPES, getCardById } from '../data/cards.js';
 import KEYWORDS from '../data/keywords.js';
 import {
   isLand, isLandOf, isCre, isInst, isSort, isArt, isEnch, isPerm,
-  hasColor, getBF, getPow, getTou, canBlockDuel, canBlockTwo, getEffectiveBlockers, isBlocked,
+  hasColor, getBF, getPow, getTou, canBlockDuel, isMad, mostBlocks, getEffectiveBlockers, isBlocked,
   parseMana, reflectedColor, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
   applyCostTax, xToPay, spellTaxes, castableNow, isBottled, isOneTooMany, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
   dolphinHelp, fixedXOf, isTimeFor, takesNoDamage,
@@ -212,7 +212,7 @@ export function selectLandToDestroy(state) {
 // --- MANA SIMULATION HELPERS --------------------------------------------------
 // The mana abilities TAP_ART_MANA can pay out.
 const MANA_EFFECTS = new Set(['addMana', 'addManaAny', 'addMana3Any', 'addManaReflected']);
-const isManaSource = (c, state) => !isLand(c) && !c.tapped && !c.abilitiesLost && !(isCre(c) && c.summoningSick) && MANA_EFFECTS.has(c.activated?.effect) && isTimeFor(c.activated, state, 'o');
+const isManaSource = (c, state) => !isLand(c) && !c.tapped && !c.abilitiesLost && !isMad(c) && !(isCre(c) && c.summoningSick) && MANA_EFFECTS.has(c.activated?.effect) && isTimeFor(c.activated, state, 'o');
 
 // What tapping this source gives. `color` is the one asked for, where there is a choice.
 function manaFrom(card, state, color = 'C') {
@@ -901,6 +901,8 @@ function selectTarget(card, state, profile, xVal = null) {
     const arrived = { ...card, controller: 'o', counters: { ...card.etbCounters } };
     if (getTou(arrived, { ...state, o: { ...state.o, hand: state.o.hand.filter(c => c.iid !== card.iid), bf: [...state.o.bf, arrived] } }) <= 0) return null;
   }
+  // Greater Demon eats a creature each turn, and shouldn't have to begin with itself.
+  if (card.upkeep === 'greatTollUpkeep' && !state.o.bf.some(isCre)) return null;
   // The Meemies hurt everybody each turn, so not when that would kill the AI first.
   if (card.upkeep === 'meemiesUpkeep' && state.o.life <= 3 * card.upkeepDamage && state.o.life <= state.p.life) return null;
 
@@ -2098,10 +2100,9 @@ function planBlock(state, profile) {
     blocked.add(attId);
   }
 
-  // Two-Headed Giant of Foriys takes on a second attacker if it survives both, or if the AI is in danger.
-  for (const giant of available.filter(c => canBlockTwo(c) && alreadyBlocking.has(c.iid))) {
-    const first = blockActions.find(b => b.blockerId === giant.iid).attackerId;
-    const risk = getBandRiskPower(getBF(state, first), state);
+  // Two-Headed Giant of Foriys takes on a second attacker if it survives both, or if the AI is in danger. Three-Headed Cyclops also a third.
+  for (const giant of available.filter(c => alreadyBlocking.has(c.iid)).flatMap(c => Array(mostBlocks(c) - 1).fill(c))) {
+    const risk = blockActions.filter(b => b.blockerId === giant.iid).reduce((sum, b) => sum + getBandRiskPower(getBF(state, b.attackerId), state), 0);
     const inDanger = state.o.life - unblockedDamage <= 4;
     const second = bestBy(incomingAttackerIds.filter(id => !blocked.has(id)).map(id => getBF(state, id)).filter(att => att
       && canBlockDuel(giant, att, state.o.bf, state)

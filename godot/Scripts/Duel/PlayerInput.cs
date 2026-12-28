@@ -99,7 +99,7 @@ public partial class PlayerInput : Node
                     _picked.Count == 0 ? null : ("Cancel", () => { _picked.Clear(); Refresh(); }));
                 break;
             case "block":
-                Hud.Ask(_blocker is null ? $"Choose {UpTo}blockers" : BlocksOne ? "Block a second attacker too?" : "Block which attacker?",
+                Hud.Ask(_blocker is null ? $"Choose {UpTo}blockers" : BlocksOne ? "Block another attacker too?" : "Block which attacker?",
                     (Board.Blocks.Count == 0 ? "No blocks" : "Confirm blocks", () => Answer(new("block") { Blocks = new(Board.Blocks) })));
                 break;
             case "discard":
@@ -386,9 +386,10 @@ public partial class PlayerInput : Node
 
     private void Block(CardNode attacker)
     {
-        var first = !BlocksOne;
-        if (CanBlock(attacker.Iid)) Board.Blocks[_blocker!.Iid] = [.. Board.Blocks.GetValueOrDefault(_blocker.Iid, []), attacker.Iid];
-        if (!(first && BlocksOne && _ask.Twice.Contains(_blocker!.Iid))) { StopBlocking(); return; }
+        // Clicking anything else is how to stop before it blocks as many as it can.
+        var more = CanBlock(attacker.Iid);
+        if (more) Board.Blocks[_blocker!.Iid] = [.. Board.Blocks.GetValueOrDefault(_blocker.Iid, []), attacker.Iid];
+        if (!(more && Board.Blocks[_blocker!.Iid].Length < _ask.Several.GetValueOrDefault(_blocker.Iid, 1))) { StopBlocking(); return; }
         Board.Layout();
         Refresh();
     }
