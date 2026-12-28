@@ -20,7 +20,7 @@ import {
   isLand, isLandOf, isCre, isInst, isSort, isArt, isEnch, isPerm,
   hasColor, getBF, getPow, getTou, canBlockDuel, canBlockTwo, getEffectiveBlockers, isBlocked,
   parseMana, reflectedColor, xManaOf, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
-  applyCostTax, xToPay, spellTaxes, castableNow, isBottled, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
+  applyCostTax, xToPay, spellTaxes, castableNow, isBottled, isOneTooMany, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
 import { getBestMove } from './MCTS.js';
@@ -223,9 +223,9 @@ function manaFrom(card, state, color = 'C') {
   }
 }
 
-// The mana that Mana Flare, Wild Growth and Gauntlet of Might add when the AI taps this land for `mana`.
+// The mana that Mana Flare, Wild Growth, Wildfire and Gauntlet of Might add when the AI taps this land for `mana`.
 const extraFrom = (land, mana, state) => [...state.p.bf, ...state.o.bf].filter(c => c.id === 'mana_flare').map(() => mana).join('')
-  + (land.enchantments ?? []).filter(e => e.mod?.wildGrowth).map(() => 'G').join('')
+  + (land.enchantments ?? []).map(e => (e.mod?.wildGrowth ? 'G' : e.mod?.extraMana ?? '')).join('')
   + (isLandOf(land, 'Mountain') ? [...state.p.bf, ...state.o.bf].filter(c => c.id === 'gauntlet_of_might').map(() => 'R').join('') : '');
 
 // The colors of mana that this land of the AI makes, and all the mana from tapping it for one of them. None from Diamond
@@ -1118,7 +1118,7 @@ function planMain(state, profile, phase) {
   // After queuing the land play, mirror it into virtualState so downstream mana
   // calculations see the new land and can cast spells on the same turn.
   // A land that gives no mana can wait for one that does.
-  const landsInHand = state.o.hand.filter(c => isLand(c) && !isBottled(c, state));
+  const landsInHand = state.o.hand.filter(c => isLand(c) && !isBottled(c, state) && !isOneTooMany(c, state, 'o'));
   const land = landsInHand.find(c => !c.noMana) ?? landsInHand[0];
   if (land && state.landsPlayed < 1) {
     actions.push({ type: 'PLAY_CARD', cardId: land.iid, targets: [], isLand: true });

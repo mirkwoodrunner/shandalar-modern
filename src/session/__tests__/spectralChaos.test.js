@@ -9,6 +9,7 @@ import { CARD_DB_SPECTRAL_CHAOS } from '../../data/cardsSpectralChaos.js';
 import { unsupportedCards } from '../cardSupport.js';
 import { createDuelFlow } from '../duelFlow.js';
 import { createDuelHost } from '../duelHost.js';
+import { duelView } from '../duelView.js';
 import { SET_CHOICES } from '../rules.js';
 
 let host;
@@ -71,11 +72,20 @@ describe('@engine Spectral Chaos in the duel', () => {
 
   it('Wildfire pays for more: Craw Wurm with five lands', () => {
     const bf = ['forest', 'forest', 'forest', 'forest', 'mountain'];
-    const asked = start({ p: { bf: [...bf, 'forest'], hand: ['wildfire'] } });
-    expect(offered(asked)).toContain('wildfire');
-    play('wildfire', { target: 'p-forest' });
+    const asked = start({ p: { bf: [...bf, 'forest'], hand: ['wildfire_spectral'] } });
+    expect(offered(asked)).toContain('wildfire_spectral');
+    play('wildfire_spectral', { target: 'p-forest' });
     host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { p: { ...now().p, bf: now().p.bf.filter(c => c.iid !== 'p-forest5').map(c => ({ ...c, tapped: false })), hand: cards(['craw_wurm'], 'p') } } });
     expect(offered(untilAsked())).toContain('craw_wurm');
+  });
+
+  it('Homesickness: a creature says what it has now, and attacks only where it is at home', () => {
+    const attack = o => { start({ p: { bf: ['spider_monkey', 'homesickness'] }, o: { bf: o } }); act({ type: 'toCombat' }); untilAsked(); };
+    attack(['forest']);
+    expect(duelView(now()).battlefield.find(c => c.id === 'spider_monkey').text).toContain('(Foresthome instead of forestwalk.)');
+    expect(now().phase).toBe('COMBAT_ATTACKERS');
+    attack(['island']);
+    expect(now().phase).not.toBe('COMBAT_ATTACKERS');
   });
 
   it('Night Walker is offered as an attacker only with a chaotic land across the table', () => {

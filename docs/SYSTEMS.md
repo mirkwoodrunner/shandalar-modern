@@ -710,10 +710,10 @@ rulesets may modify:
 
 ## 8.5 Spectral Chaos
 
-The set that was never released. 75 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
+The set that was never released. 77 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
 in Classic. It is hidden (Section 8.4) until it has enemy decks. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
-with a different one in Classic has an id that ends in `_spectral`.
+with a different one in Classic or Premodern has an id that ends in `_spectral`.
 
 Rules that only this set has:
 
@@ -731,8 +731,9 @@ Rules that only this set has:
 - **Flash** (Rapid Flight): the spell can be cast whenever an instant could be.
 - **Vicarious Entity** (`survivesZeroLife`): its controller doesn't lose for having 0 or less life. If it leaves by then,
   they lose at once.
-- The AI doesn't cast Wildfire yet, because `AI.js` doesn't count the mana it adds. It also doesn't know yet that a second
-  Fen can't be played. Both have to be solved before the set can be chosen.
+- **Homesickness** turns every landwalk of every creature into the landhome of the same land, in layer 6 and in timestamp
+  order. `computeCharacteristics` returns the result as `landhomes`. SIMPLIFICATION: a landwalk that lasts until end of
+  turn has no timestamp in this engine, so Homesickness changes it too, even if it came later.
 
 ---
 

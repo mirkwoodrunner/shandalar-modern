@@ -113,7 +113,7 @@ const AURAS = {
   firebreathing: { own: (c, state) => (blockable(c, state) ? 30 : 55) },
   ...Object.fromEntries(['blessing', 'supernatural_power'].map(id => [id, { own: (c, state) => (blockable(c, state) ? 40 : 60) }])),
   // Power for toughness: for one that gets through, or to finish off one of the player's.
-  enrage: { own: (c, state) => (blockable(c, state) || toughnessLeft(c, state) < 2 ? 0 : 45), foe: (c, state) => (toughnessLeft(c, state) === 1 ? value(c, state) * 0.8 : 0) },
+  enrage_spectral: { own: (c, state) => (blockable(c, state) || toughnessLeft(c, state) < 2 ? 0 : 45), foe: (c, state) => (toughnessLeft(c, state) === 1 ? value(c, state) * 0.8 : 0) },
   // Best on a creature that stays out of danger. It isn't needed before life runs out.
   vicarious_entity: { own: (c, state) => (state.o.life <= 6 ? 40 + 5 * getTou(c, state) : 0) },
   instill_energy: { own: (c, state) => (c.activated?.cost?.includes('T') ? 60 : 12 * getPow(c, state) + 10) },
@@ -193,6 +193,7 @@ const OTHER_AURAS = {
   phantasmal_terrain: (card, state) => theirLand(card, state),
   phantasmal_terrain_spectral: (card, state) => theirLand(card, state),
   wild_growth: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
+  wildfire_spectral: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
   living_artifact: (card, state) => first(hosts(card, state, 'o', isArt)[0]),
   warp_artifact: (card, state) => first(hosts(card, state, 'p', isArt)[0]),
   feedback: (card, state) => first(hosts(card, state, 'p', isEnch)[0]),
@@ -222,6 +223,7 @@ const WORTH_LIFE = 180;
 const richLands = state => state.o.bf.filter(c => isLand(c) && c.produces?.length && landMana(c, state).length > 1);
 
 const theirWalkers = (state, walk) => creatures(state, 'p').some(c => hasKw(c, walk, state)) && landsOf(state, 'o', LANDWALKS[walk]) > 0;
+const walkers = (state, who) => creatures(state, who).filter(c => c.landwalkChaotic || c.landwalkLegendary || c.landwalkType || Object.keys(LANDWALKS).some(kw => hasKw(c, kw, state))).length;
 const inHand = (state, is) => state.o.hand.filter(is).length;
 const powerOf = (state, who, is = () => true) => totalPower(creatures(state, who).filter(is), state);
 const legends = (state, who) => creatures(state, who).filter(isLegendary).length;
@@ -255,6 +257,7 @@ const WHEN = {
   helm_of_disorder: true,
   helm_of_order: state => state.p.bf.some(isChaotic) || !inHand(state, isChaotic),
   order: state => state.p.bf.some(isChaotic),
+  homesickness: state => walkers(state, 'p') > walkers(state, 'o'),
   necropolis_of_azar: true,
   soul_net: true,
   island_sanctuary: state => state.o.life <= 6

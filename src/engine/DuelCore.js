@@ -59,9 +59,13 @@ export const isLandOf = (c, type) => isLand(c) && (c.subtypeEff ?? c.subtype ?? 
 export const isLegendary = c => !!(c?.typeEff ?? c?.type)?.includes("Legendary");
 // Chaotic is a supertype of Spectral Chaos. It does nothing by itself. See docs/SYSTEMS.md S8.5.
 export const isChaotic = c => !!(c?.typeEff ?? c?.type)?.includes("Chaotic");
-/** A land of the kind that a landhome or landwalk ability names: a basic land type, or "Chaotic". */
-const isLandOfKind = (c, kind) => (kind === "Chaotic" ? isLand(c) && isChaotic(c) : isLandOf(c, kind));
-const homeLand = c => (c.landhome === "Chaotic" ? "chaotic land" : c.landhome);
+/** A land of the kind that a landhome or landwalk ability names: a basic land type, "Chaotic" or "Legendary". */
+const isLandOfKind = (c, kind) => (kind === "Chaotic" ? isLand(c) && isChaotic(c) : kind === "Legendary" ? isLand(c) && isLegendary(c) : isLandOf(c, kind));
+const homeLand = kind => (kind === "Chaotic" || kind === "Legendary" ? `${kind.toLowerCase()} land` : kind);
+/** The landhome abilities that Homesickness gives this creature. */
+export const homesGained = (c, state) => computeCharacteristics(c, state).landhomes.filter(kind => kind !== c.landhome);
+/** The first land that this creature is at home on, but that isn't on this battlefield. Its own, or from Homesickness. */
+const homeMissing = (c, bf, state) => computeCharacteristics(c, state).landhomes.find(kind => !bf.some(l => isLandOfKind(l, kind)));
 /** Whether a card can be cast whenever an instant could be. */
 export const isQuick = c => isInst(c) || Boolean(c?.keywords?.includes(KEYWORDS.FLASH.id));
 /** Fen and its like: "Play this only if you control no Fen." */
@@ -382,9 +386,10 @@ if (hasKw(at, KEYWORDS.LANDWALK.id, state) && at.landwalkType && defBf) {
 // controls a legendary land (supertype match, not a land subtype match like
 // the 5 basic walks below). isLegendary() already exists from the Legend
 // Rule Infrastructure batch.
-if (at.landwalkLegendary && !at.eotBuffs?.some(b => b.noLandwalk) && defBf && defBf.some(c => isLand(c) && isLegendary(c))) return false;
+const homesick = Boolean(state) && (at.landwalkLegendary || at.landwalkChaotic) && computeCharacteristics(at, state).homesick;
+if (at.landwalkLegendary && !homesick && !at.eotBuffs?.some(b => b.noLandwalk) && defBf && defBf.some(c => isLand(c) && isLegendary(c))) return false;
 // Night Walker: "chaotic landwalk".
-if (at.landwalkChaotic && !at.abilitiesLost && !at.eotBuffs?.some(b => b.noLandwalk) && defBf?.some(c => isLandOfKind(c, "Chaotic"))) return false;
+if (at.landwalkChaotic && !homesick && !at.abilitiesLost && !at.eotBuffs?.some(b => b.noLandwalk) && defBf?.some(c => isLandOfKind(c, "Chaotic"))) return false;
 // Specific landwalk keywords (including those granted via lord effects through hasKw lord layer)
 if (defBf) {
   const SPECIFIC_WALKS = [
@@ -2505,7 +2510,8 @@ export function attackBan(state, c) {
   if (state.turnState.noAttacks) return "creatures can't attack this turn (Festival)";
   if (c.eotBuffs?.some(b => b.staysBack)) return "he stays back to cover the others";
   // "Foresthome": it can't attack unless the defending player controls a Forest.
-  if (c.landhome && !c.abilitiesLost && !state[foe].bf.some(l => isLandOfKind(l, c.landhome))) return `the defending player controls no ${homeLand(c)}`;
+  const home = homeMissing(c, state[foe].bf, state);
+  if (home) return `the defending player controls no ${homeLand(home)}`;
   // Island Sanctuary: "...you can't be attacked except by creatures with flying
   // and/or islandwalk." Checked against the DEFENDING player's protection flag.
   // Adapted from Card-Forge/forge (i/island_sanctuary.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
@@ -9684,9 +9690,9 @@ for (const w of ["p","o"]) {
     }
   }
   // The other half of landhome. Same SIMPLIFICATION.
-  for (const c of ns[w].bf.filter(x => x.landhome && !x.abilitiesLost && !ns[w].bf.some(l => isLandOfKind(l, x.landhome)))) {
-    ns = trigger(ns, { card: c, controller: w, run: 'sacrifice', text: `When you control no ${homeLand(c)}, sacrifice this creature.` },
-      { iid: c.iid, message: `${c.name}: sacrificed (${w} controls no ${homeLand(c)}).` });
+  for (const [c, home] of ns[w].bf.filter(isCre).map(x => [x, homeMissing(x, ns[w].bf, ns)]).filter(([, kind]) => kind)) {
+    ns = trigger(ns, { card: c, controller: w, run: 'sacrifice', text: `When you control no ${homeLand(home)}, sacrifice this creature.` },
+      { iid: c.iid, message: `${c.name}: sacrificed (${w} controls no ${homeLand(home)}).` });
   }
 }
 // Serendib Djinn: "When you control no lands, sacrifice this creature."

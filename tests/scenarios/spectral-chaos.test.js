@@ -8,6 +8,7 @@ import { applyCostTax, attackBan, canBlockDuel, duelReducer, getPow, getTou, lan
 import { aiDecide } from '../../src/engine/AI.js';
 import { ALL_CARDS, CARD_DB, getCardById } from '../../src/data/cards.js';
 import { CARD_DB_SPECTRAL_CHAOS } from '../../src/data/cardsSpectralChaos.js';
+import { CARD_DB_PREMODERN } from '../../src/data/cardsPremodern.js';
 import { CARD_SETS } from '../../src/data/cardSets.js';
 import { validateCardShape } from '../../src/data/cardShape.js';
 import { RULESETS } from '../../src/data/rulesets.js';
@@ -39,6 +40,58 @@ const until = (s, phase) => {
 };
 const EMPTY = { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 };
 
+describe('Homesickness', () => {
+  const homesick = (p, o = []) => board(['homesickness', ...p], o, { phase: PHASE.COMBAT_ATTACKERS });
+  const ban = (id, p, o) => { const s = homesick([id, ...p], o); return attackBan(s, find(s, id)); };
+
+  it.each([['spider_monkey', 'Forest', 'forest'], ['bog_wraith', 'Swamp', 'swamp'], ['righteous_avengers', 'Plains', 'plains'], ['desert_nomads', 'Desert', 'desert'], ['livonya_silone', 'legendary land', 'hammerheim']])(
+    '%s attacks only a player with a %s, and can be blocked there', (id, name, land) => {
+      expect(ban(id, [land], ['island'])).toBe(`the defending player controls no ${name}`);
+      expect(ban(id, [], [land])).toBeFalsy();
+      const s = homesick([id], [land, 'craw_wurm']);
+      expect(canBlockDuel(find(s, 'o-craw_wurm'), find(s, id), s.o.bf, s)).toBe(true);
+      const free = board([id], [land, 'craw_wurm']);
+      expect(canBlockDuel(find(free, 'o-craw_wurm'), find(free, id), free.o.bf, free)).toBe(false);
+    });
+
+  it('Night Walker loses its walk and keeps its home', () => {
+    const s = homesick(['night_walker'], ['fen', 'craw_wurm']);
+    expect(canBlockDuel(find(s, 'o-craw_wurm'), find(s, 'night_walker'), s.o.bf, s)).toBe(true);
+    expect(ban('night_walker', [], ['forest'])).toBe('the defending player controls no chaotic land');
+  });
+
+  it('sacrifices walkers of both players without such a land, at the end of their own turn', () => {
+    const end = s => until({ ...s, phase: PHASE.MAIN_2 }, PHASE.CLEANUP);
+    expect(end(homesick(['spider_monkey', 'grizzly_bears'])).p.gy.map(c => c.id)).toEqual(['spider_monkey']);
+    expect(end(homesick(['spider_monkey', 'forest'])).p.gy).toEqual([]);
+    expect(end(board(['spider_monkey'])).p.gy).toEqual([]);
+    expect(end({ ...homesick([], ['spider_monkey']), active: 'o' }).o.gy.map(c => c.id)).toEqual(['spider_monkey']);
+  });
+
+  it('leaves everyone else alone, and ends when it leaves', () => {
+    expect(ban('grizzly_bears', [], [])).toBeFalsy();
+    const gone = board(['spider_monkey']);
+    expect(attackBan(gone, find(gone, 'spider_monkey'))).toBeFalsy();
+  });
+
+  it('a walk given later is kept', () => {
+    const s = homesick([real('grizzly_bears', 'p', { eotBuffs: [{ keywords: ['FORESTWALK'], enterTs: 99 }] })]);
+    expect(attackBan(s, find(s, 'grizzly_bears'))).toBeFalsy();
+  });
+});
+
+describe('Recurring Nightmare', () => {
+  it('is as big as its controller has Mountains, of any kind', () => {
+    const s = board(['recurring_nightmare_spectral', 'mountain', 'mesa', 'swamp'], ['mountain']);
+    expect(size(s, 'recurring_nightmare_spectral')).toEqual([2, 2]);
+  });
+
+  it('regenerates for {U}', () => {
+    const s = use(board(['recurring_nightmare_spectral', 'mountain']), 'recurring_nightmare_spectral', 'recurring_nightmare_spectral');
+    expect(find(s, 'recurring_nightmare_spectral').regenerating).toBeTruthy();
+  });
+});
+
 describe('@engine Spectral Chaos: the cards', () => {
   it('have all fields, ids of their own and a mana value that fits', () => {
     expect(CARD_DB_SPECTRAL_CHAOS.filter(c => !validateCardShape(c).valid)).toEqual([]);
@@ -53,8 +106,8 @@ describe('@engine Spectral Chaos: the cards', () => {
       ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'Celestial Prism', 'Power Sink', 'Spell Blast'].sort((a, b) => CARD_DB.findIndex(c => c.name === a) - CARD_DB.findIndex(c => c.name === b)));
   });
 
-  it('have an id with "_spectral" when Classic has another card of that name', () => {
-    for (const c of CARD_DB_SPECTRAL_CHAOS) expect([c.id, c.id.endsWith('_spectral')]).toEqual([c.id, CARD_DB.some(x => x.name === c.name)]);
+  it('have an id with "_spectral" when Classic or Premodern has another card of that name', () => {
+    for (const c of CARD_DB_SPECTRAL_CHAOS) expect([c.id, c.id.endsWith('_spectral')]).toEqual([c.id, [...CARD_DB, ...CARD_DB_PREMODERN].some(x => x.name === c.name)]);
   });
 });
 
@@ -149,7 +202,7 @@ describe('@engine Spectral Chaos: other cards', () => {
   });
 
   it('Wildfire: a red mana more. Arbez: white is black, and black is white', () => {
-    expect(tap(cast(board(['forest']), 'wildfire', 'forest'), 'forest', 'G')).toMatchObject({ G: 1, R: 1 });
+    expect(tap(cast(board(['forest']), 'wildfire_spectral', 'forest'), 'forest', 'G')).toMatchObject({ G: 1, R: 1 });
     expect(tap(board(['arbez', 'plains']), 'plains', 'B')).toMatchObject({ W: 0, B: 1 });
     expect(tap(board(['arbez', 'swamp']), 'swamp', 'W')).toMatchObject({ W: 1, B: 0 });
     expect(landColors(real('forest'), board(['arbez', 'forest']))).toEqual(['G']);
@@ -180,9 +233,9 @@ describe('@engine Spectral Chaos: other cards', () => {
     const rock = use(board(['unnatural_rock_formation']), 'unnatural_rock_formation');
     expect(size(rock, 'unnatural_rock_formation')).toEqual([6, 1]);
     expect(size(until({ ...rock, phase: PHASE.MAIN_2 }, PHASE.UPKEEP), 'unnatural_rock_formation')).toEqual([1, 6]);
-    const once = use(cast(board(['grizzly_bears']), 'enrage', 'grizzly_bears'), 'new-enrage');
+    const once = use(cast(board(['grizzly_bears']), 'enrage_spectral', 'grizzly_bears'), 'new-enrage_spectral');
     expect(size(once, 'grizzly_bears')).toEqual([3, 1]);
-    expect(use(once, 'new-enrage').p.gy.map(c => c.id).sort()).toEqual(['enrage', 'grizzly_bears']);
+    expect(use(once, 'new-enrage_spectral').p.gy.map(c => c.id).sort()).toEqual(['enrage_spectral', 'grizzly_bears']);
   });
 
   it('Ronnam Longbowman: either of two shots, for one tap', () => {
@@ -253,14 +306,38 @@ describe('@engine Spectral Chaos: the AI', () => {
     expect(plays({ hand: [id], mana, p: [target] })).toEqual([[id, target]]);
   });
 
-  it.each([['supernatural_power', 'GGG'], ['golden_fleece', 'GW'], ['resummon', 'G'], ['rapid_flight', 'U'], ['enrage', 'B']])('%s: on its own creature', (id, mana) => {
-    expect(plays({ hand: [id], mana, o: ['craw_wurm'], p: id === 'enrage' ? [] : ['hill_giant'] })).toEqual([[id, 'o-craw_wurm']]);
+  it.each([['supernatural_power', 'GGG'], ['golden_fleece', 'GW'], ['resummon', 'G'], ['rapid_flight', 'U'], ['enrage_spectral', 'B']])('%s: on its own creature', (id, mana) => {
+    expect(plays({ hand: [id], mana, o: ['craw_wurm'], p: id === 'enrage_spectral' ? [] : ['hill_giant'] })).toEqual([[id, 'o-craw_wurm']]);
   });
 
   it('every creature and artifact that costs no choice: cast when there is mana', () => {
     const plain = CARD_DB_SPECTRAL_CHAOS.filter(c => /Creature|Artifact/.test(c.type));
     const kept = plain.filter(c => !plays({ hand: [c.id], mana: 'WWWWUUUUUBBBBRRRRGGGG', o: ['fen'], p: ['fen', 'forest'] }).length).map(c => c.id);
     expect(kept).toEqual([]);
+  });
+
+  it('Wildfire: goes on its own land, and its mana counts from then on', () => {
+    expect(plays({ hand: ['wildfire_spectral'], mana: 'G' })).toEqual([['wildfire_spectral', 'land0']]);
+    const goblins = grown => {
+      const s = at({ hand: ['goblin_king'], mana: 'RR' });
+      if (grown) s.o.bf[0].enchantments = [{ iid: 'w', name: 'Wildfire', mod: { extraMana: 'R' }, controller: 'o' }];
+      return aiDecide(s).filter(a => a.type === 'CAST_SPELL').length;
+    };
+    expect([goblins(false), goblins(true)]).toEqual([0, 1]);
+  });
+
+  it('a second Fen: plays another land instead, or none', () => {
+    const lands = hand => aiDecide({ ...at({ hand, o: ['fen'] }), landsPlayed: 0 }).filter(a => a.type === 'PLAY_LAND').map(a => a.iid);
+    expect(lands(['fen', 'swamp'])).toEqual(['hand-swamp']);
+    expect(lands(['fen'])).toEqual([]);
+    expect(lands(['bog'])).toEqual(['hand-bog']);
+  });
+
+  it('Homesickness: only against more walkers than its own', () => {
+    const position = { hand: ['homesickness'], mana: 'RRWW' };
+    expect(plays({ ...position, p: ['spider_monkey'] })).toHaveLength(1);
+    expect(plays({ ...position, p: ['spider_monkey'], o: ['bog_wraith'] })).toEqual([]);
+    expect(plays({ ...position, p: ['grizzly_bears'] })).toEqual([]);
   });
 
   it('Vicarious Entity: only once life runs low', () => {
@@ -271,7 +348,7 @@ describe('@engine Spectral Chaos: the AI', () => {
 
   it('Chaos Curse: kills a good creature, or the player', () => {
     const position = { hand: ['chaos_curse'], mana: 'BRR' };
-    expect(plays({ ...position, p: ['fen', 'bog', 'mesa', 'serra_angel', 'coral_reef'] })).toEqual([['chaos_curse', 'serra_angel']]);
+    expect(plays({ ...position, p: ['fen', 'bog', 'mesa', 'serra_angel', 'coral_reef_spectral'] })).toEqual([['chaos_curse', 'serra_angel']]);
     expect(plays({ ...position, p: ['fen', 'bog'], pLife: 2 })).toEqual([['chaos_curse', 'p']]);
     expect(plays({ ...position, p: ['forest', 'serra_angel'] })).toEqual([]);
   });
@@ -295,9 +372,9 @@ describe('@engine Spectral Chaos: the AI', () => {
   });
 
   it('Enrage: one more damage from what gets through', () => {
-    const wurm = real('craw_wurm', 'o', { enchantments: [{ iid: 'o-enrage', name: 'Enrage', mod: {}, controller: 'o' }] });
-    const position = { phase: PHASE.COMBAT_AFTER_BLOCKERS, mana: 'U', o: [wurm, 'enrage'], fights: [['o-craw_wurm']] };
-    expect(uses(position)).toEqual([['o-enrage', null]]);
+    const wurm = real('craw_wurm', 'o', { enchantments: [{ iid: 'o-enrage_spectral', name: 'Enrage', mod: {}, controller: 'o' }] });
+    const position = { phase: PHASE.COMBAT_AFTER_BLOCKERS, mana: 'U', o: [wurm, 'enrage_spectral'], fights: [['o-craw_wurm']] };
+    expect(uses(position)).toEqual([['o-enrage_spectral', null]]);
   });
 
   it('Ronnam Longbowman: 1 for free, 2 for {W}{W}', () => {

@@ -3,10 +3,11 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-28)
-- **The first 75 cards of Spectral Chaos** -- with the rules that several cards share, such as Chaotic and creatures that need a certain land to attack. The owner approved `cards.js` and `DuelCore.js` for it. The set stays hidden until it has enemy decks. SYSTEMS Section 8.5.
-  - The AI plays all of them but Wildfire and Copy Spell. It copies only spells that draw cards, take a turn or make the other side discard, and the set has none of those so far. 290 duels with random decks of the set ran to their end without an error or a refused action.
+- **The first 77 cards of Spectral Chaos** -- with the rules that several cards share, such as Chaotic and creatures that need a certain land to attack. The owner approved `cards.js` and `DuelCore.js` for it. The set stays hidden until it has enemy decks. SYSTEMS Section 8.5.
+  - The AI plays all of them but Copy Spell. It copies only spells that draw cards, take a turn or make the other side discard, and the set has none of those so far. 290 duels with random decks of the set ran to their end without an error or a refused action.
   - They have no pictures yet, and never get one from Scryfall, where another card may have the same name.
-  - Open, because they need a yes from the owner: `AI.js` for Wildfire and for second lands that can't be played, `layers.js` for Recurring Nightmare and Homesickness.
+  - Recurring Nightmare and Homesickness came second, once the owner had approved `layers.js`, `AI.js` and `DuelCore.js` for them. The AI now also counts the mana of Wildfire, and plays another land when it controls a Fen already.
+  - Coral Reef, Archangel, Wildfire and Enrage share their names with other cards of Premodern, so their ids end in `_spectral` now.
   - Seen, not fixed: CAST_SPELL treats what Clone and Vesuvan Doppelganger copy as a target, so they can't copy a creature with protection from blue. Classic has no such creature.
 - **Tests that failed for no reason are gone** -- so are all tests of the web version and of Learn Mode, because neither will be kept (owner's wish). No test is expected to fail any more. `docs/TEST_AUDIT_LOG.md` has the list.
   - Checks for both: the whole Vitest suite 3187 passed, 0 failed. C# 174 passed. Three duels with cards of the set by mouse and gamepad and `--engine-check` exit 0, and a picture was looked at.

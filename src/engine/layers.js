@@ -26,6 +26,7 @@ const COLOR_TARGETS = new Set(Object.keys(COLOR_MAP));
 const WALK_KW_IDS = [
   'LANDWALK', 'PLAINSWALK', 'ISLANDWALK', 'SWAMPWALK', 'MOUNTAINWALK', 'FORESTWALK',
 ];
+const WALK_LANDS = { PLAINSWALK: 'Plains', ISLANDWALK: 'Island', SWAMPWALK: 'Swamp', MOUNTAINWALK: 'Mountain', FORESTWALK: 'Forest' };
 
 // Reads a permanent's CURRENT (post-type-effect) subtype for "how many Forests/
 // Swamps do you control"-style CDAs below, so Evil Presence turning a Forest into
@@ -42,6 +43,7 @@ export const CDA_EVALUATORS = {
   plagueRats:     (card, state) => [...state.p.bf, ...state.o.bf].filter(x => x.name === 'Plague Rats').length,
   swampCount:     (card, state) => state[card.controller]?.bf.filter(x => isLand(x) && subOf(x).includes('Swamp')).length ?? 0,
   forestCount:    (card, state) => state[card.controller]?.bf.filter(x => isLand(x) && subOf(x).includes('Forest')).length ?? 0,
+  mountainCount:  (card, state) => state[card.controller]?.bf.filter(x => isLand(x) && subOf(x).includes('Mountain')).length ?? 0, // Recurring Nightmare
   creatureCount:  (card, state) => [...state.p.bf, ...state.o.bf].filter(x => isCre(x) && x.controller === card.controller).length,
   forestBonus:    (card, state) => 1 + (state[card.controller]?.bf.some(x => isLand(x) && subOf(x).includes('Forest')) ? 1 : 0),
   forestBonusTou: (card, state) => 1 + (state[card.controller]?.bf.some(x => isLand(x) && subOf(x).includes('Forest')) ? 2 : 0),
@@ -512,6 +514,7 @@ function collectEffects(card, state) {
     for (const src of allBf) {
       if (src.name === 'Concordant Crossroads') effects.push({ layer: 6, addKeywords: [KEYWORDS.HASTE.id], enterTs: src.enterTs ?? 0 });
       if (src.name === 'Gravity Sphere') effects.push({ layer: 6, removeKeywords: [KEYWORDS.FLYING.id], enterTs: src.enterTs ?? 0 });
+      if (src.id === 'homesickness') effects.push({ layer: 6, walksToHomes: true, enterTs: src.enterTs ?? 0 });
     }
   }
 
@@ -607,7 +610,20 @@ export function computeCharacteristics(card, state) {
   const l6 = effects.filter(e => e.layer === 6).sort((a, b) => getTs(a) - getTs(b));
   let givenAbility = null; // By a lord. recomputeTypeEffects in DuelCore.js puts it on the permanent.
   let abilitiesLost = false; // So is this, for the activated and triggered abilities, which aren't computed here.
+  let landhomes = card.landhome && !card.abilitiesLost ? [card.landhome] : [];
+  let homesick = false; // Has lost the landwalks that are no keywords.
   for (const eff of l6) {
+    // Homesickness: "Creatures lose landwalk abilities. Each creature that loses a landwalk ability this way gains the
+    // corresponding landhome ability." LANDWALK alone only says that there is one, unless landwalkType names the land.
+    if (eff.walksToHomes) {
+      const lost = [
+        ...keywords.map(kw => (kw === KEYWORDS.LANDWALK.id ? card.landwalkType : WALK_LANDS[kw])),
+        ...(card.abilitiesLost || abilitiesLost ? [] : [card.landwalkChaotic && 'Chaotic', card.landwalkLegendary && 'Legendary']),
+      ].filter(Boolean);
+      keywords = keywords.filter(kw => !WALK_KW_IDS.includes(kw));
+      landhomes = [...new Set([...landhomes, ...lost])];
+      homesick = true;
+    }
     if (eff.addAbility) givenAbility = eff.addAbility;
     // Titania's Song: "loses all abilities." Wipes keywords/protection
     // accumulated so far in this sorted timestamp pass; any Layer 6 effect
@@ -618,6 +634,7 @@ export function computeCharacteristics(card, state) {
       protection = [];
       givenAbility = null;
       abilitiesLost = true;
+      landhomes = [];
     }
     if (eff.addKeywords) {
       for (const kw of eff.addKeywords) {
@@ -671,5 +688,5 @@ export function computeCharacteristics(card, state) {
   // Power floor: minimum 0. Toughness is NOT floored — SBE handles toughness <= 0.
   power = Math.max(0, power);
 
-  return { power, toughness, color, types, subtypes, keywords, protection, landTypeOverride, givenAbility, abilitiesLost };
+  return { power, toughness, color, types, subtypes, keywords, protection, landTypeOverride, givenAbility, abilitiesLost, landhomes, homesick };
 }

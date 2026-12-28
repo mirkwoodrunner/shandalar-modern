@@ -7,7 +7,7 @@
 // iid in every zone, which is what makes the comparison reliable.
 
 import { computeCharacteristics } from '../engine/layers.js';
-import { blocksOf, hasKw, isCre, isLand, isRevealed, topIsRevealed } from '../engine/DuelCore.js';
+import { blocksOf, hasKw, homesGained, isCre, isLand, isRevealed, topIsRevealed } from '../engine/DuelCore.js';
 import { dungeonRule } from '../engine/MapGenerator.js';
 import { ALL_CARDS, ARCHETYPES } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
@@ -26,7 +26,7 @@ const MAKES_TOKEN = {
 };
 
 /** What the printed text can't say about a permanent: how its luck turned out, and which counters it has. */
-function notesOn(card) {
+function notesOn(card, state) {
   const color = c => COLOR_NAMES[c] ?? 'colorless';
   const given = card.lordAbilityGiven ?? (card.activated?.fromLord && card.activated);
   // Counters that change strength show there already.
@@ -34,6 +34,7 @@ function notesOn(card) {
   return [
     card.randomMana && !card.landTypeOverride && `(Next: ${color(card.produces?.[0])} mana.)`,
     card.randomProtection && card.protection && `(Protection from ${color(card.protection[0])}.)`,
+    ...(isCre(card) ? homesGained(card, state).map(kind => `(${kind}home instead of ${kind.toLowerCase()}walk.)`) : []),
     card.huntsRandomType && `(Chosen type: ${card.chosenType ?? 'none'}.)`,
     given && `(${given.description}.)`,
     ...counters.map(([kind, n]) => `(${kind[0]}${kind.slice(1).toLowerCase()} counters: ${n}.)`),
@@ -68,7 +69,7 @@ function cardView(card, state, onBattlefield = false) {
   const fighting = state.phase.startsWith('COMBAT') && state.phase !== 'COMBAT_END';
   return {
     ...view,
-    text: [view.text, ...notesOn(card)].filter(Boolean).join('\n'),
+    text: [view.text, ...notesOn(card, state)].filter(Boolean).join('\n'),
     controller: card.controller,
     tapped: Boolean(card.tapped),
     sick: creature && Boolean(card.summoningSick) && !hasKw(card, KEYWORDS.HASTE.id, state),
