@@ -710,7 +710,7 @@ rulesets may modify:
 
 ## 8.5 Spectral Chaos
 
-The set that was never released. 198 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
+The set that was never released. 208 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
 in Classic. It is hidden (Section 8.4) until it has enemy decks. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
@@ -825,6 +825,23 @@ Rules that only this set has:
 - **Ophion** (`ophionMark`): the marked creature is exiled the next time it would die, on any turn, and its controller gets a
   2/2 black Zombie. When that Zombie dies, the card goes to its owner's graveyard. If the Zombie leaves in any other way,
   the card stays in exile. SIMPLIFICATION: Hand of Anubis and exile effects of that turn come first.
+- **What can pay for X** (`xLimits`, `xSymbols`): only red and green mana for Fireblast, at most two of each color and two
+  colorless for Prismatic Blast, and one of each for Shock Wave. The rest of the cost doesn't count toward that. No higher X is
+  offered than that mana allows, and the game picks which mana goes where.
+- **Fireblast** (`burnsForGood`): the creature can't be regenerated this turn.
+- **Several targets with their own damage** (`burnEach`): Grenade (3, 1 and 1), Orcish Flamethrower (X and X, and X+2 to its
+  caster) and Plasma Balls. The targets have to be different creatures or players, and there have to be enough of them. If one
+  is gone by then, the others are still hit. All of it is dealt at once.
+- **Plasma Balls** (`ways`): its caster picks whether to pay a kicker, and which one, as they cast it. Only one can be paid.
+- **Shock Wave and `burnEach`**: if both players die from one spell, the duel is a draw.
+- **Energy Boost** (`turnState.boosts`): the next time that the red creature or red spell deals damage this turn, everyone it
+  hits then takes X more. X is the number of red creatures that the caster controls as Energy Boost resolves.
+- **Keldon Walker** (`untappedBasic`, `walkOfTapped`): tapping the land makes no mana. The Walker has the landwalk of every
+  basic land type of that land until end of turn. It can block a creature in spite of a landwalk (`blocksLandwalkers`).
+- **Mana Beetle** (`graveMana`): a mana ability in its owner's graveyard. It shows next to their hand there, and doesn't count
+  toward the hand size.
+- **Starburst** (`damageShieldMode: "burst"`): the next damage from a noncreature source to the creature is prevented, and
+  each creature is dealt half of it, rounded down, the saved one too.
 
 ---
 

@@ -146,7 +146,7 @@ public partial class PlayerInput : Node
             "block" when card == _blocker || Board.Blocks.ContainsKey(card.Iid) => Chosen,
             "block" when CanTake(card.Iid) => CanPlay,
             "discard" when _picked.Contains(card.Iid) => CanTarget,
-            "discard" when card is { Zone: Zone.Hand, Who: "p" } => CanPlay,
+            "discard" when card is { Zone: Zone.Hand, Who: "p", Data.BesideHand: false } => CanPlay,
             _ => null,
         };
     }
@@ -368,7 +368,7 @@ public partial class PlayerInput : Node
     {
         "attack" => _picked.Contains(card.Iid) || _ask.Attackers.Contains(card.Iid) && Room,
         "band" => _picked.Contains(card.Iid) || _ask.CanJoin(_picked, card.Iid),
-        "discard" => card is { Zone: Zone.Hand, Who: "p" } && (_picked.Contains(card.Iid) || _picked.Count < _ask.Count),
+        "discard" => card is { Zone: Zone.Hand, Who: "p", Data.BesideHand: false } && (_picked.Contains(card.Iid) || _picked.Count < _ask.Count),
         _ => false,
     };
 

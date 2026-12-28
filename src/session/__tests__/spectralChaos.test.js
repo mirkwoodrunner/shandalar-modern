@@ -240,4 +240,34 @@ describe('@engine Spectral Chaos in the duel', () => {
     choose('p-swamp2');
     expect(now().o.bf.find(c => c.id === 'blight_spectral').enchantedLandIid).toBe('p-swamp2');
   });
+
+  it('Shock Wave and Prismatic Blast offer no X that the lands can\'t pay for', () => {
+    const lands = ['mountain', 'mountain', 'mountain', 'mountain', 'island', 'forest'];
+    const asked = start({ p: { bf: lands, hand: ['shock_wave', 'prismatic_blast', 'fireblast_spectral'] } });
+    expect(Object.fromEntries(asked.playable.map(o => [o.iid.slice(2), o.maxX]))).toEqual({ shock_wave: 3, prismatic_blast: 4, fireblast_spectral: 4 });
+    play('prismatic_blast', { target: 'o', x: 4 });
+    expect([now().o.life, now().p.bf.filter(c => c.tapped).length]).toEqual([16, 5]);
+  });
+
+  it('Plasma Balls and Grenade ask for the way and the other targets', () => {
+    start({ p: { bf: ['mountain', 'mountain', 'mountain', 'swamp'], hand: ['plasma_balls'] }, o: { bf: ['craw_wurm'] } });
+    expect(play('plasma_balls', { target: 'o' }).options.map(o => o.id)).toEqual(['plain', 'B', 'cancel']);
+    expect(choose('B').options.map(o => o.id)).toEqual(['p', 'o-craw_wurm', 'cancel']);
+    choose('o-craw_wurm');
+    expect([now().o.life, now().o.bf[0].damage]).toEqual([18, 2]);
+    expect(offered(start({ p: { bf: ['mountain', 'mountain', 'mountain'], hand: ['grenade'] } }))).toEqual([]);
+    expect(offered(start({ p: { bf: ['mountain', 'mountain', 'mountain'], hand: ['grenade'] }, o: { bf: ['craw_wurm'] } }))).toEqual(['grenade']);
+  });
+
+  it('Mana Beetle can be used from the graveyard, and lies beside the hand', () => {
+    const asked = start({ p: { bf: ['swamp'], hand: ['hypnotic_specter'], gy: [real('mana_beetle', 'p')] } });
+    expect(offered(asked)).toEqual(['mana_beetle']);
+    expect(duelView(now()).you.graveyard[0]).toMatchObject({ besideHand: true });
+    expect(offered(play('mana_beetle'))).toEqual(['hypnotic_specter']);
+  });
+
+  it('Keldon Walker asks for one land of each kind', () => {
+    start({ p: { bf: ['keldon_walker', 'forest', 'forest', 'swamp'] } });
+    expect(play('keldon_walker').options.map(o => o.id)).toEqual(['p-forest', 'p-swamp', 'cancel']);
+  });
 });

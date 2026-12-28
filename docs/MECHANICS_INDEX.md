@@ -10,7 +10,7 @@ Ban list (33 cards) stored as `legal:false` entries. See `docs/CURRENT_SPRINT.md
 
 ---
 
-## Spectral Chaos, first 198 cards (2026-12-28)
+## Spectral Chaos, first 208 cards (2026-12-28)
 
 Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tests/scenarios/spectral-chaos.test.js`,
 `src/session/__tests__/spectralChaos.test.js`.
@@ -73,6 +73,12 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 | Blight (red) | `kudzuSpread`, `kudzuHosts` with `spreadsTo` in `DuelCore.js` |
 | Bog Orcs | `swampUntilUpkeep` in `DuelCore.js`, `swampFor` in `layers.js` |
 | Incessant Tomtoms, Dead Orc Swordsman, Gahchgah One-Eye | `gloomTax` in `DuelCore.js`, `lordItself` in `layers.js` |
+| Fireblast, Prismatic Blast, Shock Wave | `xLimitsOf`, `xSymbols` in `DuelCore.js`, `withX` in `AI.js`, `spellWithX`, `mostXFor` in `duelFlow.js` |
+| Plasma Balls, Grenade, Orcish Flamethrower | `burnEach`, `burnsOf`, `allAtOnce` in `DuelCore.js`, `burnPlan`, `bestWay` in `aiCards.js`, `prepareSpell` in `duelFlow.js` |
+| Energy Boost | `energyBoost`, `boosted` in `DuelCore.js` |
+| Keldon Walker | `walkOfTapped`, `ABILITY_PRICES.untappedBasic`, `canBlockDuel` in `DuelCore.js` |
+| Mana Beetle | `graveMana` in `DuelCore.js`, `planBoost` in `aiCards.js`, `besideHand` in `duelView.js` and `Board.cs` |
+| Starburst | `burstOf`, `applyCreatureDamageShields` in `DuelCore.js` |
 | Other red cards | `twoMana`, `pumpPower2`, `grantFirstStrikeBlack`, `fireGreen`, `groundAndBurn`, `spontaneousCombustion`, `prometheus`, `demonToll`, `fixedXOf`, `whenCombatEnds` (Killer Bee) in `DuelCore.js` |
 | Other black cards | `deathshriek`, `satansReward`, `pumpAllBlack`, `eelCounter`, `flySelf`, `grantTrampleBlue`, `grantPlainswalkRed` in `DuelCore.js` |
 | What the AI knows | `aiCards.js`, by effect or card id |

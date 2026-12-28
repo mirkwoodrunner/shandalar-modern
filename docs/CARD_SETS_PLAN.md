@@ -1,6 +1,6 @@
 # Card sets instead of rule sets (proposal)
 
-Status: proposed on 2026-12-28. The groundwork (step 1 below) is built, and so are the first 198 cards of Spectral Chaos,
+Status: proposed on 2026-12-28. The groundwork (step 1 below) is built, and so are the first 208 cards of Spectral Chaos,
 both agreed to by the owner. The rest is not.
 
 The player chooses by which cards there are, not by rules: Classic, Premodern or Spectral Chaos. Each card set stands
@@ -10,7 +10,7 @@ poison), and Contemporary plays exactly like Modern.
 | | Cards | Playable today | Rules |
 |---|---|---|---|
 | Classic | the 901 of the original game and its expansions, as in `scryfall/shandalar-card-pool.json` and Aswan Jaguar | all | Classic, as today |
-| Spectral Chaos | the 429 of the set that was never released, and nothing else (decided by the owner) | 206 | Classic, because some of its cards need mana burn |
+| Spectral Chaos | the 429 of the set that was never released, and nothing else (decided by the owner) | 216 | Classic, because some of its cards need mana burn |
 | Premodern | 5,408, from Fourth Edition to Scourge, as in `cardsPremodern.js` | 505 | Modern, as today |
 
 **Classic has lost 7 cards** that were not in the original game: Phantom Warrior, Glacial Wall, Stromgald Cabal, Fyndhorn
@@ -121,9 +121,9 @@ The owner agreed to these rules on 2026-12-28. Elric's Oath is one of the 29 har
 | Avenger | {T}: 2 damage to a creature that killed another creature this turn, or to a player who controlled whatever did. Killing means that it destroyed the creature, or had dealt damage to it before it died that turn. Whoever was sacrificed for a cost has no killer. Spells count for the player. |
 | Ophion | {T}: marks a creature. The next time it would die, on any turn, it is exiled instead, and its controller gets a 2/2 black Zombie. When that Zombie dies, the card goes to its owner's graveyard. If the Zombie leaves in any other way, the card stays in exile. The AI marks its own best creature. |
 
-### The 10 red cards that need new rules (proposed)
+### The 10 red cards that need new rules (built)
 
-The other 25 are built. These wait for the owner's yes. Polymorph is one of the 29 hard cards that come last.
+The owner agreed to these. Of the red cards, only Polymorph is missing, one of the 29 hard cards that come last.
 
 | Card | Rule |
 |---|---|
@@ -164,6 +164,6 @@ The other 25 are built. These wait for the owner's yes. Polymorph is one of the 
 1. **Groundwork (done).** Items 1 to 3 and 6 above, in `src/data/cardSets.js`. Classic is exactly the original game. The
    question at the start appears once there is a second set. Single duels and the sandbox don't ask yet, because the new
    sets have no decks. They come with step 2.
-2. **Spectral Chaos.** First the easy cards and the mechanics that several cards share (done: 198 cards, SYSTEMS Section
+2. **Spectral Chaos.** First the easy cards and the mechanics that several cards share (done: 208 cards, SYSTEMS Section
    8.5, hidden from players), then the rest by color, with enemy decks. The 29 hard ones last.
 3. **Premodern**, starting with Tempest, then block by block.

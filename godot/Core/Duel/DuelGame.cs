@@ -194,6 +194,8 @@ public sealed record CardView
     public int BaseToughness { get; init; }
     /// <summary>As printed, such as 2/2 or */*.</summary>
     public string Strength { get; init; } = "";
+    /// <summary>In the graveyard, but the player can still use it there, so it lies beside their hand.</summary>
+    public bool BesideHand { get; init; }
     // Set only for cards on the battlefield.
     public string? Controller { get; init; }
     public bool Tapped { get; init; }

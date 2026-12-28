@@ -19,7 +19,7 @@ import KEYWORDS from '../data/keywords.js';
 import {
   isLand, isLandOf, isCre, isInst, isSort, isArt, isEnch, isPerm,
   hasColor, getBF, getPow, getTou, canBlockDuel, canBlockTwo, getEffectiveBlockers, isBlocked,
-  parseMana, reflectedColor, xManaOf, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
+  parseMana, reflectedColor, burnsOf, xLimitsOf, xSymbols, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
   applyCostTax, xToPay, spellTaxes, castableNow, isBottled, isOneTooMany, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
   dolphinHelp, fixedXOf, takesNoDamage,
 } from './DuelCore.js';
@@ -719,6 +719,12 @@ const ransomFor = (card, xVal, state) => spellTaxes(state, { card, xVal }).reduc
 // What the AI would pay for a card, with as much X as it wants to and can. Null if that is none. `ransom` is
 // the mana it needs to have left after that.
 function withX(card, state, ceiling) {
+  if (card.ways && !card.way) {
+    // Plasma Balls: the kicker that does the most, of those that the AI can pay.
+    const way = cards.bestWay(card, state, kick => buildTapActions(state, applyCostTax(card.cost + kick, card, state)).affordable);
+    const paid = way && withX({ ...card, way, cost: card.cost + (way.kick ?? '') }, state, ceiling);
+    return paid && { ...paid, card: { ...card, way } };
+  }
   const taxed = applyCostTax(card.cost, card, state);
   if (!/X/i.test(taxed)) {
     const ransom = ransomFor(card, null, state);
@@ -728,8 +734,9 @@ function withX(card, state, ceiling) {
   const { generic, ...colors } = parseMana(taxed.replace(/X/gi, ''));
   const baseManaNeeded = Object.values(colors).reduce((s, v) => s + v, generic);
   const letters = Object.entries(colors).map(([color, n]) => color.repeat(n)).join('');
-  const xMana = xManaOf(card);
-  const costWith = xMana ? x => `${generic}${letters}${xMana.repeat(xToPay(card, state, x))}` : x => `${generic + xToPay(card, state, x)}${letters}`;
+  // What can pay for X if its text limits that, as far as the AI has it. A part of these can be paid too.
+  const symbols = xLimitsOf(card) ? xSymbols(card, Math.max(0, ceiling - baseManaNeeded), more => buildTapActions(state, `${generic}${letters}${more}`).affordable) : null;
+  const costWith = symbols !== null ? x => `${generic}${letters}${symbols.slice(0, xToPay(card, state, x))}` : x => `${generic + xToPay(card, state, x)}${letters}`;
   const ransom = x => ransomFor(card, x, state);
   if (ransom(1) === Infinity) return null;
   const fixed = fixedXOf(card, state, 'o');
@@ -738,7 +745,7 @@ function withX(card, state, ceiling) {
     return effectiveCmc <= ceiling && buildTapActions(state, dearer(costWith(fixed), ransom(fixed))).affordable ? { effectiveCost: costWith(fixed), xVal: fixed, effectiveCmc, ransom: ransom(fixed) } : null;
   }
   let xVal = 0;
-  while (xToPay(card, state, xVal + 1) <= ceiling - baseManaNeeded) xVal++;
+  while (xToPay(card, state, xVal + 1) <= (symbols?.length ?? ceiling - baseManaNeeded)) xVal++;
   while (xVal > 0 && !buildTapActions(state, dearer(costWith(xVal), ransom(xVal))).affordable) xVal--;
   if (xVal > 0) xVal = cards.chooseX(card, state, xVal);
   return xVal < 1 ? null : { effectiveCost: costWith(xVal), xVal, effectiveCmc: baseManaNeeded + xToPay(card, state, xVal) + ransom(xVal), ransom: ransom(xVal) };
@@ -784,6 +791,8 @@ export function selectBestCurve(candidates, manaBudget) {
 export const burnDamage = (card, xVal) => ({
   damage1: 1, damage2: 2, damage3: 3, psionicBlast: 4, damageX: card.fixedX ?? xVal ?? 3, disintegrate: xVal ?? 3, drainLife: xVal ?? 3,
 })[card.effect];
+/** The damage that this spell on the stack is about to deal to one of its targets, or undefined if it isn't burn. */
+export const burnOn = (item, iid) => (item.card.effect === 'burnEach' ? burnsOf(item.card, item.xVal, item.kicked)[item.targets.indexOf(iid)] : burnDamage(item.card, item.xVal));
 
 // Where to aim burn: at a player it nearly kills, else at the best creature worth
 // killing, else at the player.
@@ -796,7 +805,7 @@ function burnTarget(card, state, xVal) {
     if (needs > damage || (/X/.test(card.cost) && damage > needs + 2)) return false;
     return getPow(c, state) >= 2 || c.effect === 'lordEffect' || Boolean(c.activated);
   };
-  const targets = state.p.bf.filter(c => isCre(c) && canTarget(c, card, state) && !outlasts(c, state) && worthIt(c));
+  const targets = state.p.bf.filter(c => isCre(c) && canTarget(c, card, state) && (card.burnsForGood ? !takesNoDamage(c) : !outlasts(c, state)) && worthIt(c));
   return targets.length ? targets.reduce((a, b) => (scoreThreat(b, state) > scoreThreat(a, state) ? b : a)).iid : 'p';
 }
 
@@ -972,11 +981,11 @@ function evaluateAndCast(playable, spellTargets, virtualState, profile) {
   }
 
   // The next burn spell in this plan needs another target.
-  const burned = burnDamage(card, xVal) ? spellTargets[0] : null;
+  const burned = burnDamage(card, xVal) || card.effect === 'burnEach' ? spellTargets : [];
 
   nextVirtual = {
     ...nextVirtual,
-    p: { ...nextVirtual.p, bf: nextVirtual.p.bf.filter(c => c.iid !== burned) },
+    p: { ...nextVirtual.p, bf: nextVirtual.p.bf.filter(c => !burned.includes(c.iid)) },
     o: { ...nextVirtual.o, mana: poolAfterCast },
   };
 
@@ -1726,6 +1735,7 @@ const SWEEPING_DAMAGE = {
   inferno6: { on: () => true, amount: () => 6 },
   deathshriek: { on: () => true, amount: () => 2 },
   vileIncantation: { on: () => true, amount: item => item.xVal },
+  shockWave: { on: () => true, amount: item => item.xVal },
 };
 const DESTROYED_BY_SWEEP = {
   armageddonDisk: () => true,
@@ -1740,7 +1750,7 @@ function isKilledBy(item, c, state) {
   const aimed = item.targets.includes(c.iid);
   if (aimed && /^destroy(?!.*Aura)/.test(effect)) return !/can't be regenerated/i.test(text);
   const damage = sweep ? (sweep.on(c, state) ? sweep.amount(item) : 0)
-    : aimed && effect !== 'disintegrate' ? burnDamage(item.card, item.xVal) ?? (/[pP]ing$/.test(effect) ? 1 : Number(/^(?:damage|pingCombatant)(\d)/.exec(effect)?.[1] ?? 0)) : 0;
+    : aimed && effect !== 'disintegrate' && !item.card.burnsForGood ? burnOn(item, c.iid) ?? (/[pP]ing$/.test(effect) ? 1 : Number(/^(?:damage|pingCombatant)(\d)/.exec(effect)?.[1] ?? 0)) : 0;
   return damage > 0 && damage >= toughnessLeft(c, state) + (c.damageShield || 0) && !isProtectedFromSource(c, item.card, state);
 }
 

@@ -170,7 +170,8 @@ export function duelView(state) {
       library: state.p.lib.length,
       mana: Object.entries(state.p.mana).map(([color, n]) => color.repeat(n)).join(''),
       hand: state.p.hand.map(c => cardView(c, state)),
-      graveyard: state.p.gy.map(c => cardView(c, state)),
+      // Mana Beetle can be used from there, so it lies beside the hand.
+      graveyard: state.p.gy.map(c => (c.graveMana ? { ...cardView(c, state), text: `${c.text}\n(It is in your graveyard.)`, besideHand: true } : cardView(c, state))),
       top: top('p'),
     },
     opponent: {

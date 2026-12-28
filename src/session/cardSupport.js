@@ -7,7 +7,7 @@
 // the start instead of getting stuck halfway through a duel.
 
 import {
-  CAN_COUNTER, abilityManaWith, allBlocks, hasKilled, spiteOf, castableNow, colorWordsOf, counterColorOf, foesOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isChaotic, isColorless, isQuick,
+  CAN_COUNTER, abilityManaWith, burnsOf, allBlocks, hasKilled, spiteOf, castableNow, colorWordsOf, counterColorOf, foesOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isChaotic, isColorless, isQuick,
   isPerm, isProtectedFromSource, isSort, isUsedUp, ownAbility, payersFor, blockedByWall, canBeTarget, getBF, inCombat, canReflect, hasBandsWithOther, mostToEnter, hackPlaces, newHostsFor, partnersFor, swapsFor,
 } from '../engine/DuelCore.js';
 import { PHASE, PHASE_SEQUENCE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
@@ -232,6 +232,8 @@ const TARGETS = {
   redPermanent: (s, card) => permanents(s, card, c => hasColor(c, 'R')),
   redThing: either(c => hasColor(c, 'R')),
   blueThing: either(c => hasColor(c, 'U')),
+  // Energy Boost: a red creature, or anybody's red spell.
+  boostable: (s, card) => [...creatures(s, card, c => hasColor(c, 'R')), ...s.stack.filter(i => !i.isAbility && hasColor(i.card, 'R')).map(i => i.card.iid)],
 };
 const STACK_KINDS = new Set(['spell', 'creatureSpell', 'artifactSpell', 'sorcerySpell', 'ownArtifactSpell', 'artifactAbility', 'counterable', 'instantOrSorcery', 'coloredSpell', 'landBreaker', 'reflectable']);
 
@@ -290,6 +292,11 @@ const SPELLS = {
   handOfAnubis: 'creature bnse',
   pumpAllBlack: 'none bn',
   ...each(['cremation', 'deathshriek', 'satansReward', 'spontaneousCombustion'], 'none'),
+  // -- Red spells of Spectral Chaos --
+  burnEach: 'any',
+  shockWave: 'none',
+  energyBoost: 'boostable bno',
+  chooseDamageShieldSourceForTarget: 'creature s', // Starburst
   reflectDamage: 'none bs',
   textSwapLandtype: 'landwalker',
   textSwapColor: 'colorWorded',
@@ -422,6 +429,7 @@ const ABILITIES = {
   swampUntilUpkeep: 'noSwamp u',
   prometheus: 'player e',
   twoMana: 'none',
+  walkOfTapped: 'none m',
   preventDamageX: 'any bns',
   swapPowers: 'fighter bn',
   destroyBlackCreature: 'blackCreature abnse',
@@ -699,7 +707,7 @@ const PROTECTS = new Set([
 ]);
 const SWEEPERS = new Set([
   'earthquake', 'hurricane', 'inferno6', 'pestilence', 'volcanicEruption', 'wrathAll', 'destroyAllLands', 'armageddonDisk',
-  'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'debuffNonwhiteEOT', 'destroyAllOfType', 'cleansing', 'hellfire', 'greatFlood', 'massUnsummon', 'deathshriek', 'satansReward', 'vileIncantation', 'spontaneousCombustion',
+  'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'debuffNonwhiteEOT', 'destroyAllOfType', 'cleansing', 'hellfire', 'greatFlood', 'massUnsummon', 'deathshriek', 'satansReward', 'vileIncantation', 'shockWave', 'spontaneousCombustion',
 ]);
 const threatens = (item, s) => SWEEPERS.has(item.card.effect) || (item.targets ?? []).some(t => t === 'p' || s.p.bf.some(c => c.iid === t));
 
@@ -750,6 +758,9 @@ export function worthStopping({ card, effect, moments }, s) {
   if (effect === 'chooseDamageShieldSource' || effect === 'novaPentacleRedirect') {
     return now === 's' ? shieldsAgainst(card, top.card) : attackingMe(s, c => shieldsAgainst(card, c));
   }
+  // With the damage of a spell on its way.
+  if (effect === 'energyBoost' && now === 'o') return !top.isAbility && hasColor(top.card, 'R') && (isInst(top.card) || isSort(top.card));
+  if (effect === 'walkOfTapped') return attacks(card, s) && walksFor(card, s).some(c => WALK_KINDS.some(([kw, type]) => isLandOf(c, type) && s.o.bf.some(l => isLandOf(l, type)) && !hasKw(card, kw, s)));
   // Only when somebody is in a fight.
   if (effect === 'takeTheBlow' && now !== 's') return s.p.bf.some(c => c.iid !== card.iid && inCombat(s, c));
   if (effect === 'spite' && now !== 's') return inCombat(s, card);
@@ -795,8 +806,11 @@ export function spellTargets(card, state) {
   if (ONLY_IF[card.effect] && !ONLY_IF[card.effect](card, state)) return [];
   if (card.additionalCost && !EXTRA_COSTS[card.additionalCost.type](state).length) return [];
   const targets = TARGETS[kindOf(SPELLS, card.effect)](state, card);
-  return TWO_TARGETS.has(card.effect) && targets.length < 2 ? [] : targets;
+  return targets?.length < fewestTargets(card) ? [] : targets;
 }
+
+/** How many different targets this spell needs. Plasma Balls does with one. */
+const fewestTargets = card => (TWO_TARGETS.has(card.effect) ? 2 : card.effect === 'burnEach' ? Math.min(...(card.ways ?? [{}]).map(w => burnsOf(card, 1, w.kick).length)) : 0);
 
 // Rapid Flight: a creature flies in time to block, or once it attacks.
 const QUICK_MOMENTS = 'am';
@@ -849,6 +863,7 @@ function isTimely(card, act, state) {
  * only if nothing else will do. `use` is one of the abilitiesOf the card.
  */
 export function sacrificesFor(card, state, target, use) {
+  if (use.price === 'untappedBasic') return walksFor(card, state);
   // Land's Edge does nothing with a nonland card.
   if (use.price === 'cardFromHand') return payersFor(card, use, state, 'p').filter(isLand);
   if (use.price) return payersFor(card, use, state, 'p').sort((a, b) => Boolean(b.tapped) - Boolean(a.tapped));
@@ -859,6 +874,10 @@ export function sacrificesFor(card, state, target, use) {
   const others = able.filter(c => c.iid !== target);
   return (others.length ? others : able).sort((a, b) => (a.iid === card.iid) - (b.iid === card.iid));
 }
+
+const WALK_KINDS = [['PLAINSWALK', 'Plains'], ['ISLANDWALK', 'Island'], ['SWAMPWALK', 'Swamp'], ['MOUNTAINWALK', 'Mountain'], ['FORESTWALK', 'Forest']];
+/** The lands that Keldon Walker can tap: one of each kind, since the others would do the same. */
+const walksFor = (card, state) => payersFor(card, { price: 'untappedBasic' }, state, 'p').filter((c, i, all) => all.findIndex(x => x.name === c.name && x.landTypeOverride === c.landTypeOverride) === i);
 
 /** What to call an ability where the player has to choose between several. */
 function labelOf(card, act) {

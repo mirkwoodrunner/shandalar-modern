@@ -895,6 +895,99 @@ describe('Red cards', () => {
   });
 });
 
+describe('Red cards with rules of their own', () => {
+  const held = (s, id, mana) => ({ ...s, p: { ...s.p, hand: [real(id)], mana: { ...EMPTY, ...mana } } });
+  const paid = (s, id, tgt, mana, more) => settle(duelReducer(held(s, id, mana), { type: 'CAST_SPELL', who: 'p', iid: id, tgt, ...more }));
+  const wounds = (s, ...ids) => ids.map(id => find(s, id)?.damage ?? 'gone');
+
+  it('Fireblast and Prismatic Blast: only some mana pays for X', () => {
+    const life = (id, xVal, mana) => paid(board([]), id, 'o', mana, { xVal }).o.life;
+    expect([life('fireblast_spectral', 4, { R: 3, G: 2 }), life('fireblast_spectral', 4, { R: 3, G: 1, U: 5 })]).toEqual([16, 20]);
+    // {R} doesn't count, so three red mana are fine. A third blue one isn't.
+    expect([life('prismatic_blast', 5, { R: 3, U: 2, C: 1 }), life('prismatic_blast', 5, { R: 3, U: 5 })]).toEqual([15, 20]);
+  });
+
+  it('Fireblast: no regeneration', () => {
+    const s = board([], [real('drudge_skeletons', 'o', { regenerating: true })]);
+    expect(find(paid(s, 'fireblast_spectral', 'o-drudge_skeletons', { R: 2 }, { xVal: 1 }), 'o-drudge_skeletons')).toBeUndefined();
+  });
+
+  it('Shock Wave: one mana of each kind for X, and it hits everybody', () => {
+    const s = paid(board(['hill_giant'], ['craw_wurm']), 'shock_wave', null, { R: 2, G: 1 }, { xVal: 2 });
+    expect([s.p.life, s.o.life, ...wounds(s, 'hill_giant', 'o-craw_wurm')]).toEqual([18, 18, 2, 2]);
+    expect(paid(board([]), 'shock_wave', null, { R: 5 }, { xVal: 2 }).o.life).toBe(20);
+  });
+
+  it('Plasma Balls: one, two or three targets, by the kicker', () => {
+    const s = board([], ['hill_giant', 'craw_wurm']);
+    const hit = (mana, more) => { const after = paid(s, 'plasma_balls', 'o-craw_wurm', mana, more); return [after.o.life, ...wounds(after, 'o-hill_giant', 'o-craw_wurm')]; };
+    expect(hit({ R: 3 })).toEqual([20, 0, 3]);
+    expect(hit({ R: 3, B: 1 }, { kicked: 'B', moreTgts: ['o'] })).toEqual([18, 0, 2]);
+    expect(hit({ R: 3, G: 1 }, { kicked: 'G', moreTgts: ['o', 'o-hill_giant'] })).toEqual([19, 1, 1]);
+    // Not without the mana, or with the wrong number of targets.
+    expect([hit({ R: 4 }, { kicked: 'B', moreTgts: ['o'] }), hit({ R: 3, B: 1 }, { kicked: 'B' })]).toEqual([[20, 0, 0], [20, 0, 0]]);
+  });
+
+  it('Grenade: 3, 1 and 1, also when one of them is gone', () => {
+    const s = board([], ['craw_wurm', 'hill_giant']);
+    const thrown = duelReducer(held(s, 'grenade', { R: 3 }), { type: 'CAST_SPELL', who: 'p', iid: 'grenade', tgt: 'o-craw_wurm', moreTgts: ['o', 'o-hill_giant'] });
+    const [all, two] = [thrown, { ...thrown, o: { ...thrown.o, bf: thrown.o.bf.slice(1) } }].map(settle);
+    expect([all.o.life, ...wounds(all, 'o-craw_wurm', 'o-hill_giant')]).toEqual([19, 3, 1]);
+    expect([two.o.life, ...wounds(two, 'o-craw_wurm', 'o-hill_giant')]).toEqual([19, 'gone', 1]);
+  });
+
+  it('Orcish Flamethrower: X to two of them, and X+2 to its caster', () => {
+    const s = paid(board([], ['craw_wurm']), 'orcish_flamethrower', 'o-craw_wurm', { R: 4 }, { xVal: 3, moreTgts: ['o'] });
+    expect([s.p.life, s.o.life, ...wounds(s, 'o-craw_wurm')]).toEqual([15, 17, 3]);
+    // All of it is dealt at once, so nobody wins.
+    const low = board([], ['craw_wurm']);
+    expect(paid({ ...low, p: { ...low.p, life: 5 }, o: { ...low.o, life: 3 } }, 'orcish_flamethrower', 'o', { R: 4 }, { xVal: 3, moreTgts: ['o-craw_wurm'] }).over).toMatchObject({ winner: null });
+  });
+
+  describe('Energy Boost', () => {
+    it('adds the caster\'s red creatures to the next damage of a creature, once', () => {
+      let s = cast(board(['hill_giant', 'goblin_foresters', 'grizzly_bears'], [], { phase: PHASE.MAIN_1 }), 'energy_boost', 'hill_giant');
+      const attack = from => until(duelReducer({ ...from, phase: PHASE.COMBAT_ATTACKERS }, { type: 'DECLARE_ATTACKER', iid: 'hill_giant' }), PHASE.COMBAT_END);
+      s = attack(s);
+      expect([s.o.life, s.turnState.boosts]).toEqual([15, []]);
+    });
+
+    it('works on a spell, for everyone it hits', () => {
+      let s = held(board(['hill_giant'], ['craw_wurm']), 'shock_wave', { R: 2 });
+      s = duelReducer(s, { type: 'CAST_SPELL', who: 'p', iid: 'shock_wave', xVal: 1, tgt: null });
+      s = { ...s, p: { ...s.p, hand: [real('energy_boost')], mana: { ...EMPTY, R: 1 } } };
+      s = settle(duelReducer(s, { type: 'CAST_SPELL', who: 'p', iid: 'energy_boost', tgt: s.stack[0].id }));
+      expect([s.p.life, s.o.life, ...wounds(s, 'hill_giant', 'o-craw_wurm')]).toEqual([18, 18, 2, 2]);
+    });
+
+    it('only for what is red', () => expect(cast(board(['grizzly_bears', 'hill_giant']), 'energy_boost', 'grizzly_bears').turnState.boosts).toBeUndefined());
+  });
+
+  it('Keldon Walker: the landwalk of the land it taps, and it blocks the ones with a landwalk', () => {
+    const s = board(['keldon_walker', 'forest'], ['forest', 'grizzly_bears', 'bog_wraith', 'swamp']);
+    const walking = duelReducer(s, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'keldon_walker', abilityId: 'keldon_walker_walk', sacIid: 'forest' });
+    const blocks = from => canBlockDuel(find(from, 'o-grizzly_bears'), find(from, 'keldon_walker'), from.o.bf, from);
+    expect([blocks(s), blocks(settle(walking)), find(walking, 'forest').tapped, walking.p.mana.G]).toEqual([true, false, true, 0]);
+    const swampy = board(['keldon_walker', 'hill_giant', 'swamp'], ['bog_wraith']);
+    expect(['keldon_walker', 'hill_giant'].map(id => canBlockDuel(find(swampy, id), find(swampy, 'o-bog_wraith'), swampy.p.bf, swampy))).toEqual([true, false]);
+  });
+
+  it('Mana Beetle: {B}{B}{R} from the graveyard, once', () => {
+    const s = { ...board([]), p: { ...board([]).p, gy: [real('mana_beetle')] } };
+    const after = duelReducer(s, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'mana_beetle' });
+    expect([after.p.mana.B, after.p.mana.R, after.p.gy.length, after.p.exile.length, after.stack.length]).toEqual([2, 1, 0, 1, 0]);
+  });
+
+  it('Starburst: saves a creature, and half of the damage goes to every creature', () => {
+    let s = board(['craw_wurm', 'grizzly_bears'], ['llanowar_elves', 'hill_giant']);
+    s = { ...s, stack: [{ id: 'x', card: real('fireball', 'o'), caster: 'o', targets: ['craw_wurm'], xVal: 5 }], p: { ...s.p, hand: [real('starburst')], mana: RICH } };
+    s = duelReducer(duelReducer(s, { type: 'CAST_SPELL', who: 'p', iid: 'starburst', tgt: 'craw_wurm' }), { type: 'RESOLVE_STACK' });
+    expect(s.pendingDamageShieldChoice.pool.map(c => c.iid)).toEqual(['o-fireball']);
+    s = settle(duelReducer(s, { type: 'RESOLVE_DAMAGE_SHIELD_CHOICE', iid: 'o-fireball' }));
+    expect(wounds(s, 'craw_wurm', 'grizzly_bears', 'o-llanowar_elves', 'o-hill_giant')).toEqual([2, 'gone', 'gone', 2]);
+  });
+});
+
 describe('Homesickness', () => {
   const homesick = (p, o = []) => board(['homesickness', ...p], o, { phase: PHASE.COMBAT_ATTACKERS });
   const ban = (id, p, o) => { const s = homesick([id, ...p], o); return attackBan(s, find(s, id)); };
@@ -1289,6 +1382,58 @@ describe('@engine Spectral Chaos: the AI', () => {
     it('Page\'s Lace: gets its creature out of reach of a spell', () => {
       const s = { hand: ['pages_lace'], mana: 'W', o: ['craw_wurm'], active: 'p', stack: [{ id: 'x', card: real('terror'), caster: 'p', targets: ['o-craw_wurm'], xVal: 1 }] };
       expect(spell(s)).toMatchObject({ tgt: 'o-craw_wurm', toColor: 'B' });
+    });
+  });
+
+  describe('Red cards with rules of their own', () => {
+    const casts = position => aiDecide(at(position)).filter(a => a.type === 'CAST_SPELL').map(a => [a.iid.replace('hand-', ''), a.tgt, ...(a.moreTgts ?? []), ...(a.kicked ? [a.kicked] : [])]);
+
+    it('burn with an X takes the mana that may pay for it', () => {
+      const x = (id, mana, over) => aiDecide(at({ hand: [id], mana, pLife: 3, ...over })).filter(a => a.type === 'CAST_SPELL').map(a => a.xVal);
+      expect([x('fireblast_spectral', 'RRGG'), x('prismatic_blast', 'RRRUU'), x('fireblast_spectral', 'RUUU')]).toEqual([[3], [3], []]);
+      expect(x('shock_wave', 'RRUG', { pLife: 20, p: ['llanowar_elves', 'grizzly_bears'] })).toEqual([2]);
+    });
+
+    it('Plasma Balls: the way that kills the most', () => {
+      const position = { hand: ['plasma_balls'], mana: 'RRRBG' };
+      expect(casts({ ...position, p: ['hill_giant'] })).toEqual([['plasma_balls', 'hill_giant']]);
+      expect(casts({ ...position, p: ['grizzly_bears', 'savannah_lions'] })[0].slice().sort()).toEqual(['B', 'grizzly_bears', 'plasma_balls', 'savannah_lions']);
+      expect(casts({ ...position, mana: 'RRR', p: ['grizzly_bears', 'savannah_lions'] })[0]).toHaveLength(2);
+    });
+
+    it('Grenade: the most for the first creature, the small ones for the others', () => {
+      expect(casts({ hand: ['grenade'], mana: 'RRR', p: ['llanowar_elves', 'hill_giant'] })).toEqual([['grenade', 'hill_giant', 'llanowar_elves', 'p']]);
+      expect(casts({ hand: ['grenade'], mana: 'RRR', p: ['craw_wurm'] })).toEqual([]);
+    });
+
+    it('Orcish Flamethrower: not at the cost of its own life', () => {
+      const position = { hand: ['orcish_flamethrower'], mana: 'RRRR', p: ['hill_giant', 'gray_ogre'] };
+      expect(casts(position)).toHaveLength(1);
+      expect(casts({ ...position, oLife: 7 })).toEqual([]);
+      expect(casts({ ...position, oLife: 6, pLife: 3 })).toHaveLength(1);
+    });
+
+    it('Energy Boost: to win the duel', () => {
+      const position = { hand: ['energy_boost'], mana: 'R', phase: PHASE.COMBAT_AFTER_BLOCKERS, o: ['hill_giant', 'goblin_foresters'], fights: [['o-hill_giant']] };
+      expect(casts({ ...position, pLife: 5 })).toEqual([['energy_boost', 'o-hill_giant']]);
+      expect(casts(position)).toEqual([]);
+    });
+
+    it('Keldon Walker: past a blocker, with a land that no card needs', () => {
+      const position = { o: ['keldon_walker', 'forest'], p: ['forest', 'wall_of_stone'] };
+      const taps = more => aiDecide(at({ ...position, ...more })).filter(a => a.type === 'ACTIVATE_ABILITY').map(a => a.sacIid);
+      expect([taps(), taps({ hand: ['llanowar_elves'], landsPlayed: 1 }).length, taps({ p: ['wall_of_stone'] })]).toEqual([['o-forest'], 0, []]);
+    });
+
+    it('Mana Beetle: for a card that is out of reach', () => {
+      const s = at({ hand: ['juzam_djinn'], mana: 'B' });
+      const used = gy => aiDecide({ ...s, o: { ...s.o, gy } }).filter(a => a.type === 'ACTIVATE_ABILITY').map(a => a.iid);
+      expect([used([real('mana_beetle', 'o')]), used([])]).toEqual([['o-mana_beetle'], []]);
+    });
+
+    it('Starburst: against a burn spell', () => {
+      const facing = (id, xVal) => plays({ hand: ['starburst'], mana: 'RRR', active: 'p', o: ['craw_wurm'], stack: [{ id: 'x', card: real(id), caster: 'p', targets: ['o-craw_wurm'], xVal }] });
+      expect([facing('fireball', 5), facing('fireball', 2)]).toEqual([[['starburst', 'o-craw_wurm']], []]);
     });
   });
 

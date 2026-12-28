@@ -198,6 +198,16 @@ return p;
 
 /** The only color that pays for this card's X, if there is one: Drain Life, "Spend only black mana on X." */
 export const xManaOf = card => (/only black mana on X/i.test(card.text ?? '') ? 'B' : undefined);
+/** The most of each kind of mana that may pay for this card's X, if its text limits that: Drain Life, Fireblast, Prismatic Blast. */
+export const xLimitsOf = card => card.xLimits ?? (xManaOf(card) ? { B: 99 } : null);
+/** Mana symbols that pay for `due` of such an X, or as many as `affords` allows. It is asked whether these can be paid on top of the rest. */
+export function xSymbols(card, due, affords) {
+  let symbols = "";
+  for (const [kind, most] of Object.entries(xLimitsOf(card))) {
+    for (let n = 0; n < most && symbols.length < due && affords(symbols + kind); n++) symbols += kind;
+  }
+  return symbols;
+}
 
 /**
  * The color Fellwar Stone makes for this player.
@@ -390,19 +400,21 @@ if (!isWall && at.mod?.blockedOnlyByWalls) return false;
 if (at.enchantments?.some(e => e.mod?.blockRestrictionArtifactOrWhite) && !blColor.includes("W") && !isArt(bl)) return false;
 // LANDWALK: unblockable if defending player controls a land of the attacker's walk type.
 // defBf is the defending player's battlefield (optional -- skipped if not provided).
-if (hasKw(at, KEYWORDS.LANDWALK.id, state) && at.landwalkType && defBf) {
+// Keldon Walker "can block creatures as though those creatures didn't have landwalk."
+const followsWalkers = bl.blocksLandwalkers && !bl.abilitiesLost;
+if (!followsWalkers && hasKw(at, KEYWORDS.LANDWALK.id, state) && at.landwalkType && defBf) {
   if (defBf.some(c => isLandOf(c, at.landwalkType))) return false;
 }
 // Livonya Silone: "legendary landwalk" -- unblockable if defending player
 // controls a legendary land (supertype match, not a land subtype match like
 // the 5 basic walks below). isLegendary() already exists from the Legend
 // Rule Infrastructure batch.
-const homesick = Boolean(state) && (at.landwalkLegendary || at.landwalkChaotic) && computeCharacteristics(at, state).homesick;
+const homesick = followsWalkers || (Boolean(state) && (at.landwalkLegendary || at.landwalkChaotic) && computeCharacteristics(at, state).homesick);
 if (at.landwalkLegendary && !homesick && !at.eotBuffs?.some(b => b.noLandwalk) && defBf && defBf.some(c => isLand(c) && isLegendary(c))) return false;
 // Night Walker: "chaotic landwalk".
 if (at.landwalkChaotic && !homesick && !at.abilitiesLost && !at.eotBuffs?.some(b => b.noLandwalk) && defBf?.some(c => isLandOfKind(c, "Chaotic"))) return false;
 // Specific landwalk keywords (including those granted via lord effects through hasKw lord layer)
-if (defBf) {
+if (defBf && !followsWalkers) {
   const SPECIFIC_WALKS = [
     [KEYWORDS.MOUNTAINWALK.id, 'Mountain'],
     [KEYWORDS.FORESTWALK.id,   'Forest'],
@@ -480,6 +492,7 @@ function getDamageRedirectTarget(s, who, meta) {
 // damageShieldTypes` (e.g. ['artifact']) matches by inferSourceType. Neither set
 // (Eye for an Eye) matches any source. See docs/SYSTEMS.md -- Damage Shields.
 function damageShieldMatches(card, candidate) {
+  if (card.damageShieldMode === 'burst') return !isCre(candidate); // Starburst: "a non-creature source of your choice"
   const colors = card.damageShieldColors;
   const types = card.damageShieldTypes;
   if (!colors && !types) return true;
@@ -525,6 +538,18 @@ function reflected(state, amt, meta) {
   return source ? hurtCreature(ns, source.iid, amt, reflection.shieldSourceName, { ...meta, reflected: true }, { settle: !meta.combat }) : ns;
 }
 
+// Energy Boost: "The next time target red creature or red spell would deal damage this turn, instead it deals that much
+// damage plus X." What it deals to several at once is all more, so a boost that is `used` lasts until the action is
+// over: see duelReducer.
+const boostOf = (state, iid) => (state.turnState.boosts ?? []).filter(b => b.iid === iid).reduce((sum, b) => sum + b.by, 0);
+/** This damage with every Energy Boost on its source, as { state, amt, meta }, or null if there is none. */
+function boosted(state, amt, meta) {
+  const by = amt > 0 && meta?.sourceIid && !meta.boosted && !meta.isLifeLoss ? boostOf(state, meta.sourceIid) : 0;
+  if (!by) return null;
+  const boosts = state.turnState.boosts.map(b => (b.iid === meta.sourceIid ? { ...b, used: true } : b));
+  return { state: dlog({ ...state, turnState: { ...state.turnState, boosts } }, `Energy Boost: ${by} more damage.`, 'effect'), amt: amt + by, meta: { ...meta, boosted: true } };
+}
+
 // Shared pool-building + AI-vs-human branching for chooseDamageShieldSource
 // (Circle of Protection / Eye for an Eye / Greater Realm of Preservation --
 // shields the caster) and chooseDamageShieldSourceForTarget (Jade Monolith --
@@ -555,7 +580,7 @@ function resolveDamageShieldChoice(ns, card, caster, tgtC, redirectToCreatureIid
       : c.attacking ? (isBlocked(ns, c.iid) ? 0 : 1) + getPow(c, ns) : 0);
     const chosen = pool.reduce((a, b) => (danger(b) > danger(a) ? b : a));
     if (tgtC) {
-      const entry = { mode: 'redirect', chosenSourceIid: chosen.iid, redirectToPlayer: caster, shieldSourceIid: card.iid, shieldSourceName: card.name, ...(redirectToCreatureIid && { redirectToCreatureIid }) };
+      const entry = { mode: 'redirect', chosenSourceIid: chosen.iid, redirectToPlayer: caster, shieldSourceIid: card.iid, shieldSourceName: card.name, ...(redirectToCreatureIid && { redirectToCreatureIid }), ...burstOf(card) };
       ns = { ...ns, turnState: { ...ns.turnState, creatureDamageShields: { ...ns.turnState.creatureDamageShields, [tgtC.iid]: [...(ns.turnState.creatureDamageShields?.[tgtC.iid] || []), entry] } } };
     } else {
       const entry = {
@@ -581,10 +606,13 @@ function resolveDamageShieldChoice(ns, card, caster, tgtC, redirectToCreatureIid
       ...(redirectToCreatureIid ? { redirectToCreatureIid } : {}),
       ...(card.gainLifeOnPrevent ? { gainLifeOnPrevent: true } : {}),
       ...(tgtC ? { tgtIid: tgtC.iid } : {}),
+      ...burstOf(card),
       pool,
     },
   };
 }
+// What a shield from Starburst has instead of a redirection. The spell itself deals damage later.
+const burstOf = card => (card.damageShieldMode === 'burst' ? { mode: 'burst', shieldCard: card } : {});
 
 /** Whether all damage to this creature is prevented: for a turn, or for as long as Sanctuary is on it. */
 export const takesNoDamage = c => !c.cantPreventOrRedirectDamage && Boolean(c.preventAllDamageToThisTurn || c.enchantments?.some(e => e.mod?.preventAllDamage));
@@ -698,11 +726,19 @@ function applyCreatureDamageShields(state, targetIid, amt, srcMeta) {
 
   // Exact-source pass first (Jade Monolith): consumes the whole event.
   // Martyr takes it instead (redirectToCreatureIid), if it is still there.
-  const exactIdx = shields.findIndex(sh => sh.mode === 'redirect' && sh.chosenSourceIid === srcMeta?.sourceIid && (!sh.redirectToCreatureIid || getBF(ns, sh.redirectToCreatureIid)));
+  const exactIdx = shields.findIndex(sh => ['redirect', 'burst'].includes(sh.mode) && sh.chosenSourceIid === srcMeta?.sourceIid && (!sh.redirectToCreatureIid || getBF(ns, sh.redirectToCreatureIid)));
   if (exactIdx >= 0) {
     const shield = shields[exactIdx];
     const remaining = [...shields.slice(0, exactIdx), ...shields.slice(exactIdx + 1)];
     ns = { ...ns, turnState: { ...ns.turnState, creatureDamageShields: { ...ns.turnState.creatureDamageShields, [targetIid]: remaining } } };
+    // Starburst: "prevent that damage. Starburst deals damage to each creature equal to half the damage prevented this way, rounded down."
+    if (shield.mode === 'burst') {
+      const half = Math.floor(amt / 2);
+      const meta = { sourceIid: shield.shieldSourceIid, sourceType: inferSourceType(shield.shieldCard), sourceCard: shield.shieldCard, untargeted: true };
+      ns = dlog(ns, `${shield.shieldSourceName} prevents ${amt} damage to ${targetCreature.name}, and deals ${half} to each creature.`, 'effect');
+      // The caller looks who is dead after that.
+      return { state: half ? everyone(ns).filter(isCre).reduce((s, c) => (getBF(s, c.iid) ? hurtCreature(s, c.iid, half, shield.shieldSourceName, meta, { settle: false }) : s), ns) : ns, remainingAmt: 0 };
+    }
     if (shield.redirectToCreatureIid) {
       ns = dlog(ns, `${shield.shieldSourceName} takes ${amt} damage for ${targetCreature.name}.`, 'effect');
       return { state: hurtCreature(ns, shield.redirectToCreatureIid, amt, sourceCard?.name ?? shield.shieldSourceName, srcMeta, { settle: !srcMeta?.combat }), remainingAmt: 0 };
@@ -767,6 +803,8 @@ export function hurtCreature(state, targetIid, amt, src = "", meta = null, { set
   if (targetCard0 && takesNoDamage(targetCard0) && amt > 0) {
     return dlog(state, `${targetCard0.name}: all damage prevented.`, 'effect');
   }
+  const more = boosted(state, amt, meta);
+  if (more) return hurtCreature(more.state, targetIid, more.amt, src, more.meta, { settle });
   // Kry Shield: "prevent all damage that would be dealt this turn by target
   // creature you control" (source-side, any recipient, general -- combat is
   // already fully covered by the pre-existing preventCombatDamageDealt flag).
@@ -940,6 +978,8 @@ if (amt > 0 && meta?.sourceIid) {
     return dlog(s, `${srcCard1.name}: prevented from dealing damage this turn.`, 'effect');
   }
 }
+const more = boosted(s, amt, meta);
+if (more) return hurt(more.state, who, more.amt, src, more.meta);
 // Lich: "If you would gain life, draw that many cards instead."
 // Adapted from Card-Forge/forge (l/lich.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 if (amt < 0 && s[who].lichActive) {
@@ -1145,6 +1185,9 @@ function outOfLife(state) {
   const lost = state.over ? [] : ["p", "o"].filter(w => state[w].life <= 0 && !survivesZero(state, w));
   return lost.length ? { ...state, over: { winner: lost.length > 1 ? null : foeOf(lost[0]), reason: `${lost.join(" and ")} reached 0 life` } } : state;
 }
+
+// hurt() ends the duel with the first player who has no life left. If one spell did that to both, it's a draw.
+const allAtOnce = (before, after) => (!before.over && after.over && ["p", "o"].every(w => after[w].life <= 0 && !survivesZero(after, w)) ? outOfLife({ ...after, over: null }) : after);
 
 // Losing life isn't damage: nothing prevents or redirects it, and nothing that waits for damage happens.
 function loseLife(s, who, amt, src) {
@@ -2532,6 +2575,7 @@ const SIDE_ABILITIES = new Set([
   "hardenSelf", // Mist
   "flySelf", "regenerateSelf", "vileIncantation", // Black cards of Spectral Chaos
   "twoMana", // Goblin Foresters
+  "walkOfTapped", // Keldon Walker
 ]);
 
 // The random effects of Faerie Dragon and Whimsy are the ones that the 1997 game had, as
@@ -2723,6 +2767,8 @@ export const ABILITY_PRICES = {
   livingCreature: { from: "bf", to: "gy", fits: c => isCre(c) && !hasColor(c, "B") && !isArt(c) }, // Soul Sucker
   graveyardCreature: { from: "gy", to: "exile", fits: isCre },
   cardFromHand: { from: "hand", to: "discard", fits: () => true },
+  // Keldon Walker: "Tap a basic land you control". It isn't tapped for mana.
+  untappedBasic: { from: "bf", to: "tapped", fits: c => isLand(c) && !c.tapped && /\bBasic\b/.test(`${c.type} ${c.subtype}`) },
 };
 export const payersFor = (card, ab, state, who) => {
   const { from, fits } = ABILITY_PRICES[ab.price];
@@ -2825,6 +2871,12 @@ function removeEnchantments(state, who, card) {
   return dlog(ns, `${card.name}: ${returned} enchantment(s) return to ${who}'s hand, and ${destroyed} are destroyed.`, "effect");
 }
 
+const WALK_OF = { Plains: "PLAINSWALK", Island: "ISLANDWALK", Swamp: "SWAMPWALK", Mountain: "MOUNTAINWALK", Forest: "FORESTWALK" };
+/**
+ * What this spell deals to each of its different targets, in order: Grenade's `burns`, X to each of `burnsX` (Orcish
+ * Flamethrower), or one of the `ways` of Plasma Balls, by the kicker that was paid. Undefined if there is no such way.
+ */
+export const burnsOf = (card, xVal, kicked = null) => (card.burnsX ? Array(card.burnsX).fill(xVal) : (card.ways?.find(w => (w.kick ?? null) === (kicked ?? null)) ?? card).burns);
 const fizzles = (state, card) => dlog(state, `${card.name} fizzles -- no legal target.`, "effect");
 /** The rest of what `card.effect` does to one creature, or nothing if it is gone. */
 const toCreature = (fits, what) => (ns, use) => (use.target && isCre(use.target) && fits(use.target, ns) ? what(ns, use) : fizzles(ns, use.card));
@@ -3129,6 +3181,29 @@ const MORE_EFFECTS = {
   // "Spontaneous Combustion deals damage to each creature equal to that creature's power." All of it at once.
   spontaneousCombustion: (ns, { card }) => checkDeath(everyone(ns).filter(isCre).map(c => [c.iid, Math.max(0, getPow(c, ns))]).filter(([, power]) => power)
     .reduce((s, [iid, power]) => hurtCreature(s, iid, power, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card), sourceCard: card, untargeted: true }, { settle: false }), ns)),
+  shockWave: (ns, { card, xVal }) => allAtOnce(ns, hurtEveryone(ns, isCre, xVal, card)),
+  // Grenade, Plasma Balls and Orcish Flamethrower. All of the damage is dealt at once.
+  burnEach(ns, { card, caster, item }) {
+    const meta = { sourceIid: card.iid, sourceType: inferSourceType(card), sourceCard: card };
+    const amounts = burnsOf(card, item.xVal, item.kicked);
+    const after = item.targets.reduce((s, tgt, i) => {
+      if (tgt === "p" || tgt === "o") return hurt(s, tgt, amounts[i], card.name, meta);
+      const c = getBF(s, tgt);
+      return c && isCre(c) && !isUntargetable(c, s, true) ? hurtCreature(s, tgt, amounts[i], card.name, meta, { settle: false }) : dlog(s, `${card.name}: one of its targets is gone.`, "effect");
+    }, ns);
+    return allAtOnce(ns, checkDeath(card.selfBurn ? hurt(after, caster, item.xVal + card.selfBurn, card.name, meta) : after));
+  },
+  energyBoost(ns, { card, caster, tgt, target }) {
+    const source = target ? isCre(target) && target : ns.stack.find(i => i.id === tgt && !i.isAbility)?.card;
+    if (!source || !hasColor(source, "R")) return fizzles(ns, card);
+    const by = ns[caster].bf.filter(c => isCre(c) && hasColor(c, "R")).length;
+    return dlog({ ...ns, turnState: { ...ns.turnState, boosts: [...(ns.turnState.boosts ?? []), { iid: source.iid, by }] } }, `${card.name}: the next damage from ${source.name} is ${by} more.`, "effect");
+  },
+  // Keldon Walker
+  walkOfTapped(ns, { card, item }) {
+    const walks = BASIC_LAND_TYPES.filter(type => getBF(ns, card.iid) && isLandOf(item.sacrificedCard, type));
+    return walks.length ? dlog(buffed(ns, card.iid, { keywords: walks.map(type => KEYWORDS[WALK_OF[type]].id) }), `${card.name} gains landwalk (${walks.join(", ")}) until end of turn.`, "effect") : ns;
+  },
   prometheus: (ns, { card, caster, tgt }) => (ns[tgt]?.lib.length ? askLater(ns, 'prometheus', { source: card, who: caster, owner: tgt }) : dlog(ns, `${card.name}: there is no card to look at.`, "effect")),
   regenerateSelf: (ns, { card }) => (getBF(ns, card.iid) ? dlog(altered(ns, card.iid, () => ({ regenerating: true })), `${card.name} will regenerate.`, "effect") : ns),
   vileIncantation: (ns, { card, xVal }) => (xVal > 0 ? hurtEveryone(ns, isCre, xVal, card) : ns),
@@ -3365,7 +3440,10 @@ function landsFor(state, who, symbols, used = []) {
   if (!next) return [];
   const free = state[who].bf.filter(c => isLand(c) && !c.tapped && !used.includes(c.iid) && !c.noMana && !(isCre(c) && c.summoningSick)).map(c => ({ iid: c.iid, colors: landColors(c, state) }))
     .filter(({ colors }) => (next === "1" ? colors.length : colors.includes(next))).sort((a, b) => a.colors.length - b.colors.length);
+  const tried = new Set(); // Lands that make the same mana are as good as each other.
   for (const { iid, colors } of free) {
+    if (tried.has(colors.join())) continue;
+    tried.add(colors.join());
     const others = landsFor(state, who, rest, [...used, iid]);
     if (others) return [{ type: "TAP_LAND", who, iid, mana: next === "1" ? colors[0] : next }, ...others];
     if (next === "1") return null; // It doesn't matter which land pays this.
@@ -3384,7 +3462,9 @@ export function playCommanded(state, who, card, { tgt, tgt2 } = {}) {
   const symbols = [...Object.entries(colors).flatMap(([color, n]) => Array(n).fill(color)), ...Array(generic).fill("1")];
   const hasX = card.cost.includes("X");
   for (let x = hasX ? state[who].bf.filter(isLand).length : 1; x > 0; x--) {
-    const lands = landsFor(state, who, hasX ? [...symbols, ...Array(xToPay(card, state, x)).fill(xManaOf(card) ?? "1")] : symbols);
+    const due = hasX ? xToPay(card, state, x) : 0;
+    const forX = hasX && xLimitsOf(card) ? [...xSymbols(card, due, more => landsFor(state, who, [...symbols, ...more]))] : Array(due).fill("1");
+    const lands = forX.length === due ? landsFor(state, who, [...symbols, ...forX]) : null;
     if (!lands) continue;
     const paid = lands.reduce(reduceAction, state);
     const cast = reduceAction(paid, { type: "CAST_SPELL", who, iid: card.iid, tgt, tgt2, commanded: true, ...(hasX && { xVal: x }) });
@@ -4243,6 +4323,7 @@ case "damage5":   { const t5 = tgt === "p" || tgt === "o" ? tgt : opp; ns = hurt
 case "damageX": {
 const metaX = { sourceIid: card.iid, sourceType: inferSourceType(card) };
 const burn = card.fixedX ?? xVal; // Pyrotechnics always deals 4.
+if (tgtC && card.burnsForGood) ns = altered(ns, tgtC.iid, () => ({ cantRegenerateThisTurn: true })); // Fireblast
 if (tgtC) ns = hurtCreature(ns, tgtC.iid, burn, card.name, metaX);
 else if (!tgt || tgt === "p" || tgt === "o") ns = hurt(ns, tgt || opp, burn, card.name, metaX);
 else { ns = dlog(ns, `${card.name} fizzles -- its target is gone.`, "effect"); break; }
@@ -7985,7 +8066,9 @@ function getBlockerRecipients(ns, bl) {
 // redirects damage, and what looks at damage goes by that.
 function strike(state, from, to, amount) {
   if (amount <= 0) return { state, dealt: 0 };
-  const { state: shielded, remainingAmt } = consumeCreatureDamageShields(state, to.iid, amount, { sourceIid: from.iid, sourceType: 'creature', combat: true });
+  const plain = { state, amt: amount, meta: { sourceIid: from.iid, sourceType: 'creature', combat: true } };
+  const hit = boosted(state, plain.amt, plain.meta) ?? plain;
+  const { state: shielded, remainingAmt } = consumeCreatureDamageShields(hit.state, to.iid, hit.amt, hit.meta);
   const before = getBF(shielded, to.iid);
   if (!before) return { state: shielded, dealt: 0 };
   const after = { ...before, ...dmgWithShield(before, remainingAmt) };
@@ -8201,7 +8284,7 @@ const attFS = hasKw(att, KEYWORDS.FIRST_STRIKE.id, ns);
 if (!isBlocked(ns, attId)) {
   if (!dealsNone(att) && attFS) {
     ns = hurt(ns, defW, ap, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true, unblocked: true });
-    if (hasLifelink) ns = hurt(ns, actrl, -ap, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
+    if (hasLifelink) ns = hurt(ns, actrl, -(ap + boostOf(ns, att.iid)), att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
     // Merchant Ship: "Whenever this creature attacks and isn't blocked, you gain 2 life."
     // Adapted from Card-Forge/forge (m/merchant_ship.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
     if (att.unblockedAttackGainLife) ns = triggerDamage(ns, att, actrl, actrl, -att.unblockedAttackGainLife);
@@ -8267,7 +8350,7 @@ const attFS = hasKw(att, KEYWORDS.FIRST_STRIKE.id, ns);
 if (!isBlocked(ns, attId)) {
   if (!dealsNone(att) && !attFS) {
     ns = hurt(ns, defW, ap, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true, unblocked: true });
-    if (hasLifelink) ns = hurt(ns, actrl, -ap, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
+    if (hasLifelink) ns = hurt(ns, actrl, -(ap + boostOf(ns, att.iid)), att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
     // Merchant Ship: "Whenever this creature attacks and isn't blocked, you gain 2 life."
     // Adapted from Card-Forge/forge (m/merchant_ship.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
     if (att.unblockedAttackGainLife) ns = triggerDamage(ns, att, actrl, actrl, -att.unblockedAttackGainLife);
@@ -10150,7 +10233,7 @@ if (ns.pendingRiverDivide || ns.pendingRiverSides) {
   console.error('[DuelCore] CLEANUP: river division/siding still pending -- force clearing');
   ns = { ...ns, pendingRiverDivide: null, pendingRiverSides: null };
 }
-ns = { ...ns, manaTapSnapshot: null, additionalCostSnapshot: null, turnState: { ...ns.turnState, damageLog: [], playersHurt: undefined, damageTakenThisTurn: {}, damageBySourceType: {}, damageShields: { p: [], o: [] }, reflections: undefined, ardorDraws: undefined, filteredDamagePrevention: { p: [], o: [] }, creatureDamageShields: {}, landDestructionShields: {}, creaturesDiedThisTurn: [], sacrificedIids: [], activatedOnceIids: [], activationCounts: {} } };
+ns = { ...ns, manaTapSnapshot: null, additionalCostSnapshot: null, turnState: { ...ns.turnState, damageLog: [], playersHurt: undefined, damageTakenThisTurn: {}, damageBySourceType: {}, damageShields: { p: [], o: [] }, reflections: undefined, boosts: undefined, ardorDraws: undefined, filteredDamagePrevention: { p: [], o: [] }, creatureDamageShields: {}, landDestructionShields: {}, creaturesDiedThisTurn: [], sacrificedIids: [], activatedOnceIids: [], activationCounts: {} } };
 const ac = ns.active;
 // Library of Leng: "You have no maximum hand size." See docs/MECHANICS_INDEX.md.
 // Cursed Rack: "The chosen player's maximum hand size is four."
@@ -12595,8 +12678,9 @@ function raiseShadows(state) {
 }
 
 // Reflection only catches damage once: what one action dealt.
-const withoutSpent = state => (state.turnState?.reflections?.some(r => r.used)
-  ? { ...state, turnState: { ...state.turnState, reflections: state.turnState.reflections.filter(r => !r.used) } } : state);
+// The same goes for Energy Boost.
+const withoutSpent = state => ['reflections', 'boosts'].reduce((ns, kind) => (ns.turnState?.[kind]?.some(r => r.used)
+  ? { ...ns, turnState: { ...ns.turnState, [kind]: ns.turnState[kind].filter(r => !r.used) } } : ns), state);
 
 export function duelReducer(state, action) {
   const ns = afterSubgame(unmasked(state, outOfLife(raiseShadows(buryShrunken(askWaiting(whenUntapped(state, withoutSpent(reduceAction(state, action)), action)), action)))));
@@ -12865,10 +12949,16 @@ case "CAST_SPELL": {
   // Part Water: "X target creatures".
   if (c.moreTargets === 'X') chosenX = chosenTargets.length;
   if (hasX) chosenX = fixedXOf(c, s, w) ?? chosenX;
+  // Word of Command names one target at most, so that is all such a spell has then.
+  const burns = c.effect === 'burnEach' ? burnsOf(c, chosenX, action.kicked)?.length ?? NaN : 0;
+  if (c.effect === 'burnEach' && (!(action.commanded ? chosenTargets.length <= burns : chosenTargets.length === burns) || !chosenTargets.every(t => t === 'p' || t === 'o' || isCre(getBF(s, t) ?? {})))) {
+    return dlog(s, `${c.name}: not the right targets.`, 'rule');
+  }
+  const printedCost = c.ways ? c.cost + (action.kicked ?? '') : c.cost; // Plasma Balls, "Kicker {B} or {G}"
   // North Star isn't used up by a spell that doesn't need it.
-  const ownCost = applyCostTax(c.cost, c, { ...s, [w]: { ...s[w], northStar: undefined } });
+  const ownCost = applyCostTax(printedCost, c, { ...s, [w]: { ...s[w], northStar: undefined } });
   const guided = Boolean(s[w].northStar) && !canPay(s[w].mana, ownCost, hasX ? xToPay(c, s, chosenX) : 0);
-  const taxedCastCost = guided ? applyCostTax(c.cost, c, s) : ownCost;
+  const taxedCastCost = guided ? applyCostTax(printedCost, c, s) : ownCost;
   let xSpend = hasX ? xToPay(c, s, chosenX) : 0;
   if (c.id === 'power_sink') {
     // The caster pays for X like any other X spell, but never more than is left in
@@ -12880,9 +12970,9 @@ case "CAST_SPELL": {
     xSpend = xToPay(c, s, chosenX);
   }
   if (!canPay(s[w].mana, taxedCastCost, xSpend)) return s;
-  const onlyX = xManaOf(c);
-  const castCost = onlyX ? taxedCastCost + onlyX.repeat(xSpend) : taxedCastCost;
-  if (!canPay(s[w].mana, castCost)) return dlog(s, `${c.name}: only black mana can pay for X.`, "rule");
+  const onlyX = hasX && xLimitsOf(c) ? xSymbols(c, xSpend, symbols => canPay(s[w].mana, taxedCastCost + symbols)) : null;
+  if (onlyX !== null && onlyX.length < xSpend) return dlog(s, `${c.name}: not enough of the mana that can pay for X.`, "rule");
+  const castCost = taxedCastCost + (onlyX ?? "");
   if (w === "p" && s.castleMod?.name === "Tidal Lock" && (s.spellsThisTurn || 0) >= 1) return dlog(s, "Tidal Lock: only one spell per turn.", "effect");
   // Additional cost to cast (Sacrifice): paid atomically as part of this same
   // CAST_SPELL transaction, before mana payment. See ENGINE_CONTRACT_SPEC.md.
@@ -12928,7 +13018,7 @@ case "CAST_SPELL": {
   }
   s = { ...s, manaTapSnapshot: null };
   let manaAfterPay = payMana(s[w].mana, castCost);
-  if (xSpend > 0 && !onlyX) {
+  if (xSpend > 0 && onlyX === null) {
     let remaining = xSpend;
     const xmp = { ...manaAfterPay };
     for (const col of ['W','U','B','R','G','C']) {
@@ -12942,7 +13032,7 @@ case "CAST_SPELL": {
   s = { ...s, [w]: { ...s[w], mana: manaAfterPay, hand: s[w].hand.filter(x => x.iid !== action.iid), ...(guided && { northStar: undefined }) } };
   const item = { id: makeId(), card: c, caster: w, targets: chosenTargets, xVal: chosenX,
     fromColor: action.fromColor, toColor: action.toColor, fromKw: action.fromKw, toKw: action.toKw, additionalCostPaid,
-    ...(action.hack && { hack: action.hack }), ...(action.mark && { mark: action.mark }) };
+    ...(action.hack && { hack: action.hack }), ...(action.mark && { mark: action.mark }), ...(action.kicked && { kicked: action.kicked }) };
   if (w === "p") s = { ...s, spellsThisTurn: (s.spellsThisTurn || 0) + 1 };
   if (w === "p") s = { ...s, totalCardsCast: (s.totalCardsCast || 0) + 1 };
   const xSuffix = hasX && chosenX > 0 ? ` (X=${chosenX})` : '';
@@ -13413,6 +13503,13 @@ case "ACTIVATE_ABILITY": {
   if (DECLARE_ONLY_PHASES.has(s.phase)) return dlog(s, "Cannot activate abilities during declare phase.", "rule");
   const { iid, tgt, chosenColor, abilityId } = action;
   const w = action.who || 'p';
+  // "Exile Mana Beetle from your graveyard: Add {B}{B}{R}."
+  const spent = s[w].gy.find(c => c.iid === iid && c.graveMana);
+  if (spent) {
+    const mana = { ...s[w].mana };
+    for (const m of spent.graveMana) mana[m] = (mana[m] || 0) + 1;
+    return dlog(zMove({ ...s, manaTapSnapshot: null, [w]: { ...s[w], mana } }, iid, w, w, "exile"), `${w} exiles ${spent.name} from the graveyard for +${spent.graveMana}.`, "mana");
+  }
   // "Any player may activate this ability": Ifh-Biff Efreet, Armageddon Clock, Land's Edge.
   const card = s[w].bf.find(c => c.iid === iid) ?? s[w === 'p' ? 'o' : 'p'].bf.find(c => c.iid === iid
     && (abilityId ? c.activatedAbilities?.find(a => a.id === abilityId) : c.activated)?.anyPlayer);
@@ -13640,7 +13737,8 @@ case "ACTIVATE_ABILITY": {
       if (payer) {
         const { to } = ABILITY_PRICES[ab.price];
         if (to === "gy") noteSacrifice(payer.iid);
-        if (to === "discard") ns = dlog(discardCard(ns, w, payer.iid, { cause: 'cost', sourceName: card.name }), `${card.name}: ${w} discards ${payer.name}.`, "info");
+        if (to === "tapped") ns = dlog(tapPermanent(ns, w, payer.iid), `${w} taps ${payer.name} for ${card.name}.`, "info");
+        else if (to === "discard") ns = dlog(discardCard(ns, w, payer.iid, { cause: 'cost', sourceName: card.name }), `${card.name}: ${w} discards ${payer.name}.`, "info");
         else ns = dlog(zMove(ns, payer.iid, w, w, to),`${w} ${to === "gy" ? "sacrifices" : "exiles"} ${payer.name} for ${card.name}.`, "info");
       }
       if (ab.cost?.sac) {
@@ -14292,7 +14390,7 @@ case "RESOLVE_DAMAGE_SHIELD_CHOICE": {
   const chosen = pool.find(c => c.iid === action.iid);
   if (!chosen) return s;
   if (tgtIid) {
-    const entry = { mode: 'redirect', chosenSourceIid: chosen.iid, redirectToPlayer: caster, shieldSourceIid, shieldSourceName, ...(redirectToCreatureIid && { redirectToCreatureIid }) };
+    const entry = { mode: 'redirect', chosenSourceIid: chosen.iid, redirectToPlayer: caster, shieldSourceIid, shieldSourceName, ...(redirectToCreatureIid && { redirectToCreatureIid }), ...(mode === 'burst' && { mode, shieldCard: pdsc.shieldCard }) };
     const ns = {
       ...s,
       pendingDamageShieldChoice: null,

@@ -92,6 +92,9 @@ public partial class Board : Node3D
     public void Remove(CardNode card)
     {
         _cards.Remove(card.Iid);
+        // The mouse can still be on it.
+        if (Raised == card) Raised = null;
+        if (Held == card) Held = null;
         card.QueueFree();
     }
 
@@ -125,7 +128,7 @@ public partial class Board : Node3D
         }
         if (view.You.Top is { } yourTop) Place(yourTop.Iid, "p", Zone.Library, yourTop);
         if (view.Opponent.Top is { } theirTop) Place(theirTop.Iid, "o", Zone.Library, theirTop);
-        foreach (var c in view.You.Graveyard) Place(c.Iid, "p", Zone.Graveyard, c);
+        foreach (var c in view.You.Graveyard) Place(c.Iid, "p", c.BesideHand ? Zone.Hand : Zone.Graveyard, c);
         foreach (var c in view.Opponent.Graveyard) Place(c.Iid, "o", Zone.Graveyard, c);
         // In the end the winner has both.
         foreach (var c in view.Ante?.Yours ?? []) Place(c.Iid, view.Victor ?? "p", Zone.Ante, c);
@@ -295,20 +298,26 @@ public partial class Board : Node3D
         return new(turned.Scaled(Vector3.One * scale), at + Vector3.Up * lift * scale);
     }
 
+    /// <summary>The player's hand from left to right, and then what they can use from their graveyard.</summary>
+    public List<CardNode> MyHand() => [.. In(Zone.Hand, "p").OrderBy(c => c.Data is { BesideHand: true })];
+
     private void LayHand()
     {
-        var mine = In(Zone.Hand, "p", c => c != Held);
+        var mine = MyHand().Where(c => c != Held).ToList();
+        // What lies in the graveyard and can be used there comes last, after a gap as wide as one card.
+        var gap = mine.FindIndex(c => c.Data is { BesideHand: true }) is > 0 and var first ? first : mine.Count;
+        var last = gap < mine.Count ? mine.Count : mine.Count - 1;
         const float roomy = 0.86f;
         // Each card lies a little nearer than the one before it.
-        var (from, to) = Room(6.5f - mine.Count * 0.012f, 0.61f);
-        var spacing = Math.Min(roomy, Math.Min(5.4f / Math.Max(1, mine.Count), Math.Max(0.1f, (to - from) / Math.Max(1, mine.Count - 1))));
+        var (from, to) = Room(6.5f - (last + 1) * 0.012f, 0.61f);
+        var spacing = Math.Min(roomy, Math.Min(5.4f / Math.Max(1, last + 1), Math.Max(0.1f, (to - from) / Math.Max(1, last))));
         // In the middle, or as far to the left of it as the buttons in the corner need.
-        var middle = Math.Min(0, to - (mine.Count - 1) / 2f * spacing);
+        var middle = Math.Min(0, to - last / 2f * spacing);
         var raised = Raised is null ? -1 : mine.IndexOf(Raised);
         var large = Room(5.9f, 0.68f);
         for (var i = 0; i < mine.Count; i++)
         {
-            var aside = (i - (mine.Count - 1) / 2f) * spacing;
+            var aside = (i + (i >= gap ? 1 : 0) - last / 2f) * spacing;
             var x = middle + aside;
             // The arc follows the distance, not the count, or the outer cards of a large hand sink below the screen.
             var arc = aside / roomy;

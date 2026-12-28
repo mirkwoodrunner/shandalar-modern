@@ -21,14 +21,14 @@ import {
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
   isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, blockedByWall, willRegenerate,
   blocksOf, canReflect, castableNow, payMana, disguised, duelReducer, hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
-  abilityManaWith, floats, fuelIn, hasKilled, inCombat, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, parseMana,
+  abilityManaWith, burnsOf, floats, fuelIn, hasKilled, inCombat, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, parseMana,
 } from './DuelCore.js';
 import { getCardById } from '../data/cards.js';
 import { PRINTED_IN } from '../data/printedIn.js';
 import { PHASE } from './phases.js';
 import {
   evaluateCreatureValue, evaluateBoard, presence, buildTapActions, scoreThreat, selectLandToDestroy, canTarget, bestBy, toughnessLeft, isReady,
-  landMana, computeAvailableMana, bandLeader, spreadDamage, combats, ownFights, totalPower, combatOutcome, foreseeCombat, burnDamage, keepsCounterMana,
+  landMana, computeAvailableMana, bandLeader, spreadDamage, combats, ownFights, totalPower, combatOutcome, foreseeCombat, burnDamage, burnOn, keepsCounterMana,
 } from './AI.js';
 
 // --- LOOKING AT THE TABLE -----------------------------------------------------
@@ -70,7 +70,7 @@ function incoming(state) {
   }
   const item = top(state);
   if (item?.caster !== 'p' || !item.targets?.includes('o') || isShielded(item.card, state)) return [];
-  return [{ source: item.card, damage: burnDamage(item.card, item.xVal) ?? (item.card.effect === 'damage5' ? 5 : 0) }];
+  return [{ source: item.card, damage: burnOn(item, 'o') ?? (item.card.effect === 'damage5' ? 5 : 0) }];
 }
 // The AI has attacked, and the player hasn't blocked yet.
 const raiding = state => state.active === 'o' && quiet(state) && state.phase === PHASE.COMBAT_AFTER_ATTACKERS;
@@ -81,9 +81,9 @@ const total = hits => hits.reduce((sum, h) => sum + h.damage, 0);
 function dying(state) {
   const item = top(state);
   if (item) {
-    const damage = item.caster === 'p' ? burnDamage(item.card, item.xVal) ?? 0 : 0;
-    return creatures(state, 'o').filter(c => damage && item.targets?.includes(c.iid) && !isProtectedFromSource(c, item.card, state) && !isRedirected(c, item.card, state))
-      .map(c => ({ c, missing: damage - toughnessLeft(c, state) - (c.damageShield || 0) + 1 })).filter(d => d.missing > 0);
+    const damageTo = c => (item.caster === 'p' && item.targets?.includes(c.iid) ? burnOn(item, c.iid) ?? 0 : 0);
+    return creatures(state, 'o').filter(c => damageTo(c) && !isProtectedFromSource(c, item.card, state) && !isRedirected(c, item.card, state))
+      .map(c => ({ c, missing: damageTo(c) - toughnessLeft(c, state) - (c.damageShield || 0) + 1 })).filter(d => d.missing > 0);
   }
   if (!blocksMade(state)) return [];
   return ownFights(state).filter(f => !f.c.regenerating && foreseeCombat(f.c, f.foes, f.allies, state).some(r => r.blockerDies))
@@ -91,7 +91,7 @@ function dying(state) {
     .map(f => ({ ...f, missing: totalPower(f.foes, state) - toughnessLeft(f.c, state) - (f.c.damageShield || 0) + 1 })).filter(d => d.missing > 0);
 }
 // Jade Monolith takes this creature's damage to `c` already.
-const isRedirected = (c, foe, state) => Boolean(state.turnState?.creatureDamageShields?.[c.iid]?.some(e => e.mode === 'redirect' && e.chosenSourceIid === foe.iid));
+const isRedirected = (c, foe, state) => Boolean(state.turnState?.creatureDamageShields?.[c.iid]?.some(e => ['redirect', 'burst'].includes(e.mode) && e.chosenSourceIid === foe.iid));
 
 // --- AURAS ON CREATURES -------------------------------------------------------
 
@@ -467,7 +467,7 @@ function sweepGain(state, damage, hits) {
   const lost = who => creatures(state, who).filter(c => hits(c) && toughnessLeft(c, state) <= damage).reduce((sum, c) => sum + value(c, state), 0);
   return lost('p') - lost('o');
 }
-const SWEEP = { earthquake: state => c => !flies(c, state), hurricane: state => c => flies(c, state), inferno6: () => () => true };
+const SWEEP = { earthquake: state => c => !flies(c, state), hurricane: state => c => flies(c, state), inferno6: () => () => true, shockWave: () => () => true };
 const MIN_SWEEP_GAIN = 80;
 
 const LANDWALKS = { PLAINSWALK: 'Plains', ISLANDWALK: 'Island', SWAMPWALK: 'Swamp', MOUNTAINWALK: 'Mountain', FORESTWALK: 'Forest' };
@@ -584,6 +584,28 @@ const SPELLS = {
   spontaneousCombustion: (card, state) => (ownMain(state) && worthLost(state, c => isCre(c) && !takesNoDamage(c) && getPow(c, state) >= Math.max(1, toughnessLeft(c, state))
     && !willRegenerate(c, state)) >= 90 ? [] : null),
   destroyAllArtifacts: (card, state) => (ownMain(state) && worthLost(state, isArt) >= 60 ? [] : null),
+  // -- Red cards of Spectral Chaos --
+  burnEach(card, state, x) {
+    const plan = ownMain(state) ? burnPlan(card, state, burnsOf(card, x, card.way?.kick)) : null;
+    return plan && plan.gain >= MIN_BURN_GAIN ? plan.targets : null;
+  },
+  energyBoost(card, state) {
+    const by = count(state, 'o', c => isCre(c) && hasColor(c, 'R'));
+    if (!by) return null;
+    const boosted = c => state.turnState.boosts?.some(b => b.iid === c.iid);
+    return trickTarget(card, state, () => ({ power: by }), { hits: extra => extra >= 3 && state.p.life - extra <= 8, legal: c => hasColor(c, 'R') && getPow(c, state) > 0 && !boosted(c) });
+  },
+  // Starburst, against burn: it saves a creature, and half of the damage goes to all of them.
+  chooseDamageShieldSourceForTarget(card, state) {
+    const item = top(state);
+    if (item?.caster !== 'p' || isCre(item.card)) return null;
+    const half = c => Math.floor(burnOn(item, c.iid) / 2);
+    const plans = dying(state).filter(d => canTarget(d.c, card, state) && toughnessLeft(d.c, state) > half(d.c)).map(({ c }) => ({
+      c, gain: value(c, state) + worthLost(state, x => isCre(x) && !takesNoDamage(x) && toughnessLeft(x, state) <= half(c)),
+    }));
+    const best = bestBy(plans, p => p.gain);
+    return best?.gain >= 110 ? [best.c.iid] : null;
+  },
   handOfAnubis: (card, state) => first(bestOf(ownDying(state, c => !c.isToken && value(c, state) >= 150 && canTarget(c, card, state)).map(d => d.c), state)),
   pumpAllBlack(card, state) {
     if (!blocksMade(state)) return null;
@@ -1039,6 +1061,13 @@ export function chooseX(card, state, most) {
     return best.gain >= MIN_SWEEP_GAIN ? best.x : 0;
   }
   switch (card.effect) {
+    // Orcish Flamethrower: X to two of them, and X+2 to the AI, which has to live with that.
+    case 'burnEach': {
+      const plans = Array.from({ length: most }, (_, i) => i + 1).filter(x => state.o.life - x - card.selfBurn > (state.p.life <= x ? 0 : 5))
+        .map(x => ({ x, gain: (burnPlan(card, state, burnsOf(card, x))?.gain ?? 0) - 6 * (x + card.selfBurn) }));
+      const best = bestBy(plans, p => p.gain);
+      return best?.gain >= MIN_BURN_GAIN - 20 ? best.x : 0;
+    }
     case 'detonate': {
       const best = bestBy(state.p.bf.filter(c => isArt(c) && c.cmc >= 1 && c.cmc <= most && canTarget(c, card, state)), c => c.cmc);
       return best?.cmc ?? 0;
@@ -1078,6 +1107,10 @@ export function castExtras(card, targets, state) {
   if (card.effect === 'colorLace' && !card.laceColor) return { toColor: anyLace(card, state)?.color };
   if (card.effect === 'colorHack') { const { place, to } = bestHack(card, state) ?? {}; return place ? { hack: { place, to } } : {}; }
   if (card.effect === 'magicMarker') { const { kind, by } = bestMark(card, state) ?? {}; return kind ? { mark: { kind, by } } : {}; }
+  if (card.effect === 'burnEach') {
+    const way = card.ways?.find(w => w.burns.length === targets.length);
+    return { moreTgts: targets.slice(1), ...(way?.kick && { kicked: way.kick }) };
+  }
   const target = [...state.o.bf, ...state.p.bf].find(c => c.iid === targets?.[0]);
   if (!target) return {};
   if (card.moreTargets) return targets.length > 1 ? { moreTgts: targets.slice(1) } : {};
@@ -1086,6 +1119,41 @@ export function castExtras(card, targets, state) {
   if (card.effect === 'textSwapColor') return { fromColor: colorWordsOf(target)[0], toColor: theirColor(state) };
   if (card.effect === 'ashesToAshes') return { tgt2: exiled(card, state).find(c => c.iid !== target.iid)?.iid };
   return {};
+}
+
+// --- BURN WITH SEVERAL TARGETS ------------------------------------------------
+
+const MIN_BURN_GAIN = 70;
+
+/**
+ * Whom to hit with this much damage each, in order: { targets, gain }, or null if there aren't enough targets. The small
+ * hits go to whoever they kill first. The player gets one that kills nobody.
+ */
+function burnPlan(card, state, burns) {
+  const targets = burns.map(() => null);
+  const small = burns.map((_, i) => i).sort((a, b) => burns[a] - burns[b]);
+  const free = () => creatures(state, 'p').filter(c => canTarget(c, card, state) && !targets.includes(c.iid));
+  let gain = 0;
+  const most = small[small.length - 1];
+  if (state.p.life <= burns[most]) { targets[most] = 'p'; gain = 1000; }
+  for (const i of small.filter(n => !targets[n])) {
+    const killed = bestOf(free().filter(c => !takesNoDamage(c) && !willRegenerate(c, state) && toughnessLeft(c, state) + (c.damageShield || 0) <= burns[i]), state);
+    if (killed) { targets[i] = killed.iid; gain += value(killed, state); }
+  }
+  for (const i of small.reverse().filter(n => !targets[n])) {
+    if (!targets.includes('p')) { targets[i] = 'p'; gain += (state.p.life <= 10 ? 15 : 8) * burns[i]; } else {
+      const other = free()[0];
+      if (!other) return null;
+      targets[i] = other.iid;
+    }
+  }
+  return { targets, gain };
+}
+
+/** Plasma Balls: the way that does the most, of those whose kicker the AI `affords`. */
+export function bestWay(card, state, affords) {
+  const plans = card.ways.filter(w => affords(w.kick ?? '')).map(way => ({ way, gain: burnPlan(card, state, way.burns)?.gain ?? 0 }));
+  return bestBy(plans, p => p.gain)?.way ?? null;
 }
 
 // --- ABILITIES ----------------------------------------------------------------
@@ -1316,6 +1384,17 @@ const ABILITIES = {
     return lands.length ? { targets: [selectLandToDestroy({ ...state, p: { ...state.p, bf: lands } }).iid] } : null;
   },
   prometheus: (card, state) => (spareMana(state) && (state.p.lib.length > 1 || state.o.lib.length > 8) ? { targets: [state.p.lib.length > 1 ? 'p' : 'o'] } : null),
+  // Keldon Walker: past the player's blockers, with a land that no card in hand needs.
+  walkOfTapped(card, state, ability) {
+    if (!beforeAttack(state) || !attackers(state).includes(card) || !blockable(card, state)) return null;
+    const without = land => ({ ...state, o: { ...state.o, bf: state.o.bf.map(c => (c === land ? { ...c, tapped: true } : c)) } });
+    const pays = (c, from) => buildTapActions(from, applyCostTax(c.cost ?? '', c, from)).affordable;
+    const land = payersFor(card, ability, state, 'o').find(c => {
+      const walk = Object.keys(LANDWALKS).find(kw => isLandOf(c, LANDWALKS[kw]));
+      return walk && !blockable(withBuff(card, { keywords: [walk] }), state) && !state.o.hand.some(h => !isLand(h) && pays(h, state) && !pays(h, without(c)));
+    });
+    return land ? { extra: { sacIid: land.iid } } : null;
+  },
   // Graveyard Vulture, and nothing that costs mana.
   addCounterSelf(card, state, ability) {
     if (!ability.price || !spareMana(state)) return null;
@@ -1799,6 +1878,8 @@ export function planBoost(state, wanted) {
       }
     }
   }
+  // Mana Beetle, once it is in the graveyard. What makes mana every turn goes first.
+  for (const card of state.o.gy.filter(c => c.graveMana)) add({ type: 'ACTIVATE_ABILITY', sourceId: card.iid, targets: [], _tapActions: [] }, card.graveMana, [], false);
   // Metamorphosis pays for one creature with another.
   const meta = state.o.hand.find(c => c.effect === 'metamorphosis');
   const change = meta && changed(state);

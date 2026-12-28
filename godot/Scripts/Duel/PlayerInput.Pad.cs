@@ -137,7 +137,7 @@ public partial class PlayerInput
         if (here is null) { Hud.Hint(); return; }
         var use = !Useful(here) ? _aiming is null && _blocker is null && Board.Find(here) is { Zone: Zone.Graveyard } ? "Look through" : "" : _aiming is not null ? "Target" : _ask.Kind switch
         {
-            "main" or "reply" => Board.Find(here)!.Zone == Zone.Hand ? "Play" : "Use",
+            "main" or "reply" => Board.Find(here) is { Zone: Zone.Hand, Data.BesideHand: false } ? "Play" : "Use",
             "block" when _blocker is null => "Block with this",
             "block" => "Block this",
             _ => _picked.Contains(here) ? "Put back" : "Pick",
