@@ -245,13 +245,15 @@ public partial class AscentScene : Node3D, IJourney
 
     private void OpenMenu()
     {
-        if (Choosing) _hud.OpenMenu(() => { }, closed => SettingsPanel.Open(this, closed), Leave);
+        if (Choosing || Window.Open is not null && !_hud.MenuOpen) _hud.OpenMenu(() => { }, closed => SettingsPanel.Open(this, closed), Leave);
     }
 
     /// <summary>Saves and goes. If saving fails, only the second try leaves without it.</summary>
     private async void Leave()
     {
+        Window.Locked = Window.Open is not null;
         var known = _unsaved;
         if (await Save() || known) Left?.Invoke();
+        else Window.Locked = false;
     }
 }

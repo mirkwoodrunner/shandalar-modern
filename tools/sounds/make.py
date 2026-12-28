@@ -207,6 +207,9 @@ EFFECTS = {
 MUSIC = {
     'battle': ('music/battle_1.wav', 'loop', 40 * 4 * 60 / 140),  # 40 bars, and then its last chord
     'march': ('music/the_march_of_devils_dome_loop.wav', 'loop', None),
+    'theme': ('music/battleThemeA.mp3', 'loop', 56 * 4 * 60 / 146),
+    'pursuit': ('music/QaziJamJam.wav', 'loop', 232.42),  # its last run leads into the first beat
+    'challenge': ('music/a_knights_challenge.wav', 'loop', 26 * 4 * 60 / 100),
     'boss': ('music/determined_pursuit_loop.wav', 'loop', None),
     'victory': ('music/victory.wav', 'fade', 14),
     'defeat': ('music/defeat.wav', 'fade', 14),
@@ -244,7 +247,9 @@ def main():
         assert rate == RATE, file
         if keep and end == 'loop':
             n = round(keep * RATE)
-            x, rest = x[:n].copy(), x[n:]
+            x, rest = x[:n].copy(), x[n:].copy()
+            # Some files stop in the middle of a sound.
+            rest[-400:] *= np.linspace(1, 0, len(rest[-400:]))[:, None]
             x[:len(rest)] += rest
         elif keep:
             x = x[:keep * RATE]

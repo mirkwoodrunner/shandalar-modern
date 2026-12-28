@@ -18,6 +18,8 @@ public partial class MapHud : CanvasLayer
     private readonly VBoxContainer _news = new() { Alignment = BoxContainer.AlignmentMode.End, MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly Button _menu = Hud.Action(18, new("3a3440"));
     private readonly PanelContainer _box = new() { Visible = false };
+    /// <summary>Keeps clicks away from the window below the menu.</summary>
+    private readonly ColorRect _veil = new() { Color = new(0.03f, 0.02f, 0.04f, 0.45f), MouseFilter = Control.MouseFilterEnum.Stop, Visible = false };
     private readonly VBoxContainer _buttons = new();
     private readonly Label _task = Hud.Text(18, HorizontalAlignment.Left);
     private readonly HBoxContainer _mages = new() { Alignment = BoxContainer.AlignmentMode.End, MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -58,7 +60,6 @@ public partial class MapHud : CanvasLayer
         _mages.AddThemeConstantOverride("separation", 8);
         _pages.AddThemeConstantOverride("separation", 10);
         _alerts.AddThemeConstantOverride("separation", 8);
-        Hud.Pin(root, _menu, 1, 0, 1, 0, -128, 22, -28, 64);
         _menu.Text = "Menu";
         _menu.Pressed += () => Menu?.Invoke();
         PadBadge.On(_menu, JoyButton.Start);
@@ -66,10 +67,16 @@ public partial class MapHud : CanvasLayer
         _buttons.AddThemeConstantOverride("separation", 14);
         _box.AddChild(_buttons);
         root.AddChild(Window);
+        // Over the windows too, because a town is one, and the player can stay there for a long time.
+        Hud.Pin(root, _menu, 1, 0, 1, 0, -128, 22, -28, 64);
         // Over the windows, narrow enough to fit beside them.
         Hud.Pin(root, _news, 0, 1, 0, 1, 28, -400, 330, -40);
+        Hud.Pin(root, _veil, 0, 0, 1, 1, 0, 0, 0, 0);
         Hud.Pin(root, _box, 0.5f, 0.5f, 0.5f, 0.5f, -170, -100, 170, 100);
     }
+
+    // The widest windows reach into its corner.
+    public override void _Process(double delta) => _menu.Visible = !Window.Covers(_menu.GetGlobalRect());
 
     /// <summary>A town says its name itself, and the mages and hints for the road are of no use in there.</summary>
     public bool Inside { set => (_place.Visible, _ground.Visible, _task.Visible, _mages.Visible, _hint.Visible) = (!value, !value, !value, !value, !value); }
@@ -233,11 +240,14 @@ public partial class MapHud : CanvasLayer
         tween.TweenCallback(Callable.From(line.QueueFree));
     }
 
+    /// <summary>Opens the menu. Over a window it has no other windows to offer, and that one waits.</summary>
     /// <param name="settings">Opens the settings over the menu. It gets what to do once they are closed.</param>
     public void OpenMenu(Action carryOn, Action<Action> settings, Action leave)
     {
         foreach (var old in _buttons.GetChildren()) { _buttons.RemoveChild(old); old.QueueFree(); }
-        var pages = _entries.Select(e => (e.Label, new Color("3f5a6b"), (Action)(() => { carryOn(); Page?.Invoke(e.Id); })));
+        var over = Window.Open is not null;
+        (_veil.Visible, Window.Locked) = (over, over);
+        var pages = (over ? [] : _entries).Select(e => (e.Label, new Color("3f5a6b"), (Action)(() => { carryOn(); Page?.Invoke(e.Id); })));
         (string, Color, Action)[] all = [("Carry on", new("3f6b2f"), carryOn), .. pages, ("Settings", new("3a3440"), () => { }), ("Save and leave", new("a4481f"), leave)];
         foreach (var (text, color, act) in all)
         {
@@ -251,7 +261,13 @@ public partial class MapHud : CanvasLayer
                 _box.FocusBehaviorRecursive = Control.FocusBehaviorRecursiveEnum.Disabled;
                 settings(() => { _box.FocusBehaviorRecursive = Control.FocusBehaviorRecursiveEnum.Inherited; button.GrabFocus(); });
             };
-            else button.Pressed += () => { _box.Hide(); act(); };
+            else button.Pressed += () =>
+            {
+                _box.Hide();
+                _veil.Hide();
+                Window.Locked = false;
+                act();
+            };
             if (text == "Carry on") PadBadge.On(button, JoyButton.B);
             _buttons.AddChild(button);
         }

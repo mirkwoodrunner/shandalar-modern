@@ -122,9 +122,13 @@ public partial class Sounds : Node
     /// </summary>
     private static string Folder => OS.HasFeature("editor") ? ProjectSettings.GlobalizePath("res://Music") : Path.Combine(Path.GetDirectoryName(OS.GetExecutablePath())!, "music");
 
-    /// <summary>The music of a duel: the mages of the castles have their own, everybody else one of two.</summary>
+    private static readonly string[] Battles = ["battle", "march", "theme", "pursuit", "challenge"];
+    private static int _battle = -1;
+
+    /// <summary>The music of a duel: the mages of the castles have their own, everybody else one of several, never the same twice in a row.</summary>
     public static string Battle(string foe, string? field) =>
-        foe is "Delenia" or "Xylos" or "Mortis" or "Karag" or "Sylvara" or "Arzakon" || field?.StartsWith("CASTLE") == true ? "boss" : GD.Randi() % 2 == 0 ? "battle" : "march";
+        foe is "Delenia" or "Xylos" or "Mortis" or "Karag" or "Sylvara" or "Arzakon" || field?.StartsWith("CASTLE") == true ? "boss"
+            : Battles[_battle = _battle < 0 ? (int)(GD.Randi() % Battles.Length) : (_battle + 1 + (int)(GD.Randi() % (Battles.Length - 1))) % Battles.Length];
 
     /// <summary>Plays a piece of music from its start. Without its file it stays quiet.</summary>
     public static void PlayMusic(string name, bool loop)

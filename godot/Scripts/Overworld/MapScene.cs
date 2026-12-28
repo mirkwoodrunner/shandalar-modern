@@ -485,17 +485,21 @@ public partial class MapScene : Node3D, IJourney
 
     private void OpenMenu()
     {
-        if (_stopped) return;
+        // A town is a window too. Time stands still in there anyway.
+        var over = Window.Open is not null;
+        if (_hud.MenuOpen || _stopped && !over) return;
         _stopped = true;
-        _hud.OpenMenu(() => _stopped = false, closed => SettingsPanel.Open(this, closed), Leave);
+        _hud.OpenMenu(() => _stopped = over, closed => SettingsPanel.Open(this, closed), Leave);
     }
 
     /// <summary>Saves and goes. If saving fails, only the second try leaves without it.</summary>
     private async void Leave()
     {
-        while (_asking) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        // With a window open, the journey waits for its answer, which must not come any more.
+        var over = Window.Locked = Window.Open is not null;
+        while (_asking && !over) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         var known = _unsaved;
         if (await Save() || known) Left?.Invoke();
-        else _stopped = false;
+        else (_stopped, Window.Locked) = (over, false);
     }
 }

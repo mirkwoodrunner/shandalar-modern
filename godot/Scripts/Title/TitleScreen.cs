@@ -157,14 +157,14 @@ public partial class TitleScreen : CanvasLayer
     /// <summary>The first page has the name of the game in full size. The others are longer, and need the room and a darker ground.</summary>
     private void Arrange(bool first)
     {
-        _choices.AddThemeConstantOverride("separation", first ? 8 : 3);
+        _choices.AddThemeConstantOverride("separation", first ? 2 : 3);
         var move = CreateTween().SetParallel().SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Cubic);
         move.TweenProperty(_logo, "scale", Vector2.One * (first ? 1 : 0.6f), 0.4);
         move.TweenProperty(_logo, "position:y", first ? 54f : 34, 0.4);
         move.TweenProperty(_scrim.Material, "shader_parameter/dark", first ? 0.72f : 0.95f, 0.4);
         // Smaller again after a page with longer lines.
         _column.Size = Vector2.Zero;
-        _column.Position = new(Left, first ? 276 : 168);
+        _column.Position = new(Left, first ? 250 : 168);
     }
 
     private void Clear()
