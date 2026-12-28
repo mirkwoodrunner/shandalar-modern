@@ -19,7 +19,7 @@ import AI, {
 } from '../engine/AI.js';
 import { chooseOption, commandPlan, transmutePlan } from '../engine/aiCards.js';
 import {
-  abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, bandGroups, canBlockDuel, canBlockTwo, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, isQuick, mirrorCost, pitVictims, burnsOf, xLimitsOf, xSymbols, xToPay,
+  abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, bandGroups, canBlockDuel, canBlockTwo, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, isQuick, mirrorCost, pitVictims, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, xToPay,
 } from '../engine/DuelCore.js';
 import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { ALL_CARDS } from '../data/cards.js';
@@ -356,7 +356,7 @@ export function createDuelFlow(host) {
     const answering = s.phase === PHASE.COMBAT_DAMAGE && s.stack.length > 0;
     if (s.over || (DECLARE_PHASES.has(s.phase) && !answering)) return [];
     const sorcerySpeed = s.active === 'p' && SORCERY_SPEED_PHASES.includes(s.phase) && !s.stack.length;
-    const landsAllowed = (s.landsPlayed < 1 || s.p.bf.some(c => c.id === 'fastbond'))
+    const landsAllowed = (s.landsPlayed < landDrops(s, 'p') || s.p.bf.some(c => c.id === 'fastbond'))
       && ![...s.p.bf, ...s.o.bf].some(c => c.id === 'worms_of_the_earth');
     // Xylos allows the player one spell each turn.
     const locked = s.castleMod?.name === 'Tidal Lock' && s.spellsThisTurn >= 1;
@@ -381,7 +381,7 @@ export function createDuelFlow(host) {
     if (!isCre(c) || c.tapped || (c.summoningSick && !hasKw(c, KEYWORDS.HASTE.id, s))) return false;
     if (hasKw(c, KEYWORDS.DEFENDER.id, s) && !c.canAttackDespiteDefender) return false;
     if (c.resting || c.cantAttackTurn >= s.turn || c.enchantments?.some(e => e.mod?.cantAttack || e.mod?.cantAttackUnlessPay)) return false;
-    if (attackBan(s, c)) return false;
+    if (attackBan(s, c) || !canPayToAttack(s, c)) return false;
     if ([...s.p.bf, ...s.o.bf].some(x => x.name === 'Moat') && !hasKw(c, KEYWORDS.FLYING.id, s)) return false;
     const controls = (w, subtype) => s[w].bf.filter(l => isLandOf(l, subtype)).length;
     if (c.attackRequiresDefenderLand && !controls('o', c.attackRequiresDefenderLand)) return false;

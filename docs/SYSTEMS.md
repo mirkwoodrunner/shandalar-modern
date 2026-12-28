@@ -710,7 +710,7 @@ rulesets may modify:
 
 ## 8.5 Spectral Chaos
 
-The set that was never released. 208 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
+The set that was never released. 229 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
 in Classic. It is hidden (Section 8.4) until it has enemy decks. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
@@ -833,7 +833,8 @@ Rules that only this set has:
   caster) and Plasma Balls. The targets have to be different creatures or players, and there have to be enough of them. If one
   is gone by then, the others are still hit. All of it is dealt at once.
 - **Plasma Balls** (`ways`): its caster picks whether to pay a kicker, and which one, as they cast it. Only one can be paid.
-- **Shock Wave and `burnEach`**: if both players die from one spell, the duel is a draw.
+- **Both players die from one spell or ability** (`allAtOnce`): the duel is a draw, whoever cast it (CR 104.4a). This goes for
+  every card of every set, such as Earthquake, Hurricane and Psionic Blast.
 - **Energy Boost** (`turnState.boosts`): the next time that the red creature or red spell deals damage this turn, everyone it
   hits then takes X more. X is the number of red creatures that the caster controls as Energy Boost resolves.
 - **Keldon Walker** (`untappedBasic`, `walkOfTapped`): tapping the land makes no mana. The Walker has the landwalk of every
@@ -842,6 +843,17 @@ Rules that only this set has:
   toward the hand size.
 - **Starburst** (`damageShieldMode: "burst"`): the next damage from a noncreature source to the creature is prevented, and
   each creature is dealt half of it, rounded down, the saved one too.
+- **Pax Oliphant** (`attackPrice`): the mana is paid as it is declared as an attacker, from the pool or else by tapping the land
+  that makes the fewest colors. It can't be declared without that mana, and nothing forces it to attack.
+- **Spectral Growth** (`mod.makesAny`): the land taps for one mana of any color, or for what it made before.
+- **Atlas** (`extraLand`, `landDrops`): one more land each turn for each Atlas.
+- **El Timtor's Charm** (`pumpHostBy`): whoever controls the Aura uses it, on whatever creature it enchants. If the Aura is gone
+  by then, the creature that it enchanted is still affected.
+- **High Quickling** (`onlyWallsBlock`): only Walls can block that creature this turn.
+- **Tempest**: the Auras are destroyed first, so a creature that only flew because of one isn't hit.
+- **Hanging Vines**: looks at who flies after everything that gives or takes flying.
+- **Tinkerer** (`drawsOnArtifact`) and **Old Man Willow**: their controller is asked whether to pay.
+- **Lifestealer** (`hardenAtACost`): needs another creature of its controller as a target.
 
 ---
 

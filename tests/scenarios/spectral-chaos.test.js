@@ -988,6 +988,99 @@ describe('Red cards with rules of their own', () => {
   });
 });
 
+describe('Green cards', () => {
+  const answer = (s, id) => settle(duelReducer({ ...s, [s.pendingChoice.controller]: { ...s[s.pendingChoice.controller], mana: RICH } }, { type: 'RESOLVE_CHOICE', optionId: id }));
+
+  it('the sizes that others give: Archdruid, King of the Jungle, Mother Nature, Highland Eagle, Hanging Vines', () => {
+    const sizes = (cardsThere, ...ids) => { const s = board(cardsThere, ['air_elemental', 'grizzly_bears']); return ids.map(id => size(s, id)); };
+    expect(sizes(['archdruid', 'ley_druid', 'grizzly_bears'], 'archdruid', 'ley_druid', 'grizzly_bears')).toEqual([[2, 2], [2, 2], [2, 2]]);
+    // Itself a green Cat, and nobody else's side matters.
+    expect(sizes(['king_of_the_jungle', 'hill_giant'], 'king_of_the_jungle', 'o-grizzly_bears', 'hill_giant')).toEqual([[3, 3], [3, 3], [3, 3]]);
+    expect(sizes(['mother_nature'], 'mother_nature', 'o-grizzly_bears')).toEqual([[0, 9], [3, 3]]);
+    expect(sizes(['highland_eagle', 'mountain', 'badlands', 'plains'], 'highland_eagle')).toEqual([[2, 1]]);
+    expect(sizes(['hanging_vines', 'grizzly_bears'], 'o-air_elemental', 'grizzly_bears')).toEqual([[2, 4], [2, 2]]);
+  });
+
+  it.each([
+    ['snapping_turtle', undefined, s => size(s, 'snapping_turtle'), [0, 10]],
+    ['caterpillar', undefined, s => [find(s, 'caterpillar').name, ...size(s, 'caterpillar')], ['Moth', 3, 3]],
+    ['hestian_quickling', 'hill_giant', s => find(s, 'hill_giant').regenerating, true],
+    ['hestian_quickling', 'grizzly_bears', s => Boolean(find(s, 'grizzly_bears').regenerating), false],
+    ['archdruid', 'o-forest', s => find(s, 'o-forest').tapped, true],
+    ['heavy_crossbowman', 'o', s => s.o.life, 18, 'crossbow_2'],
+  ])('%s, used on %s', (id, tgt, result, expected, abilityId) => {
+    expect(result(use(board([id, 'hill_giant', 'grizzly_bears'], ['forest']), id, tgt, abilityId))).toEqual(expected);
+  });
+
+  it('Pax Oliphant attacks for {W}, from the pool or from a land', () => {
+    const attack = (lands, mana) => {
+      const s = board(['pax_oliphant', ...lands], [], { phase: PHASE.COMBAT_ATTACKERS });
+      const after = duelReducer({ ...s, p: { ...s.p, mana: { ...EMPTY, ...mana } } }, { type: 'DECLARE_ATTACKER', iid: 'pax_oliphant' });
+      return [after.attackers.length, after.p.bf.filter(c => c.tapped && c.id !== 'pax_oliphant').map(c => c.id), after.p.mana.W];
+    };
+    expect([attack(['forest', 'plains']), attack(['plains'], { W: 1 }), attack(['forest'])]).toEqual([[1, ['plains'], 0], [1, [], 0], [0, [], 0]]);
+  });
+
+  it('High Quickling: only Walls can block', () => {
+    const s = use(board(['high_quickling', 'savannah_lions'], ['grizzly_bears', 'wall_of_stone']), 'high_quickling', 'savannah_lions');
+    expect(['o-grizzly_bears', 'o-wall_of_stone'].map(id => canBlockDuel(find(s, id), find(s, 'savannah_lions'), s.o.bf, s))).toEqual([false, true]);
+  });
+
+  it('Elvish Aura: protection from black for its controller\'s creatures that aren\'t black', () => {
+    const s = board(['elvish_aura', 'grizzly_bears', 'scathe_zombies'], ['scathe_zombies']);
+    expect(['grizzly_bears', 'scathe_zombies'].map(id => canBlockDuel(find(s, 'o-scathe_zombies'), find(s, id), s.o.bf, s))).toEqual([false, true]);
+  });
+
+  it('Tempest: the Auras go first, and then whatever still flies is hit', () => {
+    const s = cast(cast(board(['grizzly_bears'], ['scryb_sprites', 'air_elemental']), 'flight', 'grizzly_bears'), 'tempest');
+    expect([s.p.bf.map(c => c.id), find(s, 'grizzly_bears').damage, s.o.bf.map(c => [c.id, c.damage])]).toEqual([['grizzly_bears'], 0, [['air_elemental', 1]]]);
+  });
+
+  it('El Timtor\'s Charm: four changes, for whoever controls it', () => {
+    let s = cast(board([], ['hill_giant']), 'el_timtors_charm', 'o-hill_giant');
+    for (const color of ['u', 'r', 'r', 'w', 'b', 'b']) s = use(s, 'new-el_timtors_charm', undefined, `charm_${color}`);
+    expect(size(s, 'o-hill_giant')).toEqual([4, 2]);
+    expect(find(until(s, PHASE.CLEANUP), 'o-hill_giant')).toBeTruthy();
+    s = use(use(s, 'new-el_timtors_charm', undefined, 'charm_b'), 'new-el_timtors_charm', undefined, 'charm_b');
+    expect([s.o.bf, s.p.bf]).toEqual([[], []]);
+  });
+
+  it('Spectral Growth: any color, next to what the land makes', () => {
+    const s = cast(board(['forest']), 'spectral_growth', 'forest');
+    expect(landColors(find(s, 'forest'), s)).toEqual(['G', 'W', 'U', 'B', 'R']);
+  });
+
+  it('Wild Joker: a green copy of a spell', () => {
+    let s = { ...board(['wild_joker']), stack: [{ id: 'x', card: real('fireball', 'o'), caster: 'o', targets: ['p'], xVal: 3 }] };
+    s = duelReducer(s, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'wild_joker', abilityId: 'wild_joker_copy', tgt: 'x' });
+    s = duelReducer(s, { type: 'RESOLVE_STACK', copyTgt: 'o' });
+    expect([s.p.bf, s.stack[1].card.color]).toEqual([[], 'G']);
+    expect([settle(s).p.life, settle(s).o.life]).toEqual([17, 17]);
+  });
+
+  it('Atlas: a second land each turn', () => {
+    const plays = bf => ['forest', 'plains', 'swamp'].reduce((s, iid) => duelReducer(s, { type: 'PLAY_LAND', who: 'p', iid }), { ...board(bf), p: { ...board(bf).p, hand: ['forest', 'plains', 'swamp'].map(id => real(id)) } }).landsPlayed;
+    expect([plays(['atlas']), plays([])]).toEqual([2, 1]);
+  });
+
+  it('Tinkerer and Old Man Willow ask for mana', () => {
+    const lib = [real('forest'), real('swamp')];
+    const s = board(['tinkerer', 'old_man_willow'], [], { active: 'o' });
+    const asked = cast({ ...s, active: 'p', p: { ...s.p, lib } }, 'juggernaut');
+    expect([answer(asked, 'PAY').p.hand.length, answer(asked, 'NO').p.hand.length, cast({ ...s, active: 'p', p: { ...s.p, lib } }, 'grizzly_bears').pendingChoice]).toEqual([1, 0, null]);
+    let upkeep = { ...s, phase: PHASE.CLEANUP };
+    for (let i = 0; !upkeep.pendingChoice && i < 20; i++) upkeep = settle(duelReducer(upkeep, { type: 'ADVANCE_PHASE' }));
+    expect([size(answer(upkeep, 'PAY'), 'old_man_willow'), size(answer(upkeep, 'NO'), 'old_man_willow')]).toEqual([[2, 2], [1, 1]]);
+  });
+
+  it('Lifestealer: +0/+3, and 3 damage to another creature of its controller', () => {
+    const s = board(['lifestealer', 'craw_wurm'], ['hill_giant']);
+    const after = use(s, 'lifestealer', 'craw_wurm', 'lifestealer_harden');
+    expect([size(after, 'lifestealer'), find(after, 'craw_wurm').damage]).toEqual([[5, 4], 3]);
+    for (const wrong of ['lifestealer', 'o-hill_giant']) expect(size(use(s, 'lifestealer', wrong, 'lifestealer_harden'), 'lifestealer')).toEqual([5, 1]);
+  });
+});
+
 describe('Homesickness', () => {
   const homesick = (p, o = []) => board(['homesickness', ...p], o, { phase: PHASE.COMBAT_ATTACKERS });
   const ban = (id, p, o) => { const s = homesick([id, ...p], o); return attackBan(s, find(s, id)); };
@@ -1382,6 +1475,36 @@ describe('@engine Spectral Chaos: the AI', () => {
     it('Page\'s Lace: gets its creature out of reach of a spell', () => {
       const s = { hand: ['pages_lace'], mana: 'W', o: ['craw_wurm'], active: 'p', stack: [{ id: 'x', card: real('terror'), caster: 'p', targets: ['o-craw_wurm'], xVal: 1 }] };
       expect(spell(s)).toMatchObject({ tgt: 'o-craw_wurm', toColor: 'B' });
+    });
+  });
+
+  describe('Green cards', () => {
+    const bolt = { active: 'p', stack: [{ id: 'x', card: real('lightning_bolt'), caster: 'p', targets: [] }] };
+    const bolted = iid => ({ ...bolt, stack: [{ ...bolt.stack[0], targets: [iid] }] });
+
+    it.each([
+      ['Snapping Turtle hides from burn', { mana: 'G', o: ['snapping_turtle'], ...bolted('o-snapping_turtle') }, [['o-snapping_turtle', null]]],
+      ['Hestian Quickling saves a red creature', { o: ['hestian_quickling', 'hill_giant'], ...bolted('o-hill_giant') }, [['o-hestian_quickling', 'o-hill_giant']]],
+      ['Lifestealer hurts one that lives through it', { mana: 'B', o: ['lifestealer', 'craw_wurm', 'grizzly_bears'], ...bolted('o-lifestealer') }, [['o-lifestealer', 'o-craw_wurm']]],
+      ['Caterpillar turns at the end of the player\'s turn', { active: 'p', phase: PHASE.END, o: ['caterpillar'] }, [['o-caterpillar', null]]],
+      ['Archdruid taps an attacker', { active: 'p', phase: PHASE.UPKEEP, o: ['archdruid'], p: ['craw_wurm', 'forest'] }, [['o-archdruid', 'craw_wurm']]],
+      ['High Quickling helps a white creature past a blocker', { o: ['high_quickling', 'pearled_unicorn'], p: ['hill_giant'] }, [['o-high_quickling', 'o-pearled_unicorn']]],
+    ])('%s', (_, position, expected) => expect(uses(position).map(([iid, tgt]) => [iid, tgt])).toEqual(expected));
+
+    it('Tempest: when it costs the player more', () => {
+      expect([plays({ hand: ['tempest'], mana: 'GGG', p: ['scryb_sprites', 'mesa_pegasus'] }).length, plays({ hand: ['tempest'], mana: 'GGG', o: ['scryb_sprites', 'mesa_pegasus'] }).length]).toEqual([1, 0]);
+    });
+
+    it('El Timtor\'s Charm: red mana for an unblocked attacker', () => {
+      const s = at({ mana: 'RR', phase: PHASE.COMBAT_AFTER_BLOCKERS, o: ['hill_giant'], fights: [['o-hill_giant']] });
+      const charm = { ...real('el_timtors_charm', 'o'), enchantedIid: 'o-hill_giant' };
+      const enchanted = { ...s, o: { ...s.o, bf: [...s.o.bf.map(c => (c.id === 'hill_giant' ? { ...c, enchantments: [{ ...charm }] } : c)), charm] } };
+      expect(aiDecide(enchanted).find(a => a.type === 'ACTIVATE_ABILITY')).toMatchObject({ iid: 'o-el_timtors_charm', abilityId: 'charm_r' });
+    });
+
+    it('Atlas: the AI plays a second land', () => {
+      const lands = o => aiDecide(at({ hand: ['forest'], o, landsPlayed: 1 })).filter(a => a.type === 'PLAY_LAND').length;
+      expect([lands(['atlas']), lands([])]).toEqual([1, 0]);
     });
   });
 

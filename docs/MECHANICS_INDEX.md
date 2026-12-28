@@ -10,7 +10,7 @@ Ban list (33 cards) stored as `legal:false` entries. See `docs/CURRENT_SPRINT.md
 
 ---
 
-## Spectral Chaos, first 208 cards (2026-12-28)
+## Spectral Chaos, first 229 cards (2026-12-28)
 
 Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tests/scenarios/spectral-chaos.test.js`,
 `src/session/__tests__/spectralChaos.test.js`.
@@ -79,6 +79,12 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 | Keldon Walker | `walkOfTapped`, `ABILITY_PRICES.untappedBasic`, `canBlockDuel` in `DuelCore.js` |
 | Mana Beetle | `graveMana` in `DuelCore.js`, `planBoost` in `aiCards.js`, `besideHand` in `duelView.js` and `Board.cs` |
 | Starburst | `burstOf`, `applyCreatureDamageShields` in `DuelCore.js` |
+| Pax Oliphant | `attackPrice`, `paidToAttack`, `canPayToAttack` in `DuelCore.js`, `staysHome` in `AI.js` |
+| Spectral Growth, Atlas | `makesAny` in `landColors`, `landDrops` in `DuelCore.js` |
+| El Timtor's Charm | `pumpHostBy` in `DuelCore.js`, `planPump` in `AI.js` |
+| King of the Jungle, Highland Eagle, Elvish Aura, Hanging Vines | `lordExcept`, `ownMountains`, `ownPlains`, `ifFlying` in `layers.js` |
+| Old Man Willow, Tinkerer | `willow`, `tinkerer` in `QUESTIONS` and `SECOND_ANSWERS` in `DuelCore.js` |
+| Other green cards | `tempest`, `regenerateRed`, `onlyWallsBlock`, `tapOrUntap`, `hardenAtACost` in `DuelCore.js` |
 | Other red cards | `twoMana`, `pumpPower2`, `grantFirstStrikeBlack`, `fireGreen`, `groundAndBurn`, `spontaneousCombustion`, `prometheus`, `demonToll`, `fixedXOf`, `whenCombatEnds` (Killer Bee) in `DuelCore.js` |
 | Other black cards | `deathshriek`, `satansReward`, `pumpAllBlack`, `eelCounter`, `flySelf`, `grantTrampleBlue`, `grantPlainswalkRed` in `DuelCore.js` |
 | What the AI knows | `aiCards.js`, by effect or card id |
@@ -1735,6 +1741,12 @@ src/ui/duel/TransmutePayModal.tsx: mana payment UI
 ---
 
 ## Bug Fix Log
+
+### Fix: a spell that killed both players counted as a loss for one of them (BOTH-DIE-1)
+
+- `DuelCore.js` dealt the damage of Earthquake, Hurricane, Psionic Blast and others to one player after the other, and the
+  duel ended with the first one. `resolveEff` now compares before and after with `allAtOnce`: if one spell or ability took
+  both players to 0, the duel is a draw (CR 104.4a). Test: `tests/scenarios/both-players-die.test.js`.
 
 ### Fix: the Godot version crashed now and then in play and when closing (GODOT-FINALIZER-1)
 

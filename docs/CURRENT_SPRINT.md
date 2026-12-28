@@ -3,8 +3,8 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-28)
-- **The first 208 cards of Spectral Chaos** -- with the rules that several cards share, such as Chaotic and creatures that need a certain land to attack. The owner approved `cards.js` and `DuelCore.js` for it. The set stays hidden until it has enemy decks. SYSTEMS Section 8.5.
-  - The AI plays all of them but Copy Spell. It copies only spells that draw cards, take a turn or make the other side discard, and the set has none of those so far. 290 duels with random decks of the set ran to their end without an error or a refused action.
+- **The first 229 cards of Spectral Chaos** -- with the rules that several cards share, such as Chaotic and creatures that need a certain land to attack. The owner approved `cards.js` and `DuelCore.js` for it. The set stays hidden until it has enemy decks. SYSTEMS Section 8.5.
+  - The AI plays all of them, but has little use for Copy Spell and Wild Joker. It copies only spells that draw cards, take a turn or make the other side discard, and the set has none of those so far. 290 duels with random decks of the set ran to their end without an error or a refused action.
   - They have no pictures yet, and never get one from Scryfall, where another card may have the same name.
   - Recurring Nightmare and Homesickness came second, once the owner had approved `layers.js`, `AI.js` and `DuelCore.js` for them. The AI now also counts the mana of Wildfire, and plays another land when it controls a Fen already.
   - The white cards came third: 28 of the 38 that were missing. The owner approved `DuelCore.js`, `layers.js` and `AI.js` for them. The other 10 needed new rules. The owner agreed to the proposed ones, and they are built too, so all 50 white cards are in.
@@ -12,6 +12,8 @@
   - Tadpole is the first card with two sides. In the Godot duel it turns over where it lies, and a look at the card up close shows both sides.
   - Of the 33 black cards that were missing, 28 are built. The owner approved `DuelCore.js`, `layers.js` and `AI.js` for them. The owner agreed to the rules proposed for 4 more, and they are built too. Only Elric's Oath is missing, which comes with the hard ones. 183 duels with random black decks ran to their end without an error or a refused action.
   - Of the 36 red cards that were missing, 25 are built. The owner approved `DuelCore.js`, `layers.js` and `AI.js` for them. The owner agreed to the rules proposed for 10 more, and they are built too. Only Polymorph is missing, which comes with the hard ones. 342 duels with random red decks ran to their end without an error or a refused action.
+  - Of the 31 green cards that were missing, 21 are built. The owner approved `DuelCore.js`, `layers.js` and `AI.js` for them. Rules for 9 more are proposed in `docs/CARD_SETS_PLAN.md`. Some Enchanted Evening comes with the hard ones. 66 duels with random green decks ran to their end without an error or a refused action.
+  - Fixed: if a spell such as Earthquake or Psionic Blast killed both players, the first one to be hit lost. The duel is a draw now, for every card that hits both at once (`allAtOnce` in `DuelCore.js`, approved by the owner).
   - Fixed: a "Chaotic Sorcery" didn't count as a sorcery. Chaotic is a supertype like Legendary. The duel view had the same mistake with lands, so playing a legendary land such as Karakas didn't show as a land drop.
   - Fixed: after Deep Water or Great Flood the AI still planned with the usual colors of its lands, although they all make blue mana that turn (`colorsOf` in `AI.js`, approved by the owner).
   - Fixed: the AI cast Nightmare without a Swamp, and others whose size is counted, although they die at once.

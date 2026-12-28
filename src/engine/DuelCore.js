@@ -387,6 +387,7 @@ if (bl.enchantments?.some(e => e.mod?.cantBlock)) return false; // Sanctuary
 // Invisibility: can only be blocked by Walls.
 const atInvisible = at.enchantments?.some(e => e.mod?.invisibility);
 if (atInvisible && !bl.subtype?.includes('Wall')) return false;
+if (at.eotBuffs?.some(b => b.onlyWallsBlock) && !bl.subtype?.includes('Wall')) return false; // High Quickling
 if (hasKw(at, KEYWORDS.FEAR.id, state) && !blColor.includes("B") && !isArt(bl)) return false;
 // Unblockable EOT grant (e.g. Tawnos's Wand).
 if (at.eotBuffs?.some(b => b.unblockable)) return false;
@@ -921,7 +922,7 @@ function hurtCreatures(state, creatures, amt, card) {
 function hurtEveryone(state, where, amt, card) {
   let ns = state;
   for (const w of ["p", "o"]) ns = hurt(ns, w, amt, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
-  return hurtCreatures(ns, [...ns.p.bf, ...ns.o.bf].filter(where), amt, card);
+  return allAtOnce(state, hurtCreatures(ns, [...ns.p.bf, ...ns.o.bf].filter(where), amt, card));
 }
 
 // Land-destruction choke point (Pyramids): checks turnState.landDestructionShields
@@ -2152,6 +2153,8 @@ export function landColors(land, state) {
   // Oasis: "it provides {G}{W} instead of its normal type and amount of mana." The {W} is its extraMana.
   const instead = land.enchantments?.findLast(e => e.mod?.makesInstead)?.mod.makesInstead;
   if (instead) return [instead];
+  // Spectral Growth: "Enchanted land has '{T}: Add one mana of any color.'" It keeps what it could do before.
+  if (!deepWater && land.enchantments?.some(e => e.mod?.makesAny)) return [...new Set([...(land.noMana ? [] : printed), "W", "U", "B", "R", "G"])];
   const colors = land.bleached ? printed.map(m => (m === "W" ? "C" : m)) : printed;
   // Sunglasses of Urza: "You may spend white mana as though it were red mana." The choice is made as the land is tapped.
   const made = colors.includes("W") && !colors.includes("R") && bf.some(x => x.id === "sunglasses_of_urza") ? [...colors, "R"] : colors;
@@ -2160,13 +2163,29 @@ export function landColors(land, state) {
   return [...made, colors.includes("W") ? "B" : "W"];
 }
 
+/** How many lands this player may play on each of their turns, without Fastbond. Atlas: "You may play an additional land". */
+export const landDrops = (state, who) => 1 + state[who].bf.filter(c => c.extraLand && !c.abilitiesLost).length;
+
+/**
+ * Pax Oliphant: "can't attack unless you pay {W}." The mana comes from the pool, or else from the land that is missed least.
+ * Returns the state after that, or null if its controller can't pay.
+ */
+function paidToAttack(state, card) {
+  const { controller: who, attackPrice: price } = card;
+  const land = canPay(state[who].mana, price) ? null
+    : state[who].bf.filter(l => isLand(l) && !l.tapped && !makesNoMana(l) && landColors(l, state).includes(price)).sort((a, b) => landColors(a, state).length - landColors(b, state).length)[0];
+  const ready = land ? applyOvergrowthTap(state, who, land.iid, price) : state;
+  return canPay(ready[who].mana, price) ? { ...ready, manaTapSnapshot: null, [who]: { ...ready[who], mana: payMana(ready[who].mana, price) } } : null;
+}
+export const canPayToAttack = (state, card) => !card.attackPrice || paidToAttack(state, card) !== null;
+
 // How much mana of its color this land makes by itself. City of Shadows: "{T}: Add {C} for each storage counter on this land."
 // Waterfall: "Enchanted land has '{T}: Add {U}{U}' and loses all other mana abilities."
 export const manaPerTap = (land, state) => (land.enchantments?.some(e => e.mod?.makesInstead) ? land.enchantments.findLast(e => e.mod?.makesInstead).mod.makes ?? 1 : land.manaCounter && !land.landTypeOverride ? land.counters?.[land.manaCounter] ?? 0
   : land.id === "mishrass_workshop" ? 3 : state.castleMod?.name === "Overgrowth" ? 2 : 1);
 
 // Diamond Valley and The Tabernacle at Pendrell Vale make no mana, unless they have become another land.
-export const makesNoMana = land => Boolean(land.noMana && !land.landTypeOverride && !land.enchantments?.some(e => e.mod?.makes));
+export const makesNoMana = land => Boolean(land.noMana && !land.landTypeOverride && !land.enchantments?.some(e => e.mod?.makes || e.mod?.makesAny));
 
 export function applyOvergrowthTap(s, who, iid, mana) {
 const c = s[who].bf.find(x => x.iid === iid);
@@ -2571,7 +2590,8 @@ const SIDE_ABILITIES = new Set([
   "bounceLegend", "pumpSmallCreature", "loseLandwalks", "loseFirstStrike", "loseSwampwalk", "loseForestwalk", "grantForestwalkTarget",
   "addStorageCounter", "gainThreeLife", "regenerateBlack", "pumpOtherOrcs", "growFromExiled", "forestFromHand", "goblinFromHand",
   "wardGoblin", "creatureFromHand", "hatchFromGraveyard", "vaultOpen", "overTheEdge",
-  "damage1", "damage2Any", // Ronnam Longbowman
+  "damage1", "damage2Any", // Ronnam Longbowman, Heavy Crossbowman
+  "pumpHostBy", "forkSpell", "hardenAtACost", // Green cards of Spectral Chaos
   "hardenSelf", // Mist
   "flySelf", "regenerateSelf", "vileIncantation", // Black cards of Spectral Chaos
   "twoMana", // Goblin Foresters
@@ -3181,7 +3201,7 @@ const MORE_EFFECTS = {
   // "Spontaneous Combustion deals damage to each creature equal to that creature's power." All of it at once.
   spontaneousCombustion: (ns, { card }) => checkDeath(everyone(ns).filter(isCre).map(c => [c.iid, Math.max(0, getPow(c, ns))]).filter(([, power]) => power)
     .reduce((s, [iid, power]) => hurtCreature(s, iid, power, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card), sourceCard: card, untargeted: true }, { settle: false }), ns)),
-  shockWave: (ns, { card, xVal }) => allAtOnce(ns, hurtEveryone(ns, isCre, xVal, card)),
+  shockWave: (ns, { card, xVal }) => hurtEveryone(ns, isCre, xVal, card),
   // Grenade, Plasma Balls and Orcish Flamethrower. All of the damage is dealt at once.
   burnEach(ns, { card, caster, item }) {
     const meta = { sourceIid: card.iid, sourceType: inferSourceType(card), sourceCard: card };
@@ -3191,7 +3211,7 @@ const MORE_EFFECTS = {
       const c = getBF(s, tgt);
       return c && isCre(c) && !isUntargetable(c, s, true) ? hurtCreature(s, tgt, amounts[i], card.name, meta, { settle: false }) : dlog(s, `${card.name}: one of its targets is gone.`, "effect");
     }, ns);
-    return allAtOnce(ns, checkDeath(card.selfBurn ? hurt(after, caster, item.xVal + card.selfBurn, card.name, meta) : after));
+    return checkDeath(card.selfBurn ? hurt(after, caster, item.xVal + card.selfBurn, card.name, meta) : after);
   },
   energyBoost(ns, { card, caster, tgt, target }) {
     const source = target ? isCre(target) && target : ns.stack.find(i => i.id === tgt && !i.isAbility)?.card;
@@ -3203,6 +3223,33 @@ const MORE_EFFECTS = {
   walkOfTapped(ns, { card, item }) {
     const walks = BASIC_LAND_TYPES.filter(type => getBF(ns, card.iid) && isLandOf(item.sacrificedCard, type));
     return walks.length ? dlog(buffed(ns, card.iid, { keywords: walks.map(type => KEYWORDS[WALK_OF[type]].id) }), `${card.name} gains landwalk (${walks.join(", ")}) until end of turn.`, "effect") : ns;
+  },
+  // -- Green cards of Spectral Chaos --
+  // Tempest: the Auras go first, so whoever only flew because of one isn't hit.
+  tempest(ns, { card }) {
+    const auras = everyone(ns).filter(isCre).flatMap(c => c.enchantments ?? []).map(e => e.iid);
+    const bare = auras.reduce((s, iid) => (getBF(s, iid) ? destroyIfAble(s, getBF(s, iid), card) : s), ns);
+    return hurtCreatures(bare, everyone(bare).filter(c => isCre(c) && hasKw(c, KEYWORDS.FLYING.id, bare)), 1, card);
+  },
+  regenerateRed: toCreature((c, ns) => hasColor(c, "R") && getPow(c, ns) <= 3, (ns, { target }) => dlog(altered(ns, target.iid, () => ({ regenerating: true })), `${target.name} will regenerate.`, "effect")),
+  onlyWallsBlock: toCreature((c, ns) => hasColor(c, "W") && getPow(c, ns) <= 3, (ns, { target }) => dlog(buffed(ns, target.iid, { onlyWallsBlock: true }), `Only Walls can block ${target.name} this turn.`, "effect")),
+  // Archdruid
+  tapOrUntap(ns, { card, target }) {
+    if (!target || !(isLand(target) || isCre(target))) return fizzles(ns, card);
+    const after = dlog(ns, `${card.name} ${target.tapped ? "untaps" : "taps"} ${target.name}.`, "effect");
+    return target.tapped ? checkControlGrants(altered(after, target.iid, () => ({ tapped: false }))) : tapPermanent(after, target.controller, target.iid);
+  },
+  // El Timtor's Charm has four of these. `by` is what one use does to the creature that the Aura enchants, or did.
+  pumpHostBy(ns, { card, item }) {
+    const host = everyone(ns).find(c => c.enchantments?.some(e => e.iid === card.iid)) ?? getBF(ns, item.hostIid);
+    if (!host) return dlog(ns, `${card.name} has no creature to affect.`, "effect");
+    return checkDeath(dlog(buffed(ns, host.iid, card.by), `${host.name} gets ${signed(card.by.power)}/${signed(card.by.toughness)} until end of turn.`, "effect"));
+  },
+  // Lifestealer
+  hardenAtACost(ns, { card, caster, target }) {
+    if (!target || !isCre(target) || target.controller !== caster || target.iid === card.iid) return fizzles(ns, card);
+    const hard = getBF(ns, card.iid) ? dlog(buffed(ns, card.iid, { power: 0, toughness: 3 }), `${card.name} gets +0/+3 until end of turn.`, "effect") : ns;
+    return hurtCreatures(hard, [target], 3, card);
   },
   prometheus: (ns, { card, caster, tgt }) => (ns[tgt]?.lib.length ? askLater(ns, 'prometheus', { source: card, who: caster, owner: tgt }) : dlog(ns, `${card.name}: there is no card to look at.`, "effect")),
   regenerateSelf: (ns, { card }) => (getBF(ns, card.iid) ? dlog(altered(ns, card.iid, () => ({ regenerating: true })), `${card.name} will regenerate.`, "effect") : ns),
@@ -3827,6 +3874,11 @@ const QUESTIONS = {
     const lands = ns[who].bf.filter(isLand);
     return lands.length ? askWhich(ns, 'giveUpLand', who, source, "sacrifice which land?", lands) : ns;
   },
+  willow(ns, { iid }) {
+    const self = getBF(ns, iid);
+    return self ? askToPay(ns, 'willow', self.controller, self, "G", "pay {G} for a +1/+1 counter?", "It grows", "Not now") : ns;
+  },
+  tinkerer: (ns, { source, who }) => (ns[who].lib.length ? askToPay(ns, 'tinkerer', who, source, "U", "pay {U} to draw a card?", "Draw a card", "Not now") : ns),
   imprison: (ns, { source, iid, itemId }) => (getBF(ns, source.iid) && getBF(ns, iid)
     ? askToPay(ns, 'imprison', source.controller, source, "1", `pay {1} to hold ${getBF(ns, iid).name}?`, itemId ? "Counter its ability" : "Take it out of combat", `Lose ${source.name}`, { iid, itemId }) : ns),
 };
@@ -3991,6 +4043,14 @@ const SECOND_ANSWERS = {
     return played ?? dlog(ns, `${source.name}: ${foe} can't play ${card.name}.`, "effect");
   },
   giveUpLand: (ns, { controller: who, source }, id) => dlog(zMove(ns, id, who, who, "gy"), `${source.name}: ${who} sacrifices ${getBF(ns, id).name}.`, "effect"),
+  willow(ns, choice, id) {
+    const paid = paidFor(ns, choice, id);
+    return paid && getBF(paid, choice.source.iid) ? dlog(addCounters(paid, choice.source.iid, "P1P1", 1), `${choice.source.name} gets a +1/+1 counter.`, "effect") : ns;
+  },
+  tinkerer(ns, choice, id) {
+    const paid = paidFor(ns, choice, id);
+    return paid ? drawD(dlog(paid, `${choice.source.name}: ${choice.controller} draws a card.`, "draw"), choice.controller) : ns;
+  },
   imprison(ns, choice, id) {
     const paid = paidFor(ns, choice, id);
     const { source, iid, itemId } = choice;
@@ -4249,7 +4309,12 @@ const SECOND_RUNS = {
   ...Object.fromEntries(Object.keys(QUESTIONS).map(kind => [kind, (s, args) => askLater(s, kind, args)])),
 };
 
+/** What one spell or ability does. Nobody loses before it is done, so if it leaves neither player any life, it's a draw. */
 export function resolveEff(s, item) {
+  return allAtOnce(s, effectOf(s, item));
+}
+
+function effectOf(s, item) {
 const { card, caster, targets, xVal } = item;
 const opp = caster === "p" ? "o" : "p";
 let ns = s;
@@ -8676,7 +8741,7 @@ if (next === PHASE.COMBAT_ATTACKERS) {
   // The victims of Nettling Imp and Siren's Call attack if they are able to, which an ordinary declaration
   // judges. Nobody has to pay a cost for it.
   for (const c of ns[activeWho].bf) {
-    if (!c.mustAttack || ns.attackers.includes(c.iid) || c.attackCostSacLands || c.enchantments?.some(e => e.mod?.cantAttackUnlessPay)) continue;
+    if (!c.mustAttack || ns.attackers.includes(c.iid) || c.attackCostSacLands || c.attackPrice || c.enchantments?.some(e => e.mod?.cantAttackUnlessPay)) continue;
     ns = duelReducer(ns, { type: "DECLARE_ATTACKER", iid: c.iid });
   }
 }
@@ -9566,6 +9631,7 @@ case "slimeUpkeep": // Slimeballs
 case "shrinkUpkeep": // Pteryx
   if (w === ns.active) ns = checkDeath(dlog(addCounters(ns, c.iid, "M1M1", 1), `${c.name} gets a -1/-1 counter.`, "effect"));
   break;
+case "willowUpkeep": if (w === ns.active) ns = askLater(ns, 'willow', { iid: c.iid }); break; // Old Man Willow
 case "demonTollUpkeep": if (w === ns.active) ns = askLater(ns, 'demonToll', { source: c, who: w, land: c.eatsLands }); break;
 // Lunacy: "put a shock counter on Lunacy. When there are four or more shock counters on Lunacy, remove them all."
 case "shockUpkeep": {
@@ -12807,7 +12873,7 @@ case "PLAY_LAND": {
   }
   if (c && isBottled(c, s)) return dlog(s, `City in a Bottle: ${c.name} can't be played.`, "rule");
   if (c && isOneTooMany(c, s, w)) return dlog(s, `${w} controls a ${c.name} already.`, "rule");
-  if (!c || !isLand(c) || s.active !== w || (s.phase !== PHASE.MAIN_1 && s.phase !== PHASE.MAIN_2) || (s.landsPlayed >= 1 && !fastbondActive)) return s;
+  if (!c || !isLand(c) || s.active !== w || (s.phase !== PHASE.MAIN_1 && s.phase !== PHASE.MAIN_2) || (s.landsPlayed >= landDrops(s, w) && !fastbondActive)) return s;
   const prevLandsPlayed = s.landsPlayed;
   // summoningSick was previously hardcoded false here (lands had no {T}-ability
   // sickness restriction). Now that a land can be animated into a creature
@@ -13120,6 +13186,8 @@ case "RESOLVE_STACK": {
   // Helm of Disorder and Helm of Order: they only have to be there as the spell starts to resolve.
   const helms = !top.isAbility && !lostHost && !hidden && isChaotic(top.card)
     ? everyone(s).filter(c => c.onChaoticSpell && !c.abilitiesLost && !(c.onChaoticSpell.foesOnly && c.controller === top.caster)) : [];
+  // Tinkerer: "Whenever an artifact spell you control resolves". The same way.
+  const tinkerers = !top.isAbility && !lostHost && !hidden && isArt(top.card) ? s[top.caster].bf.filter(c => c.drawsOnArtifact && !c.abilitiesLost) : [];
   s = lostHost ? auraWithoutHost(s, top.card, top.caster, `${top.card.name} fizzles -- its target is gone.`)
     : hidden ? (isPerm(top.card) && !top.isAbility ? auraWithoutHost(s, top.card, top.caster, foiled) : dlog(s, foiled, 'effect'))
     : top.trigger
@@ -13163,6 +13231,7 @@ case "RESOLVE_STACK": {
     const zone = top.card.exilesItself ? "exile" : "gy"; // Recall
     s = { ...s, [top.caster]: { ...s[top.caster], [zone]: [...s[top.caster][zone], { ...top.card, ...(top.card.exiledWith && { counters: { ...top.card.exiledWith } }) }] } };
   }
+  for (const source of tinkerers) s = askLater(s, 'tinkerer', { source, who: top.caster });
   for (const helm of helms) {
     const { life, damage } = helm.onChaoticSpell;
     s = triggerDamage(s, helm, helm.controller, life ? helm.controller : top.caster, life ? -life : damage, { event: 'ON_SPELL_RESOLVED' });
@@ -13249,6 +13318,11 @@ case "DECLARE_ATTACKER": {
       s = zMove(s, land.iid, side, side, 'gy');
     }
     s = dlog(s, `${side} sacrifices ${count} ${subtype}(s) so ${c.name} can attack.`, 'effect');
+  }
+  if (c.attackPrice && !s.attackers.includes(action.iid)) {
+    const paid = paidToAttack(s, c);
+    if (!paid) return dlog(s, `${c.name} can't attack -- ${side} can't pay {${c.attackPrice}}.`, 'rule');
+    s = dlog(paid, `${side} pays {${c.attackPrice}} so ${c.name} can attack.`, 'mana');
   }
   const att = s.attackers.includes(action.iid);
   const atts = att ? s.attackers.filter(id => id !== action.iid) : [...s.attackers, action.iid];
@@ -13746,7 +13820,8 @@ case "ACTIVATE_ABILITY": {
         ns = dlog(zMove(ns, iid, w, w, "gy"), `${w} sacrifices ${card.name}.`, "info");
       }
       if (ab.onceEachTurn) ns = { ...ns, turnState: { ...ns.turnState, activatedOnceIids: [...(ns.turnState.activatedOnceIids || []), iid] } };
-      const abItem = { id: makeId(), card: { ...card, effect: ab.effect }, caster: w, targets: ab.targets ? [tgt] : [], xVal: ab.xIsToughness ? Math.max(0, getTou(payer, s)) : spent + 1, isAbility: true, ...(payer && { sacrificedCard: payer }), ...(action.chosenColor && { chosenColor: action.chosenColor }) };
+      const host = ab.by && everyone(s).find(c => c.enchantments?.some(e => e.iid === iid));
+      const abItem = { id: makeId(), card: { ...card, effect: ab.effect, ...(ab.by && { by: ab.by }) }, ...(host && { hostIid: host.iid }), caster: w, targets: ab.targets ? [tgt] : [], xVal: ab.xIsToughness ? Math.max(0, getTou(payer, s)) : spent + 1, isAbility: true, ...(payer && { sacrificedCard: payer }), ...(action.chosenColor && { chosenColor: action.chosenColor }) };
       if (isMana) return resolveEff(ns, abItem);
       if (ab.cost?.tap) ns = whenImprisonedActs(ns, iid, abItem.id);
       return dlog({ ...ns, stack: [...ns.stack, abItem], priorityWindow: true, priorityPasser: null }, `${card.name}: activated ${ab.effect}.`, "effect");

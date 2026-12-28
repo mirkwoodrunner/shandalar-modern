@@ -28,7 +28,7 @@ const TRON = ['tower', 'mine', 'plant'];
 
 /** Can this land be tapped for mana? Maze of Ith and Safe Haven, for example, can't. */
 const makesMana = (land, state) => !makesNoMana(land) && manaPerTap(land, state) > 0
-  && (Boolean(land.landTypeOverride || land.produces || land.manaCounter || land.enchantments?.some(e => e.mod?.makes)) || !(land.activated || land.activatedAbilities));
+  && (Boolean(land.landTypeOverride || land.produces || land.manaCounter || land.enchantments?.some(e => e.mod?.makes || e.mod?.makesAny)) || !(land.activated || land.activatedAbilities));
 
 /** What one tap of this land makes, as DuelCore adds it up: once for each color it can give. */
 function landYields(land, state) {

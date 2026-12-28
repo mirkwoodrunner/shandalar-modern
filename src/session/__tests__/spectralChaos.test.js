@@ -266,6 +266,21 @@ describe('@engine Spectral Chaos in the duel', () => {
     expect(offered(play('mana_beetle'))).toEqual(['hypnotic_specter']);
   });
 
+  it('Pax Oliphant can attack if a land can pay for it, and Atlas brings a second land drop', () => {
+    const asked = lands => { start({ p: { bf: ['pax_oliphant', 'atlas', ...lands] } }); act({ type: 'toCombat' }); return untilAsked(); };
+    expect([asked(['plains']).attackers, asked(['forest']).attackers]).toEqual([['p-pax_oliphant', 'p-atlas'], ['p-atlas']]);
+    start({ p: { bf: ['atlas'], hand: ['swamp', 'island', 'forest'] } });
+    play('swamp');
+    expect(offered(play('island'))).toEqual([]);
+  });
+
+  it('Tinkerer: the player pays for the card with a land', () => {
+    start({ p: { bf: ['tinkerer', 'island', 'island', 'island', 'island', 'island'], hand: ['juggernaut'], lib: ['swamp', 'swamp', 'swamp'] } });
+    expect(play('juggernaut').options.map(o => o.label)).toEqual(['Draw a card', 'Not now']);
+    choose('PAY');
+    expect([now().p.hand.length, now().p.bf.filter(c => c.id === 'island').every(c => c.tapped)]).toEqual([1, true]);
+  });
+
   it('Keldon Walker asks for one land of each kind', () => {
     start({ p: { bf: ['keldon_walker', 'forest', 'forest', 'swamp'] } });
     expect(play('keldon_walker').options.map(o => o.id)).toEqual(['p-forest', 'p-swamp', 'cancel']);

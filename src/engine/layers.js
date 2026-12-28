@@ -78,6 +78,9 @@ export const CDA_EVALUATORS = {
   // Adapted from Card-Forge/forge (p/people_of_the_woods.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   peopleOfTheWoodsToughness: (card, state) =>
     state[card.controller]?.bf.filter(x => isLand(x) && subOf(x).includes('Forest')).length ?? 0,
+  // Highland Eagle: "power equal to the number of mountains you control, and toughness equal to the number of plains you control."
+  ownMountains: (card, state) => state[card.controller]?.bf.filter(x => isLand(x) && subOf(x).includes('Mountain')).length ?? 0,
+  ownPlains: (card, state) => state[card.controller]?.bf.filter(x => isLand(x) && subOf(x).includes('Plains')).length ?? 0,
   // Angry Mob: during your turn, power and toughness are each 2 plus the number
   // of Swamps your opponents control. During turns other than yours, 2/2.
   // Adapted from Card-Forge/forge (a/angry_mob.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
@@ -161,6 +164,8 @@ function collectEffects(card, state) {
         ? hasColor(card, COLOR_MAP[t])
         : card.subtype?.toLowerCase().split(' ').some(s => s === t);
       if (!matches) continue;
+      // King of the Jungle: "All green non-cat creatures".
+      if (src.lordExcept && subOf(card).split(' ').includes(src.lordExcept)) continue;
 
       // P/T bonus goes to Layer 7c
       if ((src.mod?.power ?? 0) !== 0 || (src.mod?.toughness ?? 0) !== 0) {
@@ -345,6 +350,12 @@ function collectEffects(card, state) {
       if (src.id === 'groaning_demon' && !src.abilitiesLost && !subOf(card).split(' ').includes('Demon')) {
         effects.push({ layer: '7c', power: -1, toughness: -1, enterTs: src.enterTs ?? 0 });
       }
+      // Elvish Aura: "All non-black creatures you control have protection from black."
+      if (src.id === 'elvish_aura' && src.controller === card.controller && !hasColor(card, 'B')) {
+        effects.push({ layer: 6, addProtection: ['black'], enterTs: src.enterTs ?? 0 });
+      }
+      // Hanging Vines: "Flying creatures get -2/-0." Whether it flies is only known after layer 6.
+      if (src.id === 'hanging_vines') effects.push({ layer: '7c', power: -2, ifFlying: true, enterTs: src.enterTs ?? 0 });
       // Incessant Tomtoms: "White creatures controlled by your opponents get -1/-1."
       if (src.id === 'incessant_tomtoms' && src.controller !== card.controller && hasColor(card, 'W')) {
         effects.push({ layer: '7c', power: -1, toughness: -1, enterTs: src.enterTs ?? 0 });
@@ -721,6 +732,7 @@ export function computeCharacteristics(card, state) {
   // Layer 7c: Modify power and/or toughness by delta
   const l7c = effects.filter(e => e.layer === '7c').sort((a, b) => getTs(a) - getTs(b));
   for (const eff of l7c) {
+    if (eff.ifFlying && !keywords.includes(KEYWORDS.FLYING.id)) continue;
     power     += eff.power     ?? 0;
     toughness += eff.toughness ?? 0;
   }

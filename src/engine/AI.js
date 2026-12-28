@@ -19,7 +19,7 @@ import KEYWORDS from '../data/keywords.js';
 import {
   isLand, isLandOf, isCre, isInst, isSort, isArt, isEnch, isPerm,
   hasColor, getBF, getPow, getTou, canBlockDuel, canBlockTwo, getEffectiveBlockers, isBlocked,
-  parseMana, reflectedColor, burnsOf, xLimitsOf, xSymbols, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
+  parseMana, reflectedColor, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
   applyCostTax, xToPay, spellTaxes, castableNow, isBottled, isOneTooMany, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
   dolphinHelp, fixedXOf, takesNoDamage,
 } from './DuelCore.js';
@@ -231,7 +231,7 @@ const extraFrom = (land, mana, state) => [...state.p.bf, ...state.o.bf].filter(c
 
 // The colors of mana that this land of the AI makes, and all the mana from tapping it for one of them. None from Diamond
 // Valley, three from Mishra's Workshop, and as much as City of Shadows has counters.
-const colorsOf = (land, state) => (land.bleached || land.landTypeOverride || state.o.deepWater || land.enchantments?.some(e => e.mod?.makesInstead) ? landColors({ ...land, controller: 'o' }, state) : land.produces ?? []);
+const colorsOf = (land, state) => (land.bleached || land.landTypeOverride || state.o.deepWater || land.enchantments?.some(e => e.mod?.makesInstead || e.mod?.makesAny) ? landColors({ ...land, controller: 'o' }, state) : land.produces ?? []);
 function landTaps(land, color, state) {
   const own = makesNoMana(land) ? '' : color.repeat(manaPerTap(land, state));
   return own && own + extraFrom(land, color, state);
@@ -1144,7 +1144,7 @@ function planMain(state, profile, phase) {
   // A land that gives no mana can wait for one that does.
   const landsInHand = state.o.hand.filter(c => isLand(c) && !isBottled(c, state) && !isOneTooMany(c, state, 'o'));
   const land = landsInHand.find(c => !c.noMana) ?? landsInHand[0];
-  if (land && state.landsPlayed < 1) {
+  if (land && state.landsPlayed < landDrops(state, 'o')) {
     actions.push({ type: 'PLAY_CARD', cardId: land.iid, targets: [], isLand: true });
     virtualState = {
       ...virtualState,
@@ -1153,7 +1153,7 @@ function planMain(state, profile, phase) {
         hand: virtualState.o.hand.filter(h => h.iid !== land.iid),
         bf: [...virtualState.o.bf, { ...land, tapped: cards.arrivesTapped(land, virtualState), summoningSick: false }],
       },
-      landsPlayed: 1,
+      landsPlayed: state.landsPlayed + 1,
     };
   }
 
@@ -1609,10 +1609,12 @@ function planPump(state) {
   const unblocked = state.active === 'o' ? combats(state).filter(f => !f.blocked).map(f => f.att) : [];
   const lethal = totalPower(unblocked, state) >= state.p.life;
 
-  for (const source of state.o.bf) {
-    const ability = source.activated;
-    const pump = PUMPS[ability?.effect];
-    if (!pump || /[T,X]|sac|counter/.test(ability.cost) || isUsedUp(source, ability, state)) continue;
+  // El Timtor's Charm has several, each with its own numbers.
+  const pumps = state.o.bf.flatMap(source => [source.activated, ...(source.activatedAbilities ?? []).filter(a => a.by)].filter(Boolean).map(ability => ({ source, ability })));
+  for (const { source, ability } of pumps) {
+    const pump = ability.by ?? PUMPS[ability.effect];
+    const cost = ability.by ? ability.mana : ability.cost;
+    if (!pump || /[T,X]|sac|counter/.test(cost) || isUsedUp(source, ability, state)) continue;
     const host = /Host/.test(ability.effect) ? state.o.bf.find(c => c.enchantments?.some(e => e.iid === source.iid)) : source;
     if (!host) continue;
 
@@ -1620,7 +1622,7 @@ function planPump(state) {
     const allowed = ability.effect === 'nalathniDragonPump' ? SAFE_DRAGON_PUMPS - used
       : ability.onceEachTurn ? 1 : ability.usesEachTurn ? ability.usesEachTurn - state.turnState.activatedOnceIids.filter(iid => iid === source.iid).length : Infinity;
     const canPay = n => {
-      const { tapActions, affordable } = buildTapActions(state, costTimes(ability.cost, n));
+      const { tapActions, affordable } = buildTapActions(state, costTimes(cost, n));
       return affordable && keepsCounterMana(state, tapActions);
     };
     let most = 0;
@@ -1631,7 +1633,8 @@ function planPump(state) {
     const fight = fights.find(f => f.c.iid === host.iid);
     const pays = fight
       ? combatOutcome(times(most), fight.foes, fight.allies, state) > combatOutcome(host, fight.foes, fight.allies, state)
-      : pump.power && !lethal && unblocked.some(c => c.iid === host.iid);
+      : pump.power > 0 && !lethal && unblocked.some(c => c.iid === host.iid);
+    if (pays && ability.by) return { type: 'ACTIVATE_ABILITY', sourceId: source.iid, abilityId: ability.id, targets: [], _tapActions: buildTapActions(state, cost).tapActions };
     if (pays) return activation(source, [], state);
   }
   return null;
@@ -1828,7 +1831,7 @@ function keepBlockersHome(attackerIds, state) {
 
 // The other reasons for which the engine refuses an attacker.
 const staysHome = (c, state) => (hasKw(c, KEYWORDS.DEFENDER.id, state) && !c.canAttackDespiteDefender)
-  || Boolean(c.resting) || c.cantAttackTurn >= state.turn || Boolean(c.enchantments?.some(e => e.mod?.cantAttack || e.mod?.cantAttackUnlessPay))
+  || Boolean(c.resting) || c.cantAttackTurn >= state.turn || !canPayToAttack(state, c) || Boolean(c.enchantments?.some(e => e.mod?.cantAttack || e.mod?.cantAttackUnlessPay))
   || (!hasKw(c, KEYWORDS.FLYING.id, state) && [...state.p.bf, ...state.o.bf].some(x => x.name === 'Moat'));
 
 function planAttack(state, profile) {

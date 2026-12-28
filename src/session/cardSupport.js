@@ -95,6 +95,8 @@ const TARGETS = {
   killer: (s, card) => ['o', 'p', ...creatures(s, card)].filter(id => hasKilled(s, id)),
   anyOther: (s, card) => ['o', 'p', ...creatures(s, card, c => c.iid !== card.iid)],
   ownOtherCreature: (s, card) => creatures(s, card, c => isMine(c) && c.iid !== card.iid),
+  smallWhiteCreature: (s, card) => creatures(s, card, (c, now) => hasColor(c, 'W') && getPow(c, now) <= 3),
+  landOrCreature: (s, card) => permanents(s, card, c => isLand(c) || isCre(c)),
   smallRedCreature: (s, card) => creatures(s, card, (c, now) => hasColor(c, 'R') && getPow(c, now) <= 3),
   smallBlackCreature: (s, card) => creatures(s, card, (c, now) => hasColor(c, 'B') && getPow(c, now) <= 3),
   landOrArtifact: (s, card) => permanents(s, card, c => isLand(c) || isArt(c)),
@@ -292,6 +294,7 @@ const SPELLS = {
   handOfAnubis: 'creature bnse',
   pumpAllBlack: 'none bn',
   ...each(['cremation', 'deathshriek', 'satansReward', 'spontaneousCombustion'], 'none'),
+  tempest: 'none',
   // -- Red spells of Spectral Chaos --
   burnEach: 'any',
   shockWave: 'none',
@@ -430,6 +433,13 @@ const ABILITIES = {
   prometheus: 'player e',
   twoMana: 'none',
   walkOfTapped: 'none m',
+  // -- Green cards of Spectral Chaos --
+  regenerateRed: 'smallRedCreature bns',
+  pumpHostBy: 'none bns',
+  onlyWallsBlock: 'smallWhiteCreature',
+  tapOrUntap: 'landOrCreature u',
+  forkSpell: 'instantOrSorcery so',
+  hardenAtACost: 'ownOtherCreature bns',
   preventDamageX: 'any bns',
   swapPowers: 'fighter bn',
   destroyBlackCreature: 'blackCreature abnse',
@@ -459,7 +469,7 @@ const ABILITIES = {
   ], 'none bns'),
   ...each(['nalathniDragonPump', 'osaiVulturesPump', 'gainFirstStrikeEOT', 'pumpSelf21EOT', 'pumpSelf22EOT', 'addCounterSelf'], 'none bn'),
   gainFlying: 'none abns',
-  setOwnPT: 'none b',
+  setOwnPT: 'none bs',
   wallOfWonderPump: 'none b',
   urzasAvengerChoice: 'none mb',
   animateLand: 'none a',
@@ -594,7 +604,7 @@ const momentsOf = (uses, effect) => (uses[effect] ?? 'none').split(' ')[1] ?? ''
 export const aimsAtStack = (effect, ability) => STACK_KINDS.has(kindOf(ability ? ABILITIES : SPELLS, effect));
 
 // Blessing and its like: the ability is the Aura's, and it works on what the Aura enchants.
-const HOST_ABILITIES = new Set(['pumpHost', 'pumpHostPP', 'pumpHostPower', 'pumpHostToughness', 'regenerateHost', 'untapHost', 'recolorHost']);
+const HOST_ABILITIES = new Set(['pumpHost', 'pumpHostPP', 'pumpHostPower', 'pumpHostToughness', 'regenerateHost', 'untapHost', 'recolorHost', 'pumpHostBy']);
 
 // -- When it does something ------------------------------------------------------
 
@@ -703,11 +713,11 @@ const PROTECTS = new Set([
   'preventDamage2Self', 'regenerateTarget', 'preventAllDamageToTarget', 'pumpToughnessByTargetCMC', 'guardianAngel', 'alabasterPotionChoice',
   'chooseDamageShieldSource', 'chooseDamageShieldSourceForTarget', 'takeTheBlow', 'spite', 'novaPentacleRedirect', 'addCreatureDamageShieldSelf',
   'rasputinPreventDamage1Self', 'preventDamage1Self', 'safeHavenExile', 'bouncePermanentControlled', 'preventLandDestructionOnce', 'tawnosCoffinExile',
-  'pumpAssemblyWorker', 'gainLife3', 'pumpSmallCreature', 'wardGoblin', 'grantProtection', 'hardenGreen', 'hardenSelf', 'hardenAll', 'preventDamageX', 'reflectDamage', 'regenerateBlack', 'gainThreeLife',
+  'pumpAssemblyWorker', 'gainLife3', 'pumpSmallCreature', 'wardGoblin', 'grantProtection', 'hardenGreen', 'hardenSelf', 'hardenAll', 'preventDamageX', 'reflectDamage', 'regenerateBlack', 'regenerateRed', 'hardenAtACost', 'setOwnPT', 'gainThreeLife',
 ]);
 const SWEEPERS = new Set([
   'earthquake', 'hurricane', 'inferno6', 'pestilence', 'volcanicEruption', 'wrathAll', 'destroyAllLands', 'armageddonDisk',
-  'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'debuffNonwhiteEOT', 'destroyAllOfType', 'cleansing', 'hellfire', 'greatFlood', 'massUnsummon', 'deathshriek', 'satansReward', 'vileIncantation', 'shockWave', 'spontaneousCombustion',
+  'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'debuffNonwhiteEOT', 'destroyAllOfType', 'cleansing', 'hellfire', 'greatFlood', 'massUnsummon', 'deathshriek', 'satansReward', 'vileIncantation', 'shockWave', 'tempest', 'spontaneousCombustion',
 ]);
 const threatens = (item, s) => SWEEPERS.has(item.card.effect) || (item.targets ?? []).some(t => t === 'p' || s.p.bf.some(c => c.iid === t));
 

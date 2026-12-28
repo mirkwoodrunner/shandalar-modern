@@ -100,6 +100,11 @@ const MIN_AURA_GAIN = 25;
 // What an Aura does that its power, toughness and keywords don't show. `own` is what it is worth on
 // one of the AI's creatures, `foe` on one of the player's.
 const AURAS = {
+  // Its own creature gets bigger with red or white mana, and a small one of the player's dies with black.
+  el_timtors_charm: {
+    own: (c, state) => (sourcesOf('R', state) ? 35 : 0) + (sourcesOf('W', state) ? 25 : 0),
+    foe: (c, state) => (sourcesOf('B', state) >= getTou(c, state) ? value(c, state) * 0.8 : 0),
+  },
   paralyze: { foe: (c, state) => (c.paralyzed || c.enchantments?.some(e => e.mod?.paralyzed) ? 0 : value(c, state) * 0.7) },
   spirit_shackle: { foe: (c, state) => (getPow(c, state) > 0 ? value(c, state) * 0.4 : 0) },
   creature_bond: { foe: (c, state) => (getTou(c, state) >= 3 ? 10 + 8 * getTou(c, state) : 0) },
@@ -210,6 +215,8 @@ const OTHER_AURAS = {
   blessed_land: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
   oasis_spectral: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
   // Two blue mana from one land, for a deck that has a use for them.
+  // Any color, for a deck of two or more.
+  spectral_growth: (card, state) => first(bestBy(hosts(card, state, 'o', c => isLand(c) && !c.enchantments?.length), c => (c.tapped ? 1 : 0))),
   waterfall: (card, state) => (count(state, 'o', isLand) >= 3 && [...state.o.hand, ...state.o.lib].some(c => /U/.test(c.cost ?? ''))
     ? first(bestBy(hosts(card, state, 'o', c => isLand(c) && !c.enchantments?.length), c => (landColors(c, state).includes('U') ? 2 : 0) + (c.tapped ? 1 : 0))) : null),
   living_artifact: (card, state) => first(hosts(card, state, 'o', isArt)[0]),
@@ -234,6 +241,7 @@ const landsOf = (state, who, type) => count(state, who, c => isLandOf(c, type));
 const colored = (state, who, color) => count(state, who, c => hasColor(c, color));
 // All lands of a type become 1/1 creatures. Good for whoever has more of them, bad next to big blockers.
 const awakens = type => state => landsOf(state, 'o', type) >= 3 && landsOf(state, 'o', type) >= landsOf(state, 'p', type) + creatures(state, 'p').length;
+const sourcesOf = (color, state) => count(state, 'o', c => isLand(c) && landColors(c, state).includes(color));
 const facing = (state, color) => state.p.bf.some(c => hasColor(c, color) || (isLand(c) && (c.produces ?? []).includes(color)));
 
 // The black creatures that this much less toughness kills.
@@ -301,6 +309,8 @@ const WHEN = {
   lunacy: state => dyingOf(state, 1, 'o').length === 0 && (dyingOf(state, 1, 'p').length > 0 || colored(state, 'o', 'B') > colored(state, 'p', 'B')),
   white_doom: state => colored(state, 'p', 'W') > colored(state, 'o', 'W'),
   starvation: state => worthLost(state, c => isCre(c) && toughnessLeft(c, state) <= creatures(state, c.controller).length) >= 90,
+  elvish_aura: state => facing(state, 'B') && creatures(state, 'o').some(c => !hasColor(c, 'B')),
+  hanging_vines: state => powerOf(state, 'p', c => flies(c, state)) >= powerOf(state, 'o', c => flies(c, state)) + 2,
   incessant_tomtoms: state => facing(state, 'W') && colored(state, 'p', 'W') >= colored(state, 'o', 'W'),
   spirit_of_excalibur: state => creatures(state, 'o').filter(isKnight).length > creatures(state, 'p').filter(isKnight).length,
   homesickness: state => walkers(state, 'p') > walkers(state, 'o'),
@@ -605,6 +615,13 @@ const SPELLS = {
     }));
     const best = bestBy(plans, p => p.gain);
     return best?.gain >= 110 ? [best.c.iid] : null;
+  },
+  // Tempest: Auras of either side, and small flyers.
+  tempest(card, state) {
+    if (!quiet(state)) return null;
+    const auras = [...creatures(state, 'p'), ...creatures(state, 'o')].flatMap(c => c.enchantments ?? []).map(e => [...state.p.bf, ...state.o.bf].find(c => c.iid === e.iid)).filter(Boolean)
+      .reduce((sum, a) => sum + (a.controller === 'p' ? 1 : -1) * worthOf(a, state), 0);
+    return auras + worthLost(state, c => isCre(c) && flies(c, state) && !takesNoDamage(c) && toughnessLeft(c, state) <= 1) >= 80 ? [] : null;
   },
   handOfAnubis: (card, state) => first(bestOf(ownDying(state, c => !c.isToken && value(c, state) >= 150 && canTarget(c, card, state)).map(d => d.c), state)),
   pumpAllBlack(card, state) {
@@ -1255,6 +1272,9 @@ const ABILITIES = {
   },
   // Unnatural Rock Formation: it dies to nearly everything then, so what it takes along has to be worth more.
   setOwnPT(card, state, ability) {
+    // Snapping Turtle, if its shell saves it.
+    const more = ability.toughness - getTou(card, state);
+    if (more > 0) return ownDying(state, c => c.iid === card.iid).some(d => d.missing <= more) ? { urgent: true } : null;
     if (state.active !== 'p' || !blocksMade(state) || getPow(card, state) >= ability.power) return null;
     const foes = ownFights(state).find(f => f.c.iid === card.iid)?.foes ?? [];
     const taken = foes.filter(foe => toughnessLeft(foe, state) <= ability.power && toughnessLeft(foe, state) > getPow(card, state) && !willRegenerate(foe, state));
@@ -1321,6 +1341,8 @@ const ABILITIES = {
   },
   // A tadpole slips past whoever has an Island. A frog shoots down what flies.
   transform(card, state) {
+    // A caterpillar wants to be a moth. It untaps right after the player's turn.
+    if (card.back?.power > getPow(card, state)) return spareMana(state) ? { targets: [] } : null;
     const prey = creatures(state, 'p').filter(c => flies(c, state));
     return prey.length && (theirPhase(state, PHASE.END) || (ownMain(state) && !landsOf(state, 'p', 'Island'))) ? { targets: [] } : null;
   },
@@ -1394,6 +1416,33 @@ const ABILITIES = {
       return walk && !blockable(withBuff(card, { keywords: [walk] }), state) && !state.o.hand.some(h => !isLand(h) && pays(h, state) && !pays(h, without(c)));
     });
     return land ? { extra: { sacIid: land.iid } } : null;
+  },
+  // -- Green cards of Spectral Chaos --
+  regenerateRed(card, state) {
+    const saved = bestOf(ownDying(state, c => hasColor(c, 'R') && getPow(c, state) <= 3 && !c.regenerating && !c.cantRegenerateThisTurn && canTarget(c, card, state)).map(d => d.c), state);
+    return saved ? { targets: [saved.iid], urgent: true } : null;
+  },
+  // El Timtor's Charm: black mana kills a creature of the player's, and white mana saves one in time. planPump does the rest.
+  pumpHostBy(card, state, ability) {
+    const mana = computeAvailableMana(state)[ability.mana] ?? 0;
+    const isHost = c => c.enchantments?.some(e => e.iid === card.iid);
+    if (ability.by.toughness < 0) return creatures(state, 'p').some(c => isHost(c) && toughnessLeft(c, state) <= mana) ? {} : null;
+    return ability.by.toughness > 0 && ownDying(state, isHost).some(d => d.missing <= mana) ? { urgent: true } : null;
+  },
+  onlyWallsBlock: (card, state) => at(evasionTarget(card, state, { onlyWallsBlock: true }, c => hasColor(c, 'W') && getPow(c, state) <= 3)),
+  // Archdruid: something that would attack, or a land, for the whole turn of the player.
+  tapOrUntap(card, state) {
+    if (!theirPhase(state, PHASE.UPKEEP)) return null;
+    const prey = state.p.bf.filter(c => !c.tapped && canTarget(c, card, state));
+    return at(first(bestBy(prey.filter(c => isCre(c) && getPow(c, state) >= 2), c => getPow(c, state)) ?? bestBy(prey.filter(c => isLand(c) && landColors(c, state).length), c => landColors(c, state).length)));
+  },
+  forkSpell: (card, state) => at(SPELLS.forkSpell(card, state)),
+  // Lifestealer: at the cost of a creature that lives through it, or is worth less.
+  hardenAtACost(card, state) {
+    if (!ownDying(state, c => c.iid === card.iid).some(d => d.missing <= 3)) return null;
+    const cost = c => (toughnessLeft(c, state) <= 3 && !willRegenerate(c, state) ? value(c, state) : 0);
+    const hurt = bestBy(creatures(state, 'o').filter(c => c.iid !== card.iid && canTarget(c, card, state)), c => -cost(c));
+    return hurt && cost(hurt) < value(card, state) * 0.7 ? { targets: [hurt.iid], urgent: true } : null;
   },
   // Graveyard Vulture, and nothing that costs mana.
   addCounterSelf(card, state, ability) {
@@ -2044,6 +2093,9 @@ const ANSWERS = {
     }
     return 'NO';
   },
+  // Old Man Willow grows once there is mana to spare, and Tinkerer draws whenever it can.
+  willow: (choice, state) => (buildTapActions(state, 'G').affordable && (count(state, 'o', isLand) >= 4 || state.o.hand.every(isLand)) ? 'PAY' : 'NO'),
+  tinkerer: (choice, state) => (state.o.lib.length > 5 && buildTapActions(state, 'U').affordable ? 'PAY' : 'NO'),
   // It pays to keep the player's creature away, never to keep its own.
   ransom(choice, state) {
     const held = state.p.exile.find(c => c.heldBy === choice.iid);
