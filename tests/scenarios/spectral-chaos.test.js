@@ -620,6 +620,141 @@ describe('Blue cards with rules of their own', () => {
   });
 });
 
+describe('Black cards', () => {
+  const answer = (s, optionId) => settle(duelReducer(s, { type: 'RESOLVE_CHOICE', optionId }));
+  const options = s => s.pendingChoice.options.map(o => o.id);
+  const upkeep = (s, active = 'p') => settle(duelReducer({ ...s, active, phase: PHASE.UNTAP, turnState: { ...s.turnState } }, { type: 'ADVANCE_PHASE' }));
+  const names = (s, who = 'p', zone = 'bf') => s[who][zone].map(c => c.id).sort();
+  const pay = (s, iid, sacIid, more) => act(s, { type: 'ACTIVATE_ABILITY', iid, abilityId: getCardById(iid).activatedAbilities[0].id, sacIid, ...more });
+  const buried = (p, ...ids) => { const s = board(p); return { ...s, p: { ...s.p, gy: ids.map(id => real(id)) } }; };
+
+  it.each([
+    ['fire_shade', null, s => size(s, 'fire_shade'), [2, 2]],
+    ['imp_of_the_iron_hooves', 'air_elemental', s => find(s, 'air_elemental').eotBuffs[0]?.keywords, ['TRAMPLE']],
+    ['imp_of_the_iron_hooves', 'hill_giant', s => find(s, 'hill_giant').eotBuffs, []],
+    ['pastoral_faucoun', 'hill_giant', s => find(s, 'hill_giant').eotBuffs[0]?.keywords, ['PLAINSWALK']],
+    ['rous_eel', null, s => size(s, 'rous_eel'), [2, 3]],
+    ['horned_devil', null, s => size(s, 'horned_devil'), [4, 3]],
+  ])('%s: its ability, on %s', (id, target, look, expected) => {
+    expect(look(use(board([id, ...(target ? [target] : [])]), id, target))).toEqual(expected);
+  });
+
+  it.each([
+    ['nightfall', null, s => [size(s, 'scathe_zombies'), size(s, 'o-black_knight'), size(s, 'grizzly_bears')], [[4, 4], [4, 4], [2, 2]]],
+    ['satans_reward', null, s => [names(s), names(s, 'o'), s.p.life, s.o.life], [[], [], 22, 21]],
+    ['deathshriek', null, s => [names(s), names(s, 'o'), s.p.life], [[], [], 23]],
+    ['groaning_demon', null, s => [size(s, 'grizzly_bears'), size(s, 'new-groaning_demon')], [[1, 1], [4, 4]]],
+    ['starvation', null, s => [names(s), size(s, 'o-black_knight')], [['starvation'], [1, 1]]],
+  ])('%s: what it does to every creature', (id, target, look, expected) => {
+    expect(look(cast(board(['grizzly_bears', 'scathe_zombies'], ['black_knight']), id, target))).toEqual(expected);
+  });
+
+  it('Shadow: comes back once two other creature cards lie above it', () => {
+    const s = buried(['grizzly_bears'], 'shadow', 'hill_giant', 'terror');
+    expect(names(cast(s, 'satans_reward'))).toEqual(['shadow']);
+    const below = buried(['grizzly_bears'], 'hill_giant', 'shadow');
+    expect(names(cast(below, 'satans_reward'))).toEqual([]);
+  });
+
+  it('Slimeballs and Pteryx: a counter in each of their controller\'s upkeeps', () => {
+    const s = upkeep(cast(board(['forest', 'pteryx']), 'slimeballs'));
+    expect([size(s, 'new-slimeballs'), size(s, 'pteryx')]).toEqual([[3, 3], [9, 1]]);
+    const next = upkeep({ ...s, p: { ...s.p, bf: s.p.bf.filter(c => c.id !== 'forest') } });
+    expect([size(next, 'new-slimeballs'), names(next)]).toEqual([[3, 3], ['slimeballs']]);
+  });
+
+  it('Vampire Bat grows after a fight, and Medusa turns whoever fights her to stone', () => {
+    const fight = (mine, theirs) => {
+      let s = until(board([mine], [theirs], { active: 'p', phase: PHASE.MAIN_1 }), PHASE.COMBAT_ATTACKERS);
+      s = until(duelReducer(s, { type: 'DECLARE_ATTACKER', iid: mine }), PHASE.COMBAT_BLOCKERS);
+      return until(duelReducer(s, { type: 'DECLARE_BLOCKER', blId: `o-${theirs}`, attId: mine }), PHASE.MAIN_2);
+    };
+    expect(size(fight('vampire_bat', 'scryb_sprites'), 'vampire_bat')).toEqual([2, 4]);
+    const stoned = fight('medusa', 'grizzly_bears');
+    const foes = until({ ...stoned, phase: PHASE.CLEANUP }, PHASE.COMBAT_ATTACKERS);
+    expect([foes.active, duelReducer(foes, { type: 'DECLARE_ATTACKER', iid: 'o-grizzly_bears' }).attackers]).toEqual(['o', []]);
+  });
+
+  it('Vile Incantation: costs and burns by the toughness of what was sacrificed', () => {
+    const s = board(['vile_incantation', 'hill_giant', 'craw_wurm'], ['grizzly_bears', 'craw_wurm']);
+    const burnt = pay({ ...s, p: { ...s.p, mana: RICH } }, 'vile_incantation', 'hill_giant');
+    expect([names(burnt), names(burnt, 'o'), burnt.p.life, burnt.o.life]).toEqual([['craw_wurm', 'vile_incantation'], ['craw_wurm'], 17, 17]);
+    const poor = mana => settle(duelReducer({ ...s, p: { ...s.p, mana: { ...EMPTY, B: mana } } }, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'vile_incantation', abilityId: 'vile_incantation_burn', sacIid: 'hill_giant' })).o.life;
+    expect([poor(4), poor(5)]).toEqual([20, 17]);
+  });
+
+  it('Graveyard Vulture and Soul Sucker: what they feed on', () => {
+    const vulture = buried(['graveyard_vulture'], 'terror', 'hill_giant');
+    expect(size(pay(vulture, 'graveyard_vulture', 'terror'), 'graveyard_vulture')).toEqual([2, 2]);
+    const fed = pay(vulture, 'graveyard_vulture', 'hill_giant');
+    expect([size(fed, 'graveyard_vulture'), names(fed, 'p', 'gy'), names(fed, 'p', 'exile')]).toEqual([[3, 3], ['terror'], ['hill_giant']]);
+    const sucker = board(['soul_sucker', 'grizzly_bears', 'scathe_zombies']);
+    expect(find(pay(sucker, 'soul_sucker', 'scathe_zombies'), 'soul_sucker').regenerating).toBeFalsy();
+    expect(find(pay(sucker, 'soul_sucker', 'grizzly_bears'), 'soul_sucker').regenerating).toBe(true);
+  });
+
+  it('Cremation: as much blue mana as the exiled creature has printed toughness, or three', () => {
+    const made = id => { const s = cast(buried([], id), 'cremation', null, { additionalCostIid: id }); return [s.p.mana.U - RICH.U, names(s, 'p', 'exile')]; };
+    expect([made('craw_wurm'), made('nightmare')]).toEqual([[4, ['craw_wurm']], [3, ['nightmare']]]);
+  });
+
+  it('Injury: taps the creature, which shrinks each time it untaps', () => {
+    const s = cast(board([], ['hill_giant']), 'injury', 'o-hill_giant');
+    expect([find(s, 'o-hill_giant').tapped, size(s, 'o-hill_giant')]).toEqual([true, [3, 3]]);
+    const next = until({ ...s, phase: PHASE.CLEANUP }, PHASE.UPKEEP);
+    expect([next.active, size(next, 'o-hill_giant')]).toEqual(['o', [2, 2]]);
+  });
+
+  it('Hand of Anubis: back to its owner\'s hand instead of dying, this turn', () => {
+    const s = cast(cast(board([], ['hill_giant']), 'hand_of_anubis', 'o-hill_giant'), 'lightning_bolt', 'o-hill_giant');
+    expect([names(s, 'o'), names(s, 'o', 'gy'), s.o.hand.some(c => c.id === 'hill_giant')]).toEqual([[], [], true]);
+  });
+
+  it('Waterfall: {U}{U} and nothing else', () => {
+    const s = cast(board(['forest']), 'waterfall', 'forest');
+    expect(landColors(find(s, 'forest'), s)).toEqual(['U']);
+    expect(duelReducer({ ...s, p: { ...s.p, mana: EMPTY } }, { type: 'TAP_LAND', who: 'p', iid: 'forest', mana: 'G' }).p.mana).toEqual({ ...EMPTY, U: 2 });
+  });
+
+  it('Deadly Inflation: {G}{G} more for each green mana symbol, for the opponent only', () => {
+    const s = board(['deadly_inflation']);
+    const cost = (id, who) => applyCostTax(getCardById(id).cost, real(id, who), s);
+    expect([cost('craw_wurm', 'o'), cost('craw_wurm', 'p'), cost('hill_giant', 'o')]).toEqual(['4GGGGGG', '4GG', '3R']);
+  });
+
+  it('Floating Skull: mana for damage, if its controller wants it', () => {
+    const hit = cast(board(['floating_skull']), 'lightning_bolt', 'floating_skull');
+    expect(options(hit)).toEqual(['YES', 'NO']);
+    expect(['YES', 'NO'].map(id => answer({ ...hit, p: { ...hit.p, mana: EMPTY } }, id).p.mana.U)).toEqual([3, 0]);
+  });
+
+  it('Lunacy: four sizes for black creatures, in turns', () => {
+    let s = cast(board(['royal_assassin', 'scathe_zombies', 'grizzly_bears']), 'lunacy');
+    expect(names(s)).toEqual(['grizzly_bears', 'lunacy', 'scathe_zombies']);
+    const seen = [1, 2, 3, 4].map(() => { s = upkeep(s); return size(s, 'scathe_zombies'); });
+    expect(seen).toEqual([[3, 3], [5, 4], [3, 3], [1, 1]]);
+    expect(size(s, 'grizzly_bears')).toEqual([2, 2]);
+  });
+
+  it('Lesser Black Demon: a creature, or 5 damage', () => {
+    const s = upkeep(board(['lesser_black_demon', 'grizzly_bears']));
+    expect(options(s)).toEqual(['lesser_black_demon', 'grizzly_bears', 'NONE']);
+    expect([names(answer(s, 'grizzly_bears')), answer(s, 'NONE').p.life]).toEqual([['lesser_black_demon'], 15]);
+  });
+
+  it('Black Widow: counters instead of damage', () => {
+    const s = cast(board(['black_widow']), 'lightning_bolt', 'black_widow');
+    expect([size(s, 'black_widow'), find(s, 'black_widow').damage]).toEqual([[5, 5], 0]);
+  });
+
+  it('White Doom: 1 life for each white permanent, and permanents for life', () => {
+    const s = upkeep(board(['white_doom'], ['savannah_lions', 'crusade', 'forest']), 'o');
+    expect([s.o.life, s.pendingChoice.controller, options(s)]).toEqual([18, 'o', ['o-savannah_lions', 'o-crusade', 'o-forest', 'NONE']]);
+    const paid = answer(answer(s, 'o-forest'), 'NONE');
+    expect([paid.o.life, names(paid, 'o'), paid.pendingChoice ?? null]).toEqual([19, ['crusade', 'savannah_lions'], null]);
+  });
+});
+
 describe('Homesickness', () => {
   const homesick = (p, o = []) => board(['homesickness', ...p], o, { phase: PHASE.COMBAT_ATTACKERS });
   const ban = (id, p, o) => { const s = homesick([id, ...p], o); return attackBan(s, find(s, id)); };
@@ -1121,6 +1256,43 @@ describe('@engine Spectral Chaos: the AI', () => {
     it('pays with the mana that Dolphin King adds', () => {
       const s = at({ hand: ['air_elemental'], mana: 'UU', o: ['dolphin_king', 'white_dolphin'] });
       expect(aiDecide(s).filter(a => a.type === 'CAST_SPELL')).toHaveLength(1);
+    });
+  });
+
+  describe('Black cards', () => {
+    it('spells and enchantments: only when they hurt the player more', () => {
+      const all = { mana: 'BBBBBUUU' };
+      const casts = (hand, position) => plays({ ...all, hand: [hand], ...position }).length;
+      const crowd = ['grizzly_bears', 'white_knight', 'scryb_sprites'];
+      for (const id of ['deathshriek', 'satans_reward', 'starvation']) expect([id, casts(id, { p: crowd }), casts(id, { o: crowd, p: ['craw_wurm'] })]).toEqual([id, 1, 0]);
+      expect([casts('white_doom', { p: ['white_knight'] }), casts('white_doom', { p: ['hill_giant'] })]).toEqual([1, 0]);
+      expect([casts('deadly_inflation', { p: ['forest', 'craw_wurm'] }), casts('deadly_inflation', { p: ['mountain'] })]).toEqual([1, 0]);
+      expect([casts('lunacy', { p: ['royal_assassin'] }), casts('lunacy', { o: ['royal_assassin'], p: ['royal_assassin'] })]).toEqual([1, 0]);
+      expect(plays({ ...all, hand: ['injury'], p: ['craw_wurm', 'royal_assassin'] })).toEqual([['injury', 'royal_assassin']]);
+    });
+
+    it('Cremation: pays for something blue', () => {
+      const s = at({ hand: ['cremation', 'air_elemental'], mana: 'BBUU' });
+      s.o.gy = [real('craw_wurm', 'o')];
+      const casts = state => aiDecide(state).filter(a => a.type === 'CAST_SPELL').map(a => [a.iid, a.additionalCostIid]);
+      expect(casts(s)[0]).toEqual(['hand-cremation', 'o-craw_wurm']);
+      expect(casts({ ...s, o: { ...s.o, hand: s.o.hand.slice(0, 1) } })).toEqual([]);
+    });
+
+    it('abilities: Vile Incantation, the Imp, the Vulture and Soul Sucker', () => {
+      expect(uses({ mana: 'BBBB', o: ['vile_incantation', 'grizzly_bears'], p: ['white_knight', 'black_knight', 'hill_giant'] })).toEqual([['o-vile_incantation', null]]);
+      expect(uses({ mana: 'BBBB', o: ['vile_incantation', 'grizzly_bears'], p: ['craw_wurm'] })).toEqual([]);
+      expect(uses({ o: ['imp_of_the_iron_hooves', 'air_elemental'], p: ['giant_spider'] })).toEqual([['o-imp_of_the_iron_hooves', 'o-air_elemental']]);
+      const inFight = { active: 'p', phase: PHASE.COMBAT_AFTER_BLOCKERS, fights: [['craw_wurm', 'o-soul_sucker']], p: ['craw_wurm'] };
+      expect(uses({ ...inFight, o: ['soul_sucker', 'llanowar_elves'] })).toEqual([['o-soul_sucker', null]]);
+      expect(uses({ ...inFight, o: ['soul_sucker'] })).toEqual([]);
+    });
+
+    it('its answers: Lesser Black Demon and White Doom', () => {
+      const demon = real('lesser_black_demon', 'o');
+      const asked = (o, oLife, kind = 'demonToll') => { const s = at({ o, oLife }); return chooseOption({ kind, controller: 'o', source: demon, options: [...s.o.bf, { iid: 'NONE' }].map(c => ({ id: c.iid })) }, s); };
+      expect([asked([demon, 'llanowar_elves'], 20), asked([demon], 20), asked([demon], 4)]).toEqual(['o-llanowar_elves', 'NONE', 'o-lesser_black_demon']);
+      expect(asked(['savannah_lions'], 20, 'whiteDoom')).toBe('NONE');
     });
   });
 

@@ -10,7 +10,7 @@ Ban list (33 cards) stored as `legal:false` entries. See `docs/CURRENT_SPRINT.md
 
 ---
 
-## Spectral Chaos, first 141 cards (2026-12-28)
+## Spectral Chaos, first 169 cards (2026-12-28)
 
 Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tests/scenarios/spectral-chaos.test.js`,
 `src/session/__tests__/spectralChaos.test.js`.
@@ -21,7 +21,7 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 | Homesickness | `walksToHomes`, `landhomes`, `homesick` in `layers.js`, `homeMissing`, `homesGained` in `DuelCore.js` |
 | Protection from colorless | `isProtectedFromSource`, `canBlockDuel`, `DECLARE_BLOCKER` in `DuelCore.js` |
 | Acolytes, Latonian Cleric | `grantProtection`, `grantBandingBlue` in `DuelCore.js`, `protectFrom` in `aiCards.js`, `bandLeader` in `AI.js` |
-| Bad Karma | `badKarma` in `DuelCore.js` |
+| Bad Karma, Injury | `whenUntapped` in `DuelCore.js` |
 | Wall of Life, Shiva | `gainsLifeWhenHurt` in `noteHit`, `cantBlockColor` in `canBlockDuel` |
 | Purification, Animate Walls | `collectEffects` in `layers.js` |
 | Damping Fields | `chooseDamageShieldSource` for `payLife1` |
@@ -56,6 +56,18 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 | Color Hack | `hackPlaces`, `hackChoices`, `hackWord` in `DuelCore.js`, `prepareSpell` in `duelFlow.js`, `bestHack` in `aiCards.js` |
 | Urza's Spectral Shift | `spectralShift`, `shift` in `DuelCore.js`, `planBoost` in `aiCards.js` |
 | Magic Marker | `magicMarker` in `DuelCore.js`, `prepareSpell` in `duelFlow.js`, `bestMark` in `aiCards.js` |
+| Shadow | `raiseShadows` in `DuelCore.js` |
+| Black Widow | `consumeCreatureDamageShields` in `DuelCore.js` |
+| Floating Skull, Lesser Black Demon, White Doom | `skull`, `demonToll`, `whiteDoom` in `DuelCore.js`, their answers in `aiCards.js` |
+| Vile Incantation, Soul Sucker | `ABILITY_PRICES`, `abilityManaWith` in `DuelCore.js`, `costWith` in `cardSupport.js` and `duelFlow.js` |
+| Cremation | `fuelIn` in `DuelCore.js`, `planBoost` in `aiCards.js` |
+| Hand of Anubis | `zMove` in `DuelCore.js` |
+| Waterfall | `mod.makes` in `manaPerTap` and `makesNoMana` |
+| Deadly Inflation | `gloomTax` in `DuelCore.js` |
+| Vampire Bat, Medusa | `whenCombatEnds`, `whenBlocksAreFinal` in `DuelCore.js` |
+| Groaning Demon, Lunacy, Starvation | `collectEffects` in `layers.js` |
+| Slimeballs, Pteryx, Lunacy | `slimeUpkeep`, `shrinkUpkeep`, `shockUpkeep` in `DuelCore.js` |
+| Other black cards | `deathshriek`, `satansReward`, `pumpAllBlack`, `eelCounter`, `flySelf`, `grantTrampleBlue`, `grantPlainswalkRed` in `DuelCore.js` |
 | What the AI knows | `aiCards.js`, by effect or card id |
 
 ---

@@ -231,7 +231,7 @@ const extraFrom = (land, mana, state) => [...state.p.bf, ...state.o.bf].filter(c
 
 // The colors of mana that this land of the AI makes, and all the mana from tapping it for one of them. None from Diamond
 // Valley, three from Mishra's Workshop, and as much as City of Shadows has counters.
-const colorsOf = (land, state) => (land.bleached || land.landTypeOverride ? landColors({ ...land, controller: 'o' }, state) : land.produces ?? []);
+const colorsOf = (land, state) => (land.bleached || land.landTypeOverride || land.enchantments?.some(e => e.mod?.makesInstead) ? landColors({ ...land, controller: 'o' }, state) : land.produces ?? []);
 function landTaps(land, color, state) {
   const own = makesNoMana(land) ? '' : color.repeat(manaPerTap(land, state));
   return own && own + extraFrom(land, color, state);
@@ -1724,6 +1724,8 @@ const SWEEPING_DAMAGE = {
   damageAttackers1: { on: c => c.attacking, amount: () => 1 },
   pestilence: { on: () => true, amount: () => 1 },
   inferno6: { on: () => true, amount: () => 6 },
+  deathshriek: { on: () => true, amount: () => 2 },
+  vileIncantation: { on: () => true, amount: item => item.xVal },
 };
 const DESTROYED_BY_SWEEP = {
   armageddonDisk: () => true,

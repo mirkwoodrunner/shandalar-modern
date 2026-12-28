@@ -1,6 +1,6 @@
 # Card sets instead of rule sets (proposal)
 
-Status: proposed on 2026-12-28. The groundwork (step 1 below) is built, and so are the first 141 cards of Spectral Chaos,
+Status: proposed on 2026-12-28. The groundwork (step 1 below) is built, and so are the first 169 cards of Spectral Chaos,
 both agreed to by the owner. The rest is not.
 
 The player chooses by which cards there are, not by rules: Classic, Premodern or Spectral Chaos. Each card set stands
@@ -10,7 +10,7 @@ poison), and Contemporary plays exactly like Modern.
 | | Cards | Playable today | Rules |
 |---|---|---|---|
 | Classic | the 901 of the original game and its expansions, as in `scryfall/shandalar-card-pool.json` and Aswan Jaguar | all | Classic, as today |
-| Spectral Chaos | the 429 of the set that was never released, and nothing else (decided by the owner) | 149 | Classic, because some of its cards need mana burn |
+| Spectral Chaos | the 429 of the set that was never released, and nothing else (decided by the owner) | 177 | Classic, because some of its cards need mana burn |
 | Premodern | 5,408, from Fourth Edition to Scourge, as in `cardsPremodern.js` | 505 | Modern, as today |
 
 **Classic has lost 7 cards** that were not in the original game: Phantom Warrior, Glacial Wall, Stromgald Cabal, Fyndhorn
@@ -110,6 +110,17 @@ The owner agreed to these rules on 2026-12-28.
 | Urza's Spectral Shift | The player picks a color, or colorless, for each of the X mana one after the other. What they don't use burns them, as always. The AI casts it only if that pays for a card whose colors it can't make otherwise. |
 | Magic Marker | The player picks the permanent, then what to do from one list: remove 1 or 2 of its counters, or add 1 or 2 of a kind that is already there. |
 
+### The 4 black cards that need new rules (proposed)
+
+The other 28 are built. These wait for the owner's yes. Elric's Oath is one of the 29 hard cards that come last.
+
+| Card | Rule |
+|---|---|
+| Martyr | 1/3, as on its picture, because the text on the page has no size. {0}: its controller picks another creature of theirs and a source. The next damage from that source to that creature this turn goes to Martyr instead, all of it. What the source deals to anyone else stays where it is. The AI uses it to save a creature that is worth more than Martyr. |
+| Wall of Death | {0}: its controller picks another target, which can be a creature or a player. The next time the Wall would be dealt damage this turn, it is dealt 1 less, and it deals 1 damage to that target. The ability can be used again once that has happened. The AI uses it when the Wall is about to be hit. |
+| Avenger | {T}: 2 damage to a creature that killed another creature this turn, or to a player who controlled whatever did. Killing means that it destroyed the creature, or had dealt damage to it before it died that turn. Whoever was sacrificed for a cost has no killer. Spells count for the player. |
+| Ophion | {T}: marks a creature. The next time it would die, on any turn, it is exiled instead, and its controller gets a 2/2 black Zombie. When that Zombie dies, the card goes to its owner's graveyard. If the Zombie leaves in any other way, the card stays in exile. The AI marks its own best creature. |
+
 ### Pictures
 
 - Every picture names its own artist, for example "Art by A. Petruk" and "Art by fotokostic". RagingRiver designed the
@@ -136,6 +147,6 @@ The owner agreed to these rules on 2026-12-28.
 1. **Groundwork (done).** Items 1 to 3 and 6 above, in `src/data/cardSets.js`. Classic is exactly the original game. The
    question at the start appears once there is a second set. Single duels and the sandbox don't ask yet, because the new
    sets have no decks. They come with step 2.
-2. **Spectral Chaos.** First the easy cards and the mechanics that several cards share (done: 141 cards, SYSTEMS Section
+2. **Spectral Chaos.** First the easy cards and the mechanics that several cards share (done: 169 cards, SYSTEMS Section
    8.5, hidden from players), then the rest by color, with enemy decks. The 29 hard ones last.
 3. **Premodern**, starting with Tempest, then block by block.

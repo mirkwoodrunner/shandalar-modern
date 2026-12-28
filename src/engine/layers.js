@@ -36,6 +36,8 @@ const WALK_LANDS = { PLAINSWALK: 'Plains', ISLANDWALK: 'Island', SWAMPWALK: 'Swa
 // these evaluators read another permanent's already-baked subtypeEff from state,
 // which is safe: no self-reference. See docs/SYSTEMS.md S18.9.
 const subOf = c => c.subtypeEff ?? c.subtype ?? '';
+// Lunacy: "-1/-1", "+1/+1", "+3/+2" and "+1/+1" with 0 to 3 shock counters on it. It never has more.
+const LUNACY = [[-1, -1], [1, 1], [3, 2], [1, 1]];
 
 // Named CDA evaluators. Each returns the computed P or T value for the card.
 // Evaluated at read-time from current state; never stored in GameState.
@@ -273,8 +275,9 @@ function collectEffects(card, state) {
   const p0p1 = card.counters?.P0P1 ?? 0; // Living Armor, Necropolis
   const p2p0 = card.counters?.P2P0 ?? 0; // Frankenstein's Monster, which has these two and P1P1
   const p0p2 = card.counters?.P0P2 ?? 0;
-  if (p1p1 !== 0 || m1m1 !== 0 || p1p0 !== 0 || m0m2 !== 0 || m0m1 !== 0 || p0p1 !== 0 || p2p0 !== 0 || p0p2 !== 0) {
-    effects.push({ layer: '7c', power: p1p1 - m1m1 + p1p0 + 2 * p2p0, toughness: p1p1 - m1m1 - 2 * m0m2 - m0m1 + p0p1 + 2 * p0p2, enterTs: 0 });
+  const p1m1 = card.counters?.P1M1 ?? 0; // Rous Eel
+  if (p1p1 !== 0 || m1m1 !== 0 || p1p0 !== 0 || m0m2 !== 0 || m0m1 !== 0 || p0p1 !== 0 || p2p0 !== 0 || p0p2 !== 0 || p1m1 !== 0) {
+    effects.push({ layer: '7c', power: p1p1 - m1m1 + p1p0 + 2 * p2p0 + p1m1, toughness: p1p1 - m1m1 - 2 * m0m2 - m0m1 + p0p1 + 2 * p0p2 - p1m1, enterTs: 0 });
   }
 
   // 6. textSwap: persistent text-word substitution (Sleight of Mind, Magical Hack).
@@ -332,6 +335,26 @@ function collectEffects(card, state) {
   const voices = named(ownBf, 'Angelic Voices');
   if (isCre(card) && voices && !ownBf.some(x => isCre(x) && !hasColor(x, 'W') && !isArt(x))) {
     effects.push({ layer: '7c', power: voices, toughness: voices, enterTs: 0 });
+  }
+
+  // 11a. Black cards of Spectral Chaos.
+  if (isCre(card)) {
+    for (const src of allBf) {
+      // Groaning Demon: "All non-demon creatures get -1/-1."
+      if (src.id === 'groaning_demon' && !src.abilitiesLost && !subOf(card).split(' ').includes('Demon')) {
+        effects.push({ layer: '7c', power: -1, toughness: -1, enterTs: src.enterTs ?? 0 });
+      }
+      // Lunacy: what black creatures get depends on its shock counters.
+      if (src.id === 'lunacy' && hasColor(card, 'B')) {
+        const [power, toughness] = LUNACY[src.counters?.SHOCK ?? 0] ?? LUNACY[0];
+        effects.push({ layer: '7c', power, toughness, enterTs: src.enterTs ?? 0 });
+      }
+      // Starvation: "Each creature gets -X/-X, where X is the number of creatures controlled by that creature's controller."
+      if (src.id === 'starvation' && ownBf?.some(x => x.iid === card.iid)) {
+        const hungry = ownBf.filter(isCre).length;
+        effects.push({ layer: '7c', power: -hungry, toughness: -hungry, enterTs: src.enterTs ?? 0 });
+      }
+    }
   }
 
   // 12. Beasts of Bogardan: "This creature gets +1/+1 as long as an opponent

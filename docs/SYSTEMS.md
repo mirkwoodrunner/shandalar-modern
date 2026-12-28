@@ -710,7 +710,7 @@ rulesets may modify:
 
 ## 8.5 Spectral Chaos
 
-The set that was never released. 141 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
+The set that was never released. 169 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
 in Classic. It is hidden (Section 8.4) until it has enemy decks. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
@@ -786,6 +786,23 @@ Rules that only this set has:
 - **Urza's Spectral Shift**: its caster picks a color, or colorless, for each of the X mana as it resolves.
 - **Magic Marker**: its caster picks the permanent, and then to remove 1 or 2 of its counters or to add 1 or 2 of a kind
   that it has.
+- **Shadow** comes back from the graveyard once two creature cards with other names lie above it. What went there later is
+  above. It doesn't trigger again while that ability waits.
+- **Black Widow** (`damageAsCounters`): damage that isn't prevented becomes -1/-1 counters. It isn't dealt, so nothing that
+  asks for damage dealt triggers.
+- **Vile Incantation** (`xIsToughness`): X is the toughness of the creature that is sacrificed, and part of the cost.
+- **Cremation**: {U} for each point of the exiled card's printed toughness, or {U}{U}{U} if that is X or \*.
+- **Deathshriek** (`xIsTheirCreatures`): X is the number of creatures that its caster doesn't control as they cast it.
+- **Hand of Anubis**: the creature goes to its owner's hand instead of dying, this turn. A sacrifice counts too.
+- **Injury** (`mod.injures`): a -1/-1 counter each time the creature untaps, for any reason. It taps when Injury enters.
+- **Waterfall** (`makes`): the land makes {U}{U}, and nothing else.
+- **Deadly Inflation**: {G}{G} more for each {G} in the cost of an opponent's spell.
+- **Floating Skull**: its controller may add {U} for each point of damage dealt to it.
+- **Lunacy**: a shock counter at each of its controller's upkeeps, and none again at the fourth. Black creatures get -1/-1,
+  +1/+1, +3/+2 or +1/+1 with 0 to 3 counters.
+- **White Doom**: at each player's upkeep they lose 1 life for each white permanent they control. Then they may sacrifice
+  nontoken permanents, one after the other, for 1 life each.
+- **Medusa**: whoever blocks her or is blocked by her has defender from then on.
 
 ---
 

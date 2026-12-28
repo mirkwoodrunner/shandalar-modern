@@ -7,7 +7,7 @@
 // the start instead of getting stuck halfway through a duel.
 
 import {
-  CAN_COUNTER, allBlocks, castableNow, colorWordsOf, counterColorOf, foesOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isChaotic, isColorless, isQuick,
+  CAN_COUNTER, abilityManaWith, allBlocks, castableNow, colorWordsOf, counterColorOf, foesOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isChaotic, isColorless, isQuick,
   isPerm, isProtectedFromSource, isSort, isUsedUp, ownAbility, payersFor, blockedByWall, canBeTarget, getBF, inCombat, canReflect, hasBandsWithOther, mostToEnter, hackPlaces, newHostsFor, partnersFor, swapsFor,
 } from '../engine/DuelCore.js';
 import { PHASE, PHASE_SEQUENCE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
@@ -90,6 +90,7 @@ const TARGETS = {
   killable: (s, card) => creatures(s, card, c => !hasColor(c, 'B') && !(card.restriction === 'nonArtifactNonBlack' && isArt(c))),
   blackCreature: (s, card) => creatures(s, card, c => hasColor(c, 'B')),
   whiteCreature: (s, card) => creatures(s, card, c => hasColor(c, 'W')),
+  smallRedCreature: (s, card) => creatures(s, card, (c, now) => hasColor(c, 'R') && getPow(c, now) <= 3),
   smallBlackCreature: (s, card) => creatures(s, card, (c, now) => hasColor(c, 'B') && getPow(c, now) <= 3),
   landOrArtifact: (s, card) => permanents(s, card, c => isLand(c) || isArt(c)),
   greenCreature: (s, card) => creatures(s, card, c => hasColor(c, 'G')),
@@ -279,6 +280,10 @@ const SPELLS = {
   ...each(['drawOnEnter', 'daydream', 'greatFlood', 'massUnsummon', 'massTwiddle'], 'none'),
   ...each(['psychicRipple', 'sayersInfluence'], 'player'),
   hardenAll: 'none bns',
+  // -- Black cards of Spectral Chaos --
+  handOfAnubis: 'creature bnse',
+  pumpAllBlack: 'none bn',
+  ...each(['cremation', 'deathshriek', 'satansReward'], 'none'),
   reflectDamage: 'none bs',
   textSwapLandtype: 'landwalker',
   textSwapColor: 'colorWorded',
@@ -392,6 +397,13 @@ const ABILITIES = {
   grantFlyingWhite: 'whiteCreature',
   grantForestwalkBlack: 'smallBlackCreature',
   hardenSelf: 'none bns',
+  // -- Black cards of Spectral Chaos --
+  grantTrampleBlue: 'blueCreature',
+  grantPlainswalkRed: 'smallRedCreature',
+  eelCounter: 'none e',
+  flySelf: 'none abns',
+  regenerateSelf: 'none bns',
+  vileIncantation: 'none abne',
   preventDamageX: 'any bns',
   swapPowers: 'fighter bn',
   destroyBlackCreature: 'blackCreature abnse',
@@ -612,6 +624,8 @@ const ONLY_IF = {
   marufCharge: (_, s) => s.p.binderIds?.length > 0,
   shuffleGYIntoLibrary: (_, s) => s.p.gy.length > 0,
   gainFlying: (card, s) => !flies(card, s),
+  flySelf: (card, s) => !flies(card, s),
+  regenerateSelf: card => !card.regenerating,
   setOwnPT: (card, s) => getPow(card, s) !== card.activated.power || getTou(card, s) !== card.activated.toughness,
   gainFirstStrikeEOT: (card, s) => !hasKw(card, KEYWORDS.FIRST_STRIKE.id, s),
   wallOfWonderPump: (card, s) => getTou(card, s) > 4,
@@ -664,7 +678,7 @@ const PROTECTS = new Set([
 ]);
 const SWEEPERS = new Set([
   'earthquake', 'hurricane', 'inferno6', 'pestilence', 'volcanicEruption', 'wrathAll', 'destroyAllLands', 'armageddonDisk',
-  'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'debuffNonwhiteEOT', 'destroyAllOfType', 'cleansing', 'hellfire', 'greatFlood', 'massUnsummon',
+  'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'debuffNonwhiteEOT', 'destroyAllOfType', 'cleansing', 'hellfire', 'greatFlood', 'massUnsummon', 'deathshriek', 'satansReward', 'vileIncantation',
 ]);
 const threatens = (item, s) => SWEEPERS.has(item.card.effect) || (item.targets ?? []).some(t => t === 'p' || s.p.bf.some(c => c.iid === t));
 
@@ -886,8 +900,14 @@ function sideAbility(card, ab, state, sorcerySpeed) {
   if (ab.sorceryOnly && !sorcerySpeed) return null;
   if (Object.entries(ab.needs ?? {}).some(([kind, n]) => !(card.counters?.[kind] >= n))) return null;
   if (ab.price) {
-    if (!payersFor(card, ab, state, 'p').length) return null;
+    const payers = payersFor(card, ab, state, 'p');
+    if (!payers.length) return null;
     ability.price = ab.price;
+    // Vile Incantation costs more with a tougher creature. What counts here is the cheapest one.
+    if (ab.xIsToughness) {
+      ability.costWith = Object.fromEntries(payers.map(c => [c.iid, abilityManaWith(ab, c, state)]));
+      ability.cost = abilityManaWith(ab, payers.reduce((a, b) => (getTou(b, state) < getTou(a, state) ? b : a)), state);
+    }
   }
   if ((ab.cost?.tap || ab.effect === 'safeHavenExile') && !canTap(card, state)) return null;
   if (ab.cost === 'counter' && !(card.counters?.DREAM > 0)) return null;

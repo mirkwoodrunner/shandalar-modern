@@ -217,4 +217,13 @@ describe('@engine Spectral Chaos in the duel', () => {
     attack(['swamp']);
     expect(now().phase).not.toBe('COMBAT_ATTACKERS');
   });
+
+  it('Vile Incantation: offers only creatures whose cost can be paid, and takes that much mana', () => {
+    const bf = n => ['vile_incantation', 'grizzly_bears', 'craw_wurm', 'llanowar_elves', ...Array(n).fill('swamp')];
+    expect(offered(start({ p: { bf: bf(1), hand: [] } }))).not.toContain('vile_incantation');
+    start({ p: { bf: bf(4) } });
+    expect(play('vile_incantation').options.map(o => o.id)).toEqual(['p-grizzly_bears', 'p-llanowar_elves', 'cancel']);
+    choose('p-grizzly_bears');
+    expect([now().p.life, now().o.life, now().p.bf.filter(c => c.id === 'swamp' && !c.tapped).length]).toEqual([18, 18, 0]);
+  });
 });

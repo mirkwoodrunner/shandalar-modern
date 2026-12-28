@@ -21,7 +21,7 @@ import {
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
   isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, blockedByWall, willRegenerate,
   blocksOf, canReflect, castableNow, payMana, disguised, duelReducer, hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
-  floats, inCombat, sizeFrom, takesNoDamage, hackPlaces, hackChoices, parseMana,
+  abilityManaWith, floats, fuelIn, inCombat, sizeFrom, takesNoDamage, hackPlaces, hackChoices, parseMana,
 } from './DuelCore.js';
 import { getCardById } from '../data/cards.js';
 import { PRINTED_IN } from '../data/printedIn.js';
@@ -118,6 +118,8 @@ const AURAS = {
   enrage_spectral: { own: (c, state) => (blockable(c, state) || toughnessLeft(c, state) < 2 ? 0 : 45), foe: (c, state) => (toughnessLeft(c, state) === 1 ? value(c, state) * 0.8 : 0) },
   // Best on a creature that stays out of danger. It isn't needed before life runs out.
   vicarious_entity: { own: (c, state) => (state.o.life <= 6 ? 40 + 5 * getTou(c, state) : 0) },
+  // It shrinks each time that it untaps, so whoever is small dies, and the others think twice before they attack.
+  injury: { foe: (c, state) => value(c, state) * ({ 1: 0.7, 2: 0.4 }[toughnessLeft(c, state)] ?? 0.25) },
   // It costs more every turn, so sooner or later it takes the creature.
   illusion: { foe: (c, state) => (c.enchantments?.some(e => e.mod?.toll) ? 0 : value(c, state) * 0.6) },
   // The player's best creature is out of the duel then.
@@ -204,6 +206,9 @@ const OTHER_AURAS = {
   wildfire_spectral: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
   blessed_land: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
   oasis_spectral: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
+  // Two blue mana from one land, for a deck that has a use for them.
+  waterfall: (card, state) => (count(state, 'o', isLand) >= 3 && [...state.o.hand, ...state.o.lib].some(c => /U/.test(c.cost ?? ''))
+    ? first(bestBy(hosts(card, state, 'o', c => isLand(c) && !c.enchantments?.length), c => (landColors(c, state).includes('U') ? 2 : 0) + (c.tapped ? 1 : 0))) : null),
   living_artifact: (card, state) => first(hosts(card, state, 'o', isArt)[0]),
   warp_artifact: (card, state) => first(hosts(card, state, 'p', isArt)[0]),
   feedback: (card, state) => first(hosts(card, state, 'p', isEnch)[0]),
@@ -228,6 +233,8 @@ const colored = (state, who, color) => count(state, who, c => hasColor(c, color)
 const awakens = type => state => landsOf(state, 'o', type) >= 3 && landsOf(state, 'o', type) >= landsOf(state, 'p', type) + creatures(state, 'p').length;
 const facing = (state, color) => state.p.bf.some(c => hasColor(c, color) || (isLand(c) && (c.produces ?? []).includes(color)));
 
+// The black creatures that this much less toughness kills.
+const dyingOf = (state, less, who) => creatures(state, who).filter(c => hasColor(c, 'B') && toughnessLeft(c, state) <= less);
 // A creature worth paying life for.
 const WORTH_LIFE = 180;
 const richLands = state => state.o.bf.filter(c => isLand(c) && c.produces?.length && landMana(c, state).length > 1);
@@ -283,6 +290,13 @@ const WHEN = {
   illusions_of_grandeur_spectral: state => state.o.life <= 8,
   // Its own deck has to have small creatures left. In what order they come is none of its business.
   sultanic_ardor: state => inHand(state, isTiny) + state.o.lib.filter(isTiny).length >= 2,
+  deadly_inflation: state => facing(state, 'G'),
+  // It needs something to burn. See vileIncantation.
+  vile_incantation: state => creatures(state, 'o').length >= 1,
+  // It starts with -1/-1, so whoever has one toughness doesn't live to see the rest.
+  lunacy: state => dyingOf(state, 1, 'o').length === 0 && (dyingOf(state, 1, 'p').length > 0 || colored(state, 'o', 'B') > colored(state, 'p', 'B')),
+  white_doom: state => colored(state, 'p', 'W') > colored(state, 'o', 'W'),
+  starvation: state => worthLost(state, c => isCre(c) && toughnessLeft(c, state) <= creatures(state, c.controller).length) >= 90,
   homesickness: state => walkers(state, 'p') > walkers(state, 'o'),
   necropolis_of_azar: true,
   soul_net: true,
@@ -556,6 +570,16 @@ const SPELLS = {
   sayersInfluence: (card, state) => (ownMain(state) && state.p.lib.length > 1 ? ['p'] : null),
   greatFlood: (card, state) => (ownMain(state) && worthLost(state, c => isCre(c) && !floats(c, state)) >= 90 ? [] : null),
   massUnsummon: (card, state) => (ownMain(state) && worthLost(state, isCre) >= 110 ? [] : null),
+  // -- Black cards of Spectral Chaos --
+  // Mana for something blue. See planBoost.
+  cremation: () => null,
+  deathshriek: (card, state) => (ownMain(state) && worthLost(state, c => isCre(c) && !takesNoDamage(c) && toughnessLeft(c, state) <= 2 && !willRegenerate(c, state)) >= MIN_SWEEP_GAIN ? [] : null),
+  satansReward: (card, state) => (ownMain(state) && worthLost(state, isCre) + 12 * (creatures(state, 'o').length - creatures(state, 'p').length) >= 90 ? [] : null),
+  handOfAnubis: (card, state) => first(bestOf(ownDying(state, c => !c.isToken && value(c, state) >= 150 && canTarget(c, card, state)).map(d => d.c), state)),
+  pumpAllBlack(card, state) {
+    if (!blocksMade(state)) return null;
+    return combatScore(changedCreatures(state, c => isCre(c) && hasColor(c, 'B'), { power: 2, toughness: 2 })) - combatScore(state) >= 60 ? [] : null;
+  },
   // After the attack: what attacked can block again, and the player's lands stay tapped until they untap.
   massTwiddle: (card, state) => (ownMain(state) && state.phase === PHASE.MAIN_2 && creatures(state, 'p').length
     && powerOf(state, 'o', c => c.tapped) >= powerOf(state, 'o', c => !c.tapped) + 3 ? [] : null),
@@ -905,6 +929,8 @@ function lace(card, state) {
 // Page's Lace: whichever color helps.
 const anyLace = (card, state) => ['W', 'U', 'B', 'R', 'G'].map(color => ({ color, aim: lace({ ...card, laceColor: color }, state) })).find(l => l.aim) ?? null;
 const phoenixFuel = state => bestBy(state.o.gy.filter(isCre), c => 1000 * sizeFrom(c) - presence(c, state));
+// More than four mana at once rarely have a use.
+const cremationFuel = state => bestBy(state.o.gy.filter(c => isCre(c) && fuelIn(c) > 0), c => 1000 * Math.min(4, fuelIn(c)) - presence(c, state));
 /** What this combat brings the AI, with the blocks that were made: creatures, and damage to either player. */
 function combatScore(state) {
   const loose = totalPower(unblocked(state), state);
@@ -1039,6 +1065,7 @@ export function chooseX(card, state, most) {
 export function castExtras(card, targets, state) {
   if (card.effect === 'metamorphosis') return { additionalCostIid: changed(state)?.food.iid };
   if (card.effect === 'phoenix') return { additionalCostIid: phoenixFuel(state)?.iid };
+  if (card.effect === 'cremation') return { additionalCostIid: cremationFuel(state)?.iid };
   if (card.effect === 'colorLace' && !card.laceColor) return { toColor: anyLace(card, state)?.color };
   if (card.effect === 'colorHack') { const { place, to } = bestHack(card, state) ?? {}; return place ? { hack: { place, to } } : {}; }
   if (card.effect === 'magicMarker') { const { kind, by } = bestMark(card, state) ?? {}; return kind ? { mark: { kind, by } } : {}; }
@@ -1226,9 +1253,40 @@ const ABILITIES = {
     const saved = ownDying(state, c => hasColor(c, 'G') && canTarget(c, card, state)).filter(d => d.missing <= 1 + white).map(d => d.c);
     return at(first(bestOf(saved, state)));
   },
-  hardenSelf(card, state) {
+  hardenSelf(card, state, ability) {
     const doomed = ownDying(state, c => c.iid === card.iid)[0];
-    return doomed && doomed.missing <= (computeAvailableMana(state).W ?? 0) ? { urgent: true } : null;
+    return doomed && doomed.missing <= (computeAvailableMana(state)[ability.mana ?? 'W'] ?? 0) ? { urgent: true } : null;
+  },
+  // -- Black cards of Spectral Chaos --
+  // A big one that a small blocker would stop.
+  grantTrampleBlue: (card, state) => (beforeAttack(state) ? at(first(bestBy(attackers(state).filter(c => c.iid !== card.iid && hasColor(c, 'U') && getPow(c, state) >= 3
+    && !hasKw(c, KEYWORDS.TRAMPLE.id, state) && blockable(c, state) && canTarget(c, card, state)), c => getPow(c, state)))) : null),
+  grantPlainswalkRed: (card, state) => at(evasionTarget(card, state, { keywords: [KEYWORDS.PLAINSWALK.id] }, c => hasColor(c, 'R') && getPow(c, state) <= 3)),
+  eelCounter: (card, state) => (spareMana(state) && toughnessLeft(card, state) > 2 ? {} : null),
+  flySelf: (card, state) => (evasionTarget(card, state, { keywords: [KEYWORDS.FLYING.id] }, c => c.iid === card.iid) ? {} : null),
+  // Graveyard Vulture, and nothing that costs mana.
+  addCounterSelf(card, state, ability) {
+    if (!ability.price || !spareMana(state)) return null;
+    const food = payer(card, ability, state, c => presence(c, state));
+    return food ? { extra: { sacIid: food.iid } } : null;
+  },
+  // Soul Sucker: whoever is dying anyway, or somebody who is worth less.
+  regenerateSelf(card, state, ability) {
+    if (card.regenerating || card.cantRegenerateThisTurn || !ownDying(state, c => c.iid === card.iid).length) return null;
+    const lost = new Set(ownDying(state).map(d => d.c.iid));
+    const worth = c => (lost.has(c.iid) ? 0 : value(c, state));
+    const soul = payer(card, ability, state, worth);
+    return soul && worth(soul) + 20 < value(card, state) ? { extra: { sacIid: soul.iid }, urgent: true } : null;
+  },
+  vileIncantation(card, state, ability) {
+    if (!ownMain(state) && !spareMana(state)) return null;
+    const plans = payersFor(card, ability, state, 'o').map(c => {
+      const x = getTou(c, state);
+      const left = { ...state, o: { ...state.o, bf: state.o.bf.filter(b => b !== c) } };
+      return { c, gain: x > 0 ? sweepGain(left, x, () => true) - value(c, state) : -Infinity };
+    });
+    const best = bestBy(plans.filter(p => p.gain >= MIN_SWEEP_GAIN), p => p.gain);
+    return best ? { extra: { sacIid: best.c.iid }, price: applyCostTax(abilityManaWith(ability, best.c, state), card, state, true) } : null;
   },
   // Medical Training
   preventDamageX(card, state, ability) {
@@ -1693,11 +1751,14 @@ export function planBoost(state, wanted) {
     if (affordable) return { action: { type: 'PLAY_CARD', cardId: meta.iid, targets: [], _tapActions: tapActions, _xVal: null }, waits: true, card: change.to };
   }
   for (const card of state.o.hand) {
-    if (card.effect !== 'drainPower' && card.effect !== 'energyTap') continue;
+    if (!['drainPower', 'energyTap', 'cremation'].includes(card.effect)) continue;
     const { tapActions, affordable } = buildTapActions(state, card.cost);
     if (!affordable) continue;
     const spell = targets => ({ type: 'PLAY_CARD', cardId: card.iid, targets, _tapActions: tapActions, _xVal: null });
-    if (card.effect === 'drainPower') {
+    if (card.effect === 'cremation') {
+      const fuel = cremationFuel(state);
+      if (fuel) add(spell([]), 'U'.repeat(fuelIn(fuel)), [], true);
+    } else if (card.effect === 'drainPower') {
       add(spell(['p']), state.p.bf.filter(c => isLand(c) && !c.tapped).map(c => c.produces?.[0] ?? 'C'), [], true);
     } else {
       const source = bestBy(creatures(state, 'o').filter(c => !c.tapped && c.cmc > card.cmc && canTarget(c, card, state) && !attackers(state).includes(c)), c => c.cmc);
@@ -1802,6 +1863,20 @@ const ANSWERS = {
     return bestBy(bodies, c => (choice.owner === 'o' ? 1 : -1) * presence(c, state)).iid;
   },
   // The card that helps the player least. A land, if they have plenty.
+  // Unspent mana would burn it.
+  skull: (choice, state) => (state.ruleset?.manaBurn ? 'NO' : 'YES'),
+  // Five damage, or the creature that it can best do without.
+  demonToll(choice, state, ids) {
+    const prey = creatures(state, 'o').filter(c => ids.includes(c.iid));
+    const least = bestBy(prey.filter(c => c.iid !== choice.source.iid), c => -value(c, state));
+    if (least && (state.o.life <= 10 || value(least, state) <= 150)) return least.iid;
+    return state.o.life > 10 ? 'NONE' : prey[0]?.iid ?? 'NONE';
+  },
+  // Only to stay alive a little longer, with lands that it can spare.
+  whiteDoom(choice, state, ids) {
+    const lands = state.o.bf.filter(c => isLand(c) && ids.includes(c.iid));
+    return state.o.life <= 4 && lands.length > 4 ? (lands.find(c => c.tapped) ?? lands[0]).iid : 'NONE';
+  },
   sayers(choice, state, ids) {
     const lands = count(state, 'p', isLand);
     const use = c => (isLand(c) ? (lands >= 5 ? 0 : 4 - lands / 2) : c.cmc > lands + 2 ? 1 : 2 + (c.cmc ?? 0));
