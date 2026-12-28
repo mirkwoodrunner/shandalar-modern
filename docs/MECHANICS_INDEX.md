@@ -10,7 +10,7 @@ Ban list (33 cards) stored as `legal:false` entries. See `docs/CURRENT_SPRINT.md
 
 ---
 
-## Spectral Chaos, first 341 cards (2026-12-28)
+## Spectral Chaos, first 366 cards (2026-12-28)
 
 Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tests/scenarios/spectral-chaos.test.js`,
 `src/session/__tests__/spectralChaos.test.js`.
@@ -114,6 +114,11 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 | Shield Bearer, Greater Demon | `guardOne`, `greatToll` in `DuelCore.js`, 11a in `layers.js` |
 | Arsonist, Water Lilies, Poltergeist, Gremlin, Elvish Ranger, Great Bearded Hulker, Thief of Baghdad | `burnForest`, `copySelf`, `possess`, `jamArtifact`, `counterUnlessPaidAgain`, `destroyAnything`, `pilfer` in `DuelCore.js` |
 | Mass Resurrection, Afterlife | `massResurrection`, `afterlife` in `DuelCore.js` |
+| Color Blindness, the Stones, Mana Inversion, Mana Explosion | `isColorBlind`, `payersOf`, `withStones`, `invertedColors`, `explosionOf` in `DuelCore.js`; `planTaps` in `AI.js`; `mana.js` |
+| Punishment, Manaddiction, Equilibrium | `punishmentUpkeep`, `manaddictionUpkeep`, `fillHand`, `maxHandSize` in `DuelCore.js` |
+| Shift, Simplicity, Stream of Consciousness, Animate Lands | `RESHAPERS`, step 18 in `layers.js`; `betterWith` in `aiCards.js` |
+| Multichannel, Swarm, Army Ants | `USE_CHANNEL`, `multikicker` in `DuelCore.js`; `lifeMana` in `aiCards.js`; the questions in `duelFlow.js` |
+| SIFT, Undo, Dawn of the Dead, Healing Potion, Copy Chaos, Kaleidescope Beast | `sift`, `undo`, `dawnOfTheDead`, `healingPotion`, `copyChaos`, `usedAs` in `DuelCore.js` |
 | Other green cards | `tempest`, `regenerateRed`, `onlyWallsBlock`, `tapOrUntap`, `hardenAtACost` in `DuelCore.js` |
 | Other red cards | `twoMana`, `pumpPower2`, `grantFirstStrikeBlack`, `fireGreen`, `groundAndBurn`, `spontaneousCombustion`, `prometheus`, `demonToll`, `fixedXOf`, `whenCombatEnds` (Killer Bee) in `DuelCore.js` |
 | Other black cards | `deathshriek`, `satansReward`, `pumpAllBlack`, `eelCounter`, `flySelf`, `grantTrampleBlue`, `grantPlainswalkRed` in `DuelCore.js` |

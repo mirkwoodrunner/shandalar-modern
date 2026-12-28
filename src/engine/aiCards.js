@@ -21,7 +21,7 @@ import {
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
   isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, counterColorOf, blockedByWall, willRegenerate,
   blocksOf, canReflect, castableNow, payMana, disguised, duelReducer, hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
-  abilityManaWith, burnsOf, floats, fuelIn, hasKilled, inCombat, isAnt, isMad, isTimeFor, ownsIt, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, manaMade, parseMana,
+  abilityManaWith, burnsOf, dearestArtifacts, recomputeTypeEffects, floats, fuelIn, hasKilled, inCombat, isAnt, isMad, isTimeFor, ownsIt, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, manaMade, parseMana,
 } from './DuelCore.js';
 import { getCardById } from '../data/cards.js';
 import { PRINTED_IN } from '../data/printedIn.js';
@@ -271,6 +271,20 @@ const theirWalkers = (state, walk) => creatures(state, 'p').some(c => hasKw(c, w
 const walkers = (state, who) => creatures(state, who).filter(c => c.landwalkChaotic || c.landwalkLegendary || c.landwalkType || Object.keys(LANDWALKS).some(kw => hasKw(c, kw, state))).length;
 const walled = state => c => (c.subtypeEff ?? c.subtype ?? '').split(' ').includes('Wall') && hasKw(c, KEYWORDS.DEFENDER.id, state);
 const inHand = (state, is) => state.o.hand.filter(is).length;
+/** How many cards of this player have a color that their lands make, of those that have one. */
+const inColor = (state, who) => {
+  const made = new Set(state[who].bf.filter(isLand).flatMap(c => landColors(c, state)));
+  return [...state[who].bf, ...(who === 'o' ? state.o.hand : state.p.gy)].filter(c => !isLand(c) && c.color && [...c.color].every(color => made.has(color))).length;
+};
+/** The table with this card of the AI on it. */
+const withCard = (id, state) => recomputeTypeEffects({ ...state, o: { ...state.o, bf: [...state.o.bf, { ...getCardById(id), iid: `${id}_wanted`, controller: 'o', enterTs: (state.layerClock ?? 0) + 1, counters: {} }] } });
+/** Is the AI at least this much better off with a card that changes all creatures? One without toughness is worth nothing. */
+const betterWith = (id, least) => state => {
+  const lead = s => ['o', 'p'].map(who => creatures(s, who).filter(c => toughnessLeft(c, s) > 0).reduce((sum, c) => sum + value(c, s), 0)).reduce((own, theirs) => own - theirs);
+  return lead(withCard(id, state)) - lead(state) >= least;
+};
+/** Earth Stone and its like help both players. */
+const stone = color => state => inHand(state, c => !isLand(c) && hasColor(c, color)) >= 1 && colored(state, 'o', color) + inHand(state, c => hasColor(c, color)) >= colored(state, 'p', color);
 const powerOf = (state, who, is = () => true) => totalPower(creatures(state, who).filter(is), state);
 const isKnight = c => isOfType(c, 'Knight');
 const isTiny = c => isCre(c) && c.power <= 1 && c.toughness <= 1 && !c.variableSize && !/X/.test(c.cost ?? '');
@@ -401,6 +415,22 @@ const WHEN = {
   gaeas_touch: state => inHand(state, c => isLandOf(c, 'Forest')) >= 1,
   triassic_egg: true,
   runesword: state => creatures(state, 'o').length >= 1,
+  // -- Cards of Spectral Chaos that change the rules for everybody --
+  thought_stone: stone('U'),
+  earth_stone: stone('R'),
+  pure_stone: stone('W'),
+  death_stone: stone('B'),
+  life_stone: stone('G'),
+  color_blindness: state => outOfColor(state).length > 0,
+  punishment: state => { const colors = who => ['W', 'U', 'B', 'R', 'G'].filter(color => colored(state, who, color)).length; return colors('o') >= colors('p') && (colors('o') > colors('p') || lifeLead(state) >= 4); },
+  manaddiction: true,
+  // Both hands are full each turn, so it is for whoever has the longer library and the emptier hand.
+  equilibrium_spectral: state => state.o.lib.length >= 20 && state.o.lib.length >= state.p.lib.length - 5 && state.o.hand.length <= state.p.hand.length + 1,
+  mana_inversion: state => { const after = withCard('mana_inversion', state); return inColor(state, 'p') - inColor(after, 'p') > Math.max(0, inColor(state, 'o') - inColor(after, 'o')); },
+  shift: betterWith('shift', 60),
+  simplicity: betterWith('simplicity', 60),
+  stream_of_consciousness: betterWith('stream_of_consciousness', 60),
+  animate_lands: state => count(state, 'o', isLand) >= 4 && count(state, 'o', isLand) >= count(state, 'p', isLand) + creatures(state, 'p').length,
   // It comes for the AI's creatures too, so only with fewer to lose.
   acid_rain_spectral: state => worthLost(state, c => isCre(c) && toughnessLeft(c, state) <= 3) >= 60,
   // For whoever has the bigger creatures.
@@ -634,6 +664,20 @@ const SPELLS = {
   },
   sayersInfluence: (card, state) => (ownMain(state) && state.p.lib.length > 1 ? ['p'] : null),
   greatFlood: (card, state) => (ownMain(state) && worthLost(state, c => isCre(c) && !floats(c, state)) >= 90 ? [] : null),
+  sift(card, state) {
+    const doomed = new Set(dearestArtifacts(state).map(c => c.iid));
+    return ownMain(state) && worthLost(state, c => doomed.has(c.iid)) >= 50 ? [] : null;
+  },
+  // Mana for a card that is out of reach. See planBoost.
+  manaExplosion: () => null,
+  multichannel: () => null,
+  dawnOfTheDead: (card, state) => (ownMain(state) && state.o.gy.filter(isCre).length - state.p.gy.filter(isCre).length >= 2 ? [] : null),
+  healingPotion(card, state) {
+    const saved = dying(state).find(d => d.missing <= 3 && value(d.c, state) >= 60 && canTarget(d.c, card, state));
+    return saved ? [saved.c.iid] : state.o.life <= 10 && ownMain(state) ? [] : null;
+  },
+  copyChaos: (card, state) => first(bestBy([...state.o.bf, ...state.p.bf].filter(c => isChaotic(c) && c.id && !(isLegendary(c) && c.controller === 'o')
+    && (isCre(c) ? value(c, state) >= 60 : !isLand(c) && enchantmentWish({ ...getCardById(c.id), ...c.copyValues, iid: card.iid, controller: 'o' }, state) !== null)), c => worthOf(c, state))),
   // Ten life and a card for each, so they have to be big.
   massResurrection(card, state) {
     const back = state.o.gy.filter(isCre);
@@ -1091,7 +1135,7 @@ function enchantmentWish(card, state) {
   if (card.upkeep === 'sacrificeUnless_G' && sourcesOf('G', state) < 1) return null; // Convert Creature
   if (card.effect === 'stealCreature') return first(bestBy(creatures(state, 'p').filter(c => scoreThreat(c, state) >= 5 && canTarget(c, card, state)), c => value(c, state)));
   if (card.effect === 'reanimate') return first(bestBy([...state.o.gy, ...state.p.gy].filter(isCre), c => value(c, state)));
-  return card.effect === 'copyEnchantment' ? null : permanentTargets(card, state);
+  return card.effect === 'copyEnchantment' || card.effect === 'copyChaos' ? null : permanentTargets(card, state);
 }
 /** The enchantments on the table that Copy Enchantment would be good as. */
 const copiesWanted = (card, state) => [...state.o.bf, ...state.p.bf].filter(c => isEnch(c) && c.id
@@ -2140,6 +2184,27 @@ export function planMask(state) {
  * Apprentice Wizard, a mana battery, Ley Druid, Energy Tap or Drain Power, for a card in `wanted` that is out of reach.
  * `after` is the state with the mana, and `waits` is for one that has to resolve first. Null if nothing helps.
  */
+/**
+ * Multichannel: the mana of any color that the AI still lacks for this card, or null if it would cost too much life.
+ * `used` is how often it has paid this turn. Only the first one is free.
+ */
+export function lifeMana(state, card, used) {
+  const cost = applyCostTax(card.cost ?? '', card, state);
+  const colors = [...new Set(cost.match(/[WUBRG]/g) ?? ['G'])];
+  let mixes = [''];
+  for (let n = 0; n <= 5; n++) {
+    if (n) mixes = mixes.flatMap(mix => colors.filter(c => !mix || c >= mix[mix.length - 1]).map(c => mix + c));
+    if (2 * Math.max(0, used ? n : n - 1) > Math.max(0, Math.min(8, state.o.life - 8))) return null;
+    const found = mixes.find(mix => {
+      const mana = { ...state.o.mana };
+      for (const color of mix) mana[color] = (mana[color] || 0) + 1;
+      return buildTapActions({ ...state, o: { ...state.o, mana } }, cost).affordable;
+    });
+    if (found !== undefined) return found;
+  }
+  return null;
+}
+
 export function planBoost(state, wanted) {
   if (!ownMain(state) || !wanted.length) return null;
   const tapped = (from, iids) => ({ ...from, o: { ...from.o, bf: from.o.bf.map(c => (iids.has(c.iid) ? { ...c, tapped: true } : c)) } });
@@ -2226,6 +2291,18 @@ export function planBoost(state, wanted) {
     const all = mana.length + Object.values(state.o.mana).reduce((sum, n) => sum + n, 0);
     if (!doubled.length || !inOrder.some(c => c !== card && all - c.cmc <= 2)) continue;
     add({ type: 'PLAY_CARD', cardId: card.iid, targets: [], _xVal: null, _tapActions: lands.map(c => ({ type: 'TAP_LAND', who: 'o', iid: c.iid, mana: colorOf(c) })) }, mana, [], true);
+  }
+  for (const card of state.o.hand.filter(c => c.effect === 'manaExplosion' || c.effect === 'multichannel')) {
+    const { tapActions, affordable } = buildTapActions(state, applyCostTax(card.cost, card, state));
+    if (!affordable) continue;
+    const action = { type: 'PLAY_CARD', cardId: card.iid, targets: [], _tapActions: tapActions, _xVal: null };
+    const after = tapped(state, new Set(tapActions.map(a => a.iid)));
+    if (card.effect === 'manaExplosion') {
+      options.push({ action, waits: true, after: { ...after, turnState: { ...after.turnState, manaExplosions: (after.turnState.manaExplosions ?? 0) + 1 } } });
+    } else {
+      const reached = inOrder.find(c => c !== card && lifeMana(after, c, 0));
+      if (reached) return { action, waits: true, card: reached };
+    }
   }
   // Urza's Spectral Shift: the whole cost of a card, in colors that the AI's lands don't make.
   const shift = state.o.hand.find(c => c.effect === 'spectralShift');

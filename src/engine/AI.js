@@ -21,7 +21,7 @@ import {
   hasColor, getBF, getPow, getTou, canBlockDuel, isMad, mostBlocks, getEffectiveBlockers, isBlocked,
   parseMana, reflectedColor, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
   applyCostTax, xToPay, spellTaxes, castableNow, isBottled, isOneTooMany, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
-  dolphinHelp, fixedXOf, isTimeFor, takesNoDamage,
+  dolphinHelp, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, invertedColors, explosionOf,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
 import { getBestMove } from './MCTS.js';
@@ -227,11 +227,12 @@ function manaFrom(card, state, color = 'C') {
 // The mana that Mana Flare, Wild Growth, Wildfire and Gauntlet of Might add when the AI taps this land for `mana`.
 const extraFrom = (land, mana, state) => [...state.p.bf, ...state.o.bf].filter(c => c.id === 'mana_flare').map(() => mana).join('')
   + (land.enchantments ?? []).map(e => (e.mod?.wildGrowth ? 'G' : e.mod?.extraMana ?? '')).join('')
-  + (isLandOf(land, 'Mountain') ? [...state.p.bf, ...state.o.bf].filter(c => c.id === 'gauntlet_of_might').map(() => 'R').join('') : '');
+  + (isLandOf(land, 'Mountain') ? [...state.p.bf, ...state.o.bf].filter(c => c.id === 'gauntlet_of_might').map(() => 'R').join('') : '')
+  + explosionOf(land, state); // Mana Explosion
 
 // The colors of mana that this land of the AI makes, and all the mana from tapping it for one of them. None from Diamond
 // Valley, three from Mishra's Workshop, and as much as City of Shadows has counters.
-const colorsOf = (land, state) => (land.bleached || land.landTypeOverride || state.o.deepWater || state.o.swapsWhiteAndRed || state.o.bf.some(c => c.swapsWhiteAndBlack) || land.enchantments?.some(e => e.mod?.makesInstead || e.mod?.makesAny) ? landColors({ ...land, controller: 'o' }, state) : land.produces ?? []);
+const colorsOf = (land, state) => (invertedColors(land, state) || land.bleached ||land.landTypeOverride || state.o.deepWater || state.o.swapsWhiteAndRed || state.o.bf.some(c => c.swapsWhiteAndBlack) || land.enchantments?.some(e => e.mod?.makesInstead || e.mod?.makesAny) ? landColors({ ...land, controller: 'o' }, state) : land.produces ?? []);
 // `color` is two letters for Dale and Moor, if they make two different ones.
 function landTaps(land, color, state) {
   const own = makesNoMana(land) ? '' : color.length > 1 ? color : color.repeat(manaPerTap(land, state));
@@ -300,14 +301,12 @@ function planTaps(state, cost, skip = new Set()) {
   const tapActions = [];
   const tappedIids = new Set();
 
-  const vCanPay = () => {
-    const a = { ...vPool };
-    for (const c of ['W','U','B','R','G','C']) {
-      if (a[c] < (req[c] || 0)) return false;
-      a[c] -= req[c] || 0;
-    }
-    return Object.values(a).reduce((s, v) => s + v, 0) >= (req.generic || 0);
-  };
+  const vCanPay = () => canPay(vPool, cost);
+  // Under Color Blindness, blue, red and green are one color.
+  const blind = isColorBlind(state);
+  const have = cl => payersOf(cl, blind).reduce((sum, c) => sum + (vPool[c] || 0), 0);
+  const owed = cl => payersOf(cl, blind).reduce((sum, c) => sum + (req[c] || 0), 0);
+  const madeFor = (land, cl) => payersOf(cl, blind).find(c => colorsOf(land, state).includes(c));
 
   // Tap artifact mana sources first. Black Lotus waits until nothing else can pay.
   const sources = state.o.bf.filter(x => isManaSource(x, state) && x.activated.effect !== 'addMana3Any' && !skip.has(x.iid));
@@ -315,8 +314,8 @@ function planTaps(state, cost, skip = new Set()) {
   // A source of any color (Birds of Paradise) makes the missing color that the
   // fewest other untapped permanents could make.
   const colorForAny = () => {
-    const missing = ['W','U','B','R','G'].filter(cl => (vPool[cl] || 0) < (req[cl] || 0));
-    const others = cl => lands.filter(x => colorsOf(x, state).includes(cl)).length
+    const missing = ['W','U','B','R','G'].filter(cl => req[cl] && have(cl) < owed(cl));
+    const others = cl => lands.filter(x => madeFor(x, cl)).length
       + sources.filter(x => x.activated.mana?.includes(cl) && !tappedIids.has(x.iid)).length;
     return missing.length ? missing.reduce((a, b) => (others(b) < others(a) ? b : a)) : 'G';
   };
@@ -331,13 +330,13 @@ function planTaps(state, cost, skip = new Set()) {
   if (!vCanPay()) {
     const neededColors = ['W','U','B','R','G'].filter(cl => (req[cl] || 0) > 0);
     for (const cl of neededColors) {
-      for (const l of lands.filter(x => !tappedIids.has(x.iid) && colorsOf(x, state).includes(cl))) {
-        if ((vPool[cl] || 0) >= (req[cl] || 0)) break;
+      for (const l of lands.filter(x => !tappedIids.has(x.iid) && madeFor(x, cl))) {
+        if (have(cl) >= owed(cl)) break;
         tappedIids.add(l.iid);
         // Dale and Moor: the other half goes to another color that is still missing, if there is one.
-        const other = l.mixes && manaPerTap(l, state) === 2 && (vPool[cl] || 0) + 1 >= req[cl]
-          && neededColors.find(x => x !== cl && (vPool[x] || 0) < req[x] && colorsOf(l, state).includes(x));
-        const made = other ? cl + other : cl;
+        const other = l.mixes && manaPerTap(l, state) === 2 && have(cl) + 1 >= owed(cl)
+          && neededColors.find(x => x !== cl && have(x) < owed(x) && colorsOf(l, state).includes(x));
+        const made = other ? madeFor(l, cl) + other : madeFor(l, cl);
         tapActions.push({ type: 'TAP_LAND', who: 'o', iid: l.iid, mana: made });
         for (const ch of landTaps(l, made, state)) vPool[ch] = (vPool[ch] || 0) + 1;
       }
@@ -482,7 +481,7 @@ function planSweep(state) {
   return null;
 }
 
-const COUNTER_EFFECTS = new Set(['counter', 'counterCreature', 'powerSink', 'manaDrain', 'counterInstant']);
+const COUNTER_EFFECTS = new Set(['counter', 'counterCreature', 'powerSink', 'manaDrain', 'counterInstant', 'undo']);
 
 // How many counterspells in hand the AI could pay for.
 const canCounter = state => state.o.hand.filter(c => COUNTER_EFFECTS.has(c.effect) && castableNow(c, state, 'o') && buildTapActions(state, c.cost.replace(/X/gi, '')).affordable).length;
@@ -731,6 +730,15 @@ function withX(card, state, ceiling) {
     const way = cards.bestWay(card, state, kick => buildTapActions(state, applyCostTax(card.cost + kick, card, state)).affordable);
     const paid = way && withX({ ...card, way, cost: card.cost + (way.kick ?? '') }, state, ceiling);
     return paid && { ...paid, card: { ...card, way } };
+  }
+  if (card.multikicker && !card.way) {
+    // Swarm and Army Ants: as often as the mana allows.
+    for (let n = 8; n >= 0; n--) {
+      const way = { kick: card.multikicker.repeat(n) };
+      const paid = withX({ ...card, way, cost: card.cost + way.kick }, state, ceiling);
+      if (paid && paid.effectiveCmc <= ceiling && (!n || buildTapActions(state, paid.effectiveCost).affordable)) return { ...paid, card: { ...card, way } };
+    }
+    return null;
   }
   const taxed = applyCostTax(card.cost, card, state);
   if (!/X/i.test(taxed)) {
@@ -983,6 +991,7 @@ function evaluateAndCast(playable, spellTargets, virtualState, profile) {
     poolAfterCast[color] = (poolAfterCast[color] || 0) - spend;
     generic -= spend;
   }
+  if (isColorBlind(virtualState)) Object.assign(poolAfterCast, payMana(vManaAfterTap, effectiveCost));
 
   // Credit mana produced by this spell (e.g. Dark Ritual) into the pool so
   // subsequent spells in the planning loop see the extra mana as available.
@@ -1020,6 +1029,7 @@ function evaluateAndCast(playable, spellTargets, virtualState, profile) {
       targets: spellTargets,
       _tapActions: tapActions,
       _xVal: xVal,
+      ...(card.multikicker && card.way?.kick && { _kicked: card.way.kick }),
     }],
     newVirtualState: nextVirtual,
   };
@@ -1147,6 +1157,19 @@ function planMain(state, profile, phase) {
           };
         }
       }
+    }
+  }
+
+  // Multichannel: the mana that is missing for the biggest card it is enough for.
+  if (state.o.multichannel !== undefined && !state.stack?.length) {
+    for (const card of [...state.o.hand].filter(c => !isLand(c) && !/X/i.test(c.cost ?? '')).sort((a, b) => b.cmc - a.cmc)) {
+      const mana = cards.lifeMana(state, card, state.o.multichannel);
+      if (!mana || selectTarget(card, state, profile) === null) continue;
+      actions.push(...[...mana].map(color => ({ type: 'USE_CHANNEL', who: 'o', color })));
+      const pool = { ...state.o.mana };
+      for (const color of mana) pool[color] = (pool[color] || 0) + 1;
+      virtualState = { ...state, o: { ...state.o, mana: pool, multichannel: state.o.multichannel + mana.length } };
+      break;
     }
   }
 
@@ -2432,7 +2455,7 @@ export function aiDecide(state) {
           if (action._xVal != null) dcActions.push({ type: 'SET_X', val: action._xVal });
           dcActions.push(...tapActions);
           const tgt = action.targets?.[0] || null;
-          dcActions.push({ type: 'CAST_SPELL', who: 'o', iid: card.iid, tgt, xVal: action._xVal ?? null, ...cards.castExtras(card, action.targets, state) });
+          dcActions.push({ type: 'CAST_SPELL', who: 'o', iid: card.iid, tgt, xVal: action._xVal ?? null, ...(action._kicked && { kicked: action._kicked }), ...cards.castExtras(card, action.targets, state) });
           // Emit RESOLVE_STACK for all spells under stack-based ruleset.
           if (state.ruleset?.stackType !== 'batch') {
             dcActions.push({ type: 'RESOLVE_STACK' });

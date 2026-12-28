@@ -1620,7 +1620,7 @@ describe('@engine Spectral Chaos: the cards', () => {
   });
 
   it('have an id with "_spectral" when Classic or Premodern has another card of that name', () => {
-    for (const c of CARD_DB_SPECTRAL_CHAOS) expect([c.id, c.id.endsWith('_spectral')]).toEqual([c.id, [...CARD_DB, ...CARD_DB_PREMODERN].some(x => x.name === c.name)]);
+    for (const c of CARD_DB_SPECTRAL_CHAOS) expect([c.id, c.id.endsWith('_spectral')]).toEqual([c.id, [...CARD_DB, ...CARD_DB_PREMODERN].some(x => x.name.toLowerCase() === c.name.toLowerCase())]);
   });
 });
 
@@ -1825,7 +1825,7 @@ describe('@engine Spectral Chaos: the AI', () => {
 
   it('every creature and artifact that costs no choice: cast when there is mana', () => {
     // Those that only help sometimes are below. Holy Grail costs ten life, and nobody destroys their own.
-    const sometimes = ['mystical_runes', 'ring_of_unsummoning', 'time_bomb_spectral', 'ring_of_undoing', 'symbol_of_power', 'round_table', 'staff_of_odin', 'segalasaurus', 'holy_grail', 'greater_demon'];
+    const sometimes = ['mystical_runes', 'ring_of_unsummoning', 'time_bomb_spectral', 'ring_of_undoing', 'symbol_of_power', 'round_table', 'staff_of_odin', 'segalasaurus', 'holy_grail', 'greater_demon', 'thought_stone', 'earth_stone', 'pure_stone', 'death_stone', 'life_stone'];
     const plain = CARD_DB_SPECTRAL_CHAOS.filter(c => /Creature|Artifact/.test(c.type) && !c.additionalCost && !/Land/.test(c.type) && !sometimes.includes(c.id));
     const kept = plain.filter(c => !plays({ hand: [c.id], mana: 'WWWWUUUUUBBBBRRRRGGGG', o: ['fen', 'order', 'grizzly_bears'], p: ['fen', 'forest', 'ornithopter'] }).length).map(c => c.id);
     expect(kept).toEqual([]);
@@ -2391,5 +2391,188 @@ describe('@engine Spectral Chaos: the AI', () => {
     const shot = position => aiDecide(at({ o: ['ronnam_longbowman'], ...position })).filter(a => a.type === 'ACTIVATE_ABILITY').map(a => [a.abilityId, a.tgt]);
     expect(shot({ p: ['llanowar_elves'] })).toEqual([['ronnam_1', 'llanowar_elves']]);
     expect(shot({ p: ['grizzly_bears'], mana: 'WW' })).toEqual([['ronnam_2', 'grizzly_bears']]);
+  });
+
+  it('the cards that change the rules for everybody', () => {
+    const has = (id, position) => plays({ hand: [id], mana: 'WWWWUUUUUBBBBRRRRGGGG', ...position }).length;
+    const small = ['llanowar_elves', 'scryb_sprites', 'savannah_lions'];
+    expect([has('simplicity', { o: small, p: ['craw_wurm', 'serra_angel'] }), has('simplicity', { p: small, o: ['craw_wurm'] })]).toEqual([1, 0]);
+    expect([has('shift', { p: ['ornithopter', 'wall_of_stone'], o: ['grizzly_bears'] }), has('shift', { o: ['wall_of_stone'] })]).toEqual([1, 0]);
+    expect([['forest', 'grizzly_bears', 'craw_wurm'], ['forest']].map(p => plays({ hand: ['mana_inversion'], mana: 'RRWW', p }).length)).toEqual([1, 0]);
+    const dawn = who => { const s = at({ hand: ['dawn_of_the_dead_spectral'], mana: 'WWBB' }); s[who].gy = ['craw_wurm', 'hill_giant'].map(id => real(id, who)); return aiDecide(s).filter(a => a.type === 'CAST_SPELL').length; };
+    expect([dawn('o'), dawn('p')]).toEqual([1, 0]);
+    expect([has('earth_stone', {}), plays({ hand: ['earth_stone', 'hill_giant'], mana: 'RR' })]).toEqual([0, [['earth_stone', null]]]);
+    expect([has('punishment', { o: ['white_knight', 'black_knight'], p: ['hill_giant'] }), has('punishment', { p: ['white_knight', 'black_knight'] })]).toEqual([1, 0]);
+    expect([has('sift_spectral', { p: ['juggernaut'] }), has('sift_spectral', { o: ['juggernaut'] })]).toEqual([1, 0]);
+    expect(plays({ hand: ['copy_chaos'], mana: 'UURG', p: ['great_bearded_hulker', 'craw_wurm'] })).toEqual([['copy_chaos', 'great_bearded_hulker']]);
+    expect(plays({ hand: ['color_blindness', 'craw_wurm'], mana: 'WBUUUU' }).map(([id]) => id)).toContain('color_blindness');
+  });
+
+  it('Swarm: kicked as often as the mana allows', () => {
+    const kicks = mana => aiDecide(at({ hand: ['swarm'], mana })).filter(a => a.type === 'CAST_SPELL').map(a => a.kicked);
+    expect([kicks('GWGWGWG'), kicks('GWW')]).toEqual([['GWGW'], [undefined]]);
+  });
+
+  it('Mana Explosion and Multichannel: only for a card out of reach', () => {
+    const first = (hand, mana, over = {}) => aiDecide({ ...at({ hand, mana }), ...over }).find(a => a.type === 'CAST_SPELL')?.iid;
+    expect([first(['mana_explosion', 'serra_angel'], 'BRUUU'), first(['mana_explosion', 'grizzly_bears'], 'BRU')]).toEqual(['hand-mana_explosion', undefined]);
+    expect([first(['multichannel', 'serra_angel'], 'BGWW'), first(['multichannel', 'colossus_of_sardia'], 'BGW')]).toEqual(['hand-multichannel', undefined]);
+    const s = at({ hand: ['serra_angel'], mana: 'WWW' });
+    const paid = aiDecide({ ...s, o: { ...s.o, multichannel: 0 } });
+    expect(paid.filter(a => a.type === 'USE_CHANNEL').map(a => a.color)).toEqual(['W', 'W']);
+    expect(paid.some(a => a.type === 'CAST_SPELL')).toBe(true);
+  });
+
+  it('Undo counters, and Healing Potion saves a creature or gains life', () => {
+    const stack = [{ id: 'x', card: real('craw_wurm'), caster: 'p', targets: [], xVal: 1 }];
+    expect(plays({ hand: ['undo_spectral'], mana: 'RWUUU', active: 'p', stack })).toEqual([['undo_spectral', 'x']]);
+    expect(plays({ hand: ['healing_potion'], mana: 'GW', oLife: 4 })).toHaveLength(1);
+    const bolt = [{ id: 'x', card: real('lightning_bolt'), caster: 'p', targets: ['o-serra_angel'], xVal: 1 }];
+    const hurt = [real('serra_angel', 'o', { damage: 2 })];
+    expect(plays({ hand: ['healing_potion'], mana: 'GW', active: 'p', o: hurt, stack: bolt })).toEqual([['healing_potion', 'o-serra_angel']]);
+  });
+});
+
+describe('Cards that change the rules for everybody', () => {
+  const pool = (s, mana) => ({ ...s, p: { ...s.p, mana: { ...EMPTY, ...mana } } });
+  const tap = (s, iid, mana) => duelReducer(pool(s, {}), { type: 'TAP_LAND', who: 'p', iid, mana }).p.mana;
+
+  it('Color Blindness: blue, red and green pay for each other, and white and black don\'t', () => {
+    const casts = (id, mana, bf = ['color_blindness']) => {
+      const s = pool(board(bf), mana);
+      const after = duelReducer({ ...s, p: { ...s.p, hand: [real(id)] } }, { type: 'CAST_SPELL', who: 'p', iid: id });
+      return after.stack.length ? after.p.mana : null;
+    };
+    expect(casts('craw_wurm', { U: 2, R: 3, G: 1 })).toMatchObject(EMPTY);
+    expect(casts('grizzly_bears', { G: 1, U: 2 })).toMatchObject({ ...EMPTY, U: 1 });
+    expect([casts('grizzly_bears', { W: 1, B: 1 }), casts('white_knight', { U: 9 }), casts('grizzly_bears', { U: 2 }, [])]).toEqual([null, null, null]);
+  });
+
+  it('Mana Inversion: basic lands make one of two other colors, and the rest {C}', () => {
+    const s = board(['mana_inversion', 'island', 'plains', 'bayou']);
+    expect(['island', 'plains', 'bayou'].map(iid => landColors(find(s, iid), s))).toEqual([['R', 'G'], ['B', 'R'], ['C']]);
+    expect([tap(s, 'island', 'G'), tap(s, 'island', 'U'), tap(s, 'bayou', 'B')]).toMatchObject([{ G: 1, U: 0 }, { R: 1, U: 0 }, { C: 1, B: 0 }]);
+  });
+
+  it('Mana Explosion: three colors from each basic land, until end of turn', () => {
+    const s = cast(board(['island', 'bayou']), 'mana_explosion');
+    expect([tap(s, 'island', 'U'), tap(s, 'bayou', 'B')]).toMatchObject([{ U: 1, W: 1, B: 1 }, { B: 1, G: 0 }]);
+    expect(tap(until(until(s, PHASE.CLEANUP), PHASE.UPKEEP), 'island', 'U')).toMatchObject({ U: 1, W: 0 });
+  });
+
+  it('the Stones: {1} less, or one mana of the color if there is nothing else to save, for both players', () => {
+    const cost = (id, who = 'p') => applyCostTax(getCardById(id).cost, real(id, who), board(['earth_stone', 'earth_stone']));
+    expect([cost('hill_giant'), cost('hill_giant', 'o'), cost('lightning_bolt'), cost('stone_rain'), cost('grizzly_bears')]).toEqual(['1R', '1R', '0', '0R', '1G']);
+  });
+
+  it('Shift: power and toughness change places, and two of them cancel out', () => {
+    expect([size(board(['shift', 'craw_wurm']), 'craw_wurm'), size(board(['shift', real('shift', 'p', { iid: 'b' }), 'craw_wurm']), 'craw_wurm')]).toEqual([[4, 6], [6, 4]]);
+    expect(cast(board(['wall_of_wood', 'ornithopter']), 'shift').p.bf.map(c => c.id)).toEqual(['shift']);
+  });
+
+  it('Simplicity: 2/2 without color or abilities, and counters still count', () => {
+    const s = board(['simplicity', 'goblin_king', 'monss_goblin_raiders', 'serra_angel', real('prodigal_sorcerer', 'p', { counters: { P1P1: 1 } })], ['hill_giant']);
+    expect(['goblin_king', 'monss_goblin_raiders', 'serra_angel', 'prodigal_sorcerer', 'o-hill_giant'].map(iid => size(s, iid))).toEqual([[2, 2], [2, 2], [2, 2], [3, 3], [2, 2]]);
+    expect([hasKw(find(s, 'serra_angel'), 'FLYING', s), isArt(find(s, 'serra_angel'))]).toEqual([false, true]);
+    expect(use(s, 'prodigal_sorcerer', 'o').o.life).toBe(20);
+    const gone = recomputeTypeEffects({ ...s, p: { ...s.p, bf: s.p.bf.slice(1) } });
+    expect([size(gone, 'monss_goblin_raiders'), isArt(find(gone, 'serra_angel')), use(gone, 'prodigal_sorcerer', 'o').o.life]).toEqual([[2, 2], false, 19]);
+  });
+
+  it('Stream of Consciousness: artifacts are as big as they cost, and with Simplicity they are 2/2', () => {
+    const s = cast(board(['sol_ring', 'juggernaut', 'mox_ruby', 'grizzly_bears']), 'stream_of_consciousness');
+    expect([size(s, 'sol_ring'), size(s, 'juggernaut'), size(s, 'grizzly_bears'), find(s, 'mox_ruby')]).toEqual([[1, 1], [4, 4], [2, 2], undefined]);
+    expect(size(cast(s, 'simplicity'), 'sol_ring')).toEqual([2, 2]);
+  });
+
+  it('Animate Lands: 1/2 creatures of the colors that they make', () => {
+    const s = board(['animate_lands', 'forest', 'bayou', 'strip_mine']);
+    expect(['forest', 'bayou', 'strip_mine'].map(iid => [size(s, iid), find(s, iid).colorEff ?? ''])).toEqual([[[1, 2], 'G'], [[1, 2], 'BG'], [[1, 2], '']]);
+    expect(isCre(find(s, 'forest')) && isLand(find(s, 'forest'))).toBe(true);
+  });
+
+  it('Punishment and Manaddiction: 4 life less one for each color, or for each kind of tapped basic land', () => {
+    const punished = (bf, o) => until({ ...board(['punishment', ...bf], o), active: 'o', phase: PHASE.END }, PHASE.DRAW).p.life;
+    expect([punished([], []), punished(['white_knight', 'air_elemental', 'hill_giant'], [])]).toEqual([18, 21]);
+    const lands = ['island', 'island', 'swamp', 'bayou', 'forest'].map((id, i) => real(id, 'o', { iid: `l${i}`, tapped: id !== 'forest' }));
+    const s = until({ ...board(['manaddiction'], lands), active: 'p', phase: PHASE.END }, PHASE.DRAW);
+    expect([s.active, s.o.life, s.p.life]).toEqual(['o', 18, 20]);
+  });
+
+  it('Equilibrium: fills the hand after the normal draw', () => {
+    const library = n => Array.from({ length: n }, (_, i) => real('forest', 'p', { iid: `lib${i}` }));
+    const drawn = (hand, bf = []) => {
+      const s = board(['equilibrium_spectral', ...bf], [], { active: 'o', phase: PHASE.END });
+      return until({ ...s, ruleset: { ...s.ruleset, maxHandSize: 7 }, p: { ...s.p, lib: library(30), hand: library(hand).map(c => ({ ...c, iid: `h${c.iid}` })) } }, PHASE.MAIN_1).p.hand.length;
+    };
+    expect([drawn(0), drawn(6), drawn(8), drawn(0, ['library_of_leng'])]).toEqual([8, 8, 9, 11]);
+  });
+
+  it('Swarm and Army Ants: a counter for each kick, and a kick has to be paid', () => {
+    const kicked = (id, more) => cast(board([]), id, null, more).p.bf.map(c => c.counters.P1P1 ?? 0);
+    expect([kicked('swarm', { kicked: 'GWGWGW' }), kicked('army_ants_spectral', {}), kicked('swarm', { kicked: 'GG' })]).toEqual([[3], [0], []]);
+    const s = pool(board([]), { G: 2, W: 1 });
+    expect(duelReducer({ ...s, p: { ...s.p, hand: [real('swarm')] } }, { type: 'CAST_SPELL', who: 'p', iid: 'swarm', kicked: 'GW' }).stack).toEqual([]);
+  });
+
+  it('SIFT: the dearest artifacts go, and X is how many there are', () => {
+    const s = cast(board(['juggernaut', 'sol_ring'], ['jayemdae_tome']), 'sift_spectral');
+    expect([s.p.bf.map(c => c.id), s.o.bf, Object.values(s.p.mana).reduce((a, b) => a + b, 0)]).toEqual([['sol_ring'], [], 50]);
+    expect(cast(board([]), 'sift_spectral').p.gy).toHaveLength(1);
+  });
+
+  it('Undo: both cards go back to the hands, and nothing goes back without a spell', () => {
+    const s = board([], [], { active: 'o' });
+    const theirs = { id: 'x', card: real('craw_wurm', 'o'), caster: 'o', targets: [], xVal: 1 };
+    const after = cast({ ...s, stack: [theirs] }, 'undo_spectral', 'x');
+    expect([after.p.hand, after.o.hand, after.p.gy, after.o.gy].map(zone => zone.map(c => c.id))).toEqual([['undo_spectral'], ['craw_wurm'], [], []]);
+    expect(cast(s, 'undo_spectral').stack).toEqual([]);
+  });
+
+  it('Dawn of the Dead: black 2/2 Zombies without a mana cost, until they leave', () => {
+    const s = board([]);
+    const risen = cast({ ...s, p: { ...s.p, gy: [real('serra_angel')] }, o: { ...s.o, gy: [real('nightmare', 'o'), real('forest', 'o')] } }, 'dawn_of_the_dead_spectral');
+    const angel = find(risen, 'serra_angel');
+    expect([size(risen, 'serra_angel'), size(risen, 'o-nightmare'), angel.color, angel.cmc, angel.subtype, hasKw(angel, 'FLYING', risen)]).toEqual([[2, 2], [2, 2], 'B', 0, 'Angel Zombie', true]);
+    const dead = cast(risen, 'wrath_of_god').p.gy.find(c => c.id === 'serra_angel');
+    expect(dead).toMatchObject({ power: 4, toughness: 4, color: 'W', cmc: 5, subtype: 'Angel' });
+  });
+
+  it('Multichannel: the first mana is free, and the others cost 2 life each', () => {
+    const more = (s, color) => duelReducer(s, { type: 'USE_CHANNEL', who: 'p', color });
+    const s = pool(cast(board([]), 'multichannel'), {});
+    const paid = ['W', 'U', 'U'].reduce(more, s);
+    expect([paid.p.mana, paid.p.life]).toMatchObject([{ W: 1, U: 2 }, 16]);
+    expect(more({ ...paid, p: { ...paid.p, life: 2 } }, 'G').p.life).toBe(2);
+    expect(more(pool(board([]), {}), 'G').p.mana.G).toBe(0);
+    expect(more(until(s, PHASE.CLEANUP), 'G').p.mana.G).toBe(0);
+  });
+
+  it('Kaleidescope Beast: +2/+2 once a turn for each color', () => {
+    const s = ['beast_w', 'beast_u', 'beast_w'].reduce((ns, id) => use(ns, 'kaleidescope_beast', null, id), board(['kaleidescope_beast']));
+    expect(size(s, 'kaleidescope_beast')).toEqual([5, 5]);
+  });
+
+  it('Copy Chaos: a Chaotic permanent, and an enchantment as well', () => {
+    const s = cast(board([], ['solar_flare']), 'copy_chaos', 'o-solar_flare');
+    expect(s.p.bf.map(c => c.name)).toEqual(['Solar Flare']);
+    const stone = cast(board(['earth_stone']), 'copy_chaos', 'earth_stone').p.bf[1];
+    expect([stone.name, isArt(stone), isEnch(stone)]).toEqual(['Earth Stone', true, true]);
+    expect(cast(board([], ['grizzly_bears']), 'copy_chaos', 'o-grizzly_bears').p.bf.map(c => c.name)).toEqual(['Copy Chaos']);
+  });
+
+  it('Healing Potion: 5 life, or 3 damage prevented wherever it is wanted', () => {
+    const asked = cast(board(['grizzly_bears']), 'healing_potion');
+    const answer = (s, optionId) => settle(duelReducer(s, { type: 'RESOLVE_CHOICE', optionId }));
+    expect(answer(asked, 'gain').p.life).toBe(25);
+    const s = ['prevent', 'p', 'grizzly_bears', 'grizzly_bears'].reduce(answer, asked);
+    expect([s.pendingChoice, find(s, 'grizzly_bears').damageShield, s.p.damageShield]).toEqual([null, 2, 1]);
+  });
+
+  it('Cleric of Amon-Ra: {1}{G} for each point of damage', () => {
+    const s = board(['cleric_of_amon_ra']);
+    const helped = act(s, { type: 'ACTIVATE_ABILITY', iid: 'cleric_of_amon_ra', tgt: 'p', xVal: 3 });
+    expect([helped.p.damageShield, helped.p.mana.G]).toEqual([3, 6]);
+    expect(duelReducer(pool(s, { G: 2, W: 1 }), { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'cleric_of_amon_ra', tgt: 'p', xVal: 2 }).stack).toEqual([]);
   });
 });

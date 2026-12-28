@@ -710,7 +710,7 @@ rulesets may modify:
 
 ## 8.5 Spectral Chaos
 
-The set that was never released. 341 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
+The set that was never released. 366 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
 in Classic. It is hidden (Section 8.4) until it has enemy decks. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
@@ -912,6 +912,30 @@ Rules that only this set has:
 - **Acid Rain** (`sacrificeIfNoCreatures`) is sacrificed as soon as there are no creatures, not only at the end of the turn.
 - **Thief of Baghdad** keeps the artifact if it leaves. It stays tapped as long as its controller controls one that it took.
 - **Poltergeist**: the artifact is destroyed at the end step even if it is no creature any more, and can't be regenerated.
+- **Color Blindness**: both players can pay blue, red and green costs with any of the three. Lands and the mana pool look as
+  before, and the game takes the color that is asked for first.
+- **The five Stones** (`cheapens`): a spell of the color costs {1} less, for both players. If its cost has no generic mana, it
+  costs one mana of that color less.
+- **Mana Inversion** and **Mana Explosion**: they go by the basic lands. With the first, a basic land makes one of its two new
+  colors, and every other land {C}. With the second, a basic land gives two more mana until end of turn.
+- **SIFT** (`xIsDearest`): X is fixed as it is cast. The artifacts are looked for again as it resolves.
+- **Punishment** and **Manaddiction**: only the difference in life counts. Manaddiction goes by the basic lands that were tapped
+  before the untap step.
+- **Equilibrium**: it comes after the normal draw, and counts a maximum hand size of at most 10.
+- **Multichannel**: works like Channel, for any color. The first mana of the turn is free, and each after that costs 2 life.
+  It can't take the last life.
+- **Undo**: if the spell can't be countered, Undo goes to the graveyard.
+- **Dawn of the Dead**: its creatures are black 2/2 Zombies without a mana cost until they leave the battlefield.
+- **Healing Potion**: the caster picks the target of each of the 3 damage. SIMPLIFICATION: they pick as it resolves. The AI
+  gives all three to one creature.
+- **Copy Chaos**: works like Copy Enchantment, for any chaotic permanent, and the copy is an enchantment as well.
+- **Multikicker** (`multikicker`: Swarm, Army Ants): the player says how often they pay it as they cast the spell.
+- **Kaleidescope Beast** (`countsAlone`): each of its five abilities works once a turn. SIMPLIFICATION: mana from any land pays
+  for them.
+- **Shift, Simplicity, Stream of Consciousness and Animate Lands** change the battlefield for both players. Shift comes after
+  everything else that sets or adds to power and toughness, and two of them cancel out. Simplicity takes away abilities, colors
+  and what the creatures' own abilities did for others. Counters and boosts still count. Where two of them set the size of the
+  same creature, Simplicity wins.
 
 ---
 

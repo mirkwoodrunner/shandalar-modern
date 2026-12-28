@@ -243,6 +243,7 @@ const TARGETS = {
   chaotic: (s, card) => permanents(s, card, isChaotic),
   // What to copy is chosen, not targeted.
   copyableEnchantment: s => iids(both(s).filter(isEnch)),
+  copyableChaotic: s => iids(both(s).filter(isChaotic)),
   hackable: either(c => hackPlaces(c).length > 0),
   counted: (s, card) => permanents(s, card, c => Object.values(c.counters ?? {}).some(n => n > 0)),
   redPermanent: (s, card) => permanents(s, card, c => hasColor(c, 'R')),
@@ -296,6 +297,7 @@ const SPELLS = {
   destroyBlueOrCounter: 'blueThing abnse',
   colorLace: 'spellOrPermanent',
   copyEnchantment: 'copyableEnchantment',
+  copyChaos: 'copyableChaotic',
   imprisonCreature: 'creature',
   spectralShift: 'none',
   colorHack: 'hackable abnse',
@@ -312,7 +314,9 @@ const SPELLS = {
   destroyThenSacrifice: 'enchantment',
   parch: 'none',
   // -- Multicolor spells of Spectral Chaos --
-  ...each(['solarFlare', 'totalRecall', 'lifegeyser', 'destroyEverything', 'returnEverything', 'resonance', 'antimana', 'massResurrection', 'afterlife'], 'none'),
+  ...each(['solarFlare', 'totalRecall', 'lifegeyser', 'destroyEverything', 'returnEverything', 'resonance', 'antimana', 'massResurrection', 'afterlife',
+    'sift', 'manaExplosion', 'multichannel', 'dawnOfTheDead'], 'none'),
+  healingPotion: 'none bnse',
   naturalDefenses: 'creature bns',
   rampageAttackers: 'none n',
   alterLand: 'basicType',
@@ -328,7 +332,7 @@ const SPELLS = {
   ashesToAshes: 'nonartifactCreature',
   exileTwoArtifacts: 'artifact',
   destroyColorOrReturnLand: 'colorOrLand abnse',
-  ...each(['counterInstant', 'manaDrain', 'counterAimedAtYours', 'counterArtifactAbility'], 'counterable s'),
+  ...each(['counterInstant', 'manaDrain', 'undo', 'counterAimedAtYours', 'counterArtifactAbility'], 'counterable s'),
   fireAndBrimstone: 'raider be',
   recolorTargets: 'creature bn',
   noAttacksThisTurn: 'none u',
@@ -774,11 +778,11 @@ const PROTECTS = new Set([
   'preventDamage2Self', 'regenerateTarget', 'preventAllDamageToTarget', 'pumpToughnessByTargetCMC', 'guardianAngel', 'alabasterPotionChoice',
   'chooseDamageShieldSource', 'chooseDamageShieldSourceForTarget', 'takeTheBlow', 'spite', 'novaPentacleRedirect', 'addCreatureDamageShieldSelf',
   'rasputinPreventDamage1Self', 'preventDamage1Self', 'safeHavenExile', 'bouncePermanentControlled', 'preventLandDestructionOnce', 'tawnosCoffinExile',
-  'pumpAssemblyWorker', 'gainLife3', 'pumpSmallCreature', 'naturalDefenses', 'wardGoblin', 'grantProtection', 'hardenGreen', 'hardenSelf', 'hardenAll', 'preventDamageX', 'reflectDamage', 'regenerateBlack', 'regenerateRed', 'recolorSelf', 'loreBoost', 'hardenAtACost', 'setOwnPT', 'gainThreeLife',
+  'pumpAssemblyWorker', 'gainLife3', 'healingPotion', 'pumpSmallCreature', 'naturalDefenses', 'wardGoblin', 'grantProtection', 'hardenGreen', 'hardenSelf', 'hardenAll', 'preventDamageX', 'reflectDamage', 'regenerateBlack', 'regenerateRed', 'recolorSelf', 'loreBoost', 'hardenAtACost', 'setOwnPT', 'gainThreeLife',
 ]);
 const SWEEPERS = new Set([
   'earthquake', 'hurricane', 'inferno6', 'pestilence', 'volcanicEruption', 'wrathAll', 'destroyAllLands', 'armageddonDisk',
-  'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'debuffNonwhiteEOT', 'destroyAllOfType', 'cleansing', 'hellfire', 'greatFlood', 'destroyEverything', 'returnEverything', 'resonance', 'afterlife', 'massUnsummon', 'deathshriek', 'satansReward', 'vileIncantation', 'shockWave', 'tempest', 'spontaneousCombustion',
+  'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'debuffNonwhiteEOT', 'destroyAllOfType', 'cleansing', 'hellfire', 'greatFlood', 'destroyEverything', 'returnEverything', 'resonance', 'sift', 'afterlife', 'massUnsummon', 'deathshriek', 'satansReward', 'vileIncantation', 'shockWave', 'tempest', 'spontaneousCombustion',
 ]);
 const threatens = (item, s) => SWEEPERS.has(item.card.effect) || (item.targets ?? []).some(t => t === 'p' || s.p.bf.some(c => c.iid === t));
 

@@ -15,7 +15,7 @@
 //     By the time computeCharacteristics runs, the permanent is already under its current controller.
 //   - Layer 3 (text substitution): implemented -- textSwap field on permanents, applied below.
 
-import { hasColor, isLand, isCre, isArt } from './DuelCore.js';
+import { hasColor, isLand, isCre, isArt, landColors, makesNoMana } from './DuelCore.js';
 import KEYWORDS from '../data/keywords.js';
 
 // Map from color name to color char, used for lord target matching.
@@ -129,6 +129,8 @@ export const CDA_EVALUATORS = {
   manaValueCDA: (card) => card.cmc ?? 0,
 };
 
+const RESHAPERS = new Set(['animate_lands', 'stream_of_consciousness', 'simplicity', 'shift']);
+
 function getTs(eff) {
   return eff.enterTs ?? 0;
 }
@@ -185,6 +187,7 @@ function collectEffects(card, state) {
   for (const src of allBf) {
     // Gahchgah One-Eye and Dead Orc Swordsman say "all", which counts them too.
     if (src.iid === card.iid && !src.lordItself) continue;
+    if (src.abilitiesLost) continue; // Simplicity
 
     if (src.effect === 'lordEffect' || src.effect === 'globalPump') {
       // Kobold lords (Drill Sergeant/Overlord/Taskmaster): "you control" scoping,
@@ -651,6 +654,37 @@ function collectEffects(card, state) {
     const wtp = src.whileTappedPump;
     if (!wtp || wtp.targetIid !== card.iid || !src.tapped) continue;
     effects.push({ layer: '7c', power: wtp.power || 0, toughness: wtp.toughness || 0, enterTs: src.enterTs ?? 0 });
+  }
+
+  // 18. Enchantments of Spectral Chaos that make creatures of other permanents, or change all creatures. Each one looks
+  //     at what the ones before it have done, whatever their timestamps are (CR 613.8).
+  const reshapers = allBf.filter(x => RESHAPERS.has(x.id) && !x.abilitiesLost);
+  if (reshapers.length && allBf.some(x => x.iid === card.iid)) {
+    const each = id => reshapers.filter(x => x.id === id);
+    const is = type => (card.type ?? '').includes(type) || effects.some(e => e.layer === 4 && [...(e.setTypes ?? []), ...(e.addTypes ?? [])].includes(type));
+    const reshape = (src, { types, color, size, wipes }) => {
+      const enterTs = src.enterTs ?? 0;
+      effects.push({ layer: 4, addTypes: types, enterTs }, { layer: '7b', setPower: size[0], setToughness: size[1], enterTs });
+      if (color !== undefined) effects.push({ layer: 5, setColor: color, enterTs });
+      if (wipes) effects.push({ layer: 6, wipeAbilities: true, enterTs });
+    };
+    // Animate Lands: "Each land is a 1/2 creature of the color(s) of the mana that land could generate."
+    if (is('Land')) {
+      for (const src of each('animate_lands')) {
+        const made = makesNoMana(card) ? [] : landColors(card, state);
+        reshape(src, { types: ['Creature'], color: [...'WUBRG'].filter(c => made.includes(c)).join(''), size: [1, 2] });
+      }
+    }
+    // Stream of Consciousness: "Each artifact is an artifact creature with base power and toughness each equal to its converted mana cost."
+    if (is('Artifact') || (is('Creature') && each('simplicity').length)) {
+      for (const src of each('stream_of_consciousness')) reshape(src, { types: ['Creature'], size: [card.cmc ?? 0, card.cmc ?? 0] });
+    }
+    if (is('Creature')) {
+      // Simplicity: "All creatures lose all abilities and are colorless artifact creatures with base power and toughness 2/2."
+      for (const src of each('simplicity')) reshape(src, { types: ['Artifact'], color: '', size: [2, 2], wipes: true });
+      // Shift: "Switch each creature's power and toughness." Two of them cancel each other.
+      if (each('shift').length % 2) effects.push({ layer: '7d', enterTs: each('shift')[0].enterTs ?? 0 });
+    }
   }
 
   return effects;

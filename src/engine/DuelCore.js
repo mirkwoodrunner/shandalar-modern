@@ -219,9 +219,43 @@ const made = s[who === "p" ? "o" : "p"].bf.filter(isLand).flatMap(l => l.produce
 return ["W", "U", "B", "R", "G"].find(cl => made.includes(cl)) || "C";
 }
 
+// Color Blindness: "All players may spend blue, red and green mana as though it were any of those colors." While it is
+// there, both pools carry this mark. It goes along when a pool is copied, and nothing that counts mana sees it.
+const COLOR_BLIND = Symbol("color blind");
+export const isColorBlind = state => everyone(state).some(c => c.id === "color_blindness" && !c.abilitiesLost);
+/** The kinds of mana that can pay for a mana symbol, its own first. */
+export const payersOf = (color, blind) => (blind && "URG".includes(color) ? [color, ...[..."URG"].filter(c => c !== color)] : [color]);
+function withColorBlindness(state) {
+  const blind = isColorBlind(state);
+  return ["p", "o"].reduce((ns, w) => {
+    if (!ns[w].mana || Boolean(ns[w].mana[COLOR_BLIND]) === blind) return ns;
+    const { [COLOR_BLIND]: _, ...mana } = ns[w].mana;
+    return { ...ns, [w]: { ...ns[w], mana: blind ? { ...mana, [COLOR_BLIND]: true } : mana } };
+  }, state);
+}
+/** A color-blind pool after it paid for the colored symbols, as far as it can, and how many of them it can't pay for. */
+function paidBlindly(pool, symbols) {
+  const left = { ...pool };
+  let short = 0;
+  for (const color of "WUBRGC") {
+    let owed = symbols[color];
+    for (const mana of payersOf(color, true)) {
+      const spent = Math.min(left[mana] || 0, owed);
+      if (spent) left[mana] -= spent;
+      owed -= spent;
+    }
+    short += owed;
+  }
+  return { left, short };
+}
+
 export function canPay(pool, cost, xVal = 0) {
 const r = parseMana(cost);
 r.generic = (r.generic || 0) + xVal;
+if (pool[COLOR_BLIND]) {
+  const { left, short } = paidBlindly(pool, r);
+  return !short && Object.values(left).reduce((s, v) => s + v, 0) >= r.generic;
+}
 const a = { ...pool };
 for (const c of ["W","U","B","R","G","C"]) {
 if (a[c] < r[c]) return false;
@@ -232,8 +266,8 @@ return Object.values(a).reduce((s, v) => s + v, 0) >= r.generic;
 
 export function payMana(pool, cost) {
 const r = parseMana(cost);
-const p = { ...pool };
-for (const c of ["W","U","B","R","G","C"]) p[c] = Math.max(0, p[c] - r[c]);
+const p = pool[COLOR_BLIND] ? paidBlindly(pool, r).left : { ...pool };
+if (!pool[COLOR_BLIND]) for (const c of ["W","U","B","R","G","C"]) p[c] = Math.max(0, p[c] - r[c]);
 let g = r.generic;
 for (const c of ["C","G","R","B","U","W"]) {
 const s = Math.min(p[c], g);
@@ -255,9 +289,14 @@ export function applyCostTax(costStr, targetCard, state, requireEnchantment = fa
 if (!costStr) return costStr;
 const cost = gloomTax(costStr, targetCard, state, requireEnchantment);
 if (requireEnchantment) return cheaperAbility(cost, targetCard);
-const price = overloaded(cheaperBy(cost, spellDiscount(targetCard, state)), state);
+const price = overloaded(withStones(cheaperBy(cost, spellDiscount(targetCard, state)), targetCard, state), state);
 return state[targetCard.controller]?.northStar ? inAnyMana(price) : price;
 }
+
+// Earth Stone and its like: "Red spells cost {1} less or {R} less." SIMPLIFICATION: {1} as long as there is generic mana
+// left in the cost, because that is never worse. They work for both players.
+const withStones = (cost, card, state) => everyone(state).filter(c => c.cheapens && !c.abilitiesLost && hasColor(card, c.cheapens))
+.reduce((price, { cheapens }) => (parseMana(price).generic > 0 ? cheaperBy(price, 1) : price.replace(cheapens, "") || "0"), cost);
 
 // Overload, a rule of some dungeons (docs/SYSTEMS.md S9.5): each spell costs {1} less, but never less than one mana in all.
 const manaIn = cost => Object.values(parseMana(cost)).reduce((sum, n) => sum + n, 0);
@@ -1703,8 +1742,10 @@ export function recomputeTypeEffects(state) {
 // Whether an ability that may only be activated once or twice each turn has been, this turn.
 export function isUsedUp(card, act, state) {
   const most = act.onceEachTurn ? 1 : act.usesEachTurn;
-  return Boolean(most) && (state.turnState.activatedOnceIids || []).filter(iid => iid === card.iid).length >= most;
+  return Boolean(most) && (state.turnState.activatedOnceIids || []).filter(iid => iid === usedAs(card, act)).length >= most;
 }
+/** What such a use is noted as. Kaleidescope Beast has one for each color, and each of them counts by itself. */
+const usedAs = (card, act) => (act.countsAlone ? `${card.iid}:${act.id}` : card.iid);
 
 // What a regeneration shield does instead of letting the creature be destroyed.
 function regenerateNow(state, c) {
@@ -2160,13 +2201,23 @@ function randomTraits(card, state, who) {
 const LAND_TYPE_MANA = { Plains: "W", Island: "U", Swamp: "B", Mountain: "R", Forest: "G" };
 export const isBasicLand = c => isLand(c) && /\bBasic\b/.test(`${c.type} ${c.subtype}`);
 // The colors of mana that this land can make for its controller, the usual one first.
+const basicTypeOf = land => (isBasicLand(land) ? Object.keys(LAND_TYPE_MANA).find(type => isLandOf(land, type)) : undefined);
+// Mana Inversion: "Instead of their normal color of mana: basic Islands produce {R/G}; ... and non-basic lands produce colorless mana."
+const INVERTED = { Island: ["R", "G"], Swamp: ["G", "W"], Mountain: ["W", "U"], Forest: ["U", "B"], Plains: ["B", "R"] };
+/** The colors that a land makes under Mana Inversion, or null without one. */
+export const invertedColors = (land, state) => (everyone(state).some(c => c.id === "mana_inversion" && !c.abilitiesLost) ? INVERTED[basicTypeOf(land)] ?? ["C"] : null);
+// Mana Explosion: "Until end of turn, whenever a player taps a basic land for mana, that player adds mana as follows".
+const EXPLODES = { Island: "WB", Swamp: "UR", Mountain: "BG", Forest: "RW", Plains: "GU" };
+/** What a basic land makes besides its own mana this turn, once for each Mana Explosion. */
+export const explosionOf = (land, state) => (state.turnState?.manaExplosions ? (EXPLODES[basicTypeOf(land)] ?? "").repeat(state.turnState.manaExplosions) : "");
+
 export function landColors(land, state) {
   const { deepWater, swapsWhiteAndRed, bf } = state[land.controller];
   // Deep Water: "it produces {U} instead of any other type."
   // Blood Moon / Evil Presence: a land whose subtype was fully replaced by a basic
   // land type (landTypeOverride) taps for ONLY that type's mana, whatever this land
   // normally produces. See docs/SYSTEMS.md S18.9.
-  const printed = deepWater ? ["U"] : land.landTypeOverride ? [LAND_TYPE_MANA[land.landTypeOverride]] : land.produces ?? ["C"];
+  const printed = invertedColors(land, state) ?? (deepWater ? ["U"] : land.landTypeOverride ? [LAND_TYPE_MANA[land.landTypeOverride]] : land.produces ?? ["C"]);
   // Quarum Trench Gnomes: "it produces colorless mana instead of white mana."
   // Oasis: "it provides {G}{W} instead of its normal type and amount of mana." The {W} is its extraMana.
   const instead = land.enchantments?.findLast(e => e.mod?.makesInstead)?.mod.makesInstead;
@@ -2214,7 +2265,7 @@ if (!c || c.tapped || !isLand(c) || makesNoMana(c)) return s;
 const colors = landColors({ ...c, controller: who }, s);
 // Dale: "Add {R/G/W}{R/G/W}." The two can be different, and then `mana` names both.
 const mix = c.mixes > 1 && mana?.length === manaPerTap(c, s) && [...mana].every(color => colors.includes(color)) ? mana : null;
-const m = mix ? mix[0] : colors.includes(mana) || (mana?.length === 1 && !c.randomMana && !c.landTypeOverride && !c.bleached && !c.enchantments?.some(e => e.mod?.makesInstead) && !s[who].deepWater) ? mana : colors[0] ?? "C";
+const m = mix ? mix[0] : colors.includes(mana) || (mana?.length === 1 && !c.randomMana && !c.landTypeOverride && !c.bleached && !c.enchantments?.some(e => e.mod?.makesInstead) && !s[who].deepWater && !invertedColors(c, s)) ? mana : colors[0] ?? "C";
 // Mishra's Workshop: {T}: Add {C}{C}{C}.
 // Adapted from Card-Forge/forge (m/mishras_workshop.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 // SIMPLIFICATION: the "spend this mana only to cast artifact spells" restriction
@@ -2246,6 +2297,7 @@ for (const barbs of allBF_tap.filter(x => x.id === "manabarbs")) ns = triggerDam
 // Wild Growth: enchanted land produces +1G when tapped
 for (const _ of (c.enchantments ?? []).filter(e => e.mod?.wildGrowth)) addMana("G", "Wild Growth");
 for (const aura of (c.enchantments ?? []).filter(e => e.mod?.extraMana)) addMana(aura.mod.extraMana, aura.name); // Wildfire
+for (const color of explosionOf(c, s)) addMana(color, "Mana Explosion");
 // Tron bonus: if this is a Tron piece and all three are in play, add extra colorless.
 if (c.tronPiece) {
 const ownerBf = ns[who].bf;
@@ -2518,7 +2570,8 @@ const COPIERS = {
   clone: { legal: isCre },
   vesuvanEtbCopy: { legal: isCre, colorOverride: VESUVAN_DOPPELGANGER_COLOR, ownAbilities: [VESUVAN_RECOPY_ABILITY] },
   copyPermanentCharacteristics: { legal: isArt, typeSuffix: 'Enchantment' },
-  copyEnchantment: { legal: isEnch },
+  copyEnchantment: { legal: isEnch, asIfCast: true },
+  copyChaos: { legal: isChaotic, typeSuffix: 'Enchantment', asIfCast: true },
 };
 
 // `card` enters under `who` as a copy of `target`. ownCard is what it is again when it leaves. A card that
@@ -2532,7 +2585,7 @@ function enterAsCopy(state, card, target, who) {
   }) };
   const ns = { ...state, [who]: { ...state[who], bf: [...state[who].bf.filter(c => c.iid !== card.iid), copy] } };
   const there = dlog(ns, `${card.name} enters as a copy of ${copied.name}.`, 'effect');
-  return card.effect === 'copyEnchantment' ? copiedEnchantment(there, copy) : enterEffect(there, copy);
+  return COPIERS[card.effect].asIfCast ? copiedEnchantment(there, copy) : enterEffect(there, copy);
 }
 
 // Copy Enchantment has become this enchantment, on the battlefield. An Aura gets something to enchant, and what
@@ -2764,9 +2817,17 @@ const destroyIfAble = (state, c, source) => (hasKw(c, KEYWORDS.INDESTRUCTIBLE.id
 /** "Empty all mana pools." Nothing of it burns. */
 const emptyPools = state => ["p", "o"].reduce((s, w) => burnMana(s, w, { manaBurn: false }), state);
 const gainsLife = (state, who, amount, card) => hurt(state, who, -amount, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
+/** What a loss and a gain of life at the same time come to. */
+const swungLife = (state, who, amount, card) => (amount > 0 ? gainsLife(state, who, amount, card) : loseLife(state, who, -amount, card.name));
 
 /** Stream of Healing: "X is equal to the number of creatures you control as you cast this spell." For Deathshriek it's those you don't. Null if X is up to the caster. */
-export const fixedXOf = (card, state, who) => (card.xIsYourCreatures ? state[who].bf.filter(isCre).length : card.xIsTheirCreatures ? state[foeOf(who)].bf.filter(isCre).length : card.xIsArtifacts ? everyone(state).filter(isArt).length : null);
+export const fixedXOf = (card, state, who) => (card.xIsYourCreatures ? state[who].bf.filter(isCre).length : card.xIsTheirCreatures ? state[foeOf(who)].bf.filter(isCre).length : card.xIsArtifacts ? everyone(state).filter(isArt).length : card.xIsDearest ? dearestArtifacts(state).length : null);
+/** SIFT: "all artifacts that share the highest converted mana cost". */
+export function dearestArtifacts(state) {
+  const artifacts = everyone(state).filter(isArt);
+  const most = Math.max(...artifacts.map(c => c.cmc ?? 0));
+  return artifacts.filter(c => (c.cmc ?? 0) === most);
+}
 
 /** Great Flood: "creatures that don't have islandwalk, islandhome or flying" are destroyed. These have. */
 export const floats = (c, state) => hasKw(c, KEYWORDS.FLYING.id, state) || hasKw(c, KEYWORDS.ISLANDWALK.id, state) || computeCharacteristics(c, state).landhomes.includes("Island");
@@ -2791,6 +2852,7 @@ export const foesOf = (state, iid) => allBlocks(state)
 export const CAN_COUNTER = {
   counterInstant: i => !i.isAbility && isInst(i.card),
   manaDrain: i => !i.isAbility,
+  undo: i => !i.isAbility,
   counterAimedAtYours: (i, state, who) => !i.isAbility && (isInst(i.card) || Boolean(i.card.subtype?.includes("Aura")))
     && i.targets.some(t => getBF(state, t)?.controller === who),
   counterArtifactAbility: i => Boolean(i.isAbility && !i.trigger && isArt(i.card)),
@@ -3392,6 +3454,34 @@ const MORE_EFFECTS = {
     const back = risen.reduce((s, c) => zMove(dlog(s, `${card.name} returns ${c.name}.`, "effect"), c.iid, caster, caster, "bf"), ns);
     return risen.reduce(s => gainsLife(drawD(s, foe), foe, 10, card), back);
   },
+  sift: (ns, { card }) => dearestArtifacts(ns).reduce((s, c) => destroyIfAble(s, c, card), ns),
+  manaExplosion: (ns, { card }) => dlog({ ...ns, turnState: { ...ns.turnState, manaExplosions: (ns.turnState.manaExplosions ?? 0) + 1 } }, `${card.name}: basic lands make three colors of mana this turn.`, "effect"),
+  multichannel: (ns, { card, caster }) => dlog({ ...ns, [caster]: { ...ns[caster], multichannel: 0 } }, `${card.name}: ${caster} may pay life for mana of any color this turn.`, "effect"),
+  // Undo: "put it into its owner's hand instead of into that player's graveyard, and put Undo into your hand".
+  undo: countered((ns, spell, card) => {
+    const after = counterSpell(ns, spell);
+    const back = spell.isCopy ? after : zMove(after, spell.card.iid, spell.caster, spell.caster, "hand");
+    return dlog({ ...back, backToHand: card.iid }, `${card.name} takes back ${spell.card.name}.`, "effect");
+  }),
+  // Dawn of the Dead: "Each creature put onto the battlefield this way is a black 2/2 zombie with no mana cost, but retains
+  // its other abilities and types." It reads as printed once it is anywhere else.
+  dawnOfTheDead(ns, { card }) {
+    const zombie = c => {
+      const { power, toughness, color, cmc, cost, subtype, layerDef } = c;
+      return { power: 2, toughness: 2, color: "B", cmc: 0, cost: "", layerDef: undefined, subtype: [...new Set([...(subtype ?? "").split(" ").filter(Boolean), "Zombie"])].join(" "),
+        printedWords: { power, toughness, color, cmc, cost, subtype, layerDef, ...c.printedWords } };
+    };
+    return ["p", "o"].reduce((s, w) => ns[w].gy.filter(isCre).reduce((t, { iid }) => altered(zMove(t, iid, w, w, "bf"), iid, zombie), s), dlog(ns, `${card.name}: the dead rise as Zombies.`, "effect"));
+  },
+  // Healing Potion: "Choose one". The AI names a creature to save, or else gains the life.
+  healingPotion(ns, { card, caster, target, tgt }) {
+    if (caster === "o") return target ? MORE_EFFECTS.preventDamageX(ns, { card, tgt, target, xVal: 3 }) : gainsLife(ns, caster, 5, card);
+    return createPendingChoice(ns, {
+      kind: 'modalChoice', sourceCardId: card.iid, controller: caster, card: { name: card.name, iid: card.iid }, tgt: caster, xVal: 5, prompt: card.name,
+      options: [{ id: 'gain', label: 'Gain 5 life', effect: 'gainLifeXTarget' }, { id: 'prevent', label: 'Prevent the next 3 damage, divided as you like', effect: 'healingDrops' }],
+    });
+  },
+  healingDrops: (ns, { card, caster }) => askLater(ns, 'healingDrop', { source: card, who: caster, left: 3 }),
   // Afterlife: the creatures on the battlefield and those in the graveyards trade places.
   afterlife(ns, { card }) {
     const sides = ["p", "o"];
@@ -4013,6 +4103,10 @@ const QUESTIONS = {
     kind: 'shift', controller: who, sourceCardId: source.iid, source, left, prompt: `${source.name}: which mana? (${left} to go)`,
     options: [...Object.entries(COLOR_WORDS), ["C", "colorless"]].map(([id, label]) => ({ id, label })),
   }),
+  healingDrop: (ns, { source, who, left }) => createPendingChoice(ns, {
+    kind: 'healingDrop', controller: who, sourceCardId: source.iid, source, left, prompt: `${source.name}: prevent the next 1 damage to whom? (${left} to go)`,
+    options: [{ id: who, label: "You" }, { id: foeOf(who), label: "Opponent" }, ...everyone(ns).filter(c => isCre(c) && canBeTarget(c, source, ns, true)).map(c => ({ id: c.iid, label: c.name }))],
+  }),
   wardColor: (ns, { source, who, iid }) => (auraOn(ns, iid) ? createPendingChoice(ns, {
     kind: 'wardColor', controller: who, sourceCardId: iid, source, iid, prompt: `${source.name}: protection from which color?`,
     options: Object.entries(COLOR_WORDS).map(([id, label]) => ({ id, label })),
@@ -4306,6 +4400,10 @@ const SECOND_ANSWERS = {
   shift(ns, { controller: who, source, left }, id) {
     const after = dlog({ ...ns, [who]: { ...ns[who], mana: { ...ns[who].mana, [id]: (ns[who].mana[id] || 0) + 1 } } }, `${source.name} adds {${id}} for ${who}.`, "mana");
     return left > 1 ? askLater(after, 'shift', { source, who, left: left - 1 }) : after;
+  },
+  healingDrop(ns, { controller: who, source, left }, id) {
+    const after = MORE_EFFECTS.preventDamageX(ns, { card: source, tgt: id, target: getBF(ns, id), xVal: 1 });
+    return left > 1 ? askLater(after, 'healingDrop', { source, who, left: left - 1 }) : after;
   },
   moveSanctuary: (ns, { iid }, id) => (getBF(ns, id) ? SECOND_ANSWERS.moveAura(ns, { iid }, id) : ns),
   wardColor(ns, { iid }, id) {
@@ -4612,6 +4710,11 @@ function whenCombatEnds(state) {
 
 // What those triggers do. See TRIGGER_RUNS, which has these too.
 const SECOND_RUNS = {
+  // Equilibrium: "where X is that player's maximum hand size (but not more than 10) and Y is the number of cards in their hand".
+  fillHand(s, { source, who }) {
+    const n = Math.min(10, maxHandSize(s, who)) + 1 - s[who].hand.length;
+    return n > 0 ? drawD(dlog(s, `${source.name}: ${who} draws ${n} card(s).`, "draw"), who, n) : s;
+  },
   axelrod: (s, { source, who }) => hurt(gainsLife(s, who, 1, source), foeOf(who), 1, source.name, { sourceIid: source.iid, sourceType: 'creature', sourceCard: source }),
   brineHag: (s, { source, iids }) => checkDeath(iids.filter(iid => iid && getBF(s, iid) && isCre(getBF(s, iid)))
     .reduce((ns, iid) => dlog(changedForGood(ns, iid, { layer: "7b", setPower: 0, setToughness: 2 }), `${getBF(ns, iid).name} is 0/2 from now on (${source.name}).`, "effect"), s)),
@@ -6341,6 +6444,7 @@ case "controlCreature": {
 // THIRD_PARTY_NOTICES.md.
 case "copyPermanentCharacteristics":
 case "copyEnchantment":
+case "copyChaos":
 case "clone":
 case "vesuvanEtbCopy": {
   // Declined, or nothing legal to copy: it enters as itself. Copy Artifact stays inert, and a 0/0
@@ -8859,6 +8963,16 @@ const tappedVaultOf = (state, who) => state[who].bf.find(x => x.id === "time_vau
 const holdsNobody = (state, c) => ["oldManSteal", "stealLegend", "preach"].includes(c.activated?.effect)
   && ![...state.p.bf, ...state.o.bf].some(x => x.controlGrant?.grantorIid === c.iid);
 
+/** This player's maximum hand size. */
+export function maxHandSize(state, who) {
+  // Library of Leng: "You have no maximum hand size." See docs/MECHANICS_INDEX.md.
+  if (state[who].bf.some(c => c.id === 'library_of_leng' || (c.noMaxHandSize && !c.abilitiesLost))) return Infinity;
+  // Cursed Rack: "The chosen player's maximum hand size is four."
+  const racked = state[foeOf(who)].bf.some(c => c.id === 'cursed_rack');
+  // Solar Flare: "Each player's maximum hand size is increased by three."
+  return Math.max(0, (racked ? 4 : state.ruleset.maxHandSize) + everyone(state).reduce((sum, c) => sum + (c.abilitiesLost ? 0 : c.moreHandSize ?? 0), 0));
+}
+
 // The draw of the draw step, or Island Sanctuary's protection instead of it.
 function drawForTurn(state, who, skip) {
   let ns = skip
@@ -9345,7 +9459,7 @@ ns = { ...ns, active: nx };
 ns = dlog(ns, `-- Turn ${ns.turn + 1} — ${nx} --`, "phase");
 }
 ns = { ...ns, turn: ns.turn + 1, landsPlayed: 0, attackers: [], blockers: {}, ...(ns.alsoBlocks && { alsoBlocks: {} }), spellsThisTurn: 0,
-  turnState: { ...ns.turnState, lifeDoubled: undefined, sorceries: undefined, martyrs: undefined, drewInDrawStep: undefined, creatureHits: undefined, shrieks: undefined, killers: undefined, fights: undefined, lastBlocks: undefined, glyphsOfLife: undefined, glyphsOfDoom: undefined, authority: undefined, didSomething: undefined, noAttacks: undefined, tabernacleSettled: undefined, damageTakers: undefined, instantsCast: undefined, lastAttackers: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], combatDamageShares: {}, bandOf: {} } };
+  turnState: { ...ns.turnState, lifeDoubled: undefined, sorceries: undefined, martyrs: undefined, drewInDrawStep: undefined, creatureHits: undefined, shrieks: undefined, killers: undefined, fights: undefined, lastBlocks: undefined, glyphsOfLife: undefined, glyphsOfDoom: undefined, authority: undefined, didSomething: undefined, noAttacks: undefined, tabernacleSettled: undefined, damageTakers: undefined, instantsCast: undefined, manaExplosions: undefined, tappedBasics: undefined, lastAttackers: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], combatDamageShares: {}, bandOf: {} } };
 // Time Vault: "If you would begin your turn while this artifact is tapped,
 // you may skip that turn instead. If you do, untap this artifact."
 // The player was asked at the top of advPhase. The AI always skips.
@@ -9375,6 +9489,11 @@ const powerSurgeOnField = ns[ns.active].bf.some(c => c.name === "Power Surge") |
                           ns[ns.active === "p" ? "o" : "p"].bf.some(c => c.name === "Power Surge");
 if (powerSurgeOnField) {
   ns = { ...ns, turnState: { ...ns.turnState, powerSurgeUntappedCount: ns[ns.active].bf.filter(c => isLand(c) && !c.tapped).length } };
+}
+// Manaddiction counts the "different types of tapped basic lands they controlled at the beginning of that turn".
+if (allBF_s.some(x => x.upkeep === "manaddictionUpkeep")) {
+  const tapped = ns[ns.active].bf.filter(c => c.tapped);
+  ns = { ...ns, turnState: { ...ns.turnState, tappedBasics: new Set(tapped.map(basicTypeOf).filter(Boolean)).size } };
 }
 const meekstoneOut = allBF_s.some(x => x.id === "meekstone");
 const winterOrbOut = allBF_s.some(x => x.id === "winter_orb" && !x.tapped);
@@ -10056,6 +10175,10 @@ case "shockUpkeep": {
   ns = checkDeath(dlog(addCounters(ns, c.iid, "SHOCK", shocks >= 4 ? 1 - shocks : 1), shocks >= 4 ? `${c.name} loses all of its shock counters.` : `${c.name} has ${shocks} shock counter(s).`, "effect"));
   break;
 }
+// Punishment: "that player loses 4 life and gains X life where X is the number of colors of permanents that player controls."
+case "punishmentUpkeep": ns = swungLife(ns, ns.active, [..."WUBRG"].filter(color => ns[ns.active].bf.some(x => hasColor(x, color))).length - 4, c); break;
+// Manaddiction, at the beginning of each opponent's upkeep. See the untap step.
+case "manaddictionUpkeep": if (w !== ns.active) ns = swungLife(ns, ns.active, (ns.turnState.tappedBasics ?? 0) - 4, c); break;
 // White Doom, at the beginning of each player's upkeep.
 case "whiteDoomUpkeep": {
   const n = ns[ns.active].bf.filter(x => hasColor(x, "W")).length;
@@ -10543,7 +10666,7 @@ return ns;
 // by card.upkeep or by name. Everything else needs its permanent in play.
 const OUTLIVES_SOURCE = new Set([
   "selfDamage1", "blackVise", "rackUpkeep", "ivoryTower", "karmaUpkeep", "healthUpkeep", "landTax",
-  "erhnamsUpkeep", "powerSurgeUpkeep", "theFallenUpkeep", "lordsUpkeep", "takklemaggotPingerUpkeep", "demonTollUpkeep", "greatTollUpkeep", "whiteDoomUpkeep", "meemiesUpkeep", "fidgetUpkeep",
+  "erhnamsUpkeep", "powerSurgeUpkeep", "theFallenUpkeep", "lordsUpkeep", "takklemaggotPingerUpkeep", "demonTollUpkeep", "greatTollUpkeep", "whiteDoomUpkeep", "punishmentUpkeep", "manaddictionUpkeep", "meemiesUpkeep", "fidgetUpkeep",
   "Copper Tablet", "Storm World", "The Abyss", "Feedback", "Wanderlust", "Warp Artifact", "Cursed Land",
 ]);
 
@@ -10703,6 +10826,10 @@ if (!(ns.turn === 1 && !ns.ruleset.drawOnFirstTurn && ns.active === "p")) {
     ns = drawForTurn(ns, ns.active, false);
   }
 }
+// Equilibrium: "At the beginning of each player's draw step, that player draws X+1-Y cards".
+for (const scales of everyone(ns).filter(c => c.id === "equilibrium_spectral" && !c.abilitiesLost)) {
+  ns = trigger(ns, { card: scales, controller: scales.controller, run: 'fillHand', event: 'ON_DRAW_STEP', targets: [ns.active] }, { source: scales, who: ns.active });
+}
 }
 
 if (next === PHASE.CLEANUP) {
@@ -10721,11 +10848,7 @@ if (ns.pendingRiverDivide || ns.pendingRiverSides) {
 }
 ns = { ...ns, manaTapSnapshot: null, additionalCostSnapshot: null, turnState: { ...ns.turnState, damageLog: [], playersHurt: undefined, damageTakenThisTurn: {}, damageBySourceType: {}, damageShields: { p: [], o: [] }, reflections: undefined, boosts: undefined, ardorDraws: undefined, filteredDamagePrevention: { p: [], o: [] }, creatureDamageShields: {}, landDestructionShields: {}, creaturesDiedThisTurn: [], sacrificedIids: [], activatedOnceIids: [], activationCounts: {} } };
 const ac = ns.active;
-// Library of Leng: "You have no maximum hand size." See docs/MECHANICS_INDEX.md.
-// Cursed Rack: "The chosen player's maximum hand size is four."
-const racked = ns[ac === 'p' ? 'o' : 'p'].bf.some(c => c.id === 'cursed_rack');
-const effectiveMax = ns[ac].bf.some(c => c.id === 'library_of_leng' || (c.noMaxHandSize && !c.abilitiesLost)) ? Infinity
-  : Math.max(0, (racked ? 4 : ns.ruleset.maxHandSize) + everyone(ns).reduce((sum, c) => sum + (c.abilitiesLost ? 0 : c.moreHandSize ?? 0), 0)); // Solar Flare: "Each player's maximum hand size is increased by three."
+const effectiveMax = maxHandSize(ns, ac);
 // AI ('o') keeps the auto-discard (planEnd in AI.js treats this as fully
 // delegated to DuelCore). The human ('p') instead gets a pendingCleanupDiscard
 // prompt -- see docs/SYSTEMS.md Section 29 -- so ADVANCE_PHASE stalls at
@@ -10789,6 +10912,7 @@ ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => c.blocksAllAttackers ? { ..
 // Clear channelActive and damageShield at end of turn
 for (const w of ["p","o"]) {
   if (ns[w].channelActive) ns = { ...ns, [w]: { ...ns[w], channelActive: false }};
+  if (ns[w].multichannel !== undefined) ns = { ...ns, [w]: { ...ns[w], multichannel: undefined }};
   if (ns[w].deepWater) ns = { ...ns, [w]: { ...ns[w], deepWater: false }};
   if (ns[w].swapsWhiteAndRed) ns = { ...ns, [w]: { ...ns[w], swapsWhiteAndRed: undefined }};
   ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => (c.damageShield || c.preventCombatDamageDealt || c.preventAllDamageToThisTurn || c.preventAllDamageByThisTurn || c.cantPreventOrRedirectDamage || c.exileOnDeathThisTurn) ? { ...c, damageShield: 0, preventCombatDamageDealt: false, preventAllDamageToThisTurn: false, preventAllDamageByThisTurn: false, cantPreventOrRedirectDamage: false, exileOnDeathThisTurn: false } : c) } };
@@ -13183,8 +13307,9 @@ function dryAcidRain(state) {
 const withoutSpent = state => ['reflections', 'boosts'].reduce((ns, kind) => (ns.turnState?.[kind]?.some(r => r.used)
   ? { ...ns, turnState: { ...ns.turnState, [kind]: ns.turnState[kind].filter(r => !r.used) } } : ns), state);
 
-export function duelReducer(state, action) {
-  const ns = afterSubgame(unmasked(state, outOfLife(dryAcidRain(raiseShadows(buryShrunken(askWaiting(whenUntapped(state, withoutSpent(reduceAction(state, action)), action)), action))))));
+export function duelReducer(before, action) {
+  const state = withColorBlindness(before);
+  const ns = withColorBlindness(afterSubgame(unmasked(state, outOfLife(dryAcidRain(raiseShadows(buryShrunken(askWaiting(whenUntapped(state, withoutSpent(reduceAction(state, action)), action)), action)))))));
   if (!stacksTriggers(ns) || NO_PRIORITY_AFTER.has(action.type)) return ns;
   // An ability that resolved without the stack was for mana.
   if (action.type === 'ACTIVATE_ABILITY' && ns.stack.length <= state.stack.length) return ns;
@@ -13456,7 +13581,9 @@ case "CAST_SPELL": {
     return dlog(s, `${c.name}: not the right targets.`, 'rule');
   }
   if (c.effect === 'alterLand' && !chosenTargets.every(t => getBF(s, t) && isLandOf(getBF(s, t), action.hack?.from))) return dlog(s, `${c.name}: not the right targets.`, 'rule');
-  const printedCost = c.ways ? c.cost + (action.kicked ?? '') : c.cost; // Plasma Balls, "Kicker {B} or {G}"
+  // Swarm: "Multikicker {G}{W}", any number of times.
+  if (c.multikicker && action.kicked && action.kicked !== c.multikicker.repeat(action.kicked.length / c.multikicker.length)) return dlog(s, `${c.name} can't be kicked like that.`, 'rule');
+  const printedCost = c.ways || c.multikicker ? c.cost + (action.kicked ?? '') : c.cost; // Plasma Balls, "Kicker {B} or {G}"
   // North Star isn't used up by a spell that doesn't need it.
   const ownCost = applyCostTax(printedCost, c, { ...s, [w]: { ...s[w], northStar: undefined } });
   const guided = Boolean(s[w].northStar) && !canPay(s[w].mana, ownCost, hasX ? xToPay(c, s, chosenX) : 0);
@@ -13652,7 +13779,8 @@ case "RESOLVE_STACK": {
         attacking: false,
         blocking: null,
         damage: 0,
-        counters: { ...(top.card.etbCounters || {}), ...(top.card.entersWithX && { [top.card.entersWithX === true ? "P1P1" : top.card.entersWithX]: top.xVal || 0 }) }, // Swamp Hydra, Viscous Blob
+        counters: { ...(top.card.etbCounters || {}), ...(top.card.entersWithX && { [top.card.entersWithX === true ? "P1P1" : top.card.entersWithX]: top.xVal || 0 }), // Swamp Hydra, Viscous Blob
+          ...(top.card.multikicker && top.kicked && { P1P1: top.kicked.length / top.card.multikicker.length }) }, // Swarm, Army Ants
         enterTs: (s.layerClock ?? 0) + 1,
         ...randomTraits(top.card, s, top.caster),
         // Arizona Phoenix. In any other zone it reads as printed.
@@ -13667,7 +13795,8 @@ case "RESOLVE_STACK": {
       if (result) s = result;
     }
   } else if (!isPerm(top.card) && !top.isAbility && !top.isCopy) {
-    const zone = top.card.exilesItself ? "exile" : "gy"; // Recall
+    const zone = top.card.exilesItself ? "exile" : s.backToHand === top.card.iid ? "hand" : "gy"; // Recall, Undo
+    if (s.backToHand) s = { ...s, backToHand: undefined };
     s = { ...s, [top.caster]: { ...s[top.caster], [zone]: [...s[top.caster][zone], { ...top.card, ...(top.card.exiledWith && { counters: { ...top.card.exiledWith } }) }] } };
   }
   for (const source of tinkerers) s = askLater(s, 'tinkerer', { source, who: top.caster });
@@ -14262,7 +14391,7 @@ case "ACTIVATE_ABILITY": {
         noteSacrifice(iid);
         ns = dlog(zMove(ns, iid, w, w, "gy"), `${w} sacrifices ${card.name}.`, "info");
       }
-      if (ab.onceEachTurn) ns = { ...ns, turnState: { ...ns.turnState, activatedOnceIids: [...(ns.turnState.activatedOnceIids || []), iid] } };
+      if (ab.onceEachTurn) ns = { ...ns, turnState: { ...ns.turnState, activatedOnceIids: [...(ns.turnState.activatedOnceIids || []), usedAs(card, ab)] } };
       const host = ab.by && everyone(s).find(c => c.enchantments?.some(e => e.iid === iid));
       const abItem = { id: makeId(), card: { ...card, effect: ab.effect, ...Object.fromEntries(ABILITY_DATA.filter(key => ab[key]).map(key => [key, ab[key]])) }, ...(host && { hostIid: host.iid }), caster: w, targets: ab.targets ? [tgt] : [], xVal: ab.xIsToughness ? Math.max(0, getTou(payer, s)) : spent + 1, isAbility: true, ...(payer && { sacrificedCard: payer }), ...(action.chosenColor && { chosenColor: action.chosenColor }) };
       if (isMana) return resolveEff(ns, abItem);
@@ -15087,6 +15216,16 @@ case "DECLINE_TRANSMUTE_PAY": {
 
 case "USE_CHANNEL": {
   const w = action.who;
+  // Multichannel: "you may pay 0 life the first time this turn, then 2 life any number of additional times this turn.
+  // For each time you do, add 1 mana of any color."
+  if (action.color) {
+    if (s[w]?.multichannel === undefined || !(action.color in COLOR_WORDS)) return s;
+    const price = s[w].multichannel > 0 ? 2 : 0;
+    if (price && s[w].life <= price) return dlog(s, "Multichannel: not enough life.", "effect");
+    s = loseLife(s, w, price, "Multichannel");
+    s = { ...s, [w]: { ...s[w], multichannel: s[w].multichannel + 1, mana: { ...s[w].mana, [action.color]: (s[w].mana[action.color] || 0) + 1 } } };
+    return dlog(s, `${w} adds {${action.color}} (Multichannel).`, "mana");
+  }
   if (!s[w]?.channelActive) return s;
   if (s[w].life <= 1) return dlog(s, "Channel: not enough life.", "effect");
   s = hurt(s, w, 1, "Channel");
@@ -15252,7 +15391,7 @@ case "RESOLVE_CHOICE": {
     if (!card || !target) return processTriggerQueue(ns);
     const copied = enterAsCopy(ns, card, target, card.controller);
     // It counted as entering before it was the copy. A copied enchantment still has to do what it does then.
-    const copy = card.effect === 'copyEnchantment' && getBF(copied, card.iid);
+    const copy = COPIERS[card.effect].asIfCast && getBF(copied, card.iid);
     return processTriggerQueue(checkLegendRule(settled(recomputeTypeEffects(copy ? whenPermanentEnters(copied, copy) : copied), card.iid)));
   }
 

@@ -5,7 +5,7 @@
 // Unspent mana hurts under the classic rules, so a source that makes two mana
 // is only tapped when both are needed, unless nothing else will do.
 
-import { dolphinHelp, hasKw, isCre, isLand, isLandOf, isMad, isTimeFor, landColors, makesNoMana, manaPerTap, parseMana, reflectedColor } from '../engine/DuelCore.js';
+import { dolphinHelp, explosionOf, hasKw, isColorBlind, isCre, isLand, isLandOf, isMad, isTimeFor, landColors, makesNoMana, manaPerTap, parseMana, payersOf, reflectedColor } from '../engine/DuelCore.js';
 import { KEYWORDS } from '../data/keywords.js';
 
 const COLORS = ['W', 'U', 'B', 'R', 'G', 'C'];
@@ -39,6 +39,7 @@ function landYields(land, state) {
     .concat((land.enchantments ?? []).filter(e => e.mod?.extraMana).map(e => e.mod.extraMana));
   if (isLandOf(land, 'Mountain')) extra.push(...all.filter(c => c.name === 'Gauntlet of Might').map(() => 'R'));
   if (land.tronPiece && TRON.every(piece => bf.some(c => c.tronPiece === piece))) extra.push(...(land.tronPiece === 'tower' ? 'CC' : 'C'));
+  extra.push(...explosionOf(land, state));
   const colors = landColors(land, state);
   // Dale and Moor: any two of their colors.
   if (land.mixes && manaPerTap(land, state) === 2) return colors.flatMap((a, i) => colors.slice(i).map(b => [a, b, ...Array(taps - 2).fill(a), ...extra]));
@@ -73,10 +74,13 @@ export function planPayment(state, cost, xVal = 0, exceptIid = null) {
   const need = parseMana(cost);
   const pool = { ...state.p.mana };
   const pips = [];
+  const blind = isColorBlind(state);
+  const pays = pip => mana => payersOf(pip, blind).includes(mana);
   for (const color of COLORS) {
-    const paid = Math.min(pool[color] ?? 0, need[color]);
-    pool[color] = (pool[color] ?? 0) - paid;
-    for (let i = paid; i < need[color]; i++) pips.push(color);
+    for (let i = 0; i < need[color]; i++) {
+      const paid = payersOf(color, blind).find(mana => pool[mana] > 0);
+      if (paid) pool[paid] -= 1; else pips.push(color);
+    }
   }
 
   // Give each colored symbol its own source, trying again if an early pick was wrong.
@@ -84,9 +88,9 @@ export function planPayment(state, cost, xVal = 0, exceptIid = null) {
     if (index === pips.length) return { free, chosen };
     // What an earlier pick makes besides comes first.
     const pip = pips[index];
-    const had = chosen.find(c => c.rest.includes(pip));
+    const had = chosen.find(c => c.rest.some(pays(pip)));
     if (had) {
-      const rest = had.rest.filter((_, i) => i !== had.rest.indexOf(pip));
+      const rest = had.rest.filter((_, i) => i !== had.rest.findIndex(pays(pip)));
       return place(index + 1, free, chosen.map(c => (c === had ? { ...had, rest } : c)));
     }
     const tried = new Set();
@@ -94,8 +98,8 @@ export function planPayment(state, cost, xVal = 0, exceptIid = null) {
       const same = JSON.stringify([source.kind, source.yields]);
       if (tried.has(same)) continue;
       tried.add(same);
-      for (const mana of source.yields.filter(y => y.includes(pip)).slice(0, source.mixes ? undefined : 1)) {
-        const found = place(index + 1, free.filter(s => s !== source), [...chosen, { source, mana, rest: mana.filter((_, i) => i !== mana.indexOf(pip)) }]);
+      for (const mana of source.yields.filter(y => y.some(pays(pip))).slice(0, source.mixes ? undefined : 1)) {
+        const found = place(index + 1, free.filter(s => s !== source), [...chosen, { source, mana, rest: mana.filter((_, i) => i !== mana.findIndex(pays(pip))) }]);
         if (found) return found;
       }
     }

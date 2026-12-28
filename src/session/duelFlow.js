@@ -699,6 +699,14 @@ export function createDuelFlow(host) {
         answer: id => settle(id === 'pay'),
       };
     }
+    // Multichannel: one mana at a time, until the player has enough of it.
+    if (s.p.multichannel !== undefined && !channeled && (!s.p.multichannel || s.p.life > 2)) {
+      return {
+        title: s.p.multichannel ? 'Multichannel: pay 2 life for one more mana?' : 'Multichannel: which mana do you add for free?',
+        options: [...Object.entries(COLOR_NAMES).map(([id, label]) => option(id, label)), option('none', s.p.multichannel ? 'Enough' : 'None')],
+        answer(id) { if (id === 'none') channeled = true; else apply({ type: 'USE_CHANNEL', who: 'p', color: id }); },
+      };
+    }
     if (s.p.channelActive && !channeled && s.p.life > 1) {
       return {
         title: 'Channel: how much life do you turn into mana?',
@@ -898,7 +906,7 @@ export function createDuelFlow(host) {
     const s = state();
     if (s.over) return { kind: 'over' };
     if (mulliganOpen) return { kind: 'mulligan' };
-    if (!s.p.channelActive) channeled = false;
+    if (!s.p.channelActive && s.p.multichannel === undefined) channeled = false;
     if (asking) return { kind: 'choice', title: asking.title, options: asking.options };
     if (s.pendingCleanupDiscard?.controller === 'p') {
       return { kind: 'discard', count: s.pendingCleanupDiscard.count, title: s.pendingCleanupDiscard.sourceName ?? '' };
@@ -1084,6 +1092,12 @@ export function createDuelFlow(host) {
       const marks = Object.entries(getBF(state(), target).counters).filter(([, n]) => n > 0).flatMap(([kind, n]) => [-2, -1, 1, 2].filter(by => n >= -by)
         .map(by => ({ id: `${kind}${by}`, mark: { kind, by }, label: `${by < 0 ? 'Remove' : 'Add'} ${Math.abs(by)} ${counterName(kind)} counter${Math.abs(by) > 1 ? 's' : ''}` })));
       return pick(`${card.name} on ${getBF(state(), target).name}`, marks.map(m => option(m.id, m.label)), id => ({ mark: marks.find(m => m.id === id).mark }));
+    }
+    if (card.multikicker && known.kicked === undefined) {
+      let most = 0;
+      while (most < 20 && affords(spellCost(card, card.multikicker.repeat(most + 1)))) most++;
+      if (!most) return again({ kicked: null });
+      return pick(`${card.name}: kick it how many times?`, Array.from({ length: most + 1 }, (_, n) => option(String(n), n ? `${n}` : 'Not at all')), id => ({ kicked: card.multikicker.repeat(Number(id)) || null }));
     }
     if (card.ways && known.kicked === undefined) {
       const able = card.ways.filter(w => affords(spellCost(card, w.kick)) && spellTargets(card, state()).length >= w.burns.length);

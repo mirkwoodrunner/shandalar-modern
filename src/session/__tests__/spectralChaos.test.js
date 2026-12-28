@@ -348,4 +348,27 @@ describe('@engine Spectral Chaos in the duel', () => {
     expect(offered(start({ p: { bf: [mad] }, o: { bf: ['hill_giant'] } }))).toEqual([]);
     expect(targetsOf(start({ p: { bf: ['underground_sea', 'swamp', 'swamp'], hand: ['petteys_hex'] }, o: { bf: ['howling_mine', 'forest'] } }), 'petteys_hex')).toEqual(expect.arrayContaining(['o-howling_mine', 'o-forest']));
   });
+
+  it('Color Blindness and Mana Explosion count as the player\'s mana', () => {
+    expect(offered(start({ p: { bf: ['color_blindness', 'island', 'mountain'], hand: ['grizzly_bears', 'white_knight'] } }))).toEqual(['grizzly_bears']);
+    play('grizzly_bears');
+    expect(mine('grizzly_bears')).toBeTruthy();
+    start({ p: { bf: ['swamp', 'mountain', 'savannah', 'savannah'], hand: ['mana_explosion', 'serra_angel'] } });
+    expect(offered(play('mana_explosion'))).toEqual([]);
+    start({ p: { bf: ['swamp', 'mountain', 'forest', 'forest'], hand: ['mana_explosion', 'serra_angel'] } });
+    expect(offered(play('mana_explosion'))).toEqual(['serra_angel']);
+  });
+
+  it('Swarm asks how often to kick it, and Multichannel which mana to add', () => {
+    start({ p: { bf: ['savannah', 'savannah', 'savannah', 'savannah', 'savannah'], hand: ['swarm'] } });
+    expect(play('swarm').options.map(o => o.id)).toEqual(['0', '1', 'cancel']);
+    choose('1');
+    expect(mine('swarm').counters.P1P1).toBe(1);
+    start({ p: { bf: ['bayou', 'bayou'], hand: ['multichannel'] } });
+    expect(play('multichannel').options.map(o => o.id)).toEqual(['W', 'U', 'B', 'R', 'G', 'none']);
+    choose('R');
+    choose('R');
+    choose('none');
+    expect([now().p.mana.R, now().p.life]).toEqual([2, 18]);
+  });
 });
