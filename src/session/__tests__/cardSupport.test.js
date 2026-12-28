@@ -5,7 +5,7 @@
 // stops for them, and that every card it accepts can really be played.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CARD_DB } from '../../data/cards.js';
+import { ALL_CARDS } from '../../data/cards.js';
 import { unsupportedCards } from '../cardSupport.js';
 import { createDuelFlow } from '../duelFlow.js';
 import { createDuelHost } from '../duelHost.js';
@@ -15,7 +15,7 @@ let host;
 let flow;
 let made;
 
-const byId = id => CARD_DB.find(c => c.id === id);
+const byId = id => ALL_CARDS.find(c => c.id === id);
 /** A real card. Its iid is its id, with a number from the second copy on. */
 function card(id, controller = 'p', over = {}) {
   made[id] = (made[id] ?? 0) + 1;
@@ -71,8 +71,8 @@ afterEach(() => host.end());
 
 describe('@engine Card support', () => {
   it('refuses only ante cards, and none with ante', () => {
-    const refused = ante => CARD_DB.filter(c => unsupportedCards([c], ante).length).map(c => c.id);
-    expect(refused(false)).toEqual(CARD_DB.filter(c => c.anteOnly).map(c => c.id));
+    const refused = ante => ALL_CARDS.filter(c => unsupportedCards([c], ante).length).map(c => c.id);
+    expect(refused(false)).toEqual(ALL_CARDS.filter(c => c.anteOnly).map(c => c.id));
     expect(refused(true)).toEqual([]);
   });
 
@@ -1287,7 +1287,7 @@ describe('@engine Card support', () => {
     const complaints = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const colors = ['plains', 'island', 'swamp', 'mountain', 'forest'];
     const failed = [];
-    for (const { id, type } of CARD_DB.filter(c => !unsupportedCards([c]).length)) {
+    for (const { id, type } of ALL_CARDS.filter(c => !unsupportedCards([c]).length)) {
       made = {};
       const spell = /Instant|Sorcery|Enchantment/.test(type);
       try {

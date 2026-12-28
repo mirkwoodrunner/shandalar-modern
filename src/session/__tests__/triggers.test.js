@@ -5,7 +5,7 @@
 // and resolve from there. SYSTEMS.md S17.4.4.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CARD_DB } from '../../data/cards.js';
+import { ALL_CARDS } from '../../data/cards.js';
 import { rollout } from '../../engine/MCTS.js';
 import { createDuelFlow } from '../duelFlow.js';
 import { createDuelHost } from '../duelHost.js';
@@ -14,7 +14,7 @@ let host;
 let flow;
 let made;
 
-const byId = id => CARD_DB.find(c => c.id === id);
+const byId = id => ALL_CARDS.find(c => c.id === id);
 function card(id, controller, over = {}) {
   made[id] = (made[id] ?? 0) + 1;
   return {
@@ -182,7 +182,7 @@ describe('@engine Triggers on the stack', () => {
 
   it('gives every card with a trigger something to say', () => {
     // Colossus of Sardia only has an ability to use during upkeep, which the engine offers then.
-    for (const c of CARD_DB.filter(x => (x.upkeep && !/OrphanCheck|sacrificeSelf/.test(x.upkeep)) || x.triggeredAbilities)) {
+    for (const c of ALL_CARDS.filter(x => (x.upkeep && !/OrphanCheck|sacrificeSelf/.test(x.upkeep)) || x.triggeredAbilities)) {
       expect(c.text, c.name).toMatch(/when|at the beginning|at end of|during your upkeep|leaves the battlefield/i);
     }
   });

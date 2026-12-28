@@ -12,7 +12,7 @@ import { duelReducer, buildDuelState } from '../engine/DuelCore.js';
 import { aiDecide } from '../engine/AI.js';
 import { setMCTSIterCap } from '../engine/MCTS.js';
 import { RULESETS } from '../data/rulesets.js';
-import { ARCHETYPES, CARD_DB } from '../data/cards.js';
+import { ARCHETYPES, getCardById } from '../data/cards.js';
 import { installSeededRandom } from './seededRandom.js';
 
 // The web build limits the AI's search by wall-clock time, so the same position
@@ -38,7 +38,7 @@ function openingOf(setup) {
   const ruleset = RULESETS[setup.ruleset ?? 'CLASSIC'];
   if (!ruleset) throw new Error(`Unknown ruleset: ${setup.ruleset}`);
   const { hand = [] } = setup;
-  const unknown = hand.find(id => !CARD_DB.some(c => c.id === id));
+  const unknown = hand.find(id => !getCardById(id));
   if (unknown) throw new Error(`Unknown card: ${unknown}`);
   const opening = buildDuelState(
     // Every trigger can be seen and answered here. The web duel resolves them at once.

@@ -7,7 +7,7 @@
 // the start instead of getting stuck halfway through a duel.
 
 import {
-  CAN_COUNTER, allBlocks, castableNow, colorWordsOf, counterColorOf, foesOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary,
+  CAN_COUNTER, allBlocks, castableNow, colorWordsOf, counterColorOf, foesOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isChaotic, isColorless, isQuick,
   isPerm, isProtectedFromSource, isSort, isUsedUp, ownAbility, payersFor, blockedByWall, canBeTarget, getBF, canReflect, hasBandsWithOther, mostToEnter, newHostsFor, partnersFor, swapsFor,
 } from '../engine/DuelCore.js';
 import { PHASE, PHASE_SEQUENCE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
@@ -47,7 +47,7 @@ const either = where => (s, card) => [...spells(where)(s), ...permanents(s, card
 const LANDWALKS = ['PLAINSWALK', 'ISLANDWALK', 'SWAMPWALK', 'MOUNTAINWALK', 'FORESTWALK'];
 /** The basic landwalks this creature has, which is the only text Magical Hack changes in this engine. */
 export const landwalksOf = card => (card.keywords ?? []).filter(kw => LANDWALKS.includes(kw));
-const slipsPast = (c, s) => c.landwalkLegendary || c.landwalkType || ['LANDWALK', ...LANDWALKS].some(kw => hasKw(c, kw, s));
+const slipsPast = (c, s) => c.landwalkLegendary || c.landwalkChaotic || c.landwalkType || ['LANDWALK', ...LANDWALKS].some(kw => hasKw(c, kw, s));
 const isOfType = (c, type) => (c.subtypeEff ?? c.subtype ?? '').split(' ').includes(type);
 export const otherLandwalks = kw => LANDWALKS.filter(other => other !== kw);
 
@@ -212,6 +212,7 @@ const TARGETS = {
   landBreaker: s => onStack(i => CAN_COUNTER.counterLandDestruction(i, s, 'p'))(s),
   reflectable: onStack(i => canReflect(i, 'p')),
   spellOrPermanent: either(() => true),
+  chaotic: (s, card) => permanents(s, card, isChaotic),
   redThing: either(c => hasColor(c, 'R')),
   blueThing: either(c => hasColor(c, 'U')),
 };
@@ -233,7 +234,7 @@ const STACK_KINDS = new Set(['spell', 'creatureSpell', 'artifactSpell', 'sorcery
 const each = (effects, use) => Object.fromEntries(effects.map(effect => [effect, use]));
 
 const SPELLS = {
-  ...each(['damage3', 'psionicBlast', 'disintegrate', 'drainLife', 'damageX'], 'any abnse'),
+  ...each(['damage3', 'psionicBlast', 'disintegrate', 'drainLife', 'damageX', 'chaosCurse'], 'any abnse'),
   ...each(['damage5', 'draw3', 'manaShort', 'stormSeeker'], 'player abnse'),
   ...each(['exileCreature', 'enchantCreature', 'stealCreature'], 'creature abnse'),
   pumpCreature: 'pumpable bnse',
@@ -248,6 +249,7 @@ const SPELLS = {
   destroyArtifactGainCMC: 'artifact abnse',
   destroyWall: 'wall abnse',
   destroyTargetLand: 'land',
+  destroyChaotic: 'chaotic',
   detonate: 'artifact',
   volcanicEruption: 'mountain',
   counter: 'spell s',
@@ -385,10 +387,11 @@ const ABILITIES = {
 
   ...each([
     'pumpPower', 'pumpPowerSelf', 'pumpSelf', 'pumpToughness', 'pumpPowerEOT', 'pumpSelfEOT', 'regenerate', 'scavengingGhoulRegen', 'matrixRegen',
-    'pumpHostPP', 'pumpHostPower', 'pumpHostToughness', 'regenerateHost',
+    'pumpHost', 'pumpHostPP', 'pumpHostPower', 'pumpHostToughness', 'regenerateHost',
   ], 'none bns'),
   ...each(['nalathniDragonPump', 'osaiVulturesPump', 'gainFirstStrikeEOT', 'pumpSelf21EOT', 'pumpSelf22EOT', 'addCounterSelf'], 'none bn'),
   gainFlying: 'none abns',
+  setOwnPT: 'none b',
   wallOfWonderPump: 'none b',
   urzasAvengerChoice: 'none mb',
   animateLand: 'none a',
@@ -470,6 +473,7 @@ const ABILITIES = {
   payToUntapSelf: 'none e',
 
   counterAimedAtYours: 'counterable s',
+  powerSink: 'spell s',
   bounceLegend: 'legend abnse',
   pumpSmallCreature: 'oneOne bns',
   loseLandwalks: 'anyWalker a',
@@ -520,14 +524,15 @@ const momentsOf = (uses, effect) => (uses[effect] ?? 'none').split(' ')[1] ?? ''
 export const aimsAtStack = (effect, ability) => STACK_KINDS.has(kindOf(ability ? ABILITIES : SPELLS, effect));
 
 // Blessing and its like: the ability is the Aura's, and it works on what the Aura enchants.
-const HOST_ABILITIES = new Set(['pumpHostPP', 'pumpHostPower', 'pumpHostToughness', 'regenerateHost', 'untapHost', 'recolorHost']);
+const HOST_ABILITIES = new Set(['pumpHost', 'pumpHostPP', 'pumpHostPower', 'pumpHostToughness', 'regenerateHost', 'untapHost', 'recolorHost']);
 
 // -- When it does something ------------------------------------------------------
 
 /** Could this source's damage be what this shield is for? */
 export const shieldsAgainst = (card, source) => (!card.damageShieldColors && !card.damageShieldTypes)
   || Boolean(card.damageShieldColors?.some(color => hasColor(source, color)))
-  || Boolean(card.damageShieldTypes?.includes('artifact') && isArt(source));
+  || Boolean(card.damageShieldTypes?.includes('artifact') && isArt(source))
+  || Boolean(card.damageShieldTypes?.includes('colorless') && isColorless(source));
 const sources = (card, s) => [...s.o.bf, ...s.stack.filter(i => i.caster === 'o').map(i => i.card)].filter(c => shieldsAgainst(card, c));
 
 const theyAttack = s => s.active === 'o' && fighting(s);
@@ -574,6 +579,7 @@ const ONLY_IF = {
   marufCharge: (_, s) => s.p.binderIds?.length > 0,
   shuffleGYIntoLibrary: (_, s) => s.p.gy.length > 0,
   gainFlying: (card, s) => !flies(card, s),
+  setOwnPT: (card, s) => getPow(card, s) !== card.activated.power || getTou(card, s) !== card.activated.toughness,
   gainFirstStrikeEOT: (card, s) => !hasKw(card, KEYWORDS.FIRST_STRIKE.id, s),
   wallOfWonderPump: (card, s) => getTou(card, s) > 4,
   // DuelCore counts the creature itself as the target, so a ward against its own kind stops it.
@@ -720,8 +726,10 @@ export function spellTargets(card, state) {
   return TWO_TARGETS.has(card.effect) && targets.length < 2 ? [] : targets;
 }
 
+// Rapid Flight: a creature flies in time to block, or once it attacks.
+const QUICK_MOMENTS = 'am';
 /** The moments worth a stop for this spell. */
-export const spellMoments = card => momentsOf(SPELLS, card.effect);
+export const spellMoments = card => momentsOf(SPELLS, card.effect) || (isQuick(card) && !isInst(card) ? QUICK_MOMENTS : '');
 
 /** The most X is good for, if the board limits it. The engine picks every target after the first by itself. */
 export function mostXOf(card, state) {

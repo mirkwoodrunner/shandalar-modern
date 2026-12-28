@@ -35,7 +35,8 @@ function landYields(land, state) {
   const { bf } = state.p;
   const all = [...bf, ...state.o.bf];
   const taps = manaPerTap(land, state) + all.filter(c => c.id === 'mana_flare').length;
-  const extra = (land.enchantments ?? []).filter(e => e.mod?.wildGrowth).map(() => 'G');
+  const extra = (land.enchantments ?? []).filter(e => e.mod?.wildGrowth).map(() => 'G')
+    .concat((land.enchantments ?? []).filter(e => e.mod?.extraMana).map(e => e.mod.extraMana));
   if (isLandOf(land, 'Mountain')) extra.push(...all.filter(c => c.name === 'Gauntlet of Might').map(() => 'R'));
   if (land.tronPiece && TRON.every(piece => bf.some(c => c.tronPiece === piece))) extra.push(...(land.tronPiece === 'tower' ? 'CC' : 'C'));
   return landColors(land, state).map(color => [...Array(taps).fill(color), ...extra]);

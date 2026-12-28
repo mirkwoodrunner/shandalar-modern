@@ -19,7 +19,7 @@
 import KEYWORDS from '../data/keywords.js';
 import {
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
-  isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, foesOf, payersFor, CAN_COUNTER, blockedByWall, willRegenerate,
+  isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, blockedByWall, willRegenerate,
   blocksOf, canReflect, castableNow, payMana, disguised, duelReducer, hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
 } from './DuelCore.js';
 import { PRINTED_IN } from '../data/printedIn.js';
@@ -107,11 +107,15 @@ const AURAS = {
     own: (c, state) => (attackers(state).includes(c) ? (blockable(c, state) ? 10 : 18) * getPow(c, state) : 0),
     foe: (c, state) => (getPow(c, state) >= 2 ? 17 * getPow(c, state) : 0),
   },
-  regeneration: { own: (c, state) => (c.activated || c.lordAbilityGiven ? 0 : value(c, state) * 0.35) },
+  ...Object.fromEntries(['regeneration', 'resummon'].map(id => [id, { own: (c, state) => (c.activated || c.lordAbilityGiven ? 0 : value(c, state) * 0.35) }])),
   // A quick boost that wears off, so for one that can use it at once.
   unstable_mutation: { own: (c, state) => (beforeAttack(state) && attackers(state).includes(c) ? (blockable(c, state) ? -30 : 20) : -100) },
   firebreathing: { own: (c, state) => (blockable(c, state) ? 30 : 55) },
-  blessing: { own: (c, state) => (blockable(c, state) ? 40 : 60) },
+  ...Object.fromEntries(['blessing', 'supernatural_power'].map(id => [id, { own: (c, state) => (blockable(c, state) ? 40 : 60) }])),
+  // Power for toughness: for one that gets through, or to finish off one of the player's.
+  enrage: { own: (c, state) => (blockable(c, state) || toughnessLeft(c, state) < 2 ? 0 : 45), foe: (c, state) => (toughnessLeft(c, state) === 1 ? value(c, state) * 0.8 : 0) },
+  // Best on a creature that stays out of danger. It isn't needed before life runs out.
+  vicarious_entity: { own: (c, state) => (state.o.life <= 6 ? 40 + 5 * getTou(c, state) : 0) },
   instill_energy: { own: (c, state) => (c.activated?.cost?.includes('T') ? 60 : 12 * getPow(c, state) + 10) },
   eternal_warrior: { own: (c, state) => 5 * getPow(c, state) },
   lure: { own: (c, state) => (creatures(state, 'o').length > 1 && creatures(state, 'p').length > 1 ? 10 * toughnessLeft(c, state) : 0) },
@@ -187,6 +191,7 @@ const OTHER_AURAS = {
   cursed_land: (card, state) => theirLand(card, state),
   evil_presence: (card, state) => theirLand(card, state, c => !isLandOf(c, 'Swamp')),
   phantasmal_terrain: (card, state) => theirLand(card, state),
+  phantasmal_terrain_spectral: (card, state) => theirLand(card, state),
   wild_growth: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
   living_artifact: (card, state) => first(hosts(card, state, 'o', isArt)[0]),
   warp_artifact: (card, state) => first(hosts(card, state, 'p', isArt)[0]),
@@ -246,6 +251,10 @@ const WHEN = {
   kismet: true,
   land_tax: true,
   library_of_leng: true,
+  scroll_of_parchment: true,
+  helm_of_disorder: true,
+  helm_of_order: state => state.p.bf.some(isChaotic) || !inHand(state, isChaotic),
+  order: state => state.p.bf.some(isChaotic),
   necropolis_of_azar: true,
   soul_net: true,
   island_sanctuary: state => state.o.life <= 6
@@ -308,6 +317,7 @@ const WHEN = {
   gaeas_touch: state => inHand(state, c => isLandOf(c, 'Forest')) >= 1,
   triassic_egg: true,
   runesword: state => creatures(state, 'o').length >= 1,
+  faded_circle_of_protection: state => state.p.bf.some(c => isColorless(c) && (isArt(c) || isCre(c))),
   circle_of_protection_artifacts: state => state.p.bf.some(isArt),
   // Petra Sphinx always names the right card then.
   field_of_dreams: state => inPlay(state, 'o', 'petra_sphinx') || state.o.hand.length <= 2,
@@ -690,6 +700,24 @@ const SPELLS = {
   // As soon as the player has untapped, so that these lands are missing all turn.
   command: (card, state) => (theirPhase(state, PHASE.UPKEEP) && state.p.hand.length >= 2 && count(state, 'p', c => isLand(c) && !c.tapped) >= 2 ? [] : null),
 
+  // Fork and Copy Spell. The copy works for the AI, so it has to be a spell without a target.
+  forkSpell(card, state) {
+    const item = top(state);
+    return item?.caster === 'p' && !item.isAbility && WORTH_A_COPY.has(item.card.effect) ? [item.id] : null;
+  },
+  destroyChaotic(card, state) {
+    const best = bestBy(state.p.bf.filter(c => isChaotic(c) && canTarget(c, card, state)), c => worthOf(c, state));
+    return best && worthOf(best, state) >= 60 ? [best.iid] : null;
+  },
+  // It does more to the player than to a creature, once it is big enough to matter.
+  chaosCurse(card, state) {
+    const harm = chaosHarm(state, 'p');
+    if (!harm) return null;
+    if (harm >= state.p.life) return ['p'];
+    const killed = bestBy(creatures(state, 'p').filter(c => canTarget(c, card, state) && !willRegenerate(c, state) && toughnessLeft(c, state) <= harm), c => value(c, state));
+    if (killed && value(killed, state) >= 100) return [killed.iid];
+    return harm >= 4 ? ['p'] : null;
+  },
   // Never worth it on its own.
   metamorphosis: () => null,
   untapAllOwnLands: () => null,
@@ -706,6 +734,8 @@ const SPELLS = {
   },
 };
 
+// They give their caster something, whoever that is.
+const WORTH_A_COPY = new Set(['drawX', 'extraTurn', 'discardX', 'syphonSoul', 'eternalFlameDrain']);
 const risen = (state, who) => state[who].gy.filter(isCre).reduce((sum, c) => sum + presence(c, state), 0);
 /** Nameless Race: the life the AI pays for it, at most `most`. */
 const raceSize = (state, most) => Math.max(0, Math.min(most, state.o.life - 8, 7));
@@ -929,6 +959,7 @@ const fighting = (c, state) => c.attacking || Boolean(c.blocking);
 
 const ABILITIES = {
   // Damage
+  damage1: (card, state) => at(shoot(card, state, 1)),
   damage4Any: (card, state) => at(shoot(card, state, 4)),
   damage2Any: (card, state) => at(shoot(card, state, 2)),
   damage1Flying: (card, state) => at(shoot(card, state, 1, { hits: c => flies(c, state), players: false })),
@@ -940,6 +971,27 @@ const ABILITIES = {
     if (!targets || (targets[0] === 'p' && state.p.life > 2)) return null;
     const victim = state.p.bf.find(c => c.iid === targets[0]);
     return !victim || toughnessLeft(card, state) > 3 || value(victim, state) > value(card, state) + 20 ? { targets } : null;
+  },
+  // The two that change how strong something is once blocks are made. AI.js has the usual pumps.
+  // Enrage: one more point of damage from what gets through, or the end of a creature of the player's.
+  pumpHost(card, state, ability) {
+    const host = [...state.o.bf, ...state.p.bf].find(c => c.enchantments?.some(e => e.iid === card.iid));
+    if (!host || !isCre(host)) return null;
+    if (host.controller === 'p') return toughnessLeft(host, state) <= -ability.toughness && !willRegenerate(host, state) ? {} : null;
+    return state.active === 'o' && blocksMade(state) && unblocked(state).includes(host) && toughnessLeft(host, state) > -ability.toughness ? {} : null;
+  },
+  // Unnatural Rock Formation: it dies to nearly everything then, so what it takes along has to be worth more.
+  setOwnPT(card, state, ability) {
+    if (state.active !== 'p' || !blocksMade(state) || getPow(card, state) >= ability.power) return null;
+    const foes = ownFights(state).find(f => f.c.iid === card.iid)?.foes ?? [];
+    const taken = foes.filter(foe => toughnessLeft(foe, state) <= ability.power && toughnessLeft(foe, state) > getPow(card, state) && !willRegenerate(foe, state));
+    const best = bestOf(taken, state);
+    return best && (value(best, state) > value(card, state) || !totalPower(foes, state)) ? {} : null;
+  },
+  // Psychic Leech: it costs nothing but a tap.
+  powerSink(card, state) {
+    const item = top(state);
+    return item?.caster === 'p' && !item.isAbility && item.card.cmc >= 2 ? { targets: [item.id], urgent: true } : null;
   },
   // Destruction
   destroyBlack: destroys(c => hasColor(c, 'B')),
@@ -1265,7 +1317,8 @@ const ABILITIES = {
   preventDamage1Creature: (card, state) => (dying(state).length ? preventOne(card, state) : null),
   preventDamage2Self: (card, state) => (total(incoming(state)) >= 2 && (state.active === 'p' || top(state)) ? {} : null),
   chooseDamageShieldSource(card, state) {
-    const matches = c => (card.damageShieldColors?.some(color => hasColor(c, color)) || (card.damageShieldTypes?.includes('artifact') && isArt(c)));
+    const matches = c => (card.damageShieldColors?.some(color => hasColor(c, color)) || (card.damageShieldTypes?.includes('artifact') && isArt(c))
+      || (card.damageShieldTypes?.includes('colorless') && isColorless(c)));
     return incoming(state).some(h => h.damage > 0 && matches(h.source)) ? { urgent: true } : null;
   },
   addCreatureDamageShieldSelf(card, state) {

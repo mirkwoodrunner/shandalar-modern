@@ -9,7 +9,7 @@
 import { computeCharacteristics } from '../engine/layers.js';
 import { blocksOf, hasKw, isCre, isLand, isRevealed, topIsRevealed } from '../engine/DuelCore.js';
 import { dungeonRule } from '../engine/MapGenerator.js';
-import { ARCHETYPES, CARD_DB } from '../data/cards.js';
+import { ALL_CARDS, ARCHETYPES } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
 import { TOKEN_DB } from '../data/tokens.js';
 import { hostOf, stakeOf } from './cardSupport.js';
@@ -95,7 +95,7 @@ const TRIGGER_WORDS = {
   ON_COMBAT_BEGIN: /combat/, ON_COMBAT_END: /end of combat/, ON_ATTACKS_DECLARED: /attack/,
   ON_CREATURE_DIES: /dies|graveyard/, ON_PERMANENT_LEAVES_BF: /graveyard|leaves/,
   ON_DAMAGE_DEALT: /deals? damage/, ON_PLAYER_DAMAGED: /dealt damage|deals? damage/,
-  ON_SPELL_CAST: /casts?/, ON_TAP: /tapped|taps/, ON_ABILITY_ACTIVATED_NO_TAP: /activate/,
+  ON_SPELL_CAST: /casts?/, ON_SPELL_RESOLVED: /spell .*resolves/, ON_TAP: /tapped|taps/, ON_ABILITY_ACTIVATED_NO_TAP: /activate/,
 };
 
 /** What a trigger on the stack does: the part of the card's text that set it off. */
@@ -124,7 +124,7 @@ const stackView = (item, state) => ({
 export function deckFaces(keys) {
   const ids = new Set(keys.flatMap(key => ARCHETYPES[key]?.deck ?? key));
   const tokens = new Set([...ids].flatMap(id => MAKES_TOKEN[id] ?? []));
-  return [...CARD_DB.filter(c => ids.has(c.id)), ...TOKEN_DB.filter(t => tokens.has(t.tokenId)).map(t => ({ ...t, id: t.tokenId }))]
+  return [...ALL_CARDS.filter(c => ids.has(c.id)), ...TOKEN_DB.filter(t => tokens.has(t.tokenId)).map(t => ({ ...t, id: t.tokenId }))]
     .map(c => cardView({ ...c, iid: c.id }, null));
 }
 

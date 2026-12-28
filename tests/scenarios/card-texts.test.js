@@ -8,7 +8,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { canBlockDuel, duelReducer, getPow, getTou, recomputeTypeEffects } from '../../src/engine/DuelCore.js';
 import { getAIPlan } from '../../src/engine/AI.js';
-import { CARD_DB, getCardById } from '../../src/data/cards.js';
+import { ALL_CARDS, getCardById } from '../../src/data/cards.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { makeState } from '../../src/engine/__tests__/_factory.js';
 
@@ -63,7 +63,7 @@ describe('@engine Scenario: printed numbers', () => {
 
   it('every mana value is that of the mana cost', () => {
     const valueOf = cost => (cost.match(/\d+|[WUBRG]/g) ?? []).reduce((sum, m) => sum + (Number(m) || (m === '0' ? 0 : 1)), 0);
-    expect(CARD_DB.filter(c => typeof c.cost === 'string' && !/[^\dWUBRGXC]/.test(c.cost) && c.cmc !== valueOf(c.cost)).map(c => c.id)).toEqual([]);
+    expect(ALL_CARDS.filter(c => typeof c.cost === 'string' && !/[^\dWUBRGXC]/.test(c.cost) && c.cmc !== valueOf(c.cost)).map(c => c.id)).toEqual([]);
   });
 
   it('Drain Power and Disintegrate are sorceries', () => {

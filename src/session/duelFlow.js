@@ -19,10 +19,10 @@ import AI, {
 } from '../engine/AI.js';
 import { chooseOption, commandPlan, transmutePlan } from '../engine/aiCards.js';
 import {
-  abyssTargets, applyCostTax, attackBan, bandGroups, canBlockDuel, canBlockTwo, canPay, castableNow, colorWordsOf, disguised, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, isArt, isBottled, isCre, isInst, isLand, isLandOf, mirrorCost, pitVictims, xManaOf, xToPay,
+  abyssTargets, applyCostTax, attackBan, bandGroups, canBlockDuel, canBlockTwo, canPay, castableNow, colorWordsOf, disguised, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, isQuick, mirrorCost, pitVictims, xManaOf, xToPay,
 } from '../engine/DuelCore.js';
 import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
-import { CARD_DB } from '../data/cards.js';
+import { ALL_CARDS } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
 import {
   abilitiesOf, aimsAtStack, angelsOnCall, commandTargets, EXTRA_COSTS, TWO_TARGETS, landwalksOf, mostXOf, otherLandwalks, sacrificesFor, spellMoments, spellTargets,
@@ -336,8 +336,8 @@ export function createDuelFlow(host) {
     const found = [];
     for (const card of s.p.hand) {
       if (isLand(card)) {
-        if (sorcerySpeed && landsAllowed && !isBottled(card, s)) found.push({ iid: card.iid, kind: 'land', uses: [] });
-      } else if (!locked && (sorcerySpeed || isInst(card))) found.push(spellOption(card, s));
+        if (sorcerySpeed && landsAllowed && !isBottled(card, s) && !isOneTooMany(card, s, 'p')) found.push({ iid: card.iid, kind: 'land', uses: [] });
+      } else if (!locked && (sorcerySpeed || isQuick(card))) found.push(spellOption(card, s));
     }
     for (const card of [...s.p.bf, ...s.o.bf.filter(c => c.activated?.anyPlayer || c.activatedAbilities?.some(ab => ab.anyPlayer))]) found.push(abilityOption(card, s, sorcerySpeed));
     return found.filter(Boolean);
@@ -577,7 +577,7 @@ export function createDuelFlow(host) {
       };
     }
     if (s.pendingMarufPicks?.[0]?.who === 'p') {
-      const owned = CARD_DB.filter(c => s.p.binderIds.includes(c.id));
+      const owned = ALL_CARDS.filter(c => s.p.binderIds.includes(c.id));
       return {
         title: "Ring of Ma'ruf: take which card?", options: owned.map(c => cardOption({ ...c, iid: c.id })),
         answer: id => apply({ type: 'MARUF_PICK', id }),
@@ -853,7 +853,7 @@ export function createDuelFlow(host) {
 
   function leavePhase() {
     const s = state();
-    const aiMayReply = s.o.hand.some(isInst) || s.o.bf.some(c => c.activated || c.activatedAbilities);
+    const aiMayReply = s.o.hand.some(isQuick) || s.o.bf.some(c => c.activated || c.activatedAbilities);
     if ((REPLY_PHASES.has(s.phase) && aiMayReply) || worthReply() || angelAsks()) openWindow();
     else apply({ type: 'ADVANCE_PHASE' });
   }

@@ -706,6 +706,33 @@ rulesets may modify:
 - Shops, rewards, starting decks, the themes of the Ascent, the sandbox and the enemies' decks have only cards of the set.
 - `CARD_DB` has 7 cards that belong to no set yet. Journeys from before card sets keep those they own, and the ruleset
   the player had chosen. What a town had in stock stays there too.
+- A set can be `hidden` while it isn't finished. Nobody gets to choose it then.
+
+## 8.5 Spectral Chaos
+
+The set that was never released. 75 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
+in Classic. It is hidden (Section 8.4) until it has enemy decks. Its cards aren't in `CARD_DB`, because the web version
+deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
+with a different one in Classic has an id that ends in `_spectral`.
+
+Rules that only this set has:
+
+- **Chaotic** is a supertype of lands, creatures and spells. It does nothing by itself, but other cards ask for it.
+- **Landhome** ("Foresthome", `landhome`): the creature can't attack unless the defending player controls such a land.
+  When its controller controls none, it is sacrificed. "Chaotic" stands for any chaotic land.
+  SIMPLIFICATION: the second half is checked once each turn, in its controller's end step, as for Island Fish Jasconius.
+- **Chaotic landwalk** (`landwalkChaotic`): can't be blocked while the defending player controls a chaotic land.
+- **One of each** (`onlyOne`: Promontory, Mesa, Fen, Bog, Coral Reef): can't be played while you control one of that name.
+- **Helm of Disorder and Helm of Order** (`onChaoticSpell`) trigger once a chaotic spell has resolved. A countered one,
+  or one whose targets are all gone, doesn't count.
+- **Order** (`taxesChaotic`): an opponent's chaotic spells cost {3} more.
+- **Arbez** (`swapsWhiteAndBlack`): SIMPLIFICATION: a land that makes white or black mana makes the other one as well.
+  Mana from anything else keeps its color.
+- **Flash** (Rapid Flight): the spell can be cast whenever an instant could be.
+- **Vicarious Entity** (`survivesZeroLife`): its controller doesn't lose for having 0 or less life. If it leaves by then,
+  they lose at once.
+- The AI doesn't cast Wildfire yet, because `AI.js` doesn't count the mana it adds. It also doesn't know yet that a second
+  Fen can't be played. Both have to be solved before the set can be chosen.
 
 ---
 
@@ -2079,32 +2106,12 @@ Both the `__tests__` files and `tests/scenarios/` files import factories from th
 
 ---
 
-## 31.3 E2E Testing Infrastructure
+## 31.3 Web sandbox
 
-Playwright config lives at `playwright.config.js`. All E2E tests now live in `tests/e2e/`. The `e2e/` directory was consolidated into `tests/e2e/` on 2026-06-24; the prior "new/legacy" framing (e2e/ = new, tests/e2e/ = legacy) is superseded and no longer applies.
-
-Sandbox mode (`?duel=sandbox`) is the required entry point for all e2e tests.
-It loads `public/sandbox-decklist.txt` at runtime and is completely inert in
-normal builds -- no URL param, no sandbox behaviour.
-
-<!-- corrected: default aiSpeed is 400ms from useTweaks.ts readAiSpeedParam(), not 800ms (800ms is useDuelController's hook parameter default when caller omits the argument) -->
-The `?aiSpeed=<ms>` param overrides the initial value of `tweaks.aiSpeed`
-(defined in `useTweaks.ts`). When the param is absent, `readAiSpeedParam()` returns **400 ms** (not 800 ms; 800 ms is the `useDuelController` hook-parameter default used only when the caller does not pass `tweaks.aiSpeed`). Set to 0 in all e2e tests to eliminate AI timing
-non-determinism.
-
-<!-- corrected: only tests/e2e/sandbox.spec.ts was previously documented; additional spec files exist -->
-### E2E Spec Inventory
-
-| File | Description |
-|------|-------------|
-| `tests/e2e/sandbox.spec.ts` | Core sandbox smoke tests |
-| `tests/e2e/duel-controller.spec.ts` | `useDuelController` integration scenarios |
-| `tests/e2e/enchanted-slot.spec.ts` | Enchanted-slot rendering and interaction |
-| `tests/e2e/mobile-targeting.spec.ts` | Mobile explicit-target flow |
-| `tests/e2e/ai-mana-tracking.spec.js` | AI virtual mana tracking across multi-spell turns |
-| `tests/e2e/difficulty.spec.js` | Difficulty system (life totals, deck generation) |
-| `tests/e2e/instant-cast-priority-window.spec.js` | Instant-speed cast priority window |
-| `tests/e2e/undo-mana-taps-all-phases.spec.js` | Mana tap undo across all eligible phases |
+The Playwright specs of the web version were removed on 2026-12-28, as were the tests of Learn Mode. The sandbox they
+used is still there. `?duel=sandbox` loads `public/sandbox-decklist.txt` at runtime and is completely inert in
+normal builds -- no URL param, no sandbox behaviour. The `?aiSpeed=<ms>` param overrides the initial value of
+`tweaks.aiSpeed` (`readAiSpeedParam()` in `useTweaks.ts`, 400 ms without it).
 
 `window.__duelDispatch` and `window.__duelState` are exposed only when
 `config.sandbox === true`. They are cleaned up on unmount.
@@ -2972,7 +2979,6 @@ button.
 | `src/ui/Mobile/DuelScreenMobile.tsx` | Same wiring; removed local `targetingFor`/`pendingTarget` state |
 | `src/data/cards.js` | Added `optionalTarget: true` to Twiddle |
 | `src/hooks/__tests__/useDuelController.castFlow.test.ts` | Vitest unit tests CAST-FLOW-01 through CAST-FLOW-08 |
-| `tests/e2e/duel-controller.spec.ts` | Playwright e2e tests E2E-CAST-01 through E2E-CAST-08 |
 
 ---
 

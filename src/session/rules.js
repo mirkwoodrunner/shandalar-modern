@@ -16,4 +16,4 @@ export function effectOf(ruleset) {
 }
 
 /** { id, name, effect } for each card set a journey can start with, the usual one first. */
-export const SET_CHOICES = Object.values(CARD_SETS).map(({ id, name, about, ruleset }) => ({ id, name, effect: `${about} ${effectOf(ruleset)}` }));
+export const SET_CHOICES = Object.values(CARD_SETS).filter(s => !s.hidden).map(({ id, name, about, ruleset }) => ({ id, name, effect: `${about} ${effectOf(ruleset)}` }));

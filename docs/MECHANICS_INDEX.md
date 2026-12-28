@@ -10,6 +10,22 @@ Ban list (33 cards) stored as `legal:false` entries. See `docs/CURRENT_SPRINT.md
 
 ---
 
+## Spectral Chaos, first 75 cards (2026-12-28)
+
+Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tests/scenarios/spectral-chaos.test.js`,
+`src/session/__tests__/spectralChaos.test.js`.
+
+| Mechanic | Where |
+|---|---|
+| Chaotic, landhome, chaotic landwalk, one of each | `isChaotic`, `isLandOfKind`, `isOneTooMany`, `attackBan`, `canBlockDuel` in `DuelCore.js` |
+| Flash | `isQuick` in `DuelCore.js`, `spellMoments` in `cardSupport.js` |
+| Helms | `RESOLVE_STACK` in `DuelCore.js` |
+| Life at 0 or less | `survivesZero`, `outOfLife` in `DuelCore.js` |
+| New effects | `chaosCurse`, `destroyChaotic`, `setOwnPT`, `pumpHost` in `DuelCore.js` |
+| What the AI knows | `aiCards.js`, by effect or card id |
+
+---
+
 ## Overview
 
 This document maps every gameplay mechanic in Shandalar to:

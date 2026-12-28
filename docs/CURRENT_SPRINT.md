@@ -3,6 +3,13 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-28)
+- **The first 75 cards of Spectral Chaos** -- with the rules that several cards share, such as Chaotic and creatures that need a certain land to attack. The owner approved `cards.js` and `DuelCore.js` for it. The set stays hidden until it has enemy decks. SYSTEMS Section 8.5.
+  - The AI plays all of them but Wildfire and Copy Spell. It copies only spells that draw cards, take a turn or make the other side discard, and the set has none of those so far. 290 duels with random decks of the set ran to their end without an error or a refused action.
+  - They have no pictures yet, and never get one from Scryfall, where another card may have the same name.
+  - Open, because they need a yes from the owner: `AI.js` for Wildfire and for second lands that can't be played, `layers.js` for Recurring Nightmare and Homesickness.
+  - Seen, not fixed: CAST_SPELL treats what Clone and Vesuvan Doppelganger copy as a target, so they can't copy a creature with protection from blue. Classic has no such creature.
+- **Tests that failed for no reason are gone** -- so are all tests of the web version and of Learn Mode, because neither will be kept (owner's wish). No test is expected to fail any more. `docs/TEST_AUDIT_LOG.md` has the list.
+  - Checks for both: the whole Vitest suite 3187 passed, 0 failed. C# 174 passed. Three duels with cards of the set by mouse and gamepad and `--engine-check` exit 0, and a picture was looked at.
 - **Three small fixes before the next version**, all asked for by the owner:
   - The AI looks at the player's blockers when it picks sides at Raging River. On 1,500 random boards it finds all 255 attacks that must kill (148 before), and the player's best blocks cost it about half as much. The owner asked for the edit to `AI.js` (`chooseRiverSides`).
   - During a fight at Raging River, "Left side" or "Right side" stands on each attacker and on each creature that was divided (`river` in `duelView.js`, `CardNode.cs`).

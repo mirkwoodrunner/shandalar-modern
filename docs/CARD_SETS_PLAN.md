@@ -1,6 +1,7 @@
 # Card sets instead of rule sets (proposal)
 
-Status: proposed on 2026-12-28. The groundwork (step 1 below) is built, and the owner agreed to it. The rest is not.
+Status: proposed on 2026-12-28. The groundwork (step 1 below) is built, and so are the first 75 cards of Spectral Chaos,
+both agreed to by the owner. The rest is not.
 
 The player chooses by which cards there are, not by rules: Classic, Premodern or Spectral Chaos. Each card set stands
 alone and brings its own rules. The three rule sets of today differ in only three things (mana burn, mulligans and
@@ -9,7 +10,7 @@ poison), and Contemporary plays exactly like Modern.
 | | Cards | Playable today | Rules |
 |---|---|---|---|
 | Classic | the 901 of the original game and its expansions, as in `scryfall/shandalar-card-pool.json` and Aswan Jaguar | all | Classic, as today |
-| Spectral Chaos | the 429 of the set that was never released, and nothing else (decided by the owner) | 8 | Classic, because some of its cards need mana burn |
+| Spectral Chaos | the 429 of the set that was never released, and nothing else (decided by the owner) | 83 | Classic, because some of its cards need mana burn |
 | Premodern | 5,408, from Fourth Edition to Scourge, as in `cardsPremodern.js` | 505 | Modern, as today |
 
 **Classic has lost 7 cards** that were not in the original game: Phantom Warrior, Glacial Wall, Stromgald Cabal, Fyndhorn
@@ -103,6 +104,7 @@ the 1990s is playing. They stay out.
 1. **Groundwork (done).** Items 1 to 3 and 6 above, in `src/data/cardSets.js`. Classic is exactly the original game. The
    question at the start appears once there is a second set. Single duels and the sandbox don't ask yet, because the new
    sets have no decks. They come with step 2.
-2. **Spectral Chaos.** First the 68 easy cards and the mechanics that several cards share, then the rest by color, with
-   enemy decks. The 29 hard ones last.
+2. **Spectral Chaos.** First the easy cards and the mechanics that several cards share (done: 75 cards, SYSTEMS Section
+   8.5, hidden from players), then the rest by color, with enemy decks. The 29 hard ones last. Recurring Nightmare and
+   Homesickness are easy too, but need `layers.js`.
 3. **Premodern**, starting with Tempest, then block by block.
