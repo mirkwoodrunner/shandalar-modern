@@ -7,7 +7,7 @@
 // the start instead of getting stuck halfway through a duel.
 
 import {
-  CAN_COUNTER, abilityManaWith, burnsOf, allBlocks, hasKilled, spiteOf, castableNow, colorWordsOf, counterColorOf, foesOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isChaotic, isColorless, isQuick,
+  CAN_COUNTER, abilityManaWith, burnsOf, allBlocks, hasKilled, spiteOf, castableNow, colorWordsOf, counterColorOf, foesOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isAnt, isTimeFor, ownsIt, isChaotic, isColorless, isQuick,
   isPerm, isProtectedFromSource, isSort, isUsedUp, ownAbility, payersFor, blockedByWall, canBeTarget, getBF, inCombat, canReflect, hasBandsWithOther, mostToEnter, hackPlaces, newHostsFor, partnersFor, swapsFor,
 } from '../engine/DuelCore.js';
 import { PHASE, PHASE_SEQUENCE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
@@ -181,6 +181,11 @@ const TARGETS = {
   noncreatureArtifact: (s, card) => permanents(s, card, c => isArt(c) && !isCre(c)),
   blackPermanent: (s, card) => permanents(s, card, c => hasColor(c, 'B')),
   ownPermanent: (s, card) => permanents(s, card, isMine),
+  ant: (s, card) => creatures(s, card, isAnt),
+  ownedCreature: (s, card) => creatures(s, card, c => isMine(c) && !c.owner),
+  // Ring of Undoing: what the opponent has taken counts too.
+  ownedOther: (s, card) => permanents(s, card, c => ownsIt(c, 'p') && c.iid !== card.iid),
+  anyPermanent: (s, card) => permanents(s, card),
   ownedPermanent: (s, card) => permanents(s, card, c => isMine(c) && !c.owner), // Not one taken from the opponent.
   opponentsNontoken: (s, card) => permanents(s, card, c => !isMine(c) && !c.isToken),
   // Sleight of Mind needs a color word that means something in this engine.
@@ -393,7 +398,7 @@ const SPELLS = {
     'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'destroyAllArtifacts',
     'jovialEvil', 'eternalFlameDrain', 'syphonSoul', 'typhoon', 'manaClash', 'martyrsCry', 'mindBomb',
     'fetchBasicToBf', 'transmute', 'addManaFromSacrificedValue', 'globalTypeEffect', 'sphereTrigger',
-    'jihadETB', 'psychicAllergyETB', 'lichETB', 'shapeshifterETB', 'primalClayChoice', 'moldDemonETB',
+    'chooseSize', 'jihadETB', 'psychicAllergyETB', 'lichETB', 'shapeshifterETB', 'primalClayChoice', 'moldDemonETB',
     'destroyAllOfType', 'cleansing', 'hellfire', 'recallCards', 'tapAllLegends',
     'hazezonTamarEtb', 'guardianBeast', 'callFromTheGrave', 'whimsy',
     'subgame', 'hallowsEve', 'eureka', 'juxtapose', 'metamorphosis', 'stitchTogether', 'payLifeToEnter', 'fellForests',
@@ -438,6 +443,21 @@ const ABILITIES = {
   spite: 'anyOther bns',
   avenge: 'killer bnde',
   ophionMark: 'creature bnse',
+  // -- Artifacts and lands of Spectral Chaos --
+  ...each(['makeMana', 'addOwnCounter', 'loseOwnCounter', 'giveUpSelf'], 'none'),
+  boostSelf: 'none bns',
+  trampleSelf: 'none an',
+  takeForm: 'none abns',
+  ...each(['trainPayer', 'createAnt', 'everyoneDraws', 'pingFoe'], 'none e'),
+  riseVillage: 'none ab',
+  growAnt: 'ant bne',
+  reanimateOwn: 'ownGraveyardCreature e',
+  bounceOwn: 'ownedCreature s',
+  annihilate: 'anyPermanent abnse',
+  preventTwo: 'any bns',
+  timeBomb: 'none abne',
+  returnTwo: 'ownedOther se',
+  drawGame: 'none nse',
   // -- Red cards of Spectral Chaos --
   grantFirstStrikeBlack: 'blackCreature bn',
   fireGreen: 'greenCreature n',
@@ -646,6 +666,11 @@ export const stakeOf = (s, w) => (w === 'p' ? [s.anteP, ...s.anteExtraP] : [s.an
 /** Effects that would do nothing, or aren't allowed, unless this holds. They aren't offered then. */
 const ONLY_IF = {
   fog: (_, s) => fighting(s),
+  loseOwnCounter: card => Object.values(card.counters ?? {}).some(n => n > 0),
+  trampleSelf: (card, s) => !hasKw(card, KEYWORDS.TRAMPLE.id, s),
+  riseVillage: card => !isCre(card),
+  timeBomb: card => card.counters?.TIME > 0,
+  returnTwo: (card, s) => TARGETS.ownedOther(s, card).length > 1,
   swapPowers: (card, s) => both(s).filter(c => inCombat(s, c) && canBeTarget(c, card, s)).length > 1,
   pumpAttackersEOT: (_, s) => fighting(s),
   pumpAttackersPower2EOT: (_, s) => fighting(s),
@@ -890,6 +915,7 @@ function canPayRest(card, act, state) {
 function isTimely(card, act, state) {
   const myTurn = state.active === 'p';
   if ((act.myTurnOnly || /only during your turn/i.test(card.text ?? '')) && !myTurn) return false;
+  if (!isTimeFor(act, state, 'p')) return false;
   if (act.myUpkeepOnly && !(myTurn && state.phase === PHASE.UPKEEP)) return false;
   if (act.blockersStepOnly && state.phase !== PHASE.COMBAT_AFTER_BLOCKERS) return false;
   if (act.anyUpkeepOnly && state.phase !== PHASE.UPKEEP) return false;
@@ -967,7 +993,7 @@ function givenAbility(card, state) {
 /** One of several abilities a card has besides its main one, or null if it can't be used now. */
 function sideAbility(card, ab, state, sorcerySpeed) {
   const ability = {
-    abilityId: ab.id, effect: ab.effect, self: false, mana: ['rasputinAddMana', 'batteryMana', 'twoMana'].includes(ab.effect), mostX: null,
+    abilityId: ab.id, effect: ab.effect, self: false, mana: ['rasputinAddMana', 'batteryMana', 'twoMana', 'makeMana'].includes(ab.effect), mostX: null, ...(ab.makes && { makes: ab.makes }),
     moments: momentsOf(ABILITIES, ab.effect) + (ab.myUpkeepOnly ? 'y' : ''),
     cost: ab.mana ?? (typeof ab.cost === 'string' ? '' : String(ab.cost?.generic ?? '')),
     label: ab.description ?? (ab.walkName ? `Gain ${ab.walkName} and take 2 damage` : '+1/+0 until end of turn'),
@@ -996,6 +1022,7 @@ function sideAbility(card, ab, state, sorcerySpeed) {
   if (ab.cost === 'counter' && !(card.counters?.DREAM > 0)) return null;
   if (!isTimely(card, ab, state)) return null;
   // A mana battery gives one mana even when it is empty.
+  if (ab.makes?.perCounter && !(card.counters?.[ab.makes.perCounter] > 0)) return null;
   if (ab.removes && ab.effect !== 'batteryMana' && !(card.counters?.[ab.removes] > 0)) return null;
   if (ONLY_IF[ab.effect] && !ONLY_IF[ab.effect](card, state)) return null;
   return ability;

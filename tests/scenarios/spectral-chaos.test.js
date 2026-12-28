@@ -1291,6 +1291,156 @@ describe('Multicolor cards', () => {
   });
 });
 
+describe('Artifacts and lands', () => {
+  const ids = (s, who = 'p') => s[who].bf.map(c => c.id);
+  const poor = (s, mana = {}) => ({ ...s, p: { ...s.p, mana: { ...EMPTY, ...mana } } });
+  const ability = (s, id, abilityId, more = {}) => settle(duelReducer(s, { type: 'ACTIVATE_ABILITY', who: 'p', iid: id, abilityId, ...more }));
+  const ownUpkeep = s => until(until({ ...s, active: 'o' }, PHASE.CLEANUP), PHASE.UPKEEP);
+
+  it.each([['crystal_sceptre', 'unsummon'], ['iron_rose', 'lightning_bolt'], ['ivory_chalice', 'swords_to_plowshares'], ['crown_of_bone', 'terror'], ['ivy_sphere', 'giant_growth'], ['rainbow_orb', 'waterlog']])(
+    '%s: one life for a spell of its color, whoever cast it', (id, spell) => {
+      const other = id === 'iron_rose' ? 'unsummon' : 'lightning_bolt';
+      const s = board([id, 'grizzly_bears'], ['hill_giant', 'air_elemental']);
+      expect([cast(s, spell, spell === 'waterlog' ? 'o-air_elemental' : 'o-hill_giant').p.life, cast(s, other, 'o-hill_giant').p.life]).toEqual([21, 20]);
+    });
+
+  it('Soul Gate, Lifegiver and Holy Grail give life for what is gone', () => {
+    expect(cast(board(['soul_gate'], ['grizzly_bears']), 'lightning_bolt', 'o-grizzly_bears').p.life).toBe(21);
+    expect(cast(board(['lifegiver']), 'lightning_bolt', 'lifegiver').p.life).toBe(22);
+    const saved = cast(board([real('lifegiver', 'p', { regenerating: true })]), 'lightning_bolt', 'lifegiver');
+    expect([ids(saved), saved.p.life]).toEqual([['lifegiver'], 22]);
+    const grail = cast(board([]), 'holy_grail');
+    expect([grail.p.life, cast(grail, 'shatter', 'new-holy_grail').p.life]).toEqual([10, 30]);
+  });
+
+  it('Shylock\'s Mazer lends three mana', () => {
+    const s = ability(poor(board(['shylocks_mazer'])), 'shylocks_mazer', 'mazer_mana', { chosenColor: 'G' });
+    expect([s.p.mana.G, find(s, 'shylocks_mazer').counters.CHARGE, s.stack.length]).toEqual([3, 3, 0]);
+    const next = ownUpkeep(poor(s));
+    expect(find(next, 'shylocks_mazer').counters.CHARGE).toBe(4);
+    const paid = ability(poor(next, { C: 1 }), 'shylocks_mazer', 'mazer_pay');
+    expect(until(poor(paid), PHASE.MAIN_1).p.life).toBe(17);
+    expect(find(ownUpkeep(board(['shylocks_mazer'])), 'shylocks_mazer').counters.CHARGE ?? 0).toBe(0);
+  });
+
+  it('Mana Magnet keeps mana from burning, once each turn grows, and pays out', () => {
+    let s = ability(poor({ ...board(['mana_magnet']), ruleset: RULESETS.CLASSIC }, { C: 3 }), 'mana_magnet', 'magnet_counter');
+    s = ability(s, 'mana_magnet', 'magnet_counter');
+    expect([find(s, 'mana_magnet').counters.MAGNET, s.p.mana.C]).toEqual([1, 2]);
+    const burnt = id => until({ ...s, p: { ...s.p, bf: s.p.bf.map(c => (id ? c : { ...c, noBurn: false })) } }, PHASE.END).p.life;
+    expect([burnt(true), burnt(false)]).toEqual([20, 18]);
+    expect(find(ability({ ...board(['mana_magnet']), active: 'o', p: rich(s).p }, 'mana_magnet', 'magnet_counter'), 'mana_magnet').counters.MAGNET).toBe(1);
+    const spent = ability(poor(s), 'mana_magnet', 'magnet_mana');
+    expect([spent.p.mana.C, ids(spent)]).toEqual([1, []]);
+  });
+
+  it('Scroll of Papyrus, Lunar Ring and Orcish Canal', () => {
+    expect(ability(poor(board(['scroll_of_papyrus'])), 'scroll_of_papyrus', 'papyrus_mana', { chosenColor: 'WUG' }).p.mana).toMatchObject({ W: 1, U: 1, G: 1 });
+    const ring = active => duelReducer({ ...poor(board(['lunar_ring'])), active }, { type: 'TAP_ART_MANA', who: 'p', iid: 'lunar_ring' }).p.mana.C;
+    expect([ring('p'), ring('o')]).toEqual([0, 3]);
+    const tapped = duelReducer(poor(board(['orcish_canal'])), { type: 'TAP_LAND', who: 'p', iid: 'orcish_canal', mana: 'R' });
+    expect([tapped.p.mana.R, find(tapped, 'orcish_canal').counters.TIDE]).toEqual([1, 1]);
+    const again = poor({ ...tapped, p: { ...tapped.p, bf: tapped.p.bf.map(c => ({ ...c, tapped: false })) } });
+    expect(duelReducer(again, { type: 'TAP_LAND', who: 'p', iid: 'orcish_canal', mana: 'R' }).p.mana.R).toBe(0);
+    const flood = ability(again, 'orcish_canal', 'canal_flood');
+    expect([flood.p.mana.U, ids(flood)]).toEqual([4, []]);
+  });
+
+  it('Dale makes two mana of its colors, and lets no land be played', () => {
+    const tap = mana => duelReducer(poor(board(['dale'])), { type: 'TAP_LAND', who: 'p', iid: 'dale', mana }).p.mana;
+    expect([tap('RW'), tap('G'), tap('UU')]).toEqual([{ ...EMPTY, R: 1, W: 1 }, { ...EMPTY, G: 2 }, { ...EMPTY, G: 2 }]);
+    const lands = s => duelReducer({ ...s, landsPlayed: 0, p: { ...s.p, hand: [real('forest', 'p', { iid: 'new' })] } }, { type: 'PLAY_LAND', who: 'p', iid: 'new' }).p.bf.length;
+    expect([lands(board(['dale'])), lands(use(board(['dale']), 'dale', undefined, 'dale_leave'))]).toEqual([1, 1]);
+    expect(lands(board([]))).toBe(1);
+    expect(ids(use(board(['dale']), 'dale', undefined, 'dale_leave'))).toEqual([]);
+  });
+
+  it('Terramorph and Unstable Terrain become other lands', () => {
+    const colors = (s, iid) => landColors(find(s, iid), s);
+    expect(colors(board(['terramorph']), 'terramorph')).toEqual(['U']);
+    const asked = ownUpkeep(board(['terramorph', 'forest', 'swamp', 'island', 'fen']));
+    expect(asked.pendingChoice).toMatchObject({ kind: 'terramorph', options: [{ id: 'Swamp' }, { id: 'Forest' }] });
+    const became = duelReducer(asked, { type: 'RESOLVE_CHOICE', optionId: 'Swamp' });
+    expect(colors(became, 'terramorph')).toEqual(['B']);
+    expect(ids(ownUpkeep(board(['terramorph', 'island'])))).toEqual(['island']);
+    const shaken = n => colors(ownUpkeep(board([real('unstable_terrain', 'p', { counters: { SEISMIC: n } })])), 'unstable_terrain');
+    expect([0, 1, 2, 3, 4].map(shaken)).toEqual([['R'], ['W'], ['B'], ['G'], ['U']]);
+  });
+
+  it('Jaccartel, Segalasaurus and Perimeterradactyl have the size that the duel gives them', () => {
+    expect(size(board(['jaccartel'], ['forest', 'island', 'bog', 'plains']), 'jaccartel')).toEqual([3, 3]);
+    const s = board(['segalasaurus']);
+    expect(size({ ...s, p: { ...s.p, hand: cards(['forest', 'island'], 'p') }, o: { ...s.o, hand: cards(['forest', 'island', 'fen'], 'o') } }, 'segalasaurus')).toEqual([3, 2]);
+    const asked = cast(board([]), 'perimeterradactyl');
+    expect(asked.pendingChoice.options).toHaveLength(11);
+    const chosen = duelReducer(asked, { type: 'RESOLVE_CHOICE', optionId: '7' });
+    expect(size(chosen, 'new-perimeterradactyl')).toEqual([7, 3]);
+    expect(ownUpkeep(chosen).pendingChoice.kind).toBe('chooseSize');
+  });
+
+  it('Sequential keeps the last form', () => {
+    let s = use(board(['sequential']), 'sequential', undefined, 'sequential_u');
+    expect([size(s, 'sequential'), hasKw(find(s, 'sequential'), 'FLYING', s)]).toEqual([[2, 3], true]);
+    s = use(until(s, PHASE.UPKEEP), 'sequential', undefined, 'sequential_r');
+    expect([size(s, 'sequential'), hasKw(find(s, 'sequential'), 'FLYING', s)]).toEqual([[3, 4], false]);
+    expect(ids(use(s, 'sequential', undefined, 'sequential_b'))).toEqual([]);
+  });
+
+  it('Viscous Blob, Felice, Gymnasium and The Hill make creatures bigger', () => {
+    const blob = cast(board([]), 'viscous_blob', undefined, { xVal: 2 });
+    const grown = use(use(use(blob, 'new-viscous_blob', undefined, 'blob_power'), 'new-viscous_blob', undefined, 'blob_toughness'), 'new-viscous_blob', undefined, 'blob_power');
+    expect([find(blob, 'new-viscous_blob').counters.MORPH, size(grown, 'new-viscous_blob')]).toEqual([2, [1, 3]]);
+    const felice = ['u', 'r', 'w', 'b', 'g'].reduce((s, c) => use(s, 'felice_of_many_colors', undefined, `felice_${c}`), board(['felice_of_many_colors']));
+    const f = find(felice, 'felice_of_many_colors');
+    expect([size(felice, f.iid), hasKw(f, 'FLYING', felice), hasKw(f, 'TRAMPLE', felice), f.regenerating]).toEqual([[2, 2], true, true, true]);
+    const trained = act(board(['gymnasium', 'grizzly_bears']), { type: 'ACTIVATE_ABILITY', iid: 'gymnasium', abilityId: 'gymnasium_train', sacIid: 'grizzly_bears' });
+    expect([size(trained, 'grizzly_bears'), find(trained, 'grizzly_bears').tapped]).toEqual([[3, 3], true]);
+    const hill = use(board(['the_hill']), 'the_hill', undefined, 'hill_create');
+    const ant = hill.p.bf.find(c => c.name === 'Ant');
+    const free = { ...hill, p: { ...hill.p, bf: hill.p.bf.map(c => ({ ...c, tapped: false })) } };
+    expect(size(use(free, 'the_hill', ant.iid, 'hill_grow'), ant.iid)).toEqual([2, 2]);
+  });
+
+  it('Village in the Clouds blocks only flyers, and nothing hurts it. Ethereal Shifter is only hurt in combat', () => {
+    const s = use(board(['village_in_the_clouds'], ['air_elemental', 'hill_giant']), 'village_in_the_clouds', undefined, 'village_rise');
+    const village = find(s, 'village_in_the_clouds');
+    expect([size(s, village.iid), ...['o-air_elemental', 'o-hill_giant'].map(id => canBlockDuel(village, find(s, id), s.p.bf, s))]).toEqual([[0, 1], true, false]);
+    expect(ids(cast(s, 'pyrotechnics', village.iid))).toContain('village_in_the_clouds');
+    expect(ids(cast(board(['ethereal_shifter', 'grizzly_bears']), 'earthquake', undefined, { xVal: 2 }))).toEqual(['ethereal_shifter']);
+  });
+
+  it('Rings, orbs and symbols', () => {
+    expect(ids(use(board(['annihilator_orb'], ['craw_wurm']), 'annihilator_orb', 'o-craw_wurm'), 'o')).toEqual([]);
+    expect(ids(use(board(['annihilator_orb'], ['craw_wurm']), 'annihilator_orb', 'o-craw_wurm'))).toEqual([]);
+    const home = phase => use(board(['ring_of_unsummoning', 'grizzly_bears'], [], { phase }), 'ring_of_unsummoning', 'grizzly_bears').p.hand.length;
+    expect([home(PHASE.MAIN_1), home(PHASE.COMBAT_AFTER_BLOCKERS)]).toEqual([1, 0]);
+    const taken = board(['ring_of_undoing', 'forest'], [real('craw_wurm', 'o', { owner: 'p' })]);
+    const back = act(taken, { type: 'ACTIVATE_ABILITY', iid: 'ring_of_undoing', tgt: 'forest', tgt2: 'o-craw_wurm' });
+    expect(back.p.hand.map(c => c.id).sort()).toEqual(['craw_wurm', 'forest']);
+    expect(use(board(['symbol_of_pain']), 'symbol_of_pain').o.life).toBe(19);
+    expect(size(board(['symbol_of_power', 'grizzly_bears']), 'grizzly_bears')).toEqual([3, 1]);
+    const s = board(['round_table', 'white_knight', 'grizzly_bears']);
+    expect(['white_knight', 'grizzly_bears'].map(id => hasKw(find(s, id), 'BANDING', s))).toEqual([true, false]);
+    const guarded = use(board(['symbol_of_protection', 'grizzly_bears']), 'symbol_of_protection', 'grizzly_bears');
+    expect(find(cast(guarded, 'lightning_bolt', 'grizzly_bears'), 'grizzly_bears').damage).toBe(1);
+    expect(use(board(['staff_of_odin']), 'staff_of_odin').over).toMatchObject({ winner: null });
+    const s2 = board(['wand_of_resurrection']);
+    expect(ids(use({ ...s2, p: { ...s2.p, gy: [real('craw_wurm')] } }, 'wand_of_resurrection', 'craw_wurm'))).toEqual(['wand_of_resurrection', 'craw_wurm']);
+  });
+
+  it('Time Bomb, Jayellem Tome and Mystical Runes hit both players', () => {
+    const armed = ownUpkeep(board([real('time_bomb_spectral', 'p', { counters: { TIME: 2 } }), 'grizzly_bears'], ['craw_wurm']));
+    const s = use(armed, 'time_bomb_spectral');
+    expect([s.p.life, s.o.life, ids(s), find(s, 'o-craw_wurm').damage]).toEqual([17, 17, [], 3]);
+    const deck = who => Array.from({ length: 9 }, (_, i) => real('forest', who, { iid: `${who}lib${i}` }));
+    const table = board(['jayellem_tome']);
+    const read = use({ ...table, p: { ...table.p, lib: deck('p') }, o: { ...table.o, lib: deck('o') } }, 'jayellem_tome');
+    expect([read.p.hand.length, read.o.hand.length, find(read, 'jayellem_tome').tapped, find(use(read, 'jayellem_tome', undefined, 'jayellem_untap'), 'jayellem_tome').tapped]).toEqual([1, 1, true, false]);
+    const full = { ...board(['mystical_runes'], [], { active: 'o', phase: PHASE.END }), ruleset: RULESETS.CLASSIC };
+    expect(until({ ...full, o: { ...full.o, hand: cards(Array(7).fill('forest'), 'o').map((c, i) => ({ ...c, iid: `h${i}` })) } }, PHASE.UPKEEP).o.hand).toHaveLength(5);
+  });
+});
+
 describe('Homesickness', () => {
   const homesick = (p, o = []) => board(['homesickness', ...p], o, { phase: PHASE.COMBAT_ATTACKERS });
   const ban = (id, p, o) => { const s = homesick([id, ...p], o); return attackBan(s, find(s, id)); };
@@ -1562,9 +1712,46 @@ describe('@engine Spectral Chaos: the AI', () => {
   });
 
   it('every creature and artifact that costs no choice: cast when there is mana', () => {
-    const plain = CARD_DB_SPECTRAL_CHAOS.filter(c => /Creature|Artifact/.test(c.type) && !c.additionalCost);
+    // Those that only help sometimes are below. Holy Grail costs ten life, and nobody destroys their own.
+    const sometimes = ['mystical_runes', 'ring_of_unsummoning', 'time_bomb_spectral', 'ring_of_undoing', 'symbol_of_power', 'round_table', 'staff_of_odin', 'segalasaurus', 'holy_grail'];
+    const plain = CARD_DB_SPECTRAL_CHAOS.filter(c => /Creature|Artifact/.test(c.type) && !c.additionalCost && !/Land/.test(c.type) && !sometimes.includes(c.id));
     const kept = plain.filter(c => !plays({ hand: [c.id], mana: 'WWWWUUUUUBBBBRRRRGGGG', o: ['fen', 'order', 'grizzly_bears'], p: ['fen', 'forest', 'ornithopter'] }).length).map(c => c.id);
     expect(kept).toEqual([]);
+  });
+
+  it('artifacts that only help sometimes', () => {
+    const has = (id, position) => plays({ hand: [id], mana: 'WWWWUUUUUBBBBRRRRGGGG', ...position }).length;
+    expect(has('mystical_runes', {})).toBe(0);
+    expect(has('ring_of_unsummoning', { o: [real('craw_wurm', 'o', { enchantments: [{ iid: 'x', controller: 'p', mod: {} }] })] })).toBe(1);
+    expect(has('time_bomb_spectral', { p: ['craw_wurm'] })).toBe(1);
+    expect(has('ring_of_undoing', { p: [real('craw_wurm', 'p', { owner: 'o' })] })).toBe(1);
+    expect(has('symbol_of_power', { p: ['llanowar_elves'], o: ['craw_wurm'] })).toBe(1);
+    expect(has('round_table', { o: ['white_knight'] })).toBe(1);
+    expect(has('staff_of_odin', { oLife: 3, p: ['craw_wurm'] })).toBe(1);
+    expect(has('jaccartel', { p: ['forest', 'island', 'plains', 'swamp', 'mountain'] })).toBe(1);
+  });
+
+  it('artifacts and lands with an ability', () => {
+    const end = { active: 'p', phase: PHASE.END };
+    const used = position => aiDecide(at(position)).filter(a => a.type === 'ACTIVATE_ABILITY').map(a => a.abilityId ?? [a.tgt, a.tgt2].filter(Boolean).join() ?? null);
+    expect(used({ ...end, o: ['gymnasium', 'craw_wurm'] })).toEqual(['gymnasium_train']);
+    expect(used({ ...end, o: ['the_hill'], mana: 'RRR' })).toEqual(['hill_create']);
+    expect(used({ ...end, o: ['symbol_of_pain'], mana: 'R' })).toHaveLength(1);
+    expect(used({ ...end, o: ['annihilator_orb'], p: ['craw_wurm'], mana: 'RRRRR' })).toEqual(['craw_wurm']);
+    expect(used({ phase: PHASE.UPKEEP, o: [real('shylocks_mazer', 'o', { counters: { CHARGE: 2 } })], mana: 'R' })).toEqual(['mazer_pay']);
+    expect(used({ o: ['sequential'], p: ['craw_wurm'], mana: 'U' })).toEqual(['sequential_u']);
+    expect(used({ o: ['ring_of_undoing', 'grizzly_bears'], p: [real('craw_wurm', 'p', { owner: 'o' })] })).toEqual(['craw_wurm,o-grizzly_bears']);
+    expect(used({ active: 'p', phase: PHASE.COMBAT_AFTER_ATTACKERS, o: ['village_in_the_clouds'], p: ['air_elemental'], fights: [['air_elemental']] })).toEqual(['village_rise']);
+    expect(used({ phase: PHASE.COMBAT_AFTER_BLOCKERS, o: ['felice_of_many_colors'], fights: [['o-felice_of_many_colors']], mana: 'R' })).toEqual(['felice_r']);
+    const lent = aiDecide(at({ o: ['scroll_of_papyrus'], hand: ['serra_angel'], mana: 'RR' }));
+    expect(lent.filter(a => /ABILITY|CAST/.test(a.type)).map(a => a.chosenColor ?? a.iid)).toEqual([expect.stringMatching(/W/), 'hand-serra_angel']);
+  });
+
+  it('Dale: pays for two colors at once, and comes after other lands', () => {
+    expect(plays({ o: ['dale'], hand: ['brown_fungus'] })).toEqual([['brown_fungus', null]]);
+    const lands = hand => aiDecide({ ...at({ hand }), landsPlayed: 0 }).filter(a => a.type === 'PLAY_LAND').map(a => a.iid);
+    expect(lands(['dale', 'swamp'])).toEqual(['hand-swamp']);
+    expect(lands(['dale'])).toEqual(['hand-dale']);
   });
 
   it('Wildfire: goes on its own land, and its mana counts from then on', () => {

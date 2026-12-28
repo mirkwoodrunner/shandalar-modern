@@ -21,7 +21,7 @@ import {
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
   isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, blockedByWall, willRegenerate,
   blocksOf, canReflect, castableNow, payMana, disguised, duelReducer, hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
-  abilityManaWith, burnsOf, floats, fuelIn, hasKilled, inCombat, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, parseMana,
+  abilityManaWith, burnsOf, floats, fuelIn, hasKilled, inCombat, isAnt, isTimeFor, ownsIt, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, manaMade, parseMana,
 } from './DuelCore.js';
 import { getCardById } from '../data/cards.js';
 import { PRINTED_IN } from '../data/printedIn.js';
@@ -271,6 +271,9 @@ const isKnight = c => isOfType(c, 'Knight');
 const isTiny = c => isCre(c) && c.power <= 1 && c.toughness <= 1 && !c.variableSize && !/X/.test(c.cost ?? '');
 const legends = (state, who) => creatures(state, who).filter(isLegendary).length;
 
+/** The AI's creatures that would be better off back in its hand: something of the player's is on them. */
+const cursed = state => creatures(state, 'o').filter(c => !c.owner && !c.isToken && c.enchantments?.some(e => e.controller === 'p'));
+
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
   castle: state => creatures(state, 'o').length >= 2,
@@ -393,6 +396,23 @@ const WHEN = {
   gaeas_touch: state => inHand(state, c => isLandOf(c, 'Forest')) >= 1,
   triassic_egg: true,
   runesword: state => creatures(state, 'o').length >= 1,
+  // -- Artifacts of Spectral Chaos --
+  ...Object.fromEntries(['crystal_sceptre', 'iron_rose', 'ivory_chalice', 'crown_of_bone', 'ivy_sphere', 'soul_gate', 'rainbow_orb', 'mana_magnet', 'scroll_of_papyrus',
+    'annihilator_orb', 'the_hill', 'symbol_of_protection', 'symbol_of_pain'].map(id => [id, true])),
+  // It lends three mana for four. See makeMana in planBoost.
+  shylocks_mazer: state => count(state, 'o', isLand) >= 4,
+  gymnasium: state => creatures(state, 'o').length >= 1,
+  // Ten life for nothing, until something destroys it. Nobody destroys their own.
+  holy_grail: false,
+  mystical_runes: state => state.p.hand.length >= 5 && state.o.hand.length <= 5,
+  wand_of_resurrection: state => count(state, 'o', isLand) >= 8,
+  ring_of_unsummoning: state => cursed(state).length > 0,
+  ring_of_undoing: state => cursed(state).length + state.p.bf.filter(c => ownsIt(c, 'o')).length > 0,
+  jayellem_tome: state => state.o.hand.length <= state.p.hand.length + 1,
+  time_bomb_spectral: state => powerOf(state, 'p') >= powerOf(state, 'o') || lifeLead(state) >= 5,
+  symbol_of_power: state => worthLost(state, c => isCre(c) && toughnessLeft(c, state) <= 1) >= 40 || (creatures(state, 'o').length > creatures(state, 'p').length && creatures(state, 'o').every(c => toughnessLeft(c, state) > 1)),
+  round_table: state => creatures(state, 'o').filter(isKnight).length > creatures(state, 'p').filter(isKnight).length,
+  staff_of_odin: state => lifeLead(state) <= -5 && evaluateBoard(state) < -10,
   faded_circle_of_protection: state => state.p.bf.some(c => isColorless(c) && (isArt(c) || isCre(c))),
   circle_of_protection_artifacts: state => state.p.bf.some(isArt),
   // Petra Sphinx always names the right card then.
@@ -1268,6 +1288,9 @@ function isUsable(card, ability, state) {
   if (taps && (isLand(card) && !isCre(card) ? card.tapped : !isReady(card, state))) return false;
   if (ability.removes && !(card.counters?.[ability.removes] > 0) && ability.effect !== 'batteryMana') return false;
   if (ability.myTurnOnly && state.active !== 'o') return false;
+  if (!isTimeFor(ability, state, 'o')) return false;
+  if (ability.myUpkeepOnly && !(state.active === 'o' && state.phase === PHASE.UPKEEP)) return false;
+  if (ability.makes?.perCounter && !(card.counters?.[ability.makes.perCounter] > 0)) return false;
   if (/sacArt/.test(ability.cost) && !state.o.bf.some(isArt)) return false;
   if (/sacCre/.test(ability.cost) && !creatures(state, 'o').length) return false;
   if (Object.entries(ability.needs ?? {}).some(([kind, n]) => !(card.counters?.[kind] >= n))) return false;
@@ -1428,6 +1451,68 @@ const ABILITIES = {
     const doomed = ownDying(state, c => c.iid === card.iid)[0];
     return doomed && doomed.missing <= (computeAvailableMana(state)[ability.mana ?? ability.cost] ?? 0) ? { urgent: true } : null;
   },
+  // -- Artifacts and lands of Spectral Chaos --
+  // Viscous Blob, with mana that nothing in the hand needs. Mana Magnet, with what is left of the turn.
+  addOwnCounter: (card, state, ability) => (ability.myUpkeepOnly ? (quiet(state) && !inHand(state, c => !isLand(c)) ? {} : null)
+    : state.active === 'o' && quiet(state) && state.phase === PHASE.MAIN_2 ? {} : null),
+  loseOwnCounter: (card, state, ability) => (quiet(state) && card.counters?.[ability.counts] > 0 ? { urgent: true } : null),
+  // After blocks, over what is in its way.
+  trampleSelf: (card, state) => (blocksMade(state) && state.active === 'o' && !hasKw(card, KEYWORDS.TRAMPLE.id, state)
+    && combats(state).some(f => f.att.iid === card.iid && f.blocked && getPow(card, state) > f.blockers.reduce((sum, b) => sum + toughnessLeft(b, state), 0)) ? {} : null),
+  // Sequential: through the air if nothing stops it there, or with four toughness against what can't kill that. 0/6 to survive. Never 4/0.
+  takeForm(card, state, { form }) {
+    const now = { power: getPow(card, state), toughness: getTou(card, state) };
+    const as = withBuff(card, { power: form.power - now.power, toughness: form.toughness - now.toughness, ...(form.flies && { keywords: [KEYWORDS.FLYING.id] }) });
+    if (toughnessLeft(as, state) <= 0) return null;
+    const doomed = ownDying(state, c => c.iid === card.iid)[0];
+    if (doomed) return doomed.missing <= form.toughness - now.toughness ? { urgent: true } : null;
+    if (!beforeAttack(state) || !isReady(card, state) || form.power < 2) return null;
+    const guards = creatures(state, 'p').filter(b => canBlockDuel(b, as, state.p.bf, state));
+    const isIt = now.power === form.power && flies(card, state) === Boolean(form.flies);
+    if (isIt || (flies(card, state) && !blockable(card, state) && now.power >= form.power)) return null;
+    return form.flies ? (guards.length ? null : {}) : guards.every(b => getPow(b, state) < form.toughness) ? {} : null;
+  },
+  trainPayer(card, state, ability) {
+    const trained = spareMana(state) && bestOf(payersFor(card, ability, state, 'o'), state);
+    return trained ? { extra: { sacIid: trained.iid } } : null;
+  },
+  // Dale and Moor: when they hold back more lands than they are worth.
+  giveUpSelf: (card, state) => (ownMain(state) && inHand(state, c => isLand(c) && !c.noLandPlays) >= 2 ? {} : null),
+  riseVillage: (card, state) => (!isCre(card) && theirPhase(state, PHASE.COMBAT_AFTER_ATTACKERS) && !card.tapped && combats(state).some(f => flies(f.att, state)) ? {} : null),
+  createAnt: (card, state) => (spareMana(state) && creatures(state, 'o').filter(isAnt).length < 3 ? {} : null),
+  growAnt: (card, state) => (spareMana(state) ? at(first(bestOf(creatures(state, 'o').filter(c => isAnt(c) && canTarget(c, card, state)), state))) : null),
+  reanimateOwn(card, state) {
+    const best = ownMain(state) ? bestBy(state.o.gy.filter(isCre), c => presence(c, state)) : null;
+    return best && presence(best, state) >= 60 ? { targets: [best.iid] } : null;
+  },
+  bounceOwn: (card, state) => (ownMain(state) ? at(first(bestOf(cursed(state).filter(c => canTarget(c, card, state)), state))) : null),
+  annihilate(card, state) {
+    if (!ownMain(state) && !spareMana(state)) return null;
+    const best = bestBy(state.p.bf.filter(c => canTarget(c, card, state)), c => worthOf(c, state));
+    return best && worthOf(best, state) >= 120 ? { targets: [best.iid] } : null;
+  },
+  everyoneDraws: (card, state) => (spareMana(state) && state.o.hand.length < 7 && state.o.hand.length <= state.p.hand.length + 1 && state.o.lib.length > 5 ? {} : null),
+  preventTwo(card, state) {
+    const saved = bestBy(dying(state).filter(d => d.missing <= 2 && canTarget(d.c, card, state)), d => value(d.c, state));
+    if (saved) return { targets: [saved.c.iid], urgent: true };
+    return total(incoming(state)) > 0 && state.active === 'p' ? { targets: ['o'] } : null;
+  },
+  timeBomb(card, state) {
+    const n = card.counters?.TIME ?? 0;
+    return n && quiet(state) && sweepGain(state, n, () => true) >= MIN_SWEEP_GAIN ? {} : null;
+  },
+  // Its own creatures that are cursed, taken or about to die. A second one has to come along: something cheap, if there is no other.
+  returnTwo(card, state) {
+    const fits = c => ownsIt(c, 'o') && c.iid !== card.iid && canTarget(c, card, state);
+    const lost = [...state.p.bf.filter(fits), ...cursed(state).filter(fits), ...ownDying(state).map(d => d.c).filter(fits)];
+    const [a, b] = [...new Set(lost)].sort((x, y) => worthOf(y, state) - worthOf(x, state));
+    if (!a || worthOf(a, state) < 90) return null;
+    const other = b ?? bestBy(state.o.bf.filter(c => fits(c) && c !== a), c => -(c.cmc ?? 0) + (c.tapped ? 0.5 : 0));
+    return other ? { targets: [a.iid], extra: { tgt2: other.iid }, urgent: true } : null;
+  },
+  pingFoe: (card, state) => (state.p.life <= 1 || spareMana(state) ? {} : null),
+  // Staff of Odin: better than losing.
+  drawGame: (card, state) => (total(incoming(state)) >= state.o.life || (lifeLead(state) <= -8 && evaluateBoard(state) < -200) ? { urgent: true } : null),
   // -- Black cards of Spectral Chaos --
   // A big one that a small blocker would stop.
   grantTrampleBlue: (card, state) => (beforeAttack(state) ? at(first(bestBy(attackers(state).filter(c => c.iid !== card.iid && hasColor(c, 'U') && getPow(c, state) >= 3
@@ -2021,6 +2106,17 @@ export function planBoost(state, wanted) {
         // Goblin Foresters: a Forest for good, so only with lands to spare, and one that is tapped already if there is one.
         const forest = count(state, 'o', isLand) >= 5 ? payer(card, ability, state, c => (c.tapped ? 0 : 1)) : null;
         for (const mana of forest ? ['RR', 'BR', 'BB'] : []) add(use(card, ability, state, { extra: { sacIid: forest.iid, chosenColor: mana } }), mana, [card.iid, forest.iid], false);
+      } else if (ability.effect === 'makeMana') {
+        // Shylock's Mazer wants four mana back next turn, so only with that much and nothing left to pay.
+        if (ability.makes.charges && (card.counters?.CHARGE > 0 || count(state, 'o', isLand) < 4)) continue;
+        // One color, or what the cards that it is for lack.
+        const { n, of = '' } = ability.makes;
+        const mixes = new Set([...of].map(color => color.repeat(n)));
+        for (const { cost } of ability.makes.same || !of ? [] : wanted) {
+          const pips = [...(cost ?? '')].filter(m => of.includes(m));
+          if (pips.length) [pips.slice(0, n), pips.slice(-n)].forEach(p => mixes.add([...p, ...Array(n - p.length).fill(p[0])].join('')));
+        }
+        for (const mana of of ? mixes : ['']) add(use(card, ability, state, { extra: { ...(of && { chosenColor: mana }) } }), manaMade(ability, card, mana), [card.iid], false);
       } else if (ability.effect === 'batteryMana') {
         const xVal = (card.counters?.CHARGE || 0) + 1;
         add(use(card, ability, state, { xVal }), card.batteryColor.repeat(xVal), [card.iid], false);
@@ -2223,6 +2319,17 @@ const ANSWERS = {
   parch: (choice, state, ids) => bestBy(state.p.bf.filter(c => ids.includes(c.iid)), c => (c.tapped ? 0 : 1))?.iid ?? 'NONE',
   // Old Man Willow grows once there is mana to spare, and Tinkerer draws whenever it can.
   willow: (choice, state) => (count(state, 'o', isLand) >= 4 || state.o.hand.every(isLand) ? choice.options.find(o => o.price && buildTapActions(state, o.price).affordable)?.id : null) ?? 'NO',
+  // The kind that the AI's hand needs the most and its other lands make the least.
+  terramorph(choice, state, ids) {
+    const colors = { Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G' };
+    const need = type => state.o.hand.reduce((sum, c) => sum + [...(c.cost ?? '')].filter(m => m === colors[type]).length, 0) - state.o.bf.filter(c => c.iid !== choice.source.iid && isLand(c) && landColors(c, state).includes(colors[type])).length;
+    return bestBy(ids, need);
+  },
+  // Perimeterradactyl: enough toughness to live through the player's strongest, and all the rest in power.
+  chooseSize(choice, state) {
+    const strongest = Math.max(0, ...creatures(state, 'p').map(c => getPow(c, state)));
+    return String(Math.max(4, Math.min(8, choice.source.sizes - 1 - strongest)));
+  },
   tinkerer: (choice, state) => (state.o.lib.length > 5 && buildTapActions(state, 'U').affordable ? 'PAY' : 'NO'),
   // It pays to keep the player's creature away, never to keep its own.
   ransom(choice, state) {

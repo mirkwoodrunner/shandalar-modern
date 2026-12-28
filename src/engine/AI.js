@@ -21,7 +21,7 @@ import {
   hasColor, getBF, getPow, getTou, canBlockDuel, canBlockTwo, getEffectiveBlockers, isBlocked,
   parseMana, reflectedColor, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
   applyCostTax, xToPay, spellTaxes, castableNow, isBottled, isOneTooMany, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
-  dolphinHelp, fixedXOf, takesNoDamage,
+  dolphinHelp, fixedXOf, isTimeFor, takesNoDamage,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
 import { getBestMove } from './MCTS.js';
@@ -212,7 +212,7 @@ export function selectLandToDestroy(state) {
 // --- MANA SIMULATION HELPERS --------------------------------------------------
 // The mana abilities TAP_ART_MANA can pay out.
 const MANA_EFFECTS = new Set(['addMana', 'addManaAny', 'addMana3Any', 'addManaReflected']);
-const isManaSource = c => !isLand(c) && !c.tapped && !c.abilitiesLost && !(isCre(c) && c.summoningSick) && MANA_EFFECTS.has(c.activated?.effect);
+const isManaSource = (c, state) => !isLand(c) && !c.tapped && !c.abilitiesLost && !(isCre(c) && c.summoningSick) && MANA_EFFECTS.has(c.activated?.effect) && isTimeFor(c.activated, state, 'o');
 
 // What tapping this source gives. `color` is the one asked for, where there is a choice.
 function manaFrom(card, state, color = 'C') {
@@ -232,9 +232,10 @@ const extraFrom = (land, mana, state) => [...state.p.bf, ...state.o.bf].filter(c
 // The colors of mana that this land of the AI makes, and all the mana from tapping it for one of them. None from Diamond
 // Valley, three from Mishra's Workshop, and as much as City of Shadows has counters.
 const colorsOf = (land, state) => (land.bleached || land.landTypeOverride || state.o.deepWater || state.o.swapsWhiteAndRed || state.o.bf.some(c => c.swapsWhiteAndBlack) || land.enchantments?.some(e => e.mod?.makesInstead || e.mod?.makesAny) ? landColors({ ...land, controller: 'o' }, state) : land.produces ?? []);
+// `color` is two letters for Dale and Moor, if they make two different ones.
 function landTaps(land, color, state) {
-  const own = makesNoMana(land) ? '' : color.repeat(manaPerTap(land, state));
-  return own && own + extraFrom(land, color, state);
+  const own = makesNoMana(land) ? '' : color.length > 1 ? color : color.repeat(manaPerTap(land, state));
+  return own && own + extraFrom(land, color[0], state);
 }
 
 /** All the mana the AI gets for tapping this land. */
@@ -248,7 +249,7 @@ export function computeAvailableMana(state) {
     if (isLand(c) && !c.tapped) {
       for (const ch of landMana(c, state)) pool[ch] = (pool[ch] || 0) + 1;
     }
-    if (isManaSource(c)) {
+    if (isManaSource(c, state)) {
       for (const ch of manaFrom(c, state)) {
         if ('WUBRGC'.includes(ch)) pool[ch] = (pool[ch] || 0) + 1;
       }
@@ -277,7 +278,7 @@ export function buildTapActions(state, cost) {
   }
 
   // Sacrifice a Black Lotus, for the color that leaves the most other sources untapped.
-  const lotus = state.o.bf.find(x => isManaSource(x) && x.activated.effect === 'addMana3Any');
+  const lotus = state.o.bf.find(x => isManaSource(x, state) && x.activated.effect === 'addMana3Any');
   if (lotus && Object.values(parseMana(cost)).reduce((a, v) => a + v, 0) >= MIN_COST_FOR_LOTUS) {
     const plans = ['W','U','B','R','G'].map(mana => {
       const after = { ...state, o: { ...state.o,
@@ -309,7 +310,7 @@ function planTaps(state, cost, skip = new Set()) {
   };
 
   // Tap artifact mana sources first. Black Lotus waits until nothing else can pay.
-  const sources = state.o.bf.filter(x => isManaSource(x) && x.activated.effect !== 'addMana3Any' && !skip.has(x.iid));
+  const sources = state.o.bf.filter(x => isManaSource(x, state) && x.activated.effect !== 'addMana3Any' && !skip.has(x.iid));
   const lands = state.o.bf.filter(x => isLand(x) && !x.tapped && landMana(x, state));
   // A source of any color (Birds of Paradise) makes the missing color that the
   // fewest other untapped permanents could make.
@@ -333,8 +334,12 @@ function planTaps(state, cost, skip = new Set()) {
       for (const l of lands.filter(x => !tappedIids.has(x.iid) && colorsOf(x, state).includes(cl))) {
         if ((vPool[cl] || 0) >= (req[cl] || 0)) break;
         tappedIids.add(l.iid);
-        tapActions.push({ type: 'TAP_LAND', who: 'o', iid: l.iid, mana: cl });
-        for (const ch of landTaps(l, cl, state)) vPool[ch] = (vPool[ch] || 0) + 1;
+        // Dale and Moor: the other half goes to another color that is still missing, if there is one.
+        const other = l.mixes && manaPerTap(l, state) === 2 && (vPool[cl] || 0) + 1 >= req[cl]
+          && neededColors.find(x => x !== cl && (vPool[x] || 0) < req[x] && colorsOf(l, state).includes(x));
+        const made = other ? cl + other : cl;
+        tapActions.push({ type: 'TAP_LAND', who: 'o', iid: l.iid, mana: made });
+        for (const ch of landTaps(l, made, state)) vPool[ch] = (vPool[ch] || 0) + 1;
       }
     }
     for (const l of lands.filter(x => !tappedIids.has(x.iid))) {
@@ -892,9 +897,9 @@ function selectTarget(card, state, profile, xVal = null) {
 
   // Nightmare without a Swamp, or Magpie without an artifact, would die at once.
   // So would Mystic Spirit without an enchantment.
-  if (isCre(card) && (card.layerDef?.toughnessFn || card.grows || card.id === 'magpie')) {
+  if (isCre(card) && (card.layerDef?.toughnessFn || card.grows || ['magpie', 'jaccartel'].includes(card.id))) {
     const arrived = { ...card, controller: 'o', counters: { ...card.etbCounters } };
-    if (getTou(arrived, { ...state, o: { ...state.o, bf: [...state.o.bf, arrived] } }) <= 0) return null;
+    if (getTou(arrived, { ...state, o: { ...state.o, hand: state.o.hand.filter(c => c.iid !== card.iid), bf: [...state.o.bf, arrived] } }) <= 0) return null;
   }
   // The Meemies hurt everybody each turn, so not when that would kill the AI first.
   if (card.upkeep === 'meemiesUpkeep' && state.o.life <= 3 * card.upkeepDamage && state.o.life <= state.p.life) return null;
@@ -1148,7 +1153,8 @@ function planMain(state, profile, phase) {
   // calculations see the new land and can cast spells on the same turn.
   // A land that gives no mana can wait for one that does.
   const landsInHand = state.o.hand.filter(c => isLand(c) && !isBottled(c, state) && !isOneTooMany(c, state, 'o'));
-  const land = landsInHand.find(c => !c.noMana) ?? landsInHand[0];
+  // Dale and Moor let no other land follow them, so they come last.
+  const land = landsInHand.find(c => !c.noMana && !c.noLandPlays) ?? landsInHand.find(c => !c.noMana) ?? landsInHand[0];
   if (land && state.landsPlayed < landDrops(state, 'o')) {
     actions.push({ type: 'PLAY_CARD', cardId: land.iid, targets: [], isLand: true });
     virtualState = {
@@ -1615,17 +1621,18 @@ function planPump(state) {
   const unblocked = state.active === 'o' ? combats(state).filter(f => !f.blocked).map(f => f.att) : [];
   const lethal = totalPower(unblocked, state) >= state.p.life;
 
-  // El Timtor's Charm has several, each with its own numbers.
-  const pumps = state.o.bf.flatMap(source => [source.activated, ...(source.activatedAbilities ?? []).filter(a => a.by)].filter(Boolean).map(ability => ({ source, ability })));
+  // El Timtor's Charm, Felice of Many Colors and Viscous Blob have several, each with its own numbers.
+  const pumps = state.o.bf.flatMap(source => [source.activated, ...(source.activatedAbilities ?? []).filter(a => a.by || a.boost)].filter(Boolean).map(ability => ({ source, ability })));
   for (const { source, ability } of pumps) {
-    const pump = ability.by ?? PUMPS[ability.effect];
-    const cost = ability.by ? ability.mana : ability.cost;
+    const own = ability.by ?? ability.boost;
+    const pump = own ?? PUMPS[ability.effect];
+    const cost = own ? ability.mana ?? '' : ability.cost;
     if (!pump || /[T,X]|sac|counter/.test(cost) || isUsedUp(source, ability, state)) continue;
     const host = /Host/.test(ability.effect) ? state.o.bf.find(c => c.enchantments?.some(e => e.iid === source.iid)) : source;
     if (!host) continue;
 
     const used = state.turnState.activationCounts?.[source.iid] ?? 0;
-    const allowed = ability.effect === 'nalathniDragonPump' ? SAFE_DRAGON_PUMPS - used
+    const allowed = ability.effect === 'nalathniDragonPump' ? SAFE_DRAGON_PUMPS - used : ability.removes ? source.counters?.[ability.removes] ?? 0
       : ability.onceEachTurn ? 1 : ability.usesEachTurn ? ability.usesEachTurn - state.turnState.activatedOnceIids.filter(iid => iid === source.iid).length : Infinity;
     const canPay = n => {
       const { tapActions, affordable } = buildTapActions(state, costTimes(cost, n));
@@ -1640,7 +1647,7 @@ function planPump(state) {
     const pays = fight
       ? combatOutcome(times(most), fight.foes, fight.allies, state) > combatOutcome(host, fight.foes, fight.allies, state)
       : pump.power > 0 && !lethal && unblocked.some(c => c.iid === host.iid);
-    if (pays && ability.by) return { type: 'ACTIVATE_ABILITY', sourceId: source.iid, abilityId: ability.id, targets: [], _tapActions: buildTapActions(state, cost).tapActions };
+    if (pays && own) return { type: 'ACTIVATE_ABILITY', sourceId: source.iid, abilityId: ability.id, targets: [], _tapActions: buildTapActions(state, cost).tapActions };
     if (pays) return activation(source, [], state);
   }
   return null;

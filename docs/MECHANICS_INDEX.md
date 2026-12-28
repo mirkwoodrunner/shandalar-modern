@@ -10,7 +10,7 @@ Ban list (33 cards) stored as `legal:false` entries. See `docs/CURRENT_SPRINT.md
 
 ---
 
-## Spectral Chaos, first 285 cards (2026-12-28)
+## Spectral Chaos, first 325 cards (2026-12-28)
 
 Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tests/scenarios/spectral-chaos.test.js`,
 `src/session/__tests__/spectralChaos.test.js`.
@@ -100,6 +100,15 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 | Resonance, Hellfire & Damnation, Temporal Loop, Total Recall, Lifegeyser | `resonance`, `destroyEverything`, `returnEverything`, `totalRecall`, `lifegeyser` in `DuelCore.js` |
 | Natural Defenses, Rampage, Grim Reaper | `naturalDefenses`, `rampageAttackers`, `destroyCreature` in `DuelCore.js` |
 | Sheherazad | `startSubgame` in `DuelCore.js` |
+| Abilities with a time | `TIMES`, `isTimeFor` in `DuelCore.js` |
+| Shylock's Mazer, Mana Magnet, Scroll of Papyrus, Orcish Canal | `makeMana`, `manaMade` in `DuelCore.js`, `planBoost` in `aiCards.js` |
+| Dale, Moor | `manaPerTap`, `isOneTooMany` in `DuelCore.js`, `landYields` in `mana.js`, `planTaps` in `AI.js` |
+| Terramorph, Unstable Terrain | `terramorph`, `seismicUpkeep` in `DuelCore.js`, 14f in `layers.js` |
+| Crystal Sceptre and its like, Soul Gate, Lifegiver, Holy Grail | `lifePerSpell`, `lifePerDeath`, `lifeWhenGone`, `grail` in `DuelCore.js` |
+| Sequential, Viscous Blob, Felice of Many Colors, Gymnasium, The Hill | `takeForm`, `boostSelf`, `trampleSelf`, `trainPayer`, `createAnt`, `growAnt` in `DuelCore.js` |
+| Village in the Clouds, Ethereal Shifter | `takesNoDamage`, `canBlockDuel`, `hurtCreature` in `DuelCore.js` |
+| Perimeterradactyl, Segalasaurus, Jaccartel | `chooseSize` in `DuelCore.js`, `CDA_EVALUATORS` in `layers.js` |
+| The Rings, Annihilator Orb, Time Bomb, Jayellem Tome, Symbols, Staff of Odin | `bounceOwn`, `returnTwo`, `annihilate`, `timeBomb`, `everyoneDraws`, `preventTwo`, `pingFoe`, `drawGame` in `DuelCore.js` |
 | Other green cards | `tempest`, `regenerateRed`, `onlyWallsBlock`, `tapOrUntap`, `hardenAtACost` in `DuelCore.js` |
 | Other red cards | `twoMana`, `pumpPower2`, `grantFirstStrikeBlack`, `fireGreen`, `groundAndBurn`, `spontaneousCombustion`, `prometheus`, `demonToll`, `fixedXOf`, `whenCombatEnds` (Killer Bee) in `DuelCore.js` |
 | Other black cards | `deathshriek`, `satansReward`, `pumpAllBlack`, `eelCounter`, `flySelf`, `grantTrampleBlue`, `grantPlainswalkRed` in `DuelCore.js` |

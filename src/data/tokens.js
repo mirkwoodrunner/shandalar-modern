@@ -151,6 +151,17 @@ export const TOKEN_DB = [
     bandsWithOther: "wolves",
     text: "Bands with other creatures named Wolves of the Hunt.",
   },
+  // The Hill
+  {
+    tokenId: "ant",
+    name: "Ant",
+    type: "Artifact Creature",
+    subtype: "Insect",
+    power: 1,
+    toughness: 1,
+    color: "",
+    keywords: [],
+  },
   // Not a token: what a creature card looks like that Illusionary Mask hides. See castMasked in DuelCore.
   {
     tokenId: "face_down",

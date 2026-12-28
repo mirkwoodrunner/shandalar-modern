@@ -115,6 +115,10 @@ export const CDA_EVALUATORS = {
   // Adapted from Card-Forge/forge (s/shapeshifter.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   shapeshifterPower: (card) => card.chosenNumber ?? 0,
   shapeshifterToughness: (card) => 7 - (card.chosenNumber ?? 0),
+  sizeLeft: (card) => card.sizes - (card.chosenNumber ?? 0), // Perimeterradactyl, whose power is paidOnEntering
+  // Segalasaurus: "power equal to the number of cards in the chosen player's hand, and base toughness equal to the number of cards in your hand."
+  foesHand: (card, state) => state[card.controller === 'p' ? 'o' : 'p']?.hand.length ?? 0,
+  ownHand: (card, state) => state[card.controller]?.hand.length ?? 0,
   // Nameless Race: the life paid as it entered. Wood Elemental: the Forests sacrificed.
   paidOnEntering: (card) => card.chosenNumber ?? 0,
   // Titania's Song: affected artifacts have power and toughness each equal to
@@ -559,6 +563,19 @@ function collectEffects(card, state) {
   // 14e. Bog Orcs: "Target land becomes a swamp until the beginning of your next upkeep."
   if (isLand(card) && card.swampFor?.length) {
     effects.push({ layer: 4, setSubtypes: ['Swamp'], enterTs: card.enterTs ?? 0 });
+  }
+
+  // 14f. Terramorph: "gains that basic land's type and loses all other basic land types." Unstable Terrain: by its seismic counters.
+  if (isLand(card)) {
+    const now = card.isNow ?? card.startsAs ?? (card.seismic ? ['Island', 'Mountain', 'Plains', 'Swamp', 'Forest'][card.counters?.SEISMIC ?? 0] : null);
+    if (now) effects.push({ layer: 4, setSubtypes: [now], enterTs: card.enterTs ?? 0 });
+  }
+
+  // Jaccartel: "gets -1/-1 for each type of basic land that opponent controls."
+  if (card.id === 'jaccartel' && !card.abilitiesLost && card.controller) {
+    const theirs = state[card.controller === 'p' ? 'o' : 'p'].bf.filter(x => isLand(x) && /\bBasic\b/.test(`${x.type} ${x.subtype}`));
+    const kinds = ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'].filter(kind => theirs.some(x => subOf(x).includes(kind))).length;
+    if (kinds) effects.push({ layer: '7c', power: -kinds, toughness: -kinds, enterTs: 0 });
   }
 
   // 15. Rabid Wombat: "gets +2/+2 for each Aura attached to it."

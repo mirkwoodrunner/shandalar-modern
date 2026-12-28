@@ -988,7 +988,7 @@ export function createDuelFlow(host) {
     const pick = (title, choices, answer) => ask(title, [...choices, CANCEL], id => { if (id !== 'cancel') activate(use, target, x, { ...known, ...answer(id) }); });
     const priced = iid => applyCostTax(use.costWith[iid], card, state(), true);
     const lost = sacrificesFor(card, state(), target, use)?.filter(c => !use.costWith || affords(priced(c.iid), 0, card.iid));
-    const giveUp = use.price === 'cardFromHand' ? 'discard' : use.price === 'untappedBasic' ? 'tap' : /^(exile|graveyard)/.test(use.price) ? 'exile' : 'sacrifice';
+    const giveUp = use.price === 'cardFromHand' ? 'discard' : /^untapped/.test(use.price) ? 'tap' : /^(exile|graveyard)/.test(use.price) ? 'exile' : 'sacrifice';
     if (lost && !known.sacIid) return pick(`${card.name}: ${giveUp} which one?`, lost.map(cardOption), sacIid => ({ sacIid }));
     if (use.costWith) cost = priced(known.sacIid);
     if (effect === 'paidMana' && card.activated.mana === 'any' && !known.chosenColor) {
@@ -997,6 +997,12 @@ export function createDuelFlow(host) {
     }
     if (effect === 'twoMana' && !known.chosenColor) {
       return pick(`${card.name}: which mana?`, [option('BB', 'Two black'), option('BR', 'One black and one red'), option('RR', 'Two red')], chosenColor => ({ chosenColor }));
+    }
+    if (use.makes?.of && !known.chosenColor) {
+      const { n, of, same } = use.makes;
+      const { soFar = '' } = known;
+      return pick(same ? `${card.name}: ${n} mana of which color?` : `${card.name}: which mana? (${soFar.length + 1} of ${n})`, [...of].map(id => option(id, COLOR_NAMES[id])),
+        id => (same || soFar.length + 1 === n ? { chosenColor: same ? id : soFar + id } : { soFar: soFar + id }));
     }
     if (effect === 'batteryMana' && card.counters?.CHARGE > 0 && !known.xVal) {
       const amounts = Array.from({ length: card.counters.CHARGE + 1 }, (_, n) => option(String(n + 1), card.batteryColor.repeat(n + 1)));
@@ -1013,6 +1019,9 @@ export function createDuelFlow(host) {
     if (effect === 'swapPowers' && !known.tgt2) {
       return pick(`${card.name}: switch powers with which creature?`, use.targets.filter(iid => iid !== target).map(targetOption), tgt2 => ({ tgt2 }));
     }
+    if (effect === 'returnTwo' && !known.tgt2) {
+      return pick(`${card.name}: return which other one?`, use.targets.filter(iid => iid !== target).map(targetOption), tgt2 => ({ tgt2 }));
+    }
     if (effect === 'reflectSpell') x = mirrorOf(target);
     if (effect === 'swordOfTheAges' && !known.enough) {
       const { sacIids = [] } = known;
@@ -1023,7 +1032,7 @@ export function createDuelFlow(host) {
           id => (id === 'done' ? { enough: true } : { sacIids: [...sacIids, id] }));
       }
     }
-    const { enough: _, ...paid } = known;
+    const { enough: _, soFar: __, ...paid } = known;
     pay(...withX(cost, x, xMana), card.iid);
     const used = effect === 'addMana'
       ? apply({ type: 'TAP_ART_MANA', who: 'p', iid: card.iid })

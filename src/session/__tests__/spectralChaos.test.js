@@ -324,4 +324,22 @@ describe('@engine Spectral Chaos in the duel', () => {
     expect(offered(untilAsked())).toEqual(['hyperactivity']);
     expect(targetsOf(start({ p: { bf: ['plains', 'island'], hand: ['earthshake'] }, o: { bf: ['hill_giant', 'craw_wurm'] } }), 'earthshake')).toEqual(['o-hill_giant']);
   });
+
+  it('Dale pays for two colors, and Lunar Ring only in the opponent\'s turn', () => {
+    expect(offered(start({ p: { bf: ['dale'], hand: ['brown_fungus', 'forest'] } }))).toEqual(['brown_fungus', 'dale']);
+    play('brown_fungus');
+    expect(mine('brown_fungus')).toBeTruthy();
+    expect(offered(start({ p: { bf: ['lunar_ring'], hand: ['iron_rose'] } }))).toEqual([]);
+  });
+
+  it('Scroll of Papyrus asks for each color, and Ring of Undoing for a second target', () => {
+    start({ p: { bf: ['scroll_of_papyrus'], hand: ['greisen_ibex'] } });
+    play('scroll_of_papyrus');
+    for (const color of ['R', 'W', 'W']) choose(color);
+    expect(now().p.mana).toMatchObject({ R: 1, W: 2 });
+    start({ p: { bf: ['ring_of_undoing', 'grizzly_bears', 'craw_wurm', 'hill_giant'] } });
+    expect(play('ring_of_undoing', { target: 'p-craw_wurm' }).options.map(o => o.id)).toEqual(['p-grizzly_bears', 'p-hill_giant', 'cancel']);
+    choose('p-hill_giant');
+    expect(now().p.hand.map(c => c.id).sort()).toEqual(['craw_wurm', 'hill_giant']);
+  });
 });

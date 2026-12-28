@@ -5,7 +5,7 @@
 // Unspent mana hurts under the classic rules, so a source that makes two mana
 // is only tapped when both are needed, unless nothing else will do.
 
-import { dolphinHelp, hasKw, isCre, isLand, isLandOf, landColors, makesNoMana, manaPerTap, parseMana, reflectedColor } from '../engine/DuelCore.js';
+import { dolphinHelp, hasKw, isCre, isLand, isLandOf, isTimeFor, landColors, makesNoMana, manaPerTap, parseMana, reflectedColor } from '../engine/DuelCore.js';
 import { KEYWORDS } from '../data/keywords.js';
 
 const COLORS = ['W', 'U', 'B', 'R', 'G', 'C'];
@@ -39,7 +39,10 @@ function landYields(land, state) {
     .concat((land.enchantments ?? []).filter(e => e.mod?.extraMana).map(e => e.mod.extraMana));
   if (isLandOf(land, 'Mountain')) extra.push(...all.filter(c => c.name === 'Gauntlet of Might').map(() => 'R'));
   if (land.tronPiece && TRON.every(piece => bf.some(c => c.tronPiece === piece))) extra.push(...(land.tronPiece === 'tower' ? 'CC' : 'C'));
-  return landColors(land, state).map(color => [...Array(taps).fill(color), ...extra]);
+  const colors = landColors(land, state);
+  // Dale and Moor: any two of their colors.
+  if (land.mixes && manaPerTap(land, state) === 2) return colors.flatMap((a, i) => colors.slice(i).map(b => [a, b, ...Array(taps - 2).fill(a), ...extra]));
+  return colors.map(color => [...Array(taps).fill(color), ...extra]);
 }
 
 /** What one tap of this card can make: a list of alternatives, each a list of colors. */
@@ -52,8 +55,8 @@ function yieldsOf(card, state) {
 
 function sourcesOf(state, exceptIid) {
   return state.p.bf
-    .filter(c => c.iid !== exceptIid && canTap(c, state) && ((isLand(c) && makesMana(c, state)) || (isManaAbility(c) && !isCostlyMana(c))))
-    .map(c => ({ iid: c.iid, kind: isLand(c) ? 'land' : c.activated.effect, creature: isCre(c), useful: Boolean(c.activatedAbilities), yields: yieldsOf(c, state) }))
+    .filter(c => c.iid !== exceptIid && canTap(c, state) && ((isLand(c) && makesMana(c, state)) || (isManaAbility(c) && !isCostlyMana(c) && isTimeFor(c.activated, state, 'p'))))
+    .map(c => ({ iid: c.iid, mixes: isLand(c) && Boolean(c.mixes) && manaPerTap(c, state) === 2, kind: isLand(c) ? 'land' : c.activated.effect, creature: isCre(c), useful: Boolean(c.activatedAbilities), yields: yieldsOf(c, state) }))
     // Creatures have other work to do, and flexible sources are worth keeping. So is a Desert or a Mishra's Factory.
     .sort((a, b) => a.creature - b.creature || a.yields.length - b.yields.length || a.useful - b.useful);
 }
@@ -88,12 +91,13 @@ export function planPayment(state, cost, xVal = 0, exceptIid = null) {
     }
     const tried = new Set();
     for (const source of free) {
-      const mana = source.yields.find(y => y.includes(pip));
       const same = JSON.stringify([source.kind, source.yields]);
-      if (!mana || tried.has(same)) continue;
+      if (tried.has(same)) continue;
       tried.add(same);
-      const found = place(index + 1, free.filter(s => s !== source), [...chosen, { source, mana, rest: mana.filter((_, i) => i !== mana.indexOf(pip)) }]);
-      if (found) return found;
+      for (const mana of source.yields.filter(y => y.includes(pip)).slice(0, source.mixes ? undefined : 1)) {
+        const found = place(index + 1, free.filter(s => s !== source), [...chosen, { source, mana, rest: mana.filter((_, i) => i !== mana.indexOf(pip)) }]);
+        if (found) return found;
+      }
     }
     return null;
   };
@@ -113,7 +117,7 @@ export function planPayment(state, cost, xVal = 0, exceptIid = null) {
     chosen.push({ source: best, mana: best.yields[0] });
     owed -= best.yields[0].length;
   }
-  return chosen.map(({ source, mana }) => ({ iid: source.iid, kind: source.kind, mana: mana[0] }));
+  return chosen.map(({ source, mana }) => ({ iid: source.iid, kind: source.kind, mana: source.mixes ? mana.slice(0, 2).join('') : mana[0] }));
 }
 
 /** The actions that tap one planned source. */

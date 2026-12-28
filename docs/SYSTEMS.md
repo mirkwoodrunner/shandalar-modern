@@ -710,7 +710,7 @@ rulesets may modify:
 
 ## 8.5 Spectral Chaos
 
-The set that was never released. 285 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
+The set that was never released. 325 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
 in Classic. It is hidden (Section 8.4) until it has enemy decks. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
@@ -885,6 +885,24 @@ Rules that only this set has:
   back to the hand too, and a creature that somebody took goes to its owner.
 - **Total Recall**: the spell itself goes to the graveyard afterwards.
 - **Sheherazad** (`youGoFirst`): the same game within the game as Shahrazad, but its caster always goes first.
+- **Abilities with a time** (`only`): only in one's own turn, only in the opponent's turn, or never during combat. Lunar Ring,
+  Mana Magnet, Ring of Unsummoning and Ring of Undoing have one.
+- **Shylock's Mazer, Mana Magnet, Scroll of Papyrus and Orcish Canal** (`makes`) make mana in larger amounts. The player is
+  asked for the colors, and paying for a spell doesn't use them up by itself. Mana Magnet (`noBurn`) keeps its controller's
+  unspent mana from burning.
+- **Dale and Moor** (`mixes`, `noLandPlays`): one tap makes two mana, of one color or of two. Nobody can play a land while they
+  control one.
+- **Terramorph** (`startsAs`, `isNow`) and **Unstable Terrain** (`seismic`): in the upkeep the first becomes the type of
+  another basic land of its controller, and the second goes on to the next type: Island, Mountain, Plains, Swamp, Forest.
+- **Crystal Sceptre and its like** (`lifePerSpell`), **Soul Gate**, **Lifegiver**: the life comes from a triggered ability, for
+  spells of both players. Lifegiver also gives it each time that it regenerates.
+- **Holy Grail** (`grail`): the 20 life only come if the card goes from the battlefield to its owner's graveyard, and only if that
+  is the player who controlled it.
+- **Sequential** (`form`): the last form stays until it takes another. +1/+1 counters and boosts count on top.
+- **Village in the Clouds** (`unharmed`, `blocksOnlyFlyers`) and **Ethereal Shifter** (`onlyCombatHurts`).
+- **Perimeterradactyl** (`sizes`): in each of its controller's upkeeps the game asks for a number from 0 to 10.
+- **Ring of Undoing**: a permanent that the opponent has taken can go back to its owner's hand too.
+- **Mystical Runes** (`moreHandSize`): both players keep two cards fewer, but never fewer than none.
 
 ---
 
