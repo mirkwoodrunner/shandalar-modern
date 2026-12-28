@@ -79,8 +79,9 @@ const TARGETS = {
   // Righteousness is for a blocking creature.
   pumpable: (s, card) => creatures(s, card, (c, now) => !/target blocking/i.test(card.text) || (fighting(now) && blocks(c, now))),
   // Clone and its like target nothing. This engine only keeps them from what has protection from them.
-  copyable: (s, card) => iids(both(s).filter(c => isCre(c) && !isProtectedFromSource(c, card, s))),
-  copyableArtifact: (s, card) => iids(both(s).filter(c => isArt(c) && !isProtectedFromSource(c, card, s))),
+  // What to copy is chosen, not targeted.
+  copyable: s => iids(both(s).filter(isCre)),
+  copyableArtifact: s => iids(both(s).filter(isArt)),
   nontokenCreature: (s, card) => creatures(s, card, c => !c.isToken),
   otherCreature: (s, card) => creatures(s, card, c => c.iid !== card.iid),
   tappedCreature: (s, card) => creatures(s, card, c => c.tapped),

@@ -12207,12 +12207,13 @@ case "CAST_SPELL": {
   const chosenTargets = [...new Set([action.tgt, action.tgt2, ...(action.moreTgts ?? [])].filter(Boolean))];
   for (const chosen of chosenTargets) {
     const tgtPerm = chosen && getBF(s, chosen);
-    if (tgtPerm && !FLIPPED.has(c.effect) && isProtectedFromSource(tgtPerm, c, s)) {
+    // Clone and its like only choose what they copy, so neither rule is about them.
+    if (!tgtPerm || c.effect in COPIERS || FLIPPED.has(c.effect)) continue;
+    if (isProtectedFromSource(tgtPerm, c, s)) {
       const quality = isArt(c) ? 'artifact' : ({ W:'white', U:'blue', B:'black', R:'red', G:'green' }[computeCharacteristics(c, s).color] || 'colorless');
       return dlog(s, `${c.name} can't target ${tgtPerm.name} (protection from ${quality}).`, 'rule');
     }
-    // Clone and its like only choose what they copy.
-    if (tgtPerm && !(c.effect in COPIERS) && !FLIPPED.has(c.effect) && isUntargetable(tgtPerm, s, true)) return dlog(s, `${tgtPerm.name} can't be the target of ${c.name}.`, 'rule');
+    if (isUntargetable(tgtPerm, s, true)) return dlog(s, `${tgtPerm.name} can't be the target of ${c.name}.`, 'rule');
   }
   const hasX = c.cost?.toUpperCase().includes('X');
   let chosenX = action.xVal || s.xVal || 1;

@@ -538,9 +538,9 @@ const SPELLS = {
   detonate: (card, state, x) => first(bestBy(state.p.bf.filter(c => isArt(c) && c.cmc === x && canTarget(c, card, state)), c => worthOf(c, state))),
 
   // Copies of the best creature there is, on either side
-  clone: bestCopy,
-  vesuvanEtbCopy: bestCopy,
-  danceOfManyCopy: (card, state) => bestCopy(card, { ...state, o: { ...state.o, bf: state.o.bf.filter(c => !c.isToken) }, p: { ...state.p, bf: state.p.bf.filter(c => !c.isToken) } }),
+  clone: (card, state) => bestCopy(state),
+  vesuvanEtbCopy: (card, state) => bestCopy(state),
+  danceOfManyCopy: (card, state) => bestCopy({ ...state, o: { ...state.o, bf: state.o.bf.filter(c => !c.isToken) }, p: { ...state.p, bf: state.p.bf.filter(c => !c.isToken) } }, c => canTarget(c, card, state)),
   oubliettePhaseOut: (card, state) => first(bestBy(creatures(state, 'p').filter(c => scoreThreat(c, state) >= 4 && canTarget(c, card, state)), c => value(c, state))),
 
   // Words and colors
@@ -834,8 +834,9 @@ function clearsTheWay(card, state, x) {
   const power = totalPower(attackers(state), state);
   return beforeAttack(state) && blockers.length && x >= blockers.length && (power >= 5 || power >= state.p.life) ? [] : null;
 }
-function bestCopy(card, state) {
-  return first(bestBy([...creatures(state, 'o'), ...creatures(state, 'p')].filter(c => canTarget(c, card, state)), c => value(c, state)));
+// Only Dance of Many targets what it copies.
+function bestCopy(state, may = () => true) {
+  return first(bestBy([...creatures(state, 'o'), ...creatures(state, 'p')].filter(may), c => value(c, state)));
 }
 const exiled = (card, state) => creatures(state, 'p').filter(c => !isArt(c) && canTarget(c, card, state))
   .sort((a, b) => value(b, state) - value(a, state)).slice(0, 2);

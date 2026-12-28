@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { duelReducer } from '../../src/engine/DuelCore.js';
 import { aiDecide } from '../../src/engine/AI.js';
-import { chooseOption } from '../../src/engine/aiCards.js';
+import { chooseOption, spellTargets } from '../../src/engine/aiCards.js';
 import { ARCHETYPES, getCardById } from '../../src/data/cards.js';
 import { HENCHMAN_TABLE, MONSTER_TABLE } from '../../src/engine/MapGenerator.js';
 import { unsupportedCards } from '../../src/session/cardSupport.js';
@@ -121,6 +121,12 @@ describe('@engine AI card knowledge: Auras', () => {
     const s = at({ theirs: 'WWU' });
     const options = Object.values(['Plains', 'Island', 'Swamp', 'Mountain', 'Forest']).map(id => ({ id, label: id }));
     expect(['Swamp', 'Mountain', 'Forest']).toContain(chooseOption({ kind: 'basicLandTypeChoice', targetIid: 'p-land0', options }, s));
+  });
+
+  it.each([['clone', ['p-serra_angel']], ['vesuvan_doppelganger', ['p-serra_angel']], ['dance_of_many', null]])('%s: protection from blue only stops what targets', (id, copied) => {
+    const angel = yours('serra_angel', { enchantments: [{ iid: 'ward', name: 'Blue Ward', mod: { protection: ['U'] }, controller: 'p' }] });
+    expect(spellTargets(mine(id), at({ p: [angel] }))).toEqual(copied);
+    expect(spellTargets(mine(id), at({ p: [yours('serra_angel')] }))).toEqual(['p-serra_angel']);
   });
 
   it('Wild Growth goes on its own land, and its mana counts from then on', () => {

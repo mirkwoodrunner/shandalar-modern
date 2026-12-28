@@ -719,6 +719,15 @@ describe('@engine Card support', () => {
       expect(now().o.gy.map(c => c.id)).toContain('swamp');
     });
 
+    it('Clone may copy a creature with a Blue Ward, but Unsummon can\'t aim at it', () => {
+      const angel = card('serra_angel', 'o', { enchantments: [{ iid: 'ward', name: 'Blue Ward', mod: { protection: ['U'] }, controller: 'o' }] });
+      const asked = start({ p: { bf: lands('island', 5), hand: ['clone', 'unsummon'] }, o: { bf: [angel, 'grizzly_bears'] } });
+      expect(offer(asked, 'clone').targets).toContain('serra_angel');
+      expect(offer(asked, 'unsummon').targets).toEqual(['grizzly_bears']);
+      play('clone', { target: 'serra_angel' });
+      expect(inPlay('clone').name).toBe('Serra Angel');
+    });
+
     it('Gem Bazaar: pays with the color it shows, then draws another', () => {
       const asked = start({ p: { bf: [card('gem_bazaar', 'p', { produces: ['G'] })], hand: ['llanowar_elves', 'savannah_lions'] } });
       expect(asked.view.battlefield.find(c => c.id === 'gem_bazaar').text).toMatch(/\(Next: green mana\.\)$/);

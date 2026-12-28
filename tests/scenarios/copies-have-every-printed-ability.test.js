@@ -42,9 +42,8 @@ describe('@engine Scenario: Kird Ape', () => {
 
 describe('@engine Scenario: a copy has everything that is printed on the card', () => {
   // Everything but the color. Creatures with a printed toughness of 0 or * are left out, because most of them
-  // would die at once on this board. Those with protection from blue can't be copied yet: CAST_SPELL takes what a
-  // copier names for a target, which it isn't. No card set has both.
-  const creatures = ALL_CARDS.filter(c => c.type.includes('Creature') && typeof c.toughness === 'number' && c.toughness > 0 && c.id !== VESUVAN && !c.protection?.includes('blue'));
+  // would die at once on this board.
+  const creatures = ALL_CARDS.filter(c => c.type.includes('Creature') && typeof c.toughness === 'number' && c.toughness > 0 && c.id !== VESUVAN);
   it(`for each of ${creatures.length} creatures`, () => {
     const missing = creatures.flatMap(({ id }) => {
       // The second Swamp is for the copy of Mold Demon.
@@ -56,6 +55,16 @@ describe('@engine Scenario: a copy has everything that is printed on the card', 
       return Object.keys(printed).filter(key => JSON.stringify(copy[key]) !== JSON.stringify(printed[key])).map(key => `${id}: ${key}`);
     });
     expect(missing).toEqual([]);
+  });
+
+  it.each([VESUVAN, 'clone'])('%s copies a creature with protection from blue, which it doesn\'t target', id => {
+    const s = cast(board([], [real('hill_giant', 'o', { protection: ['blue'] })]), id, 'hill_giant');
+    expect(mine(s, id)?.name).toBe('Hill Giant');
+  });
+
+  it('a blue spell that targets still can\'t aim at one', () => {
+    const s = cast(board([], [real('hill_giant', 'o', { protection: ['blue'] })]), 'unsummon', 'hill_giant');
+    expect(s.o.bf.map(c => c.id)).toEqual(['hill_giant']);
   });
 
   it('protection: a black creature can\'t block a copy of White Knight, and Terror can\'t destroy it', () => {

@@ -8,7 +8,7 @@
   - They have no pictures yet, and never get one from Scryfall, where another card may have the same name.
   - Recurring Nightmare and Homesickness came second, once the owner had approved `layers.js`, `AI.js` and `DuelCore.js` for them. The AI now also counts the mana of Wildfire, and plays another land when it controls a Fen already.
   - Coral Reef, Archangel, Wildfire and Enrage share their names with other cards of Premodern, so their ids end in `_spectral` now.
-  - Seen, not fixed: CAST_SPELL treats what Clone and Vesuvan Doppelganger copy as a target, so they can't copy a creature with protection from blue. Classic has no such creature.
+  - Fixed: CAST_SPELL treated what Clone, Vesuvan Doppelganger and Copy Artifact copy as a target, so the two blue creature copiers couldn't copy a creature with protection from blue, for example one with a Blue Ward. The Godot duel and the AI left it out as well.
 - **Tests that failed for no reason are gone** -- so are all tests of the web version and of Learn Mode, because neither will be kept (owner's wish). No test is expected to fail any more. `docs/TEST_AUDIT_LOG.md` has the list.
   - Checks for both: the whole Vitest suite 3187 passed, 0 failed. C# 174 passed. Three duels with cards of the set by mouse and gamepad and `--engine-check` exit 0, and a picture was looked at.
 - **Three small fixes before the next version**, all asked for by the owner:
