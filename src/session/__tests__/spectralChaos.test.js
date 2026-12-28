@@ -303,4 +303,25 @@ describe('@engine Spectral Chaos in the duel', () => {
     start({ p: { bf: ['keldon_walker', 'forest', 'forest', 'swamp'] } });
     expect(play('keldon_walker').options.map(o => o.id)).toEqual(['p-forest', 'p-swamp', 'cancel']);
   });
+
+  it('Grim Reaper asks who dies and who pays, and an Antimana needs a tapped land', () => {
+    const asked = start({ p: { bf: ['grim_reaper', 'grizzly_bears', 'swamp'], hand: ['blue_red_antimana'] }, o: { bf: ['craw_wurm'] } });
+    expect(offered(asked)).toEqual(['grim_reaper']);
+    expect(play('grim_reaper', { target: 'o-craw_wurm' }).options.map(o => o.id)).toEqual(expect.arrayContaining(['p-grizzly_bears']));
+    choose('p-grizzly_bears');
+    expect([now().o.bf, mine('grizzly_bears')]).toEqual([[], undefined]);
+    const island = { ...real('island', 'p'), tapped: true };
+    const s = start({ p: { bf: ['forest'], hand: ['blue_red_antimana'] } });
+    expect(offered(s)).toEqual([]);
+    host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { p: { ...now().p, bf: [island] } } });
+    expect(offered(untilAsked())).toEqual(['blue_red_antimana']);
+  });
+
+  it('Hyperactivity is offered for a tapped creature, and Earthshake for a red permanent', () => {
+    start({ p: { bf: ['forest', 'island', 'forest', 'island', 'forest', 'island', 'island'], hand: ['hyperactivity'] }, o: { bf: ['craw_wurm'] } });
+    expect(offered(play('hyperactivity', { target: 'o-craw_wurm' }))).toEqual([]);
+    host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { o: { ...now().o, bf: now().o.bf.map(c => ({ ...c, tapped: true })) } } });
+    expect(offered(untilAsked())).toEqual(['hyperactivity']);
+    expect(targetsOf(start({ p: { bf: ['plains', 'island'], hand: ['earthshake'] }, o: { bf: ['hill_giant', 'craw_wurm'] } }), 'earthshake')).toEqual(['o-hill_giant']);
+  });
 });

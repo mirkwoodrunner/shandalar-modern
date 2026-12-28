@@ -1335,7 +1335,7 @@ export function drawD(s, who, n = 1) {
 
 // What effects have left on a permanent. None of these fields is printed on a card.
 const FORGOTTEN_ON_LEAVING = [
-  "abilitiesLost", "attackedLastTurn", "bandId", "berserked", "bleached", "blocksAllAttackers", "canAttackDespiteDefender", "cantAttackTurn", "cantBlockThisTurn", "cantPreventOrRedirectDamage",
+  "abilitiesLost", "attackedLastTurn", "bandId", "beganTurnUntapped", "berserked", "bleached", "blocksAllAttackers", "canAttackDespiteDefender", "cantAttackTurn", "cantBlockThisTurn", "cantPreventOrRedirectDamage",
   "cantRegenerateThisTurn", "damageSeen", "damageShield", "destroyAtNextEnd", "destroyIfIdleAtEnd", "ebonyHorsed", "exileOnDeathThisTurn", "forestWhile",
   "hasDamagedPlayers", "lockedByIid", "mustAttack", "paralyzed", "parched", "preventAllDamageByThisTurn", "preventAllDamageToThisTurn", "preventCombatDamageDealt",
   "animatedFrom", "ophionMark", "regenerating", "returnToHandNextEnd", "skipNextUntap", "swampFor", "untapStepsSkipRemaining", "vaultIids",
@@ -2545,7 +2545,7 @@ export function hostsFor(state, card) {
 // What a creature does as it enters. For one that was cast, RESOLVE_STACK does it. This is for one that
 // is on the battlefield already: a copy (CR 707.5), or a creature that came back without being cast.
 // Counters, entering tapped and random traits are in enteringCopy and zMove.
-const ENTER_EFFECTS = new Set(['tapAllLegends', 'hazezonTamarEtb', 'moldDemonETB', 'primalClayChoice', 'shapeshifterETB', 'payLifeToEnter', 'fellForests', 'drawOnEnter']);
+const ENTER_EFFECTS = new Set(['tapAllLegends', 'hazezonTamarEtb', 'moldDemonETB', 'primalClayChoice', 'shapeshifterETB', 'payLifeToEnter', 'fellForests', 'drawOnEnter', 'solarFlare']);
 const ASKS_ON_ENTERING = new Set(['primalClayChoice', 'shapeshifterETB']);
 function enterEffect(state, card) {
   // There is room for one question at a time.
@@ -2594,7 +2594,7 @@ const SIDE_ABILITIES = new Set([
   "bounceLegend", "pumpSmallCreature", "loseLandwalks", "loseFirstStrike", "loseSwampwalk", "loseForestwalk", "grantForestwalkTarget",
   "addStorageCounter", "gainThreeLife", "regenerateBlack", "pumpOtherOrcs", "growFromExiled", "forestFromHand", "goblinFromHand",
   "wardGoblin", "creatureFromHand", "hatchFromGraveyard", "vaultOpen", "overTheEdge",
-  "damage1", "damage2Any", // Ronnam Longbowman, Heavy Crossbowman
+  "damage1", "damage2Any", // Ronnam Longbowman, Heavy Crossbowman, and Forbidden Knowledge
   "pumpHostBy", "forkSpell", "hardenAtACost", "recolorSelf", // Green cards of Spectral Chaos
   "hardenSelf", // Mist
   "flySelf", "regenerateSelf", "vileIncantation", // Black cards of Spectral Chaos
@@ -2709,6 +2709,8 @@ const LANDWALKS = ["LANDWALK", "PLAINSWALK", "ISLANDWALK", "SWAMPWALK", "MOUNTAI
 
 const destroyIfAble = (state, c, source) => (hasKw(c, KEYWORDS.INDESTRUCTIBLE.id, state)
   ? dlog(state, `${c.name} is indestructible.`, "effect") : destroyPermanent(state, c, source));
+/** "Empty all mana pools." Nothing of it burns. */
+const emptyPools = state => ["p", "o"].reduce((s, w) => burnMana(s, w, { manaBurn: false }), state);
 const gainsLife = (state, who, amount, card) => hurt(state, who, -amount, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
 
 /** Stream of Healing: "X is equal to the number of creatures you control as you cast this spell." For Deathshriek it's those you don't. Null if X is up to the caster. */
@@ -3131,6 +3133,51 @@ const MORE_EFFECTS = {
   grantFlyingWhite: toCreature(c => hasColor(c, "W"), (ns, { target }) => dlog(buffed(ns, target.iid, { keywords: [KEYWORDS.FLYING.id] }), `${target.name} gains flying until end of turn.`, "effect")),
   grantForestwalkBlack: toCreature((c, ns) => hasColor(c, "B") && getPow(c, ns) <= 3, (ns, { target }) => dlog(buffed(ns, target.iid, { keywords: [KEYWORDS.FORESTWALK.id] }), `${target.name} gains forestwalk until end of turn.`, "effect")),
   drawOnEnter: (ns, { card, caster }) => drawD(dlog(ns, `${card.name}: ${caster} draws a card.`, "draw"), caster),
+  // -- Multicolor cards of Spectral Chaos --
+  // Solar Flare: "you draw eleven cards and each opponent draws ten cards."
+  solarFlare(ns, { card, caster }) {
+    const after = dlog(ns, `${card.name}: ${caster} draws eleven cards, and ${foeOf(caster)} ten.`, "draw");
+    return drawD(drawD(after, caster, 11), foeOf(caster), 10);
+  },
+  // Natural Defenses: "Target creature gets +1/+X until end of turn, where X is its toughness."
+  naturalDefenses: anyCreature((ns, { card, target }) => {
+    const toughness = Math.max(0, getTou(target, ns));
+    return dlog(buffed(ns, target.iid, { power: 1, toughness }), `${card.name}: ${target.name} gets +1/+${toughness} until end of turn.`, "effect");
+  }),
+  // Gybe's Psychic Crush and Grim Reaper, whose text keeps it from regenerating. See destroyPermanent.
+  destroyCreature: anyCreature((ns, { card, target }) => destroyIfAble(ns, target, card)),
+  rampageAttackers: (ns, { card }) => dlog(everyone(ns).filter(c => c.attacking).reduce((s, c) => buffed(s, c.iid, { power: 1, toughness: 0, keywords: [KEYWORDS.TRAMPLE.id] }), ns),
+    `${card.name}: attacking creatures get +1/+0 and trample until end of turn.`, "effect"),
+  // The Antimanas: `manaFor` says which color each of the caster's tapped lands of a type gives.
+  antimana(ns, { card, caster }) {
+    const mana = { ...ns[caster].mana };
+    for (const [type, color] of Object.entries(card.manaFor)) mana[color] = (mana[color] || 0) + ns[caster].bf.filter(c => c.tapped && isLandOf(c, type)).length;
+    return dlog({ ...ns, [caster]: { ...ns[caster], mana } }, `${card.name} adds mana.`, "mana");
+  },
+  // Hyperactivity: "Untap enchanted creature, and Hyperactivity deals 1 damage to it."
+  untapHostHurt(ns, { card, item }) {
+    const host = everyone(ns).find(c => c.enchantments?.some(e => e.iid === card.iid)) ?? getBF(ns, item.hostIid);
+    if (!host) return dlog(ns, `${card.name} has no creature to affect.`, "effect");
+    const untapped = checkControlGrants(altered(dlog(ns, `${host.name} untaps.`, "effect"), host.iid, () => ({ tapped: false })));
+    return hurtCreature(untapped, host.iid, 1, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card), sourceCard: card });
+  },
+  lifegeyser: (ns, { card }) => ["p", "o"].reduce((s, w) => gainsLife(s, w, 100, card), ns),
+  // Total Recall. The spell itself is still on its way, so it stays in the graveyard.
+  totalRecall: (ns, { card }) => ["p", "o"].reduce((s, w) => s[w].gy.reduce((t, c) => zMove(t, c.iid, w, w, "hand"), s), dlog(ns, `${card.name}: everybody takes their graveyard back to their hand.`, "effect")),
+  // Hellfire & Damnation
+  destroyEverything: (ns, { card }) => emptyPools(everyone(ns).reduce((s, c) => (!getBF(s, c.iid) ? s : isLand(c) ? destroyLand(s, c.iid) : destroyIfAble(s, c, card)),
+    dlog(ns, `${card.name} destroys everything.`, "effect"))),
+  // Temporal Loop. Auras go first, or they would die with what they are on. That can change who controls the rest.
+  returnEverything(ns, { card }) {
+    const isAura = c => isEnch(c) && Boolean(c.subtype?.includes("Aura"));
+    return emptyPools(everyone(ns).sort((a, b) => isAura(b) - isAura(a)).reduce((s, { iid }) => {
+      const c = getBF(s, iid);
+      return c ? zMove(s, iid, c.controller, c.controller, "hand") : s;
+    }, dlog(ns, `${card.name} returns everything to its owner's hand.`, "effect")));
+  },
+  // Resonance: "Destroy all non-token, non-land permanents with converted mana cost X."
+  resonance: (ns, { card, xVal }) => everyone(ns).filter(c => !c.isToken && !isLand(c) && (c.cmc ?? 0) === xVal).reduce((s, c) => (getBF(s, c.iid) ? destroyIfAble(s, c, card) : s),
+    dlog(ns, `${card.name} destroys whatever costs ${xVal}.`, "effect")),
   psychicRipple: (ns, { card, tgt }) => (["p", "o"].includes(tgt) ? burn(ns, card, tgt, 2 + ns[tgt].bf.filter(isEnch).length) : fizzles(ns, card)),
   // Daydream: "Each player adds {W} for each tapped creature they control."
   daydream: (ns, { card }) => ["p", "o"].reduce((s, w) => {
@@ -3427,7 +3474,7 @@ const MORE_EFFECTS = {
     }, after);
   },
   // It starts once this spell is in the graveyard. See QUESTIONS.subgame.
-  subgame: (ns, { caster }) => ({ ...ns, waitingQuestions: [...(ns.waitingQuestions ?? []), { kind: 'subgame', args: { who: caster } }] }),
+  subgame: (ns, { card, caster }) => ({ ...ns, waitingQuestions: [...(ns.waitingQuestions ?? []), { kind: 'subgame', args: { who: caster, name: card.name, first: card.youGoFirst && caster } }] }),
   command: (ns, { card, caster }) => askLater(ns, 'command', { source: card, who: caster }),
 };
 
@@ -3454,14 +3501,15 @@ function flippedOnto(state, card, tgt) {
  * Starts a duel with the libraries as decks. The one that it interrupts waits in `outerGame`, and duelReducer goes on
  * with that once this one is over. Nothing that happens to a card in here lasts.
  */
-function startSubgame(state, { who }) {
-  const { log, ...outerGame } = state;
+function startSubgame(state, { who, name = "Shahrazad", first: chosen }) {
+  const { log, ...rest } = state;
+  const outerGame = { ...rest, subgameOf: name };
   const fresh = buildDuelState([], null, state.ruleset, null, null, false);
   const seat = w => {
     const lib = shuffle(state[w].lib);
     return { ...fresh[w], life: state.ruleset.startingLife, hand: lib.slice(0, state.ruleset.startingHandSize), lib: lib.slice(state.ruleset.startingHandSize), mulliganDecided: true, binderIds: state[w].binderIds };
   };
-  const first = pickRandom(["p", "o"]);
+  const first = chosen || pickRandom(["p", "o"]); // Sheherazad: "You go first."
   const ns = dlog({ ...fresh, p: seat("p"), o: seat("o"), active: first, oppArch: state.oppArch, layerClock: state.layerClock, log, outerGame, spellsThisTurn: state.spellsThisTurn },
     `${who} starts a game within the game. ${first} goes first.`, "effect");
   const short = ["p", "o"].filter(w => state[w].lib.length < state.ruleset.startingHandSize);
@@ -3472,11 +3520,12 @@ function afterSubgame(state) {
   if (!state.over || !state.outerGame) return state;
   const { winner } = state.over;
   const losers = ["p", "o"].filter(w => w !== winner);
-  const back = { ...state.outerGame, log: state.log, subgameWinner: winner ?? "draw" }; // For the hosts to show.
-  const ns = losers.reduce((s, w) => loseLife(s, w, Math.ceil(s[w].life / 2), "Shahrazad"),
+  const { subgameOf = "Shahrazad", ...outer } = state.outerGame;
+  const back = { ...outer, log: state.log, subgameWinner: winner ?? "draw" }; // For the hosts to show.
+  const ns = losers.reduce((s, w) => loseLife(s, w, Math.ceil(s[w].life / 2), subgameOf),
     dlog({ ...back, p: { ...back.p, lib: shuffle(back.p.lib) }, o: { ...back.o, lib: shuffle(back.o.lib) } }, `The game within the game is over: ${winner ? `${winner} wins it` : "a draw"}.`, "effect"));
   const dead = losers.length > 1 && losers.every(w => ns[w].life <= 0 && !survivesZero(ns, w));
-  return dead ? { ...ns, over: { winner: null, reason: "Shahrazad" } } : ns;
+  return dead ? { ...ns, over: { winner: null, reason: subgameOf } } : ns;
 }
 
 // --- ILLUSIONARY MASK: FACE-DOWN CREATURES ------------------------------------
@@ -3916,7 +3965,16 @@ const QUESTIONS = {
   },
   willow(ns, { iid }) {
     const self = getBF(ns, iid);
-    return self ? askToPay(ns, 'willow', self.controller, self, "G", "pay {G} for a +1/+1 counter?", "It grows", "Not now") : ns;
+    if (!self) return ns;
+    const { cost = "G", counter = "P1P1" } = self.growsFor ?? {};
+    const size = counter === "P0P1" ? "+0/+1" : "+1/+1";
+    // Ice Maiden: {W/U} is either of the two.
+    const [first, second] = cost.split("/");
+    if (!second) return askToPay(ns, 'willow', self.controller, self, first, `pay ${[...first].map(m => `{${m}}`).join("")} for a ${size} counter?`, "It grows", "Not now", { counter });
+    return createPendingChoice(ns, {
+      kind: 'willow', controller: self.controller, sourceCardId: iid, source: self, counter, prompt: `${self.name}: pay {${first}} or {${second}} for a ${size} counter?`,
+      options: [{ id: "PAY", label: `Pay ${COLOR_WORDS[first]} mana`, price: first }, { id: "PAY2", label: `Pay ${COLOR_WORDS[second]} mana`, price: second }, { id: "NO", label: "Not now" }],
+    });
   },
   fizzle(ns, { source, who, left }) {
     const own = ns[who].bf.filter(isEnch);
@@ -4100,7 +4158,8 @@ const SECOND_ANSWERS = {
   giveUpLand: (ns, { controller: who, source }, id) => dlog(zMove(ns, id, who, who, "gy"), `${source.name}: ${who} sacrifices ${getBF(ns, id).name}.`, "effect"),
   willow(ns, choice, id) {
     const paid = paidFor(ns, choice, id);
-    return paid && getBF(paid, choice.source.iid) ? dlog(addCounters(paid, choice.source.iid, "P1P1", 1), `${choice.source.name} gets a +1/+1 counter.`, "effect") : ns;
+    const kind = choice.counter ?? "P1P1";
+    return paid && getBF(paid, choice.source.iid) ? dlog(addCounters(paid, choice.source.iid, kind, 1), `${choice.source.name} gets a ${kind === "P0P1" ? "+0/+1" : "+1/+1"} counter.`, "effect") : ns;
   },
   fizzle: (ns, { controller: who, source, left }, id) => askLater(dlog(zMove(ns, id, who, who, "gy"), `${source.name}: ${who} sacrifices ${getBF(ns, id).name}.`, "effect"), 'fizzle', { source, who, left: left - 1 }),
   lore(ns, { iid, toughness }, id) {
@@ -4169,6 +4228,8 @@ function whenCreatureDies(state, card, who, owner) {
     const foes = (state.turnState.fights ?? []).flatMap(f => (f.attId === card.iid ? [f.blId] : f.blId === card.iid ? [f.attId] : []));
     ns = trigger(ns, { card, controller: who, run: 'deathBurst' }, { source: card, iids: [...new Set(foes)] });
   }
+  // Wailing Banshee and Moaning Banshee
+  if (!card.abilitiesLost && card.lastWail) ns = trigger(ns, { card, controller: who, run: 'burnEverybody' }, { source: card, amount: card.lastWail });
   if (!card.abilitiesLost && card.id === "brine_hag" && hits.length) ns = trigger(ns, { card, controller: who, run: 'brineHag' }, { source: card, iids: [...new Set(hits.map(h => h.by))] });
   for (const aura of (card.enchantments ?? []).filter(e => e.mod?.puppetMaster)) {
     ns = trigger(ns, { card: auraCard(aura), controller: aura.controller, run: 'puppetMaster' }, { source: auraCard(aura), iid: card.iid, owner });
@@ -4351,6 +4412,7 @@ const SECOND_RUNS = {
     return heldAway(ns, iid, source, "swallows");
   }, s)),
   deathBurst: (s, { source, iids }) => hurtCreatures(s, iids.map(iid => getBF(s, iid)).filter(c => c && isCre(c)), source.deathBurst, source),
+  burnEverybody: (s, { source, amount }) => hurtEveryone(s, isCre, amount, source),
   // Illusions of Grandeur, as it enters and as it leaves.
   swingLife: (s, { source, who, amount }) => (amount > 0 ? gainsLife(s, who, amount, source) : loseLife(s, who, -amount, source.name)),
   // Sultanic Ardor: "... if that player hasn't already drawn a card this way this turn."
@@ -6038,6 +6100,7 @@ case "controlCreature": {
     ns = attachAura(ns, tgtC.iid, card, caster, { givesControl: true });
     ns = changeControl(ns, tgtC.iid, caster, { grantorIid: card.iid, condition: 'whileGrantorControlled' });
     ns = dlog(ns, `${card.name} takes control of ${tgtC.name}.`, "effect");
+    if (card.tapsHost && getBF(ns, tgtC.iid)) ns = tapPermanent(ns, caster, tgtC.iid); // Convert Creature
   }
   break;
 }
@@ -8834,6 +8897,11 @@ if (next === PHASE.COMBAT_ATTACKERS) {
       };
     }
   });
+  // Frenzy: "All creatures attack each turn if able."
+  if (everyone(ns).some(c => c.allAttack && !c.abilitiesLost)) {
+    ns = { ...ns, [activeWho]: { ...ns[activeWho], bf: ns[activeWho].bf.map(c => (isCre(c) && !c.tapped && (!c.summoningSick || hasKw(c, KEYWORDS.HASTE.id, ns))
+      && (!hasKw(c, KEYWORDS.DEFENDER.id, ns) || c.canAttackDespiteDefender) && !attackBan(ns, c) ? { ...c, mustAttack: true } : c)) } };
+  }
   // The victims of Nettling Imp and Siren's Call attack if they are able to, which an ordinary declaration
   // judges. Nobody has to pay a cost for it.
   for (const c of ns[activeWho].bf) {
@@ -9108,7 +9176,7 @@ const stasisOut = allBF_s.some(x => x.id === "stasis");
 // Adapted from Card-Forge/forge (p/phyrexian_gremlins.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 // Giant Turtle: "This creature can't attack if it attacked during your last turn."
 ns = { ...ns, [ns.active]: { ...ns[ns.active], bf: ns[ns.active].bf.map(c => c.restsAfterAttacking
-  ? { ...c, resting: Boolean(c.attackedThisTurn), attackedThisTurn: false } : c) } };
+  ? { ...c, resting: Boolean(c.attackedThisTurn), attackedThisTurn: false } : c.upkeep === "fidgetUpkeep" ? { ...c, beganTurnUntapped: !c.tapped } : c) } };
 if (stasisOut) {
   ns = dlog(ns, `Stasis: ${ns.active} skips their untap step.`, "effect");
 } else {
@@ -9690,6 +9758,7 @@ case "sacrificeUnless_UBR":   // Nicol Bolas
 case "sacrificeUnless_BRG":   // Vaevictis Asmadi
 case "sacrificeUnless_WUB":   // Chromium
 case "sacrificeUnless_GWU":   // Arcades Sabboth
+case "sacrificeUnless_G":     // Convert Creature
 case "demonicHordesUpkeep": { // BBB, or tap it and lose a land
   if (w !== ns.active) break;
   const hordes = c.upkeep === "demonicHordesUpkeep";
@@ -9729,7 +9798,11 @@ case "slimeUpkeep": // Slimeballs
 case "shrinkUpkeep": // Pteryx
   if (w === ns.active) ns = checkDeath(dlog(addCounters(ns, c.iid, "M1M1", 1), `${c.name} gets a -1/-1 counter.`, "effect"));
   break;
-case "willowUpkeep": if (w === ns.active) ns = askLater(ns, 'willow', { iid: c.iid }); break; // Old Man Willow
+case "willowUpkeep": if (w === ns.active) ns = askLater(ns, 'willow', { iid: c.iid }); break; // Old Man Willow, Mildeworm, Ice Maiden
+// Screaming Meemies and Screeching Meemies
+case "meemiesUpkeep": if (w === ns.active) ns = hurtEveryone(ns, isCre, c.upkeepDamage, c); break;
+// Fidget: "deals 1 damage to you if it was untapped at the beginning of this turn."
+case "fidgetUpkeep": if (w === ns.active && c.beganTurnUntapped) ns = hurt(ns, w, 1, c.name, { sourceIid: c.iid, sourceType: inferSourceType(c) }); break;
 case "demonTollUpkeep": if (w === ns.active) ns = askLater(ns, 'demonToll', { source: c, who: w, land: c.eatsLands }); break;
 // Lunacy: "put a shock counter on Lunacy. When there are four or more shock counters on Lunacy, remove them all."
 case "shockUpkeep": {
@@ -10225,7 +10298,7 @@ return ns;
 // by card.upkeep or by name. Everything else needs its permanent in play.
 const OUTLIVES_SOURCE = new Set([
   "selfDamage1", "blackVise", "rackUpkeep", "ivoryTower", "karmaUpkeep", "healthUpkeep", "landTax",
-  "erhnamsUpkeep", "powerSurgeUpkeep", "theFallenUpkeep", "lordsUpkeep", "takklemaggotPingerUpkeep", "demonTollUpkeep", "whiteDoomUpkeep",
+  "erhnamsUpkeep", "powerSurgeUpkeep", "theFallenUpkeep", "lordsUpkeep", "takklemaggotPingerUpkeep", "demonTollUpkeep", "whiteDoomUpkeep", "meemiesUpkeep", "fidgetUpkeep",
   "Copper Tablet", "Storm World", "The Abyss", "Feedback", "Wanderlust", "Warp Artifact", "Cursed Land",
 ]);
 
@@ -10402,7 +10475,8 @@ const ac = ns.active;
 // Library of Leng: "You have no maximum hand size." See docs/MECHANICS_INDEX.md.
 // Cursed Rack: "The chosen player's maximum hand size is four."
 const racked = ns[ac === 'p' ? 'o' : 'p'].bf.some(c => c.id === 'cursed_rack');
-const effectiveMax = ns[ac].bf.some(c => c.id === 'library_of_leng' || (c.noMaxHandSize && !c.abilitiesLost)) ? Infinity : racked ? 4 : ns.ruleset.maxHandSize;
+const effectiveMax = ns[ac].bf.some(c => c.id === 'library_of_leng' || (c.noMaxHandSize && !c.abilitiesLost)) ? Infinity
+  : (racked ? 4 : ns.ruleset.maxHandSize) + everyone(ns).reduce((sum, c) => sum + (c.abilitiesLost ? 0 : c.moreHandSize ?? 0), 0); // Solar Flare: "Each player's maximum hand size is increased by three."
 // AI ('o') keeps the auto-discard (planEnd in AI.js treats this as fully
 // delegated to DuelCore). The human ('p') instead gets a pendingCleanupDiscard
 // prompt -- see docs/SYSTEMS.md Section 29 -- so ADVANCE_PHASE stalls at
@@ -13313,7 +13387,7 @@ case "RESOLVE_STACK": {
         attacking: false,
         blocking: null,
         damage: 0,
-        counters: { ...(top.card.etbCounters || {}) },
+        counters: { ...(top.card.etbCounters || {}), ...(top.card.entersWithX && { P1P1: top.xVal || 0 }) }, // Swamp Hydra
         enterTs: (s.layerClock ?? 0) + 1,
         ...randomTraits(top.card, s, top.caster),
         // Arizona Phoenix. In any other zone it reads as printed.
@@ -14086,7 +14160,7 @@ case "ACTIVATE_ABILITY": {
   if (both && both.length < 2) return dlog(s, `${card.name} needs two creatures that attack or block.`, "info");
 
   // Blessing, Firebreathing, Holy Armor, The Brute: remember what the Aura enchants now.
-  const isHostAbility = ["pumpHost", "pumpHostPP", "pumpHostPower", "pumpHostToughness", "regenerateHost", "untapHost", "recolorHost"].includes(act.effect);
+  const isHostAbility = ["pumpHost", "pumpHostPP", "pumpHostPower", "pumpHostToughness", "regenerateHost", "untapHost", "untapHostHurt", "recolorHost"].includes(act.effect);
   const hostIid = isHostAbility
     ? [...s.p.bf, ...s.o.bf].find(c => c.enchantments?.some(e => e.iid === iid))?.iid : undefined;
   if (isHostAbility && !hostIid) return dlog(s, `${card.name} isn't enchanting anything.`, "info");

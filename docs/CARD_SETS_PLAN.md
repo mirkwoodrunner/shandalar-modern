@@ -1,6 +1,6 @@
 # Card sets instead of rule sets (proposal)
 
-Status: proposed on 2026-12-28. The groundwork (step 1 below) is built, and so are the first 238 cards of Spectral Chaos,
+Status: proposed on 2026-12-28. The groundwork (step 1 below) is built, and so are the first 285 cards of Spectral Chaos,
 both agreed to by the owner. The rest is not.
 
 The player chooses by which cards there are, not by rules: Classic, Premodern or Spectral Chaos. Each card set stands
@@ -10,7 +10,7 @@ poison), and Contemporary plays exactly like Modern.
 | | Cards | Playable today | Rules |
 |---|---|---|---|
 | Classic | the 901 of the original game and its expansions, as in `scryfall/shandalar-card-pool.json` and Aswan Jaguar | all | Classic, as today |
-| Spectral Chaos | the 429 of the set that was never released, and nothing else (decided by the owner) | 246 | Classic, because some of its cards need mana burn |
+| Spectral Chaos | the 429 of the set that was never released, and nothing else (decided by the owner) | 293 | Classic, because some of its cards need mana burn |
 | Premodern | 5,408, from Fourth Edition to Scourge, as in `cardsPremodern.js` | 505 | Modern, as today |
 
 **Classic has lost 7 cards** that were not in the original game: Phantom Warrior, Glacial Wall, Stromgald Cabal, Fyndhorn
@@ -180,6 +180,6 @@ The owner agreed to these. Of the green cards, only Some Enchanted Evening is mi
 1. **Groundwork (done).** Items 1 to 3 and 6 above, in `src/data/cardSets.js`. Classic is exactly the original game. The
    question at the start appears once there is a second set. Single duels and the sandbox don't ask yet, because the new
    sets have no decks. They come with step 2.
-2. **Spectral Chaos.** First the easy cards and the mechanics that several cards share (done: 238 cards, SYSTEMS Section
+2. **Spectral Chaos.** First the easy cards and the mechanics that several cards share (done: 285 cards, SYSTEMS Section
    8.5, hidden from players), then the rest by color, with enemy decks. The 29 hard ones last.
 3. **Premodern**, starting with Tempest, then block by block.

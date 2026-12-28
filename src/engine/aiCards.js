@@ -101,6 +101,13 @@ const MIN_AURA_GAIN = 25;
 // one of the AI's creatures, `foe` on one of the player's.
 const AURAS = {
   // Its own creature gets bigger with red or white mana, and a small one of the player's dies with black.
+  // Two damage every turn, from whoever would do less in a fight.
+  forbidden_knowledge: { own: c => (c.activated ? 0 : 70 - 6 * Math.max(0, c.power ?? 0)) },
+  // It wears the player's creature down, or lets one of its own fight and then guard.
+  hyperactivity: {
+    own: (c, state) => (toughnessLeft(c, state) > 2 ? 8 * getPow(c, state) : 0),
+    foe: (c, state) => (toughnessLeft(c, state) <= 2 && !takesNoDamage(c) ? value(c, state) * 0.6 : 0),
+  },
   el_timtors_charm: {
     own: (c, state) => (sourcesOf('R', state) ? 35 : 0) + (sourcesOf('W', state) ? 25 : 0),
     foe: (c, state) => (sourcesOf('B', state) >= getTou(c, state) ? value(c, state) * 0.8 : 0),
@@ -226,6 +233,9 @@ const OTHER_AURAS = {
   feedback: (card, state) => first(hosts(card, state, 'p', isEnch)[0]),
   power_leak: (card, state) => first(hosts(card, state, 'p', isEnch)[0]),
   animate_artifact: (card, state) => first(bestBy(hosts(card, state, 'o', c => isArt(c) && !isCre(c) && c.cmc >= 3), c => c.cmc)),
+  // What works for whoever has it. An Aura stays where it is, so that wouldn't change much.
+  convert_enchantment: (card, state) => first(bestBy(hosts(card, state, 'p', c => isEnch(c) && !isCre(c) && !c.subtype?.includes('Aura') && c.cmc >= 2), c => worthOf(c, state))),
+  convert_land: (card, state) => theirLand(card, state),
   steal_artifact: (card, state) => first(bestBy(hosts(card, state, 'p', c => isArt(c) && c.cmc >= 1), c => worthOf(c, state))),
   // On what costs the most mana to use.
   power_artifact: (card, state) => first(bestBy(hosts(card, state, 'o', c => isArt(c) && genericOf(c) >= 2), genericOf)),
@@ -311,6 +321,10 @@ const WHEN = {
   lunacy: state => dyingOf(state, 1, 'o').length === 0 && (dyingOf(state, 1, 'p').length > 0 || colored(state, 'o', 'B') > colored(state, 'p', 'B')),
   white_doom: state => colored(state, 'p', 'W') > colored(state, 'o', 'W'),
   starvation: state => worthLost(state, c => isCre(c) && toughnessLeft(c, state) <= creatures(state, c.controller).length) >= 90,
+  // Eleven cards for ten, with a library that can take it. It also wins against a small one.
+  solar_flare: state => state.o.lib.length > 13 && (state.p.lib.length < 10 || (state.o.hand.length <= state.p.hand.length + 1 && state.o.lib.length >= 20)),
+  // Good for whoever has the stronger creatures, because nobody can wait any more.
+  frenzy: state => creatures(state, 'o').length > 0 && powerOf(state, 'o') >= powerOf(state, 'p') + 2,
   drought_spectral: state => landsOf(state, 'p', 'Island') >= 1,
   elvish_aura: state => facing(state, 'B') && creatures(state, 'o').some(c => !hasColor(c, 'B')),
   hanging_vines: state => powerOf(state, 'p', c => flies(c, state)) >= powerOf(state, 'o', c => flies(c, state)) + 2,
@@ -619,6 +633,28 @@ const SPELLS = {
     const best = bestBy(plans, p => p.gain);
     return best?.gain >= 110 ? [best.c.iid] : null;
   },
+  // -- Multicolor cards of Spectral Chaos --
+  naturalDefenses(card, state) {
+    const saved = bestOf(ownDying(state, c => canTarget(c, card, state)).filter(d => d.missing <= Math.max(0, getTou(d.c, state)) && value(d.c, state) >= 100).map(d => d.c), state);
+    return first(saved) ?? (top(state) ? null : trickTarget(card, state, c => ({ power: 1, toughness: Math.max(0, getTou(c, state)) })));
+  },
+  rampageAttackers(card, state) {
+    if (state.active !== 'o' || !blocksMade(state)) return null;
+    const stronger = changedCreatures(state, c => c.attacking, { power: 1, keywords: [KEYWORDS.TRAMPLE.id] });
+    return combatScore(stronger) - combatScore(state) >= 40 || unblocked(state).length >= 3 || totalPower(unblocked(stronger), stronger) >= state.p.life ? [] : null;
+  },
+  // Mana for something else. See planBoost.
+  antimana: () => null,
+  lifegeyser: (card, state) => (ownMain(state) && state.o.life <= 8 && lifeLead(state) < 0 ? [] : null),
+  // It counts what each side can keep.
+  totalRecall(card, state) {
+    if (!ownMain(state)) return null;
+    const more = (who, held) => Math.min(state[who].gy.length, Math.max(0, 8 - held));
+    return more('o', state.o.hand.length - 1) - more('p', state.p.hand.length) >= 3 ? [] : null;
+  },
+  destroyEverything: (card, state) => (ownMain(state) && worthLost(state, () => true) >= 180 ? [] : null),
+  returnEverything: (card, state) => (ownMain(state) && worthLost(state, () => true) >= 180 ? [] : null),
+  resonance: (card, state, x) => (ownMain(state) && resonanceGain(state, x) >= MIN_SWEEP_GAIN ? [] : null),
   destroyThenSacrifice: (card, state, x) => (ownMain(state) ? fizzlePlan(card, state, x)?.targets ?? null : null),
   alterLand: (card, state, x) => (ownMain(state) ? alterPlan(card, state, x)?.targets ?? null : null),
   // Tempest: Auras of either side, and small flyers.
@@ -1010,6 +1046,7 @@ const exiled = (card, state) => creatures(state, 'p').filter(c => !isArt(c) && c
 /** What the AI would do with this enchantment if it had it in hand: its targets, or null if it has no use for it. */
 function enchantmentWish(card, state) {
   if (card.effect === 'globalPump') return colored(state, 'o', card.color) > colored(state, 'p', card.color) ? [] : null;
+  if (card.upkeep === 'sacrificeUnless_G' && sourcesOf('G', state) < 1) return null; // Convert Creature
   if (card.effect === 'stealCreature') return first(bestBy(creatures(state, 'p').filter(c => scoreThreat(c, state) >= 5 && canTarget(c, card, state)), c => value(c, state)));
   if (card.effect === 'reanimate') return first(bestBy([...state.o.gy, ...state.p.gy].filter(isCre), c => value(c, state)));
   return card.effect === 'copyEnchantment' ? null : permanentTargets(card, state);
@@ -1084,6 +1121,8 @@ function fizzlePlan(card, state, x) {
   return prey.length === x && gain >= 40 ? { targets: prey.map(c => c.iid), gain } : null;
 }
 
+const resonanceGain = (state, x) => worthLost(state, c => !c.isToken && !isLand(c) && (c.cmc ?? 0) === x);
+
 /** Alter Land: takes the color that the player uses most away from at least half of the lands that make it. */
 function alterPlan(card, state, most) {
   const uses = type => colored(state, 'p', TYPE_COLOR[type]) + state.p.gy.filter(c => hasColor(c, TYPE_COLOR[type])).length;
@@ -1117,6 +1156,7 @@ export function chooseX(card, state, most) {
       const best = bestBy(state.p.bf.filter(c => isArt(c) && c.cmc >= 1 && c.cmc <= most && canTarget(c, card, state)), c => c.cmc);
       return best?.cmc ?? 0;
     }
+    case 'resonance': return bestBy(Array.from({ length: most }, (_, i) => i + 1).filter(x => resonanceGain(state, x) >= MIN_SWEEP_GAIN), x => resonanceGain(state, x)) ?? 0;
     case 'parch': return Math.min(most, landsOf(state, 'p', 'Island'));
     case 'destroyThenSacrifice': return bestBy(Array.from({ length: most }, (_, i) => i + 1).filter(x => fizzlePlan(card, state, x)), x => fizzlePlan(card, state, x).gain) ?? 0;
     case 'alterLand': return alterPlan(card, state, most)?.targets.length ?? 0;
@@ -1489,6 +1529,22 @@ const ABILITIES = {
     if (saved) return { targets: [saved.iid], urgent: true };
     return at(trickTarget(card, state, () => ({ power: 1 }), { hits: () => true }) ?? trickTarget(card, state, () => ({ toughness })));
   },
+  // Grim Reaper: the player's best creature, for the one it can best do without.
+  destroyCreature(card, state) {
+    const lost = new Set(ownDying(state).map(d => d.c.iid));
+    const cost = c => (lost.has(c.iid) ? 0 : value(c, state));
+    const food = bestBy(creatures(state, 'o').filter(c => c.iid !== card.iid), c => -cost(c));
+    const prey = bestOf(creatures(state, 'p').filter(c => canTarget(c, card, state)), state);
+    return food && prey && value(prey, state) >= cost(food) + 40 ? { targets: [prey.iid], extra: { sacIid: food.iid } } : null;
+  },
+  // Hyperactivity: the last damage that the player's creature can take, or a guard after the attack.
+  untapHostHurt(card, state) {
+    const host = [...state.o.bf, ...state.p.bf].find(c => c.enchantments?.some(e => e.iid === card.iid));
+    if (!host || takesNoDamage(host)) return null;
+    const mana = computeAvailableMana(state);
+    if (host.controller === 'p') return toughnessLeft(host, state) <= Math.min(mana.G ?? 0, mana.U ?? 0) ? {} : null;
+    return host.tapped && ownMain(state) && state.phase === PHASE.MAIN_2 && toughnessLeft(host, state) > 2 ? {} : null;
+  },
   // Lifebringer, about to hit the player. Two uses are plenty.
   doubleLifeGain: (card, state) => (blocksMade(state) && state.active === 'o' && unblocked(state).some(c => c.iid === card.iid) && (state.turnState?.lifeDoubled?.o ?? 0) < 2 ? {} : null),
   // Lifestealer: at the cost of a creature that lives through it, or is worth less.
@@ -1507,6 +1563,7 @@ const ABILITIES = {
   // Soul Sucker: whoever is dying anyway, or somebody who is worth less.
   regenerateSelf(card, state, ability) {
     if (card.regenerating || card.cantRegenerateThisTurn || !ownDying(state, c => c.iid === card.iid).length) return null;
+    if (!ability.price) return { urgent: true }; // Brown Fungus pays with mana.
     const lost = new Set(ownDying(state).map(d => d.c.iid));
     const worth = c => (lost.has(c.iid) ? 0 : value(c, state));
     const soul = payer(card, ability, state, worth);
@@ -2006,6 +2063,16 @@ export function planBoost(state, wanted) {
     }
   }
   const inOrder = [...wanted].sort((a, b) => b.cmc - a.cmc);
+  // An Antimana doubles tapped lands of its two types, so the AI taps all of its lands first. Little may be left to burn it.
+  for (const card of state.o.hand.filter(c => c.effect === 'antimana')) {
+    const lands = state.o.bf.filter(c => isLand(c) && !c.tapped && landColors(c, state).length);
+    const colorOf = c => landColors(c, state)[0];
+    const doubled = Object.entries(card.manaFor).flatMap(([type, color]) => state.o.bf.filter(c => isLandOf(c, type) && (c.tapped || lands.includes(c))).map(() => color));
+    const mana = [...lands.map(colorOf), ...doubled];
+    const all = mana.length + Object.values(state.o.mana).reduce((sum, n) => sum + n, 0);
+    if (!doubled.length || !inOrder.some(c => c !== card && all - c.cmc <= 2)) continue;
+    add({ type: 'PLAY_CARD', cardId: card.iid, targets: [], _xVal: null, _tapActions: lands.map(c => ({ type: 'TAP_LAND', who: 'o', iid: c.iid, mana: colorOf(c) })) }, mana, [], true);
+  }
   // Urza's Spectral Shift: the whole cost of a card, in colors that the AI's lands don't make.
   const shift = state.o.hand.find(c => c.effect === 'spectralShift');
   for (const card of shift ? inOrder.filter(c => c !== shift && !/X/.test(c.cost ?? '')) : []) {
@@ -2155,7 +2222,7 @@ const ANSWERS = {
   // Drought: the player's Islands, untapped ones first.
   parch: (choice, state, ids) => bestBy(state.p.bf.filter(c => ids.includes(c.iid)), c => (c.tapped ? 0 : 1))?.iid ?? 'NONE',
   // Old Man Willow grows once there is mana to spare, and Tinkerer draws whenever it can.
-  willow: (choice, state) => (buildTapActions(state, 'G').affordable && (count(state, 'o', isLand) >= 4 || state.o.hand.every(isLand)) ? 'PAY' : 'NO'),
+  willow: (choice, state) => (count(state, 'o', isLand) >= 4 || state.o.hand.every(isLand) ? choice.options.find(o => o.price && buildTapActions(state, o.price).affordable)?.id : null) ?? 'NO',
   tinkerer: (choice, state) => (state.o.lib.length > 5 && buildTapActions(state, 'U').affordable ? 'PAY' : 'NO'),
   // It pays to keep the player's creature away, never to keep its own.
   ransom(choice, state) {

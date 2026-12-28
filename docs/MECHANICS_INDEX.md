@@ -10,7 +10,7 @@ Ban list (33 cards) stored as `legal:false` entries. See `docs/CURRENT_SPRINT.md
 
 ---
 
-## Spectral Chaos, first 238 cards (2026-12-28)
+## Spectral Chaos, first 285 cards (2026-12-28)
 
 Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tests/scenarios/spectral-chaos.test.js`,
 `src/session/__tests__/spectralChaos.test.js`.
@@ -90,6 +90,16 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 | Frumious Bandersnatch | `deathBurst` in `whenCreatureDies` in `DuelCore.js`, `foreseeFight` in `AI.js` |
 | Alter Land | `alterLand` in `DuelCore.js`, `alterPlan` in `aiCards.js`, `prepareSpell` in `duelFlow.js` |
 | Lifebringer | `doubleLifeGain`, `hurt` in `DuelCore.js` |
+| Mystic Spirit, Ice Fiend, Life Leech, Werewolf, Blood Purist | `GROWS`, `CDA_EVALUATORS` in `layers.js` |
+| Moorish General | `bandsWithPlains` in `layers.js` |
+| Banshees, Meemies, Fidget | `burnEverybody`, `meemiesUpkeep`, `fidgetUpkeep` in `DuelCore.js` |
+| Mildeworm, Ice Maiden | `willow` in `QUESTIONS` in `DuelCore.js`, `ANSWERS` in `aiCards.js` |
+| Antimanas | `antimana` in `DuelCore.js`, `planBoost` in `aiCards.js` |
+| Convert Creature, Hyperactivity | `tapsHost`, `untapHostHurt` in `DuelCore.js` |
+| Solar Flare, Frenzy | `solarFlare`, `moreHandSize`, `allAttack` in `DuelCore.js` |
+| Resonance, Hellfire & Damnation, Temporal Loop, Total Recall, Lifegeyser | `resonance`, `destroyEverything`, `returnEverything`, `totalRecall`, `lifegeyser` in `DuelCore.js` |
+| Natural Defenses, Rampage, Grim Reaper | `naturalDefenses`, `rampageAttackers`, `destroyCreature` in `DuelCore.js` |
+| Sheherazad | `startSubgame` in `DuelCore.js` |
 | Other green cards | `tempest`, `regenerateRed`, `onlyWallsBlock`, `tapOrUntap`, `hardenAtACost` in `DuelCore.js` |
 | Other red cards | `twoMana`, `pumpPower2`, `grantFirstStrikeBlack`, `fireGreen`, `groundAndBurn`, `spontaneousCombustion`, `prometheus`, `demonToll`, `fixedXOf`, `whenCombatEnds` (Killer Bee) in `DuelCore.js` |
 | Other black cards | `deathshriek`, `satansReward`, `pumpAllBlack`, `eelCounter`, `flySelf`, `grantTrampleBlue`, `grantPlainswalkRed` in `DuelCore.js` |

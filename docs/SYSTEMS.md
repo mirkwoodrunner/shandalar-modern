@@ -710,7 +710,7 @@ rulesets may modify:
 
 ## 8.5 Spectral Chaos
 
-The set that was never released. 238 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
+The set that was never released. 285 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
 in Classic. It is hidden (Section 8.4) until it has enemy decks. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
@@ -868,6 +868,23 @@ Rules that only this set has:
 - **Frumious Bandersnatch** (`deathBurst`): goes by the damage and the blocks of the whole turn, not only of the last fight.
 - **Alter Land** (`alterLand`): changes the type and its mana for as long as the land stays on the battlefield. The name stays.
 - **Lifebringer** (`turnState.lifeDoubled`): each use of its ability doubles every life gain of its controller until end of turn.
+- **Creatures that count** (`grows`): Mystic Spirit gets +1/+1 for each enchantment on the battlefield, Ice Fiend for each other
+  creature of its controller, and Life Leech by its controller's life. The boost applies with the others that aren't counters.
+- **Lords of a color** such as Frost Fiend and Harpy (`lordItself`): their change applies to every creature of the color, on both
+  sides, and to themselves if they have the color.
+- **Banshees** (`lastWail`) and **Meemies** (`meemiesUpkeep`): the damage hits every creature and both players at once.
+- **Mildeworm** and **Ice Maiden** (`growsFor`): their controller may pay once in each of their upkeeps, as for Old Man Willow.
+- **Fidget** (`beganTurnUntapped`): what counts is whether it was untapped before the untap step.
+- **The Antimanas** (`manaFor`): they count the caster's tapped lands by land type, so a dual land can count for both colors.
+  Like any instant they use the stack, so the opponent can respond.
+- **Convert Creature** (`tapsHost`): taps the creature as it takes control. Without the {G} in the upkeep it is sacrificed.
+- **Solar Flare** (`moreHandSize`): both players can keep three more cards for as long as it is on the battlefield.
+- **Frenzy** (`allAttack`): as attackers are declared, every creature of the active player that can attack has to. A creature
+  that needs a land to attack, and has none, stays home.
+- **Hellfire & Damnation** and **Temporal Loop**: mana that they empty from the pools doesn't burn. With Temporal Loop, Auras go
+  back to the hand too, and a creature that somebody took goes to its owner.
+- **Total Recall**: the spell itself goes to the graveyard afterwards.
+- **Sheherazad** (`youGoFirst`): the same game within the game as Shahrazad, but its caster always goes first.
 
 ---
 

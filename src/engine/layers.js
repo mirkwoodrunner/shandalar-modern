@@ -39,6 +39,20 @@ const subOf = c => c.subtypeEff ?? c.subtype ?? '';
 // Lunacy: "-1/-1", "+1/+1", "+3/+2" and "+1/+1" with 0 to 3 shock counters on it. It never has more.
 const LUNACY = [[-1, -1], [1, 1], [3, 2], [1, 1]];
 
+const isEnchantment = c => (c.typeEff ?? c.type ?? '').includes('Enchantment');
+// How much bigger these creatures get, by the `grows` field of the card. Each gets as much power as toughness.
+const GROWS = {
+  // Mystic Spirit
+  enchantments: (card, state) => [...state.p.bf, ...state.o.bf].filter(isEnchantment).length,
+  // Ice Fiend
+  ownOtherCreatures: (card, state) => state[card.controller]?.bf.filter(x => isCre(x) && x.iid !== card.iid).length ?? 0,
+  // Life Leech
+  lowLife: (card, state) => {
+    const life = state[card.controller]?.life ?? 20;
+    return life >= 20 ? 0 : life >= 15 ? 1 : life >= 10 ? 2 : life >= 5 ? 3 : life >= 2 ? 4 : 6;
+  },
+};
+
 // Named CDA evaluators. Each returns the computed P or T value for the card.
 // Evaluated at read-time from current state; never stored in GameState.
 export const CDA_EVALUATORS = {
@@ -81,6 +95,14 @@ export const CDA_EVALUATORS = {
   // Highland Eagle: "power equal to the number of mountains you control, and toughness equal to the number of plains you control."
   ownMountains: (card, state) => state[card.controller]?.bf.filter(x => isLand(x) && subOf(x).includes('Mountain')).length ?? 0,
   ownPlains: (card, state) => state[card.controller]?.bf.filter(x => isLand(x) && subOf(x).includes('Plains')).length ?? 0,
+  // Werewolf: 4/1 during its controller's turn, and 1/4 during the opponent's.
+  werewolfPower: (card, state) => (state.active === card.controller ? 4 : 1),
+  werewolfToughness: (card, state) => (state.active === card.controller ? 1 : 4),
+  // Blood Purist: "the number of other creatures on the battlefield minus the number of enchantments on the battlefield."
+  bloodPurist: (card, state) => {
+    const all = [...state.p.bf, ...state.o.bf].filter(x => x.iid !== card.iid);
+    return all.filter(isCre).length - all.filter(isEnchantment).length;
+  },
   // Angry Mob: during your turn, power and toughness are each 2 plus the number
   // of Swamps your opponents control. During turns other than yours, 2/2.
   // Adapted from Card-Forge/forge (a/angry_mob.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
@@ -145,6 +167,14 @@ function collectEffects(card, state) {
   if (card.layerDef) {
     effects.push({ ...card.layerDef, enterTs: card.enterTs ?? 0 });
   }
+  if (card.grows && !card.abilitiesLost) {
+    const n = GROWS[card.grows](card, state);
+    effects.push({ layer: '7c', power: n, toughness: n, enterTs: card.enterTs ?? 0 });
+  }
+  // Moorish General: "As long as you control at least two plains, Moorish General has banding."
+  if (card.bandsWithPlains && !card.abilitiesLost && CDA_EVALUATORS.ownPlains(card, state) >= card.bandsWithPlains) {
+    effects.push({ layer: 6, addKeywords: [KEYWORDS.BANDING.id], enterTs: card.enterTs ?? 0 });
+  }
 
   // 2. Static abilities from other battlefield permanents (lords, globalPumps)
   const allBf = [...(state.p?.bf ?? []), ...(state.o?.bf ?? [])];
@@ -162,7 +192,8 @@ function collectEffects(card, state) {
       if (!t) continue;
       const matches = COLOR_TARGETS.has(t)
         ? hasColor(card, COLOR_MAP[t])
-        : card.subtype?.toLowerCase().split(' ').some(s => s === t);
+        : t === 'creature' ? isCre(card) // Ice Fiend
+          : card.subtype?.toLowerCase().split(' ').some(s => s === t);
       if (!matches) continue;
       // King of the Jungle: "All green non-cat creatures".
       if (src.lordExcept && subOf(card).split(' ').includes(src.lordExcept)) continue;

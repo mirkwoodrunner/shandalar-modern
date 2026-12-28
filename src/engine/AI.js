@@ -421,6 +421,8 @@ function permanentTargets(card, state) {
       return best && [best.iid];
     }
     case 'stealCreature': {
+      // Convert Creature costs {G} every turn.
+      if (card.upkeep === 'sacrificeUnless_G' && !state.o.bf.some(c => isLand(c) && landColors(c, state).includes('G'))) return null;
       const best = bestBy(theirs.filter(c => !c.cantBeTargetOfAuraSpells && canTarget(c, card, state)),
         c => scoreThreat(c, state));
       return best && scoreThreat(best, state) >= 5 ? [best.iid] : null;
@@ -889,10 +891,13 @@ function selectTarget(card, state, profile, xVal = null) {
   if (known !== undefined) return known;
 
   // Nightmare without a Swamp, or Magpie without an artifact, would die at once.
-  if (isCre(card) && (card.layerDef?.toughnessFn || card.id === 'magpie')) {
+  // So would Mystic Spirit without an enchantment.
+  if (isCre(card) && (card.layerDef?.toughnessFn || card.grows || card.id === 'magpie')) {
     const arrived = { ...card, controller: 'o', counters: { ...card.etbCounters } };
     if (getTou(arrived, { ...state, o: { ...state.o, bf: [...state.o.bf, arrived] } }) <= 0) return null;
   }
+  // The Meemies hurt everybody each turn, so not when that would kill the AI first.
+  if (card.upkeep === 'meemiesUpkeep' && state.o.life <= 3 * card.upkeepDamage && state.o.life <= state.p.life) return null;
 
   const targetsSelf = ['draw3','draw1','drawX','gainLife3','gainLifeX','gainLife1',
     'gainLife2','gainLife6','tutor'].includes(card.effect);

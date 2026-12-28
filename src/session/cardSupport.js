@@ -92,7 +92,7 @@ const TARGETS = {
   tappedCreature: (s, card) => creatures(s, card, c => c.tapped),
   islandwalker: (s, card) => creatures(s, card, (c, now) => hasKw(c, KEYWORDS.ISLANDWALK.id, now)),
   // Terror and Dark Banishing name what they can't touch.
-  killable: (s, card) => creatures(s, card, c => !hasColor(c, 'B') && !(card.restriction === 'nonArtifactNonBlack' && isArt(c))),
+  killable: (s, card) => creatures(s, card, c => !(card.restriction && hasColor(c, 'B')) && !(card.restriction === 'nonArtifactNonBlack' && isArt(c))),
   blackCreature: (s, card) => creatures(s, card, c => hasColor(c, 'B')),
   whiteCreature: (s, card) => creatures(s, card, c => hasColor(c, 'W')),
   // Avenger, Wall of Death and Martyr.
@@ -303,6 +303,10 @@ const SPELLS = {
   tempest: 'none',
   destroyThenSacrifice: 'enchantment',
   parch: 'none',
+  // -- Multicolor spells of Spectral Chaos --
+  ...each(['solarFlare', 'totalRecall', 'lifegeyser', 'destroyEverything', 'returnEverything', 'resonance', 'antimana'], 'none'),
+  naturalDefenses: 'creature bns',
+  rampageAttackers: 'none n',
   alterLand: 'basicType',
   // -- Red spells of Spectral Chaos --
   burnEach: 'any',
@@ -451,6 +455,9 @@ const ABILITIES = {
   swapWhiteRed: 'none',
   loreBoost: 'creature bns',
   doubleLifeGain: 'none n',
+  // -- Multicolor cards of Spectral Chaos --
+  destroyCreature: 'creature abnse',
+  untapHostHurt: 'none a',
   forkSpell: 'instantOrSorcery so',
   hardenAtACost: 'ownOtherCreature bns',
   preventDamageX: 'any bns',
@@ -617,7 +624,7 @@ const momentsOf = (uses, effect) => (uses[effect] ?? 'none').split(' ')[1] ?? ''
 export const aimsAtStack = (effect, ability) => STACK_KINDS.has(kindOf(ability ? ABILITIES : SPELLS, effect));
 
 // Blessing and its like: the ability is the Aura's, and it works on what the Aura enchants.
-const HOST_ABILITIES = new Set(['pumpHost', 'pumpHostPP', 'pumpHostPower', 'pumpHostToughness', 'regenerateHost', 'untapHost', 'recolorHost', 'pumpHostBy']);
+const HOST_ABILITIES = new Set(['pumpHost', 'pumpHostPP', 'pumpHostPower', 'pumpHostToughness', 'regenerateHost', 'untapHost', 'untapHostHurt', 'recolorHost', 'pumpHostBy']);
 
 // -- When it does something ------------------------------------------------------
 
@@ -682,6 +689,9 @@ const ONLY_IF = {
   gainFirstStrikeEOT: (card, s) => !hasKw(card, KEYWORDS.FIRST_STRIKE.id, s),
   wallOfWonderPump: (card, s) => getTou(card, s) > 4,
   swapWhiteRed: (_, s) => !s.p.swapsWhiteAndRed,
+  rampageAttackers: (_, s) => fighting(s),
+  antimana: (card, s) => s.p.bf.some(c => c.tapped && Object.keys(card.manaFor).some(type => isLandOf(c, type))),
+  totalRecall: (_, s) => s.p.gy.length + s.o.gy.length > 0,
   transform: card => Boolean(card.back && !card.ownCard),
   // DuelCore counts the creature itself as the target, so a ward against its own kind stops it.
   regenerate: (card, s) => !card.regenerating && !isProtectedFromSource(card, card, s),
@@ -727,11 +737,11 @@ const PROTECTS = new Set([
   'preventDamage2Self', 'regenerateTarget', 'preventAllDamageToTarget', 'pumpToughnessByTargetCMC', 'guardianAngel', 'alabasterPotionChoice',
   'chooseDamageShieldSource', 'chooseDamageShieldSourceForTarget', 'takeTheBlow', 'spite', 'novaPentacleRedirect', 'addCreatureDamageShieldSelf',
   'rasputinPreventDamage1Self', 'preventDamage1Self', 'safeHavenExile', 'bouncePermanentControlled', 'preventLandDestructionOnce', 'tawnosCoffinExile',
-  'pumpAssemblyWorker', 'gainLife3', 'pumpSmallCreature', 'wardGoblin', 'grantProtection', 'hardenGreen', 'hardenSelf', 'hardenAll', 'preventDamageX', 'reflectDamage', 'regenerateBlack', 'regenerateRed', 'recolorSelf', 'loreBoost', 'hardenAtACost', 'setOwnPT', 'gainThreeLife',
+  'pumpAssemblyWorker', 'gainLife3', 'pumpSmallCreature', 'naturalDefenses', 'wardGoblin', 'grantProtection', 'hardenGreen', 'hardenSelf', 'hardenAll', 'preventDamageX', 'reflectDamage', 'regenerateBlack', 'regenerateRed', 'recolorSelf', 'loreBoost', 'hardenAtACost', 'setOwnPT', 'gainThreeLife',
 ]);
 const SWEEPERS = new Set([
   'earthquake', 'hurricane', 'inferno6', 'pestilence', 'volcanicEruption', 'wrathAll', 'destroyAllLands', 'armageddonDisk',
-  'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'debuffNonwhiteEOT', 'destroyAllOfType', 'cleansing', 'hellfire', 'greatFlood', 'massUnsummon', 'deathshriek', 'satansReward', 'vileIncantation', 'shockWave', 'tempest', 'spontaneousCombustion',
+  'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'debuffNonwhiteEOT', 'destroyAllOfType', 'cleansing', 'hellfire', 'greatFlood', 'destroyEverything', 'returnEverything', 'resonance', 'massUnsummon', 'deathshriek', 'satansReward', 'vileIncantation', 'shockWave', 'tempest', 'spontaneousCombustion',
 ]);
 const threatens = (item, s) => SWEEPERS.has(item.card.effect) || (item.targets ?? []).some(t => t === 'p' || s.p.bf.some(c => c.iid === t));
 
@@ -855,6 +865,7 @@ export function mostXOf(card, state) {
   }
   if (card.effect === 'stitchTogether') return state.p.gy.filter(isCre).length;
   if (card.effect === 'recallCards') return state.p.hand.length - 1;
+  if (card.effect === 'resonance') return Math.max(1, ...both(state).filter(c => !c.isToken && !isLand(c)).map(c => c.cmc ?? 0));
   if (card.effect === 'parch') return both(state).filter(c => isLandOf(c, 'Island') && !c.parched).length;
   // All of them have to be of one type.
   if (card.effect === 'alterLand') return Math.max(0, ...BASIC_TYPES.map(type => spellTargets(card, state).filter(iid => isLandOf(getBF(state, iid), type)).length));
@@ -926,7 +937,7 @@ function mainAbility(card, state) {
   if (act.beforeCombatDamageOnly && PHASE_SEQUENCE.indexOf(state.phase) >= PHASE_SEQUENCE.indexOf(PHASE.COMBAT_DAMAGE)) return null;
   if (HOST_ABILITIES.has(act.effect)) {
     const host = hostOf(card, state);
-    if (!host || (act.effect === 'regenerateHost' && host.regenerating) || (act.effect === 'untapHost' && !host.tapped)) return null;
+    if (!host || (act.effect === 'regenerateHost' && host.regenerating) || (/^untapHost/.test(act.effect) && !host.tapped)) return null;
   }
   const mostX = {
     // Clockwork Beast can't be wound past the counters it came with.
