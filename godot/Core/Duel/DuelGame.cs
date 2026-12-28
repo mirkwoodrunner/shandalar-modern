@@ -204,6 +204,8 @@ public sealed record CardView
     public string[] Blocking { get; init; } = [];
     /// <summary>What a face-down creature of the player's really is.</summary>
     public CardView? Hidden { get; init; }
+    /// <summary>The side of a two-sided card that doesn't show now.</summary>
+    public CardView? Other { get; init; }
     /// <summary>Shared by the attackers of one band.</summary>
     public string? Band { get; init; }
     /// <summary>Its side of a Raging River, left or right, until the fight is over.</summary>

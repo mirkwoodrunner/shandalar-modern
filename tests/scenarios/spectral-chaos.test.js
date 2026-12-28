@@ -4,7 +4,7 @@
 // The rules that only Spectral Chaos needs (docs/SYSTEMS.md S8.5), and its first cards.
 
 import { describe, it, expect } from 'vitest';
-import { applyCostTax, attackBan, canBlockDuel, duelReducer, isArt, isChaotic, isCre, isEnch, isInst, isLand, isLegendary, isSort, getPow, getTou, landColors, recomputeTypeEffects } from '../../src/engine/DuelCore.js';
+import { applyCostTax, attackBan, canBlockDuel, duelReducer, isArt, isChaotic, isCre, isEnch, isInst, isLand, isLegendary, isSort, getPow, getTou, hackPlaces, hackWord, landColors, recomputeTypeEffects } from '../../src/engine/DuelCore.js';
 import { aiDecide } from '../../src/engine/AI.js';
 import { chooseOption } from '../../src/engine/aiCards.js';
 import { ALL_CARDS, CARD_DB, getCardById } from '../../src/data/cards.js';
@@ -449,6 +449,177 @@ describe('Blue cards', () => {
   });
 });
 
+describe('Blue cards with rules of their own', () => {
+  const answer = (s, id) => settle(duelReducer(s, { type: 'RESOLVE_CHOICE', optionId: id }));
+  const options = s => s.pendingChoice.options.map(o => o.id);
+  const upkeep = (s, active = 'p') => settle(duelReducer({ ...s, active, phase: PHASE.UNTAP, turnState: { ...s.turnState } }, { type: 'ADVANCE_PHASE' }));
+  const gone = (s, iid) => !find(s, iid);
+
+  describe('Tadpole', () => {
+    const frog = (more = []) => use(board([real('tadpole', 'p', { counters: { P1P1: 1 }, damage: 1 }), ...more], ['air_elemental', 'hill_giant']), 'tadpole');
+    it('becomes Giant Frog and keeps what happened to it', () => {
+      const s = frog();
+      expect(find(s, 'tadpole')).toMatchObject({ name: 'Giant Frog', subtype: 'Frog', tapped: true, damage: 1, counters: { P1P1: 1 }, keywords: [], activated: { effect: 'damage2Flying' } });
+      expect(size(s, 'tadpole')).toEqual([2, 2]);
+    });
+    it('the Frog hits flyers only', () => {
+      const s = frog();
+      const ready = { ...s, p: { ...s.p, bf: s.p.bf.map(c => ({ ...c, tapped: false })) } };
+      expect(find(use(ready, 'tadpole', 'o-air_elemental'), 'o-air_elemental').damage).toBe(2);
+      expect(find(use(ready, 'tadpole', 'o-hill_giant'), 'o-hill_giant').damage).toBe(0);
+    });
+    it('is Tadpole again in every other zone', () => {
+      const s = act({ ...frog(), p: { ...frog().p, hand: [real('unsummon', 'p', { iid: 'u' })] } }, { type: 'CAST_SPELL', iid: 'u', tgt: 'tadpole' });
+      const [card] = s.p.hand;
+      expect([card.name, card.subtype, card.keywords, card.activated.effect, card.faceId]).toEqual(['Tadpole', 'Frog Shapeshifter', ['ISLANDWALK'], 'transform', undefined]);
+    });
+    it('a Clone of the Frog is the Frog, and a Clone of the Tadpole has no other side', () => {
+      const s = cast(frog(), 'clone', 'tadpole');
+      expect(find(s, 'new-clone')).toMatchObject({ name: 'Giant Frog', activated: { effect: 'damage2Flying' } });
+      const dead = act({ ...s, p: { ...s.p, hand: [real('unsummon', 'p', { iid: 'u' })] } }, { type: 'CAST_SPELL', iid: 'u', tgt: 'new-clone' });
+      expect(dead.p.hand.map(c => [c.name, c.faceId])).toEqual([['Clone', undefined]]);
+      const copy = cast(board(['tadpole']), 'clone', 'tadpole');
+      const ready = { ...copy, p: { ...copy.p, bf: copy.p.bf.map(c => ({ ...c, summoningSick: false })) } };
+      expect(find(use(ready, 'new-clone'), 'new-clone').name).toBe('Tadpole');
+    });
+  });
+
+  it('Illusions of Grandeur: 20 life, and {U} more every turn', () => {
+    let s = cast(board([]), 'illusions_of_grandeur_spectral');
+    expect(s.p.life).toBe(40);
+    for (const n of [1, 2]) {
+      s = upkeep(s);
+      expect(s.pendingUpkeepChoice.upkeepCost).toBe('U'.repeat(n));
+      s = settle(duelReducer({ ...s, p: { ...s.p, mana: { ...EMPTY, U: n } } }, { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'PAY' }));
+      expect([find(s, 'new-illusions_of_grandeur_spectral').counters.AGE, s.p.mana.U, s.p.life]).toEqual([n, 0, 40]);
+    }
+    s = settle(duelReducer(upkeep(s), { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'DECLINE' }));
+    expect([gone(s, 'new-illusions_of_grandeur_spectral'), s.p.life]).toEqual([true, 20]);
+  });
+
+  it('Illusion: any mix of mana and life, or the creature goes', () => {
+    const s = cast(board([], ['craw_wurm']), 'illusion', 'o-craw_wurm');
+    const first = upkeep(s, 'o');
+    expect([first.pendingChoice.controller, options(first)]).toEqual(['o', ['0', '1', 'NO']]);
+    const second = upkeep(answer(first, '1'), 'o');
+    expect([second.o.life, options(second)]).toEqual([19, ['0', '1', '2', 'NO']]);
+    const mixed = answer({ ...second, o: { ...second.o, mana: { ...EMPTY, G: 1 } } }, '1');
+    expect([mixed.o.life, mixed.o.mana.G, gone(mixed, 'o-craw_wurm')]).toEqual([18, 0, false]);
+    expect(gone(answer(second, 'NO'), 'o-craw_wurm')).toBe(true);
+    // Without the mana it isn't paid.
+    expect(gone(answer({ ...second, o: { ...second.o, mana: EMPTY } }, '0'), 'o-craw_wurm')).toBe(true);
+  });
+
+  describe('Copy Enchantment', () => {
+    it('copies an enchantment, and is itself again when it leaves', () => {
+      const s = cast(board(['savannah_lions'], ['crusade']), 'copy_enchantment', 'o-crusade');
+      expect([find(s, 'new-copy_enchantment').name, size(s, 'savannah_lions')]).toEqual(['Crusade', [4, 3]]);
+      const after = act({ ...s, p: { ...s.p, hand: [real('disenchant', 'p', { iid: 'd' })] } }, { type: 'CAST_SPELL', iid: 'd', tgt: 'new-copy_enchantment' });
+      expect([after.p.gy.map(c => c.id).sort(), size(after, 'savannah_lions')]).toEqual([['copy_enchantment', 'disenchant'], [3, 2]]);
+    });
+    it('as an Aura it goes on what its controller picks, and falls off as Copy Enchantment', () => {
+      const s = cast(board(['savannah_lions', 'grizzly_bears'], ['hill_giant']), 'holy_strength', 'grizzly_bears');
+      const asked = cast(s, 'copy_enchantment', 'new-holy_strength');
+      expect([asked.pendingChoice.kind, options(asked).sort()]).toEqual(['copyHost', ['grizzly_bears', 'o-hill_giant', 'savannah_lions']]);
+      const on = answer(asked, 'savannah_lions');
+      expect([size(on, 'savannah_lions'), on.p.bf.filter(c => c.iid === 'new-copy_enchantment').length]).toEqual([[3, 3], 1]);
+      const dead = act({ ...on, p: { ...on.p, hand: [real('terror', 'p', { iid: 't' })] } }, { type: 'CAST_SPELL', iid: 't', tgt: 'savannah_lions' });
+      expect(dead.p.gy.map(c => c.name).sort()).toEqual(['Copy Enchantment', 'Savannah Lions', 'Terror']);
+    });
+    it('takes a creature as Control Magic, and gives it back', () => {
+      const s = board(['grizzly_bears'], ['hill_giant']);
+      const taken = cast({ ...s, active: 'p' }, 'control_magic', 'o-hill_giant');
+      const stolen = answer(cast({ ...taken, o: { ...taken.o, bf: [real('craw_wurm', 'o')] } }, 'copy_enchantment', 'new-control_magic'), 'o-craw_wurm');
+      expect(stolen.p.bf.map(c => c.id).sort()).toEqual(['control_magic', 'control_magic', 'craw_wurm', 'grizzly_bears', 'hill_giant']);
+      const back = act({ ...stolen, p: { ...stolen.p, hand: [real('disenchant', 'p', { iid: 'd' })] } }, { type: 'CAST_SPELL', iid: 'd', tgt: 'new-copy_enchantment' });
+      expect([back.o.bf.map(c => c.id), back.p.gy.map(c => c.id).sort()]).toEqual([['craw_wurm'], ['copy_enchantment', 'disenchant']]);
+    });
+    it('goes to the graveyard as an Aura that nothing fits, and stays as itself if it copies nothing', () => {
+      const s = cast(board(['forest']), 'wild_growth', 'forest');
+      const bare = { ...s, p: { ...s.p, bf: s.p.bf.map(c => (c.id === 'forest' ? { ...c, cantBeEnchanted: true } : c)) } };
+      expect(cast(bare, 'copy_enchantment', 'new-wild_growth').p.gy.map(c => c.id)).toEqual(['copy_enchantment']);
+      expect(find(cast(board([]), 'copy_enchantment'), 'new-copy_enchantment').name).toBe('Copy Enchantment');
+    });
+    it('asks anew for a color, and gains life as Illusions of Grandeur', () => {
+      const s = cast(board([], [real('psychic_allergy', 'o', { chosenColor: 'R' })]), 'copy_enchantment', 'o-psychic_allergy');
+      expect(options(s)).toEqual(['W', 'U', 'B', 'R', 'G']);
+      const done = answer(s, 'G');
+      expect(done.p.bf.map(c => [c.name, c.chosenColor])).toEqual([['Psychic Allergy', 'G']]);
+      expect(cast(board([], ['illusions_of_grandeur_spectral']), 'copy_enchantment', 'o-illusions_of_grandeur_spectral').p.life).toBe(40);
+    });
+  });
+
+  describe('Imprison', () => {
+    const jail = () => cast(board([], ['craw_wurm']), 'imprison_spectral', 'o-craw_wurm');
+    it('holds a creature until it leaves', () => {
+      const s = jail();
+      expect([s.o.bf, s.o.exile.map(c => c.id)]).toEqual([[], ['craw_wurm']]);
+      const free = act({ ...s, p: { ...s.p, hand: [real('disenchant', 'p', { iid: 'd' })] } }, { type: 'CAST_SPELL', iid: 'd', tgt: 'new-imprison_spectral' });
+      expect([free.o.bf.map(c => c.id), free.o.exile]).toEqual([['craw_wurm'], []]);
+    });
+    it('asks its controller first and then the other player, and goes if nobody pays', () => {
+      const asked = upkeep(jail());
+      expect(asked.pendingChoice).toMatchObject({ kind: 'ransom', controller: 'p' });
+      const paid = answer({ ...asked, p: { ...asked.p, mana: { ...EMPTY, U: 2 } } }, 'PAY');
+      expect([paid.pendingChoice, paid.p.mana.U, gone(paid, 'new-imprison_spectral')]).toEqual([null, 0, false]);
+      const passed = answer(asked, 'NO');
+      expect(passed.pendingChoice.controller).toBe('o');
+      expect(answer(passed, 'NO').o.bf.map(c => c.id)).toEqual(['craw_wurm']);
+    });
+  });
+
+  describe('Color Hack', () => {
+    const hack = (s, tgt, place, to) => cast(s, 'color_hack', tgt, { hack: { place, to } });
+    it('changes a landwalk, a protection, a cost, a land and the mana something makes', () => {
+      const s = board(['bog_wraith', 'white_knight', 'drudge_skeletons', 'swamp', 'llanowar_elves', 'sea_serpent']);
+      expect(find(hack(s, 'bog_wraith', 'walk:SWAMPWALK', 'Forest'), 'bog_wraith').keywords).toEqual(['FORESTWALK']);
+      expect(find(hack(s, 'white_knight', 'word:B', 'R'), 'white_knight').protection).toEqual(['red']);
+      expect(find(hack(s, 'drudge_skeletons', 'cost:0:B', 'G'), 'drudge_skeletons')).toMatchObject({ activated: { cost: 'G' }, text: expect.stringContaining('{G}: Regenerate') });
+      const land = hack(s, 'swamp', 'type:Swamp', 'Plains');
+      expect([landColors(find(land, 'swamp'), land), find(land, 'swamp').subtype]).toEqual([['W'], 'Basic Plains']);
+      expect(find(hack(s, 'llanowar_elves', 'made:G', 'U'), 'llanowar_elves').activated.mana).toBe('U');
+      expect(find(hack(s, 'sea_serpent', 'attackRequiresDefenderLand', 'Plains'), 'sea_serpent').text).toContain('controls a Plains');
+    });
+    it('changes one symbol only, never the mana cost or the color', () => {
+      const ship = find(hack(board(['ghost_ship']), 'ghost_ship', 'cost:0:U', 'R'), 'ghost_ship');
+      expect([ship.activated.cost, ship.cost, ship.color]).toEqual(['RUU', getCardById('ghost_ship').cost, 'U']);
+    });
+    it('works on a spell too, and ends when the card leaves', () => {
+      const s = duelReducer(rich({ ...board([]), p: { ...board([]).p, hand: [real('bog_wraith'), real('color_hack')] } }), { type: 'CAST_SPELL', who: 'p', iid: 'bog_wraith' });
+      const on = act(s, { type: 'CAST_SPELL', iid: 'color_hack', tgt: s.stack[0].id, hack: { place: 'walk:SWAMPWALK', to: 'Island' } });
+      expect(find(on, 'bog_wraith').keywords).toEqual(['ISLANDWALK']);
+      const back = act({ ...on, p: { ...on.p, hand: [real('unsummon')] } }, { type: 'CAST_SPELL', iid: 'unsummon', tgt: 'bog_wraith' });
+      expect([back.p.hand[0].keywords, back.p.hand[0].text]).toEqual([getCardById('bog_wraith').keywords, getCardById('bog_wraith').text]);
+    });
+    it('finds only words that are there, on every card', () => {
+      for (const card of ALL_CARDS) for (const { id, kind, from } of hackPlaces(card)) {
+        const to = kind === 'land' ? (from === 'Island' ? 'Swamp' : 'Island') : from === 'U' ? 'B' : 'U';
+        const now = hackWord(card, id, to);
+        expect(now, `${card.id} ${id}`).not.toBeNull();
+        expect([now.cost, now.color, now.name]).toEqual([card.cost, card.color, card.name]);
+      }
+      expect([hackWord(getCardById('bog_wraith'), 'walk:ISLANDWALK', 'Forest'), hackWord(getCardById('bog_wraith'), 'walk:SWAMPWALK', 'Swamp')]).toEqual([null, null]);
+    });
+  });
+
+  it('Urza\'s Spectral Shift: a color for each mana', () => {
+    let s = cast(board([]), 'urzas_spectral_shift', null, { xVal: 3 });
+    const before = s.p.mana;
+    expect(options(s)).toEqual(['W', 'U', 'B', 'R', 'G', 'C']);
+    for (const id of ['R', 'G', 'C']) s = answer(s, id);
+    expect([s.pendingChoice, s.p.mana.R - before.R, s.p.mana.G - before.G, s.p.mana.C - before.C]).toEqual([null, 1, 1, 1]);
+  });
+
+  it('Magic Marker: removes up to two counters, or adds up to two that are there', () => {
+    const s = board([real('grizzly_bears', 'p', { counters: { P1P1: 1 } })], [real('hill_giant', 'o', { counters: { M1M1: 1 } })]);
+    const mark = (tgt, kind, by) => cast(s, 'magic_marker', tgt, { mark: { kind, by } });
+    expect(size(mark('grizzly_bears', 'P1P1', 2), 'grizzly_bears')).toEqual([5, 5]);
+    expect(size(mark('grizzly_bears', 'P1P1', -2), 'grizzly_bears')).toEqual([2, 2]);
+    expect(gone(mark('o-hill_giant', 'M1M1', 2), 'o-hill_giant')).toBe(true);
+    expect(mark('grizzly_bears', 'M1M1', 2).p.bf[0].counters).toEqual({ P1P1: 1 });
+  });
+});
+
 describe('Homesickness', () => {
   const homesick = (p, o = []) => board(['homesickness', ...p], o, { phase: PHASE.COMBAT_ATTACKERS });
   const ban = (id, p, o) => { const s = homesick([id, ...p], o); return attackBan(s, find(s, id)); };
@@ -843,6 +1014,64 @@ describe('@engine Spectral Chaos: the AI', () => {
     it('Page\'s Lace: gets its creature out of reach of a spell', () => {
       const s = { hand: ['pages_lace'], mana: 'W', o: ['craw_wurm'], active: 'p', stack: [{ id: 'x', card: real('terror'), caster: 'p', targets: ['o-craw_wurm'], xVal: 1 }] };
       expect(spell(s)).toMatchObject({ tgt: 'o-craw_wurm', toColor: 'B' });
+    });
+  });
+
+  describe('Blue cards with rules of their own', () => {
+    const answers = (choice, s) => chooseOption({ controller: 'o', ...choice, options: choice.options.map(id => ({ id })) }, s);
+    it('doesn\'t set mana aside for a card in a color it can\'t make', () => {
+      expect(plays({ hand: ['white_dolphin', 'scryb_sprites', 'craw_wurm'], mana: 'UU' })).toEqual([['white_dolphin', null]]);
+      expect(plays({ hand: ['grizzly_bears', 'merfolk_of_the_pearl_trident', 'mons_goblin_raiders'], mana: 'UG' }).map(([id]) => id)).toEqual(['grizzly_bears']);
+    });
+    it('Imprison, Illusion and Copy Enchantment: on the player\'s best creature', () => {
+      expect(plays({ hand: ['imprison_spectral'], mana: 'U', p: ['serra_angel', 'savannah_lions'] })).toEqual([['imprison_spectral', 'serra_angel']]);
+      expect(plays({ hand: ['illusion'], mana: 'UUU', p: ['serra_angel', 'savannah_lions'], o: ['craw_wurm'] })).toEqual([['illusion', 'serra_angel']]);
+      const copy = o => plays({ hand: ['copy_enchantment'], mana: 'UUU', ...o });
+      expect(copy({ p: ['crusade'], o: ['savannah_lions', 'white_knight'] })).toEqual([['copy_enchantment', 'crusade']]);
+      expect(copy({ p: ['crusade', 'savannah_lions'], o: ['craw_wurm'] })).toEqual([]);
+      expect(copy({})).toEqual([]);
+    });
+    it('Copy Enchantment: picks what the Aura goes on', () => {
+      const s = at({ p: ['serra_angel', 'savannah_lions'], o: [real('control_magic', 'o', { iid: 'copy' }), 'craw_wurm'] });
+      expect(answers({ kind: 'copyHost', iid: 'copy', options: ['savannah_lions', 'serra_angel', 'o-craw_wurm'] }, s)).toBe('serra_angel');
+    });
+    it('Illusions of Grandeur: only with little life left', () => {
+      const casts = life => { const s = at({ hand: ['illusions_of_grandeur_spectral'], mana: 'U' }); return aiDecide({ ...s, o: { ...s.o, life } }).filter(a => a.type === 'CAST_SPELL').length; };
+      expect([casts(6), casts(15)]).toEqual([1, 0]);
+    });
+    it('Illusion: pays life while it has plenty, then mana, then nothing', () => {
+      const s = (life, mana = '') => { const x = at({ o: ['craw_wurm'], mana }); return { ...x, o: { ...x.o, life } }; };
+      const pays = (amount, state) => answers({ kind: 'toll', iid: 'o-craw_wurm', amount, options: [...Array(amount + 1).keys()].map(String).concat('NO') }, state);
+      expect([pays(2, s(20)), pays(2, s(5, 'GG')), pays(2, s(3)), pays(30, s(60))]).toEqual(['2', '0', 'NO', 'NO']);
+    });
+    it('Imprison: pays to keep the player\'s creature away, never its own', () => {
+      const s = (who, mana) => { const x = at({ mana }); return { ...x, [who]: { ...x[who], exile: [real('serra_angel', who, { heldBy: 'jail' })] } }; };
+      const pays = x => answers({ kind: 'ransom', iid: 'jail', options: ['PAY', 'NO'] }, x);
+      expect([pays(s('p', 'UU')), pays(s('p', 'U')), pays(s('o', 'UU'))]).toEqual(['PAY', 'NO', 'NO']);
+    });
+    it('Color Hack: the word that does the most', () => {
+      const cast1 = o => aiDecide(at({ hand: ['color_hack'], mana: 'U', ...o })).find(a => a.type === 'CAST_SPELL');
+      expect(cast1({ p: ['drudge_skeletons', 'swamp'] })).toMatchObject({ tgt: 'drudge_skeletons', hack: { place: 'cost:0:B' } });
+      expect(cast1({ p: ['forest'], o: ['bog_wraith'] })).toMatchObject({ tgt: 'o-bog_wraith', hack: { place: 'walk:SWAMPWALK', to: 'Forest' } });
+      expect(cast1({ p: ['grizzly_bears'] })).toBe(undefined);
+    });
+    it('Magic Marker: finishes a creature off or makes its own grow', () => {
+      const cast1 = o => aiDecide(at({ hand: ['magic_marker'], mana: 'U', ...o })).find(a => a.type === 'CAST_SPELL');
+      expect(cast1({ p: [real('hill_giant', 'p', { counters: { M1M1: 1 } })] })).toMatchObject({ tgt: 'hill_giant', mark: { kind: 'M1M1', by: 2 } });
+      expect(cast1({ o: [real('hill_giant', 'o', { counters: { P1P1: 1 } })] })).toMatchObject({ tgt: 'o-hill_giant', mark: { kind: 'P1P1', by: 2 } });
+      expect(cast1({ p: ['hill_giant'] })).toBe(undefined);
+    });
+    it('Urza\'s Spectral Shift: for a card in colors that its lands don\'t make', () => {
+      let s = at({ hand: ['urzas_spectral_shift', 'hill_giant'], mana: 'UUUUU' });
+      s = aiDecide(s).reduce(duelReducer, s);
+      while (s.stack.length || s.pendingChoice) s = duelReducer(s, s.pendingChoice ? { type: 'RESOLVE_CHOICE', optionId: chooseOption(s.pendingChoice, s) } : { type: 'RESOLVE_STACK' });
+      const next = aiDecide({ ...s, priorityWindow: false });
+      expect(next.find(a => a.type === 'CAST_SPELL')?.iid).toBe('hand-hill_giant');
+      expect(plays({ hand: ['urzas_spectral_shift', 'white_dolphin'], mana: 'UUU' })).toEqual([['white_dolphin', null]]);
+    });
+    it('Tadpole: turns into a frog against flyers', () => {
+      const used = o => aiDecide(at({ o: ['tadpole'], ...o })).filter(a => a.type === 'ACTIVATE_ABILITY').length;
+      expect([used({ p: ['air_elemental'] }), used({ p: ['hill_giant'] })]).toEqual([1, 0]);
     });
   });
 

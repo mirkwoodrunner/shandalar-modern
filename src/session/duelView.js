@@ -9,7 +9,7 @@
 import { computeCharacteristics } from '../engine/layers.js';
 import { blocksOf, hasKw, homesGained, isCre, isLand, isRevealed, topIsRevealed } from '../engine/DuelCore.js';
 import { dungeonRule } from '../engine/MapGenerator.js';
-import { ALL_CARDS, ARCHETYPES } from '../data/cards.js';
+import { ALL_CARDS, ARCHETYPES, getCardById } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
 import { TOKEN_DB } from '../data/tokens.js';
 import { hostOf, stakeOf } from './cardSupport.js';
@@ -44,17 +44,25 @@ function notesOn(card, state) {
 /** A printed * counts as 0 until the engine works it out. */
 const numeric = strength => (Number.isFinite(strength) ? strength : 0);
 
-function cardView(card, state, onBattlefield = false) {
+/** The side of a two-sided card that doesn't show now, or null. A copy of one has a single side. */
+function otherSide(card) {
+  if (card.ownCard) return null;
+  const face = card.faceId ? getCardById(card.id) : card.back && { ...card, ...card.back, back: undefined };
+  return face ? { ...face, iid: card.iid } : null;
+}
+
+function cardView(card, state, onBattlefield = false, sides = true) {
   const creature = isCre(card);
   const live = onBattlefield && creature ? computeCharacteristics(card, state) : null;
   const view = {
     iid: card.iid,
-    id: card.id ?? card.tokenId,
+    id: card.faceId ?? card.id ?? card.tokenId,
     name: card.name,
     type: card.type,
     subtype: card.subtype ?? '',
     color: card.color ?? '',
-    cost: card.cost ?? '',
+    // Nothing is printed on the back.
+    cost: card.faceId ? '' : card.cost ?? '',
     text: card.text ?? '',
     land: isLand(card),
     creature,
@@ -64,6 +72,8 @@ function cardView(card, state, onBattlefield = false) {
     baseToughness: numeric(card.toughness),
     strength: creature ? `${card.power ?? 0}/${card.toughness ?? 0}` : '',
   };
+  const other = sides && otherSide(card);
+  if (other) view.other = cardView(other, null, false, false);
   if (!onBattlefield) return view;
   // The engine keeps its attacker list until the turn ends. The fight is over sooner.
   const fighting = state.phase.startsWith('COMBAT') && state.phase !== 'COMBAT_END';
@@ -125,8 +135,9 @@ const stackView = (item, state) => ({
 export function deckFaces(keys) {
   const ids = new Set(keys.flatMap(key => ARCHETYPES[key]?.deck ?? key));
   const tokens = new Set([...ids].flatMap(id => MAKES_TOKEN[id] ?? []));
-  return [...ALL_CARDS.filter(c => ids.has(c.id)), ...TOKEN_DB.filter(t => tokens.has(t.tokenId)).map(t => ({ ...t, id: t.tokenId }))]
-    .map(c => cardView({ ...c, iid: c.id }, null));
+  const cards = ALL_CARDS.filter(c => ids.has(c.id));
+  return [...cards, ...cards.map(otherSide).filter(Boolean), ...TOKEN_DB.filter(t => tokens.has(t.tokenId)).map(t => ({ ...t, id: t.tokenId }))]
+    .map(c => cardView({ ...c, iid: c.faceId ?? c.id }, null, false, !c.faceId));
 }
 
 /** Every deck the host can offer, for a player to pick from. */
@@ -315,6 +326,12 @@ export function duelEvents(prev, next) {
   if (newAttackers.length) events.push({ type: 'attack', iids: newAttackers });
   const newBlocks = Object.keys(next.blockers).map(iid => [iid, blocksOf(next, iid)]).filter(([iid, at]) => at.some(a => !blocksOf(prev, iid).includes(a)));
   if (newBlocks.length) events.push({ type: 'block', blocks: Object.fromEntries(newBlocks) });
+
+  // A card with two sides turned over.
+  for (const [iid, at] of after) {
+    const was = before.get(iid);
+    if (at.zone === 'bf' && was?.zone === 'bf' && at.card.faceId !== was.card.faceId) events.push({ type: 'transform', iid, card: show(iid) });
+  }
 
   // A stolen permanent stays in play but changes sides.
   for (const [iid, at] of after) {

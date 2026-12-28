@@ -675,7 +675,10 @@ function castWorth({ card, effectiveCmc }, state) {
 function selectBestCards(candidates, budget, state) {
   const all = candidates.map(c => ({ c, worth: castWorth(c, state) })).sort((a, b) => b.worth - a.worth).slice(0, 10);
   let best = { worth: 0, chosen: [] };
+  // Together, and in their colors: mana for a green card isn't set aside without a green source.
+  const payable = chosen => buildTapActions(state, chosen.map(c => dearer(c.effectiveCost, c.ransom)).reduce(cards.addCosts, '')).affordable;
   const pick = (i, left, worth, chosen) => {
+    if (chosen.length && !payable(chosen)) return;
     if (worth > best.worth) best = { worth, chosen };
     for (let k = i; k < all.length; k++) {
       if (all[k].c.effectiveCmc <= left) pick(k + 1, left - all[k].c.effectiveCmc, worth + all[k].worth, [...chosen, all[k].c]);

@@ -20,6 +20,8 @@ public partial class Hud : CanvasLayer
     private readonly Button _main = Action(26, new("a4481f"));
     private readonly Button _second = Action(19, new("3a3440"));
     private readonly TextureRect _preview = new() { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = Control.MouseFilterEnum.Ignore };
+    /// <summary>The other side of a two-sided card, next to the preview and fading with it.</summary>
+    private readonly TextureRect _otherSide = new() { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly ColorRect _curtain = new() { Color = new("0b090d") };
     private readonly ColorRect _hurt = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly PanelContainer _picker = new();
@@ -113,6 +115,7 @@ public partial class Hud : CanvasLayer
         _vignette.Shader.Kept();
         Pin(root, _hurt, 0, 0, 1, 1, 0, 0, 0, 0);
         Pin(root, _preview, 0, 0.5f, 0, 0.5f, 18, -236, 318, 184);
+        Pin(_preview, _otherSide, 0, 0, 0, 1, 312, 0, 612, 0);
         Pin(root, Cursor, 0, 0, 1, 1, 0, 0, 0, 0);
         Pin(root, Damage, 0, 0, 1, 1, 0, 0, 0, 0);
         Pin(root, _settings, 0, 0, 0, 0, 24, 18, 128, 54);
@@ -506,15 +509,23 @@ public partial class Hud : CanvasLayer
     };
 
     /// <param name="right">On the right side of the screen, for a card that it would cover on the left.</param>
-    public void Preview(Texture2D? face, bool right = false)
+    /// <param name="other">The other side of the card, if it has one.</param>
+    public void Preview(Texture2D? face, bool right = false, Texture2D? other = null)
     {
         if (face is not null)
         {
             _preview.Texture = face;
+            _otherSide.Texture = other;
             _preview.AnchorLeft = _preview.AnchorRight = right ? 1 : 0;
-            (_preview.OffsetLeft, _preview.OffsetRight) = right ? (-318, -18) : (18, 318);
+            // Two sides are smaller, or they would reach the middle of the table.
+            var (width, height) = other is null ? (300, 420) : (260, 364);
+            var both = other is null ? width : width * 2 + 8;
+            _preview.OffsetLeft = right ? -18 - both : 18;
+            _preview.OffsetRight = _preview.OffsetLeft + width;
             // Higher up there, to stay clear of the buttons.
-            (_preview.OffsetTop, _preview.OffsetBottom) = right ? (-326, 94) : (-236, 184);
+            _preview.OffsetTop = right ? -326 : -236;
+            _preview.OffsetBottom = _preview.OffsetTop + height;
+            (_otherSide.OffsetLeft, _otherSide.OffsetRight) = (width + 8, width * 2 + 8);
         }
         _preview.Modulate = _preview.Modulate with { A = Mathf.MoveToward(_preview.Modulate.A, face is null ? 0 : 1, (float)GetProcessDeltaTime() * 9) };
     }

@@ -9,7 +9,7 @@ import { CARD_DB_SPECTRAL_CHAOS } from '../../data/cardsSpectralChaos.js';
 import { unsupportedCards } from '../cardSupport.js';
 import { createDuelFlow } from '../duelFlow.js';
 import { createDuelHost } from '../duelHost.js';
-import { duelView } from '../duelView.js';
+import { deckFaces, duelView } from '../duelView.js';
 import { SET_CHOICES } from '../rules.js';
 
 let host;
@@ -109,6 +109,54 @@ describe('@engine Spectral Chaos in the duel', () => {
     expect(choose(asked.options[1].id).options.map(o => o.id)).toEqual(['1', '2', 'cancel']);
     choose('2');
     expect([now().p.damageShield, now().p.life]).toEqual([2, 20]);
+  });
+
+  it('Tadpole shows both sides, and turning over is an event', () => {
+    const bf = start({ p: { bf: ['tadpole'] } });
+    expect(offered(bf)).toContain('tadpole');
+    const mineNow = duelView(now()).battlefield[0];
+    expect([mineNow.id, mineNow.other]).toEqual(['tadpole', expect.objectContaining({ id: 'giant_frog', name: 'Giant Frog', strength: '1/1' })]);
+    act({ type: 'play', iid: 'p-tadpole' });
+    const events = [];
+    for (;;) { const step = JSON.parse(flow.next()); events.push(...step.events); if (step.waiting) break; }
+    expect(events.find(e => e.type === 'transform')).toMatchObject({ iid: 'p-tadpole', card: { id: 'giant_frog', name: 'Giant Frog', other: { id: 'tadpole', name: 'Tadpole' } } });
+    expect(deckFaces([['tadpole']]).map(c => c.id)).toEqual(['tadpole', 'giant_frog']);
+  });
+
+  it('Color Hack asks for the word, if there are several, and for the new one', () => {
+    start({ p: { bf: ['island'], hand: ['color_hack'] }, o: { bf: ['northern_paladin', 'grizzly_bears'] } });
+    expect(play('color_hack', { target: 'o-northern_paladin' }).options.map(o => o.id)).toEqual(['U', 'B', 'R', 'G', 'cancel']);
+    choose('G');
+    expect(now().o.bf[0].activated.cost).toMatch(/^G/);
+    start({ p: { bf: ['island'], hand: ['color_hack'] }, o: { bf: ['mesa'] } });
+    expect(play('color_hack', { target: 'o-mesa' }).options.map(o => o.id)).toEqual(['type:Mountain', 'type:Plains', 'cancel']);
+    expect(choose('type:Plains').options.map(o => o.id)).toEqual(['Island', 'Swamp', 'Mountain', 'Forest', 'cancel']);
+    choose('Forest');
+    expect(now().o.bf[0]).toMatchObject({ subtype: 'Mountain Forest', produces: ['R', 'G'] });
+  });
+
+  it('Magic Marker offers what the counters allow', () => {
+    start({ p: { bf: ['island'], hand: ['magic_marker'] }, o: { bf: ['grizzly_bears', 'hill_giant'] } });
+    host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { o: { ...now().o, bf: now().o.bf.map(c => (c.id === 'grizzly_bears' ? { ...c, counters: { P1P1: 1 } } : c)) } } });
+    const asked = untilAsked();
+    expect(targetsOf(asked, 'magic_marker')).toEqual(['o-grizzly_bears']);
+    expect(play('magic_marker', { target: 'o-grizzly_bears' }).options.map(o => o.label)).toEqual(['Remove 1 +1/+1 counter', 'Add 1 +1/+1 counter', 'Add 2 +1/+1 counters', 'Never mind']);
+    choose('P1P1-1');
+    expect(now().o.bf[0].counters.P1P1).toBe(0);
+  });
+
+  it('Urza\'s Spectral Shift asks for each mana', () => {
+    start({ p: { bf: ['island', 'island', 'island'], hand: ['urzas_spectral_shift'] } });
+    expect(play('urzas_spectral_shift', { x: 2 }).options.map(o => o.id)).toEqual(['W', 'U', 'B', 'R', 'G', 'C']);
+    choose('R');
+    choose('C');
+    expect([now().p.mana.R, now().p.mana.C]).toEqual([1, 1]);
+  });
+
+  it('Copy Enchantment asks where the Aura goes', () => {
+    start({ p: { bf: ['island', 'island', 'island', 'grizzly_bears'], hand: ['copy_enchantment'] }, o: { bf: ['crusade', 'savannah_lions'] } });
+    play('copy_enchantment', { target: 'o-crusade' });
+    expect(now().p.bf.map(c => c.name)).toContain('Crusade');
   });
 
   it('a chaotic land is played like any other', () => {

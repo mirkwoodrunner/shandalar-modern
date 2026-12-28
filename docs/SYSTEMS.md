@@ -710,7 +710,7 @@ rulesets may modify:
 
 ## 8.5 Spectral Chaos
 
-The set that was never released. 133 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
+The set that was never released. 141 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
 in Classic. It is hidden (Section 8.4) until it has enemy decks. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
@@ -767,6 +767,25 @@ Rules that only this set has:
 - **Blue Whale** exiles what it fought at the end of combat. The creatures come back as soon as it leaves the
   battlefield. If it has left before the end of combat, it exiles nothing.
 - **Updraft** gives every creature flying, in layer 6 and in timestamp order.
+- **Two-sided cards** (`back`, effect `transform`: Tadpole // Giant Frog). Transforming swaps name, types, size and
+  abilities for those of the other side. The card stays where it is, with its counters, damage, Auras and effects, and it
+  stays tapped. There is no way back. In every other zone it is its front side (`faceId` tells that the back shows). A
+  copy of a side is that side for good, and can't transform.
+- **Illusions of Grandeur** (`cumulative_U`, `swingsLife`): it gets an age counter at each of its controller's upkeeps, and
+  they pay {U} for each one or sacrifice it. They gain 20 life when it enters, and lose 20 when it leaves for any reason.
+- **Illusion** (`mod.toll`): the enchanted creature gets the age counters. Its controller pays {1} or 1 life for each one,
+  in any mix, or sacrifices the creature.
+- **Copy Enchantment** enters as a copy of an enchantment, or as itself. As a copy of an Aura, its controller picks what
+  it enchants, without targeting. If nothing fits, it goes to the graveyard. Choices such as a color are made anew.
+- **Imprison** exiles a creature until it leaves (`heldBy`). At each of its controller's upkeeps they may pay {2}, and if
+  they don't, the other player may. If nobody does, it is sacrificed. SIMPLIFICATION: its target is chosen while casting.
+- **Color Hack** changes one word or symbol of a spell or permanent for good (`hackPlaces`, `hackWord`): a landwalk or
+  landhome, a protection, a color that the card looks for, the mana it makes, a basic land type, or one symbol in the cost
+  of an ability. The mana cost and the card's own color never change. SIMPLIFICATION: only those places count, so it
+  finds nothing in most instants and sorceries.
+- **Urza's Spectral Shift**: its caster picks a color, or colorless, for each of the X mana as it resolves.
+- **Magic Marker**: its caster picks the permanent, and then to remove 1 or 2 of its counters or to add 1 or 2 of a kind
+  that it has.
 
 ---
 

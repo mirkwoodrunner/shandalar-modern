@@ -1,6 +1,6 @@
 # Card sets instead of rule sets (proposal)
 
-Status: proposed on 2026-12-28. The groundwork (step 1 below) is built, and so are the first 133 cards of Spectral Chaos,
+Status: proposed on 2026-12-28. The groundwork (step 1 below) is built, and so are the first 141 cards of Spectral Chaos,
 both agreed to by the owner. The rest is not.
 
 The player chooses by which cards there are, not by rules: Classic, Premodern or Spectral Chaos. Each card set stands
@@ -10,7 +10,7 @@ poison), and Contemporary plays exactly like Modern.
 | | Cards | Playable today | Rules |
 |---|---|---|---|
 | Classic | the 901 of the original game and its expansions, as in `scryfall/shandalar-card-pool.json` and Aswan Jaguar | all | Classic, as today |
-| Spectral Chaos | the 429 of the set that was never released, and nothing else (decided by the owner) | 141 | Classic, because some of its cards need mana burn |
+| Spectral Chaos | the 429 of the set that was never released, and nothing else (decided by the owner) | 149 | Classic, because some of its cards need mana burn |
 | Premodern | 5,408, from Fourth Edition to Scourge, as in `cardsPremodern.js` | 505 | Modern, as today |
 
 **Classic has lost 7 cards** that were not in the original game: Phantom Warrior, Glacial Wall, Stromgald Cabal, Fyndhorn
@@ -95,11 +95,11 @@ The owner agreed to these rules on 2026-12-28.
 | Reflection | The caster picks a source. Its next damage this turn, to anyone, goes to the source if that is a creature, or else to its controller. If one source hits several targets at once, all of that is sent back. |
 | Sanctuary | All damage to the creature is prevented, and it can't attack or block. Its controller may move it to another creature at each of their upkeeps. The AI puts it on the player's best creature. |
 
-### The 8 blue cards that need new rules (proposal)
+### The 8 blue cards that needed new rules (built)
 
-Not agreed to yet. The other 18 blue cards are built.
+The owner agreed to these rules on 2026-12-28.
 
-| Card | Proposed rule |
+| Card | Rule |
 |---|---|
 | Illusions of Grandeur | Cumulative upkeep: at each of its controller's upkeeps it gets an age counter, and they pay {U} for each counter or sacrifice it. They gain 20 life when it enters, and lose 20 when it leaves for any reason. The AI casts it when it is low on life, and pays as long as it can. |
 | Illusion | The enchanted creature gets the counters, and its controller pays {1} or 1 life for each one, in any mix, or sacrifices the creature. The AI puts it on the player's best creature. |
@@ -108,7 +108,7 @@ Not agreed to yet. The other 18 blue cards are built.
 | Imprison | It exiles the target creature until it leaves the battlefield. At each of its controller's upkeeps they are asked for {2} first, then the other player. If nobody pays, it is sacrificed. The player whose creature is gone gains nothing by paying, so the AI never does then. |
 | Color Hack | The player picks one word or symbol from a list, and what it becomes. The list has the places that this game can change: a landwalk or landhome, a protection, a color that the card looks for, the mana it makes, and one symbol in the cost of an ability. Only that one place changes, for good. |
 | Urza's Spectral Shift | The player picks a color, or colorless, for each of the X mana one after the other. What they don't use burns them, as always. The AI casts it only if that pays for a card whose colors it can't make otherwise. |
-| Magic Marker | The player picks removing or adding first, then the permanent. If it has several kinds of counters, they pick the kind. Removing takes 1 or 2, adding puts 1 or 2 of a kind that is already there. |
+| Magic Marker | The player picks the permanent, then what to do from one list: remove 1 or 2 of its counters, or add 1 or 2 of a kind that is already there. |
 
 ### Pictures
 
@@ -136,6 +136,6 @@ Not agreed to yet. The other 18 blue cards are built.
 1. **Groundwork (done).** Items 1 to 3 and 6 above, in `src/data/cardSets.js`. Classic is exactly the original game. The
    question at the start appears once there is a second set. Single duels and the sandbox don't ask yet, because the new
    sets have no decks. They come with step 2.
-2. **Spectral Chaos.** First the easy cards and the mechanics that several cards share (done: 133 cards, SYSTEMS Section
+2. **Spectral Chaos.** First the easy cards and the mechanics that several cards share (done: 141 cards, SYSTEMS Section
    8.5, hidden from players), then the rest by color, with enemy decks. The 29 hard ones last.
 3. **Premodern**, starting with Tempest, then block by block.

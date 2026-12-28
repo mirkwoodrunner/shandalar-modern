@@ -8,7 +8,7 @@
 
 import {
   CAN_COUNTER, allBlocks, castableNow, colorWordsOf, counterColorOf, foesOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isChaotic, isColorless, isQuick,
-  isPerm, isProtectedFromSource, isSort, isUsedUp, ownAbility, payersFor, blockedByWall, canBeTarget, getBF, inCombat, canReflect, hasBandsWithOther, mostToEnter, newHostsFor, partnersFor, swapsFor,
+  isPerm, isProtectedFromSource, isSort, isUsedUp, ownAbility, payersFor, blockedByWall, canBeTarget, getBF, inCombat, canReflect, hasBandsWithOther, mostToEnter, hackPlaces, newHostsFor, partnersFor, swapsFor,
 } from '../engine/DuelCore.js';
 import { PHASE, PHASE_SEQUENCE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { KEYWORDS } from '../data/keywords.js';
@@ -218,6 +218,10 @@ const TARGETS = {
   reflectable: onStack(i => canReflect(i, 'p')),
   spellOrPermanent: either(() => true),
   chaotic: (s, card) => permanents(s, card, isChaotic),
+  // What to copy is chosen, not targeted.
+  copyableEnchantment: s => iids(both(s).filter(isEnch)),
+  hackable: either(c => hackPlaces(c).length > 0),
+  counted: (s, card) => permanents(s, card, c => Object.values(c.counters ?? {}).some(n => n > 0)),
   redPermanent: (s, card) => permanents(s, card, c => hasColor(c, 'R')),
   redThing: either(c => hasColor(c, 'R')),
   blueThing: either(c => hasColor(c, 'U')),
@@ -266,6 +270,11 @@ const SPELLS = {
   destroyRedOrCounter: 'redThing abnse',
   destroyBlueOrCounter: 'blueThing abnse',
   colorLace: 'spellOrPermanent',
+  copyEnchantment: 'copyableEnchantment',
+  imprisonCreature: 'creature',
+  spectralShift: 'none',
+  colorHack: 'hackable abnse',
+  magicMarker: 'counted',
   phoenix: 'none',
   ...each(['drawOnEnter', 'daydream', 'greatFlood', 'massUnsummon', 'massTwiddle'], 'none'),
   ...each(['psychicRipple', 'sayersInfluence'], 'player'),
@@ -379,6 +388,7 @@ const ABILITIES = {
   hardenGreen: 'greenCreature bns',
   damage2Flying: 'flyer abns',
   twiddleLandOrArtifact: 'landOrArtifact u',
+  transform: 'none',
   grantFlyingWhite: 'whiteCreature',
   grantForestwalkBlack: 'smallBlackCreature',
   hardenSelf: 'none bns',
@@ -605,6 +615,7 @@ const ONLY_IF = {
   setOwnPT: (card, s) => getPow(card, s) !== card.activated.power || getTou(card, s) !== card.activated.toughness,
   gainFirstStrikeEOT: (card, s) => !hasKw(card, KEYWORDS.FIRST_STRIKE.id, s),
   wallOfWonderPump: (card, s) => getTou(card, s) > 4,
+  transform: card => Boolean(card.back && !card.ownCard),
   // DuelCore counts the creature itself as the target, so a ward against its own kind stops it.
   regenerate: (card, s) => !card.regenerating && !isProtectedFromSource(card, card, s),
   scavengingGhoulRegen: card => !card.regenerating,

@@ -223,7 +223,11 @@ public partial class PlayerInput : Node
         }
         // Only while the player is deciding, so it never hides what is happening.
         var show = _answer is not null && card is { Data: not null } && (card.Zone is Zone.Battlefield or Zone.Graveyard or Zone.Ante or Zone.Library || card is { Who: "o", Shown: true }) && _hoveredFor > 0.22f && _aiming is null;
-        Hud.Preview(Hud.Pointed ?? (show ? Board.Faces[(card!.Data!.Hidden ?? card.Data).Id].Full : null), show && Hud.Pointed is null && (card!.Zone == Zone.Ante || OnTheLeft(card)));
+        var seen = show ? card!.Data!.Hidden ?? card.Data : null;
+        var other = seen?.Other is { } side ? Board.Faces[side.Id].Full : null;
+        // A card in the hand is large already, so only what is on its back.
+        if (raised is { Data.Other: { } back } && _answer is not null && _hoveredFor > 0.22f) Hud.Preview(Hud.Pointed ?? Board.Faces[back.Id].Full, Hud.Pointed is null && OnTheLeft(raised, false));
+        else Hud.Preview(Hud.Pointed ?? (seen is null ? null : Board.Faces[seen.Id].Full), show && Hud.Pointed is null && (card!.Zone == Zone.Ante || OnTheLeft(card, other is not null)), Hud.Pointed is null ? other : null);
 
         if (_pressed is { Zone: Zone.Hand } held && Option(held) is { } option && mouse.DistanceTo(_pressedAt) > DragStarts)
         {

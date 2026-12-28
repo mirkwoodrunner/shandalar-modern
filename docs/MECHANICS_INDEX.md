@@ -10,7 +10,7 @@ Ban list (33 cards) stored as `legal:false` entries. See `docs/CURRENT_SPRINT.md
 
 ---
 
-## Spectral Chaos, first 133 cards (2026-12-28)
+## Spectral Chaos, first 141 cards (2026-12-28)
 
 Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tests/scenarios/spectral-chaos.test.js`,
 `src/session/__tests__/spectralChaos.test.js`.
@@ -48,6 +48,14 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 | Great Flood | `greatFlood`, `floats` in `DuelCore.js` |
 | Updraft, Magpie | `collectEffects` in `layers.js` |
 | Other blue cards | `damage2Flying`, `twiddleLandOrArtifact`, `grantFlyingWhite`, `grantForestwalkBlack`, `psychicRipple`, `daydream`, `sayersInfluence`, `massUnsummon`, `massTwiddle` in `DuelCore.js` |
+| Two-sided cards | `transform` in `DuelCore.js`, `otherSide` in `duelView.js`, `CardNode.TurnOver`, `Hud.Preview` |
+| Cumulative upkeep | `cumulative_U` in the upkeep, `toll` for Illusion |
+| Illusions of Grandeur | `swingsLife` in `whenPermanentEnters` and `whenPermanentLeaves` |
+| Copy Enchantment | `copiedEnchantment`, `hostsFor`, `playedAnew` in `DuelCore.js` |
+| Imprison | `heldAway`, `ransomUpkeep`, `ransom` in `DuelCore.js` |
+| Color Hack | `hackPlaces`, `hackChoices`, `hackWord` in `DuelCore.js`, `prepareSpell` in `duelFlow.js`, `bestHack` in `aiCards.js` |
+| Urza's Spectral Shift | `spectralShift`, `shift` in `DuelCore.js`, `planBoost` in `aiCards.js` |
+| Magic Marker | `magicMarker` in `DuelCore.js`, `prepareSpell` in `duelFlow.js`, `bestMark` in `aiCards.js` |
 | What the AI knows | `aiCards.js`, by effect or card id |
 
 ---

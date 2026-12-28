@@ -127,7 +127,7 @@ public partial class PlayerInput
     }
 
     /// <summary>Whether the large picture of a card would cover the card itself. A mouse can just move on, but the gamepad always points at something.</summary>
-    private bool OnTheLeft(CardNode card) => Pad.InUse && card.Corners.Min(c => Board.Camera.UnprojectPosition(c).X) < GetViewport().GetVisibleRect().Size.X * 0.27f;
+    private bool OnTheLeft(CardNode card, bool pair) => (Pad.InUse || card.Zone == Zone.Hand) && card.Corners.Min(c => Board.Camera.UnprojectPosition(c).X) < GetViewport().GetVisibleRect().Size.X * (pair ? 0.45f : 0.27f);
 
     private void ShowSpot()
     {

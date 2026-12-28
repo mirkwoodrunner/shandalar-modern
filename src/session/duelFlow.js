@@ -19,7 +19,7 @@ import AI, {
 } from '../engine/AI.js';
 import { chooseOption, commandPlan, transmutePlan } from '../engine/aiCards.js';
 import {
-  abyssTargets, applyCostTax, attackBan, bandGroups, canBlockDuel, canBlockTwo, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, isQuick, mirrorCost, pitVictims, xManaOf, xToPay,
+  abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, bandGroups, canBlockDuel, canBlockTwo, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, isQuick, mirrorCost, pitVictims, xManaOf, xToPay,
 } from '../engine/DuelCore.js';
 import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { ALL_CARDS } from '../data/cards.js';
@@ -176,6 +176,9 @@ const UPKEEP = {
 };
 
 const islands = bf => bf.filter(c => isLandOf(c, 'Island')).length;
+
+// "P1P1" is a +1/+1 counter, and "AGE" an age counter.
+const counterName = kind => (/^[PM]\d/.test(kind) ? kind.replace(/P(?=\d)/g, '+').replace(/M(?=\d)/g, '-').replace(/(\d)(?=[+-])/, '$1/') : kind.toLowerCase());
 
 export function createDuelFlow(host) {
   let events = [];
@@ -514,6 +517,13 @@ export function createDuelFlow(host) {
       return apply({ type: 'RESOLVE_CHOICE', optionId: affordable ? chooseCopyTarget(choice, s) : 'NO' });
     }
     if (choice.kind === 'command') return apply({ type: 'RESOLVE_CHOICE', ...commandPlan(choice, s, card => spellTargets(card, s)) });
+    // The AI weighs these itself, and the engine takes the price from the pool.
+    if (choice.kind === 'toll' || choice.kind === 'ransom') {
+      const optionId = chooseOption(choice, s);
+      const price = priceOf(choice.options.find(o => o.id === optionId));
+      if (price) buildTapActions(s, price).tapActions.forEach(apply);
+      return apply({ type: 'RESOLVE_CHOICE', optionId });
+    }
     // Soul Net, Hasran Ogress and their like: the engine takes the price from the pool.
     const priced = choice.options.find(priceOf);
     if (priced) {
@@ -1026,6 +1036,19 @@ export function createDuelFlow(host) {
       const others = Object.keys(COLOR_NAMES).filter(c => c !== fromColor);
       if (!known.toColor) return pick(`${COLOR_NAMES[fromColor]} becomes`, others.map(c => option(c, COLOR_NAMES[c])), id => ({ toColor: id }));
     }
+    if (card.effect === 'colorHack') {
+      const aim = getBF(state(), target) ?? state().stack.find(i => i.card.iid === target)?.card;
+      const places = hackPlaces(aim);
+      const place = places.length === 1 ? places[0] : places.find(p => p.id === known.place);
+      if (!place) return pick(`${card.name}: change what on ${aim.name}?`, places.map(p => option(p.id, p.label)), id => ({ place: id }));
+      const name = to => (place.kind === 'land' ? to : place.kind === 'color' ? COLOR_NAMES[to] : `{${to}}`);
+      if (!known.hack) return pick(`${place.label} becomes`, hackChoices(place).map(to => option(to, name(to))), to => ({ hack: { place: place.id, to } }));
+    }
+    if (card.effect === 'magicMarker' && !known.mark) {
+      const marks = Object.entries(getBF(state(), target).counters).filter(([, n]) => n > 0).flatMap(([kind, n]) => [-2, -1, 1, 2].filter(by => n >= -by)
+        .map(by => ({ id: `${kind}${by}`, mark: { kind, by }, label: `${by < 0 ? 'Remove' : 'Add'} ${Math.abs(by)} ${counterName(kind)} counter${Math.abs(by) > 1 ? 's' : ''}` })));
+      return pick(`${card.name} on ${getBF(state(), target).name}`, marks.map(m => option(m.id, m.label)), id => ({ mark: marks.find(m => m.id === id).mark }));
+    }
     if (card.moreTargets) {
       const aimed = [target, ...(known.moreTgts ?? [])];
       const left = card.moreTargets === 'X' ? x - aimed.length : Infinity;
@@ -1048,7 +1071,7 @@ export function createDuelFlow(host) {
     cast(card, target, x, cost, known);
   }
 
-  function cast(card, target, x, cost, { spheres = 0, enough: _, ...extra }) {
+  function cast(card, target, x, cost, { spheres = 0, enough: _, place: __, ...extra }) {
     const tgt = aimedAt(target, card.effect, false);
     const [full, rest] = withX(cost, xToPay(card, state(), x), xManaOf(card));
     pay(full, rest + spheres);

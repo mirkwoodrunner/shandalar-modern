@@ -14,7 +14,7 @@ public static class Autoplayer
     private static readonly HashSet<string> Helpful = ["holy_strength", "holy_armor", "blessing", "firebreathing", "giant_growth", "berserk", "ancestral_recall"];
     /// <summary>Abilities worth using on sight. Each taps its card, so none can go on forever.</summary>
     private static readonly HashSet<string> UseOnSight =
-        ["prodigal_sorcerer", "rod_of_ruin", "royal_assassin", "icy_manipulator", "jayemdae_tome", "disrupting_scepter", "clockwork_beast", "illusionary_mask", "chaos_orb", "master_of_the_hunt"];
+        ["prodigal_sorcerer", "rod_of_ruin", "royal_assassin", "icy_manipulator", "jayemdae_tome", "disrupting_scepter", "clockwork_beast", "illusionary_mask", "chaos_orb", "master_of_the_hunt", "tadpole", "giant_frog"];
 
     public static PlayerAction Choose(DuelStep step)
     {
