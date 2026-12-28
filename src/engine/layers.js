@@ -146,7 +146,8 @@ function collectEffects(card, state) {
   // 2. Static abilities from other battlefield permanents (lords, globalPumps)
   const allBf = [...(state.p?.bf ?? []), ...(state.o?.bf ?? [])];
   for (const src of allBf) {
-    if (src.iid === card.iid) continue;
+    // Gahchgah One-Eye and Dead Orc Swordsman say "all", which counts them too.
+    if (src.iid === card.iid && !src.lordItself) continue;
 
     if (src.effect === 'lordEffect' || src.effect === 'globalPump') {
       // Kobold lords (Drill Sergeant/Overlord/Taskmaster): "you control" scoping,
@@ -344,6 +345,10 @@ function collectEffects(card, state) {
       if (src.id === 'groaning_demon' && !src.abilitiesLost && !subOf(card).split(' ').includes('Demon')) {
         effects.push({ layer: '7c', power: -1, toughness: -1, enterTs: src.enterTs ?? 0 });
       }
+      // Incessant Tomtoms: "White creatures controlled by your opponents get -1/-1."
+      if (src.id === 'incessant_tomtoms' && src.controller !== card.controller && hasColor(card, 'W')) {
+        effects.push({ layer: '7c', power: -1, toughness: -1, enterTs: src.enterTs ?? 0 });
+      }
       // Lunacy: what black creatures get depends on its shock counters.
       if (src.id === 'lunacy' && hasColor(card, 'B')) {
         const [power, toughness] = LUNACY[src.counters?.SHOCK ?? 0] ?? LUNACY[0];
@@ -505,6 +510,11 @@ function collectEffects(card, state) {
   // 14d. Gaea's Liege: "Target land becomes a Forest until this creature leaves the battlefield."
   if (isLand(card) && card.forestWhile && allBf.some(c => c.iid === card.forestWhile)) {
     effects.push({ layer: 4, setSubtypes: ['Forest'], enterTs: card.enterTs ?? 0 });
+  }
+
+  // 14e. Bog Orcs: "Target land becomes a swamp until the beginning of your next upkeep."
+  if (isLand(card) && card.swampFor?.length) {
+    effects.push({ layer: 4, setSubtypes: ['Swamp'], enterTs: card.enterTs ?? 0 });
   }
 
   // 15. Rabid Wombat: "gets +2/+2 for each Aura attached to it."

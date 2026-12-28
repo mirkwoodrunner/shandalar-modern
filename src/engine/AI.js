@@ -1579,7 +1579,7 @@ function planTapper(state) {
 
 // What one use of a pump ability gives to its creature, or to the creature that its Aura enchants.
 const PUMPS = {
-  pumpPower: { power: 1 }, nalathniDragonPump: { power: 1 }, pumpPowerEOT: { power: 1 }, pumpHostPower: { power: 1 },
+  pumpPower: { power: 1 }, pumpPower2: { power: 2 }, nalathniDragonPump: { power: 1 }, pumpPowerEOT: { power: 1 }, pumpHostPower: { power: 1 },
   pumpToughness: { toughness: 1 }, pumpHostToughness: { toughness: 1 },
   pumpSelf: { power: 1, toughness: 1 }, pumpSelfEOT: { power: 1, toughness: 1 }, pumpHostPP: { power: 1, toughness: 1 },
 };

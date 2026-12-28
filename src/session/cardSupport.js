@@ -59,11 +59,12 @@ const ENCHANTS = {
   enchantment: isEnch,
   'creature you control': c => isCre(c) && isMine(c),
   'artifact an opponent controls': c => isArt(c) && !isMine(c),
+  'flying creature': (c, s) => isCre(c) && flies(c, s),
 };
 function enchantable(s, card) {
-  const kind = card.text.match(/^Enchant (.+)/)?.[1] ?? 'creature';
+  const kind = card.text.match(/^Enchant (.+)/m)?.[1] ?? 'creature';
   const guarded = w => s[w].bf.some(c => c.id === 'guardian_beast' && !c.tapped);
-  return permanents(s, card, c => (ENCHANTS[kind] ?? isCre)(c)
+  return permanents(s, card, c => (ENCHANTS[kind] ?? isCre)(c, s)
     && !c.cantBeEnchanted && !c.cantBeTargetOfAuraSpells && !c.enchantments?.some(e => e.mod?.noOtherAuras)
     && !(isArt(c) && !isCre(c) && guarded(c.controller)));
 }
@@ -179,6 +180,7 @@ const TARGETS = {
   colorWorded: (s, card) => permanents(s, card, c => colorWordsOf(c).length > 0),
   unenchanted: (s, card) => permanents(s, card, c => !c.enchantments?.length),
   land: (s, card) => permanents(s, card, isLand),
+  noSwamp: (s, card) => permanents(s, card, c => isLand(c) && !isLandOf(c, 'Swamp')),
   dryLand: (s, card) => permanents(s, card, c => isLand(c) && !isLandOf(c, 'Forest')),
   tappedLand: (s, card) => permanents(s, card, c => isLand(c) && c.tapped),
   drySoil: (s, card) => permanents(s, card, c => isLand(c) && !isLandOf(c, 'Swamp')),
@@ -287,7 +289,7 @@ const SPELLS = {
   // -- Black cards of Spectral Chaos --
   handOfAnubis: 'creature bnse',
   pumpAllBlack: 'none bn',
-  ...each(['cremation', 'deathshriek', 'satansReward'], 'none'),
+  ...each(['cremation', 'deathshriek', 'satansReward', 'spontaneousCombustion'], 'none'),
   reflectDamage: 'none bs',
   textSwapLandtype: 'landwalker',
   textSwapColor: 'colorWorded',
@@ -377,6 +379,7 @@ const SPELLS = {
 };
 // Instants among those still get their stops.
 for (const effect of ['addMana', 'tutor', 'drawX', 'discardX']) SPELLS[effect] = 'none abnse';
+SPELLS.destroyAllOfType = 'none abn'; // Horns of Jericho
 
 const ABILITIES = {
   ...each(['ping', 'damage1', 'orcishArtillery', 'damage4Any', 'damage2Any', 'damage1AnySelf1', 'psionicEntity', 'cuombajjWitches'], 'any abnse'),
@@ -412,6 +415,13 @@ const ABILITIES = {
   spite: 'anyOther bns',
   avenge: 'killer bnde',
   ophionMark: 'creature bnse',
+  // -- Red cards of Spectral Chaos --
+  grantFirstStrikeBlack: 'blackCreature bn',
+  fireGreen: 'greenCreature n',
+  groundAndBurn: 'flyer abns',
+  swampUntilUpkeep: 'noSwamp u',
+  prometheus: 'player e',
+  twoMana: 'none',
   preventDamageX: 'any bns',
   swapPowers: 'fighter bn',
   destroyBlackCreature: 'blackCreature abnse',
@@ -436,7 +446,7 @@ const ABILITIES = {
   untapXLands: 'none',
 
   ...each([
-    'pumpPower', 'pumpPowerSelf', 'pumpSelf', 'pumpToughness', 'pumpPowerEOT', 'pumpSelfEOT', 'regenerate', 'scavengingGhoulRegen', 'matrixRegen',
+    'pumpPower', 'pumpPower2', 'pumpPowerSelf', 'pumpSelf', 'pumpToughness', 'pumpPowerEOT', 'pumpSelfEOT', 'regenerate', 'scavengingGhoulRegen', 'matrixRegen',
     'pumpHost', 'pumpHostPP', 'pumpHostPower', 'pumpHostToughness', 'regenerateHost',
   ], 'none bns'),
   ...each(['nalathniDragonPump', 'osaiVulturesPump', 'gainFirstStrikeEOT', 'pumpSelf21EOT', 'pumpSelf22EOT', 'addCounterSelf'], 'none bn'),
@@ -689,7 +699,7 @@ const PROTECTS = new Set([
 ]);
 const SWEEPERS = new Set([
   'earthquake', 'hurricane', 'inferno6', 'pestilence', 'volcanicEruption', 'wrathAll', 'destroyAllLands', 'armageddonDisk',
-  'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'debuffNonwhiteEOT', 'destroyAllOfType', 'cleansing', 'hellfire', 'greatFlood', 'massUnsummon', 'deathshriek', 'satansReward', 'vileIncantation',
+  'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'debuffNonwhiteEOT', 'destroyAllOfType', 'cleansing', 'hellfire', 'greatFlood', 'massUnsummon', 'deathshriek', 'satansReward', 'vileIncantation', 'spontaneousCombustion',
 ]);
 const threatens = (item, s) => SWEEPERS.has(item.card.effect) || (item.targets ?? []).some(t => t === 'p' || s.p.bf.some(c => c.iid === t));
 
@@ -898,7 +908,7 @@ function givenAbility(card, state) {
 /** One of several abilities a card has besides its main one, or null if it can't be used now. */
 function sideAbility(card, ab, state, sorcerySpeed) {
   const ability = {
-    abilityId: ab.id, effect: ab.effect, self: false, mana: ['rasputinAddMana', 'batteryMana'].includes(ab.effect), mostX: null,
+    abilityId: ab.id, effect: ab.effect, self: false, mana: ['rasputinAddMana', 'batteryMana', 'twoMana'].includes(ab.effect), mostX: null,
     moments: momentsOf(ABILITIES, ab.effect) + (ab.myUpkeepOnly ? 'y' : ''),
     cost: ab.mana ?? (typeof ab.cost === 'string' ? '' : String(ab.cost?.generic ?? '')),
     label: ab.description ?? (ab.walkName ? `Gain ${ab.walkName} and take 2 damage` : '+1/+0 until end of turn'),

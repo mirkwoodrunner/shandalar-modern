@@ -710,7 +710,7 @@ rulesets may modify:
 
 ## 8.5 Spectral Chaos
 
-The set that was never released. 173 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
+The set that was never released. 198 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
 in Classic. It is hidden (Section 8.4) until it has enemy decks. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
@@ -803,6 +803,18 @@ Rules that only this set has:
 - **White Doom**: at each player's upkeep they lose 1 life for each white permanent they control. Then they may sacrifice
   nontoken permanents, one after the other, for 1 life each.
 - **Medusa**: whoever blocks her or is blocked by her has defender from then on.
+- **Goblin Foresters** (`twoMana`): the Forest is sacrificed as the ability is used, and the player picks two mana, each black or
+  red. It is a mana ability, so it doesn't use the stack.
+- **Bog Orcs** (`swampFor`): the land is a Swamp and nothing else until the upkeep of whoever used the ability begins.
+- **Air Turbulence**: it can only enter on a creature that flies. SIMPLIFICATION: it stays on, although the creature doesn't
+  fly any more.
+- **Blight** (red, `spreadsAlike`): it destroys the land when that becomes tapped. Then it goes on to a land of the same
+  player that shares a basic land type with that one, and that player picks which. Without one it goes to the graveyard.
+- **Incessant Tomtoms**: white spells cost its controller's opponents {1}{W} more, and their white creatures get -1/-1.
+- **Lesser Red Demon** (`eatsLands`): the rule of Lesser Black Demon, with a land.
+- **Stream of Destruction** (`xIsArtifacts`): X can't be chosen. It is the number of artifacts on the battlefield as it is cast.
+- **Prometheus**: only its controller sees the card.
+- **"All" creatures** (`lordItself`): Dead Orc Swordsman and Gahchgah One-Eye count themselves.
 - **Martyr**: its controller picks another creature of theirs and a source. The next damage from that source to that
   creature this turn is dealt to Martyr instead, all of it, if Martyr is still there.
 - **Wall of Death** (`spiteOf`): its controller picks another target. The next time the Wall would be dealt damage this turn,

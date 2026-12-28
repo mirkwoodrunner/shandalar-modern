@@ -37,6 +37,7 @@ function notesOn(card, state) {
     card.randomProtection && card.protection && `(Protection from ${color(card.protection[0])}.)`,
     ...(isCre(card) ? homesGained(card, state).map(kind => `(${kind}home instead of ${kind.toLowerCase()}walk.)`) : []),
     card.huntsRandomType && `(Chosen type: ${card.chosenType ?? 'none'}.)`,
+    card.swampFor?.length > 0 && '(Bog Orcs: a Swamp for now.)',
     card.ophionMark && '(Ophion: the next time it would die, a 2/2 Zombie takes its place.)',
     given && `(${given.description}.)`,
     ...counters.map(([kind, n]) => `(${kind[0]}${kind.slice(1).toLowerCase()} counters: ${n}.)`),

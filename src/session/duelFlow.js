@@ -19,7 +19,7 @@ import AI, {
 } from '../engine/AI.js';
 import { chooseOption, commandPlan, transmutePlan } from '../engine/aiCards.js';
 import {
-  abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, bandGroups, canBlockDuel, canBlockTwo, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, isQuick, mirrorCost, pitVictims, xManaOf, xToPay,
+  abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, bandGroups, canBlockDuel, canBlockTwo, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, isQuick, mirrorCost, pitVictims, xManaOf, xToPay,
 } from '../engine/DuelCore.js';
 import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { ALL_CARDS } from '../data/cards.js';
@@ -126,7 +126,9 @@ const UPKEEP = {
   chooseOpponentsLand: ({ cardName }, _, { bf }) => ({
     title: `${cardName}: which land does your opponent lose?`, options: bf.filter(isLand).map(c => [c.iid, c.name, c]),
   }),
-  kudzuSpread: ({ cardName }, me, them) => ({
+  kudzuSpread: ({ cardName, iid }, me, them, s) => (getBF(s, iid)?.spreadsTo ? {
+    title: `${cardName} ate a land. Which one is next?`, options: kudzuHosts(s, getBF(s, iid)).map(c => [c.iid, c.name, c]),
+  } : {
     title: `${cardName} ate a land. Where does it go?`,
     options: [...them.bf.filter(isLand).map(c => [c.iid, `Theirs: ${c.name}`, c]), ...me.bf.filter(isLand).map(c => [c.iid, `Yours: ${c.name}`, c]), ['NONE', 'Nowhere']],
   }),
@@ -970,7 +972,11 @@ export function createDuelFlow(host) {
     if (lost && !known.sacIid) return pick(`${card.name}: ${giveUp} which one?`, lost.map(cardOption), sacIid => ({ sacIid }));
     if (use.costWith) cost = priced(known.sacIid);
     if (effect === 'paidMana' && card.activated.mana === 'any' && !known.chosenColor) {
-      return pick('One mana of which color?', Object.entries(COLOR_NAMES).map(([id, label]) => option(id, label)), chosenColor => ({ chosenColor }));
+      const kinds = [...Object.entries(COLOR_NAMES), ...(card.activated.orColorless ? [['C', 'Colorless']] : [])];
+      return pick('One mana of which color?', kinds.map(([id, label]) => option(id, label)), chosenColor => ({ chosenColor }));
+    }
+    if (effect === 'twoMana' && !known.chosenColor) {
+      return pick(`${card.name}: which mana?`, [option('BB', 'Two black'), option('BR', 'One black and one red'), option('RR', 'Two red')], chosenColor => ({ chosenColor }));
     }
     if (effect === 'batteryMana' && card.counters?.CHARGE > 0 && !known.xVal) {
       const amounts = Array.from({ length: card.counters.CHARGE + 1 }, (_, n) => option(String(n + 1), card.batteryColor.repeat(n + 1)));

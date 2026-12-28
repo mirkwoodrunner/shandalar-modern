@@ -1,6 +1,6 @@
 # Card sets instead of rule sets (proposal)
 
-Status: proposed on 2026-12-28. The groundwork (step 1 below) is built, and so are the first 173 cards of Spectral Chaos,
+Status: proposed on 2026-12-28. The groundwork (step 1 below) is built, and so are the first 198 cards of Spectral Chaos,
 both agreed to by the owner. The rest is not.
 
 The player chooses by which cards there are, not by rules: Classic, Premodern or Spectral Chaos. Each card set stands
@@ -10,7 +10,7 @@ poison), and Contemporary plays exactly like Modern.
 | | Cards | Playable today | Rules |
 |---|---|---|---|
 | Classic | the 901 of the original game and its expansions, as in `scryfall/shandalar-card-pool.json` and Aswan Jaguar | all | Classic, as today |
-| Spectral Chaos | the 429 of the set that was never released, and nothing else (decided by the owner) | 181 | Classic, because some of its cards need mana burn |
+| Spectral Chaos | the 429 of the set that was never released, and nothing else (decided by the owner) | 206 | Classic, because some of its cards need mana burn |
 | Premodern | 5,408, from Fourth Edition to Scourge, as in `cardsPremodern.js` | 505 | Modern, as today |
 
 **Classic has lost 7 cards** that were not in the original game: Phantom Warrior, Glacial Wall, Stromgald Cabal, Fyndhorn
@@ -121,6 +121,23 @@ The owner agreed to these rules on 2026-12-28. Elric's Oath is one of the 29 har
 | Avenger | {T}: 2 damage to a creature that killed another creature this turn, or to a player who controlled whatever did. Killing means that it destroyed the creature, or had dealt damage to it before it died that turn. Whoever was sacrificed for a cost has no killer. Spells count for the player. |
 | Ophion | {T}: marks a creature. The next time it would die, on any turn, it is exiled instead, and its controller gets a 2/2 black Zombie. When that Zombie dies, the card goes to its owner's graveyard. If the Zombie leaves in any other way, the card stays in exile. The AI marks its own best creature. |
 
+### The 10 red cards that need new rules (proposed)
+
+The other 25 are built. These wait for the owner's yes. Polymorph is one of the 29 hard cards that come last.
+
+| Card | Rule |
+|---|---|
+| Fireblast | Only red and green mana pays for X. The game offers no higher X than that mana allows. A creature hit by it can't be regenerated this turn. |
+| Prismatic Blast | At most two mana of each color and two colorless mana pay for X, so X is never more than 12. The {R} in the cost doesn't count toward that. The game picks the lands. |
+| Shock Wave | The same with one mana of each kind, so X is never more than 6. It deals X damage to each creature and each player. |
+| Plasma Balls | Its caster picks one of three ways as they cast it: 3 damage to one target, {B} more for 2 damage to each of two targets, or {G} more for 1 damage to each of three targets. The targets have to be different ones. The AI picks the way that kills the most. |
+| Grenade | Its caster picks three different targets in order: 3 damage to the first, and 1 to each of the others. If one of them is gone by then, the others are still hit. Without three possible targets it can't be cast. |
+| Orcish Flamethrower | X damage to each of two different targets, and X+2 to its caster. The AI keeps it if that would put its own life at 5 or less, unless it wins the duel. |
+| Energy Boost | Its caster picks a red creature or a red spell that waits on the stack. The next time it deals damage this turn, it deals X more, where X is the number of red creatures that the caster controls as Energy Boost resolves. If it hits several at once, each of them takes X more. |
+| Keldon Walker | Its controller taps one of their basic lands, which makes no mana then. The Walker gains the landwalk of that land until end of turn. It can also block creatures that slip past everyone else with a landwalk. |
+| Mana Beetle | While it is in its owner's graveyard, they can exile it for {B}{B}{R}, whenever they could use a mana ability. The Beetle shows next to their hand for that, so it works by mouse and by gamepad. The AI does it when that pays for a card. |
+| Starburst | Its caster picks a creature, and a source that isn't one. The next damage from that source to that creature this turn is prevented. Then each creature is dealt half of that amount, rounded down, the saved one too. |
+
 ### Pictures
 
 - Every picture names its own artist, for example "Art by A. Petruk" and "Art by fotokostic". RagingRiver designed the
@@ -147,6 +164,6 @@ The owner agreed to these rules on 2026-12-28. Elric's Oath is one of the 29 har
 1. **Groundwork (done).** Items 1 to 3 and 6 above, in `src/data/cardSets.js`. Classic is exactly the original game. The
    question at the start appears once there is a second set. Single duels and the sandbox don't ask yet, because the new
    sets have no decks. They come with step 2.
-2. **Spectral Chaos.** First the easy cards and the mechanics that several cards share (done: 173 cards, SYSTEMS Section
+2. **Spectral Chaos.** First the easy cards and the mechanics that several cards share (done: 198 cards, SYSTEMS Section
    8.5, hidden from players), then the rest by color, with enemy decks. The 29 hard ones last.
 3. **Premodern**, starting with Tempest, then block by block.

@@ -803,6 +803,98 @@ describe('Black cards with rules of their own', () => {
   });
 });
 
+describe('Red cards', () => {
+  const names = (s, who = 'p', zone = 'bf') => s[who][zone].map(c => c.id).sort();
+  const answer = (s, optionId) => settle(duelReducer(s, { type: 'RESOLVE_CHOICE', optionId }));
+  const upkeep = (s, active = 'p') => settle(duelReducer({ ...s, active, phase: PHASE.UNTAP, turnState: { ...s.turnState } }, { type: 'ADVANCE_PHASE' }));
+  const fight = (s, attacker, blocker) => {
+    const ns = until(duelReducer(until({ ...s, active: 'p', phase: PHASE.MAIN_1 }, PHASE.COMBAT_ATTACKERS), { type: 'DECLARE_ATTACKER', iid: attacker }), PHASE.COMBAT_BLOCKERS);
+    return until(blocker ? duelReducer(ns, { type: 'DECLARE_BLOCKER', blId: blocker, attId: attacker }) : ns, PHASE.MAIN_2);
+  };
+
+  it.each([
+    ['dragon_pup', null, s => size(use(use(s, 'dragon_pup'), 'dragon_pup'), 'dragon_pup'), [3, 1]],
+    ['koskite_wyvern', null, s => size(s, 'koskite_wyvern'), [6, 4]],
+    ['dusk_gargoyle', null, s => size(s, 'dusk_gargoyle'), [2, 3]],
+    ['avatvian_warlord', 'black_knight', s => find(s, 'black_knight').eotBuffs[0]?.keywords, ['FIRST_STRIKE']],
+    ['avatvian_warlord', 'hill_giant', s => find(s, 'hill_giant').eotBuffs, []],
+    ['avatvian_fakir', 'grizzly_bears', s => size(use(use(s, 'grizzly_bears'), 'grizzly_bears'), 'grizzly_bears'), [4, 2]],
+    ['efreet', 'air_elemental', s => [find(s, 'air_elemental').damage, canBlockDuel({ ...find(s, 'efreet'), tapped: false }, find(s, 'air_elemental'), [], s)], [1, true]],
+    ['efreet', 'hill_giant', s => find(s, 'hill_giant').damage, 0],
+  ])('%s: its ability, on %s', (id, target, look, expected) => {
+    expect(look(use(board([id, ...(target ? [target] : [])]), id, target))).toEqual(expected);
+  });
+
+  it.each([
+    ['dead_orc_swordsman', s => [size(s, 'hill_giant'), size(s, 'new-dead_orc_swordsman')], [[4, 4], [1, 1]]],
+    ['gahchgah_one_eye', s => [size(s, 'o-bog_orcs'), size(s, 'new-gahchgah_one_eye')], [[3, 3], [3, 3]]],
+    ['spirit_of_excalibur', s => [size(s, 'o-white_knight'), size(s, 'hill_giant')], [[3, 3], [3, 3]]],
+    ['incessant_tomtoms', s => [size(s, 'o-white_knight'), size(s, 'savannah_lions')], [[1, 1], [2, 1]]],
+    ['horns_of_jericho', s => [names(s), names(s, 'o')], [['hill_giant', 'savannah_lions'], ['bog_orcs', 'white_knight']]],
+    ['spontaneous_combustion_spectral', s => [names(s), names(s, 'o')], [[], ['wall_of_stone']]],
+  ])('%s: what it does to every creature', (id, look, expected) => {
+    expect(look(cast(board(['hill_giant', 'savannah_lions'], ['bog_orcs', 'white_knight', 'wall_of_stone']), id))).toEqual(expected);
+  });
+
+  it('Goblin Foresters: a Forest for two mana of the colors asked for', () => {
+    const s = act(board(['goblin_foresters', 'forest', 'mountain']), { type: 'ACTIVATE_ABILITY', iid: 'goblin_foresters', abilityId: 'goblin_foresters_mana', sacIid: 'forest', chosenColor: 'BR' });
+    expect([names(s), s.p.mana.B, s.p.mana.R]).toEqual([['goblin_foresters', 'mountain'], 10, 10]);
+  });
+
+  it('Killer Bee: dies at the end of a combat that it attacked in', () => {
+    const s = fight(board(['killer_bee']), 'killer_bee');
+    expect([s.o.life, names(s, 'p', 'gy')]).toEqual([15, ['killer_bee']]);
+  });
+
+  it('Thorgar and the Mossy Rolling Stone take a Wall down with them', () => {
+    expect(names(fight(board(['thorgar_the_huge'], ['wall_of_stone']), 'thorgar_the_huge', 'o-wall_of_stone'), 'o', 'gy')).toEqual(['wall_of_stone']);
+  });
+
+  it('Bog Orcs: the land is a Swamp until the upkeep of whoever used them', () => {
+    const s = use(board(['bog_orcs'], ['forest']), 'bog_orcs', 'o-forest');
+    const makes = ns => landColors(find(ns, 'o-forest'), ns);
+    expect([makes(s), makes(upkeep(s, 'o')), makes(upkeep(s))]).toEqual([['B'], ['B'], ['G']]);
+  });
+
+  it('Air Turbulence: 2 damage and no more flying, for one that flies', () => {
+    const s = cast(board([], ['air_elemental', 'hill_giant']), 'air_turbulence', 'o-air_elemental');
+    expect([find(s, 'o-air_elemental').damage, canBlockDuel(find(s, 'o-hill_giant'), find(s, 'o-air_elemental'), [], s)]).toEqual([2, true]);
+    expect(names(cast(s, 'air_turbulence', 'o-hill_giant'), 'p', 'gy')).toEqual(['air_turbulence']);
+  });
+
+  it('Incessant Tomtoms: white spells cost their controller\'s opponents {1}{W} more', () => {
+    const s = board(['incessant_tomtoms']);
+    const price = (id, who) => applyCostTax(getCardById(id).cost, real(id, who), s);
+    expect([price('savannah_lions', 'o'), price('serra_angel', 'o'), price('hill_giant', 'o'), price('savannah_lions', 'p')]).toEqual(['WW1', '4WWW', '3R', 'W']);
+  });
+
+  it('Blight: goes on to a land of the same type and player, as long as there is one', () => {
+    const s = cast(board(['swamp', 'forest'], [real('swamp', 'o', { iid: 's1' }), real('swamp', 'o', { iid: 's2' }), 'mountain']), 'blight_spectral', 's1');
+    const tap = (ns, iid) => settle(duelReducer(ns, { type: 'TAP_LAND', who: 'o', iid }));
+    const one = tap(s, 's1');
+    expect([names(one, 'o'), find(one, 'new-blight_spectral').enchantedLandIid]).toEqual([['mountain', 'swamp'], 's2']);
+    expect([names(tap(one, 's2'), 'o'), names(tap(one, 's2'), 'p', 'gy')]).toEqual([['mountain'], ['blight_spectral']]);
+  });
+
+  it('Lesser Red Demon: a land or 5 damage', () => {
+    const asked = upkeep(board(['lesser_red_demon', 'mountain', 'grizzly_bears']));
+    expect(asked.pendingChoice.options.map(o => o.id)).toEqual(['mountain', 'NONE']);
+    expect([names(answer(asked, 'mountain')), answer(asked, 'NONE').p.life]).toEqual([['grizzly_bears', 'lesser_red_demon'], 15]);
+  });
+
+  it('Prometheus: the top card stays or goes to the graveyard', () => {
+    const s = board(['prometheus']);
+    const asked = use({ ...s, o: { ...s.o, lib: [real('craw_wurm', 'o'), real('forest', 'o')] } }, 'prometheus', 'o');
+    expect([names(answer(asked, 'BURY'), 'o', 'gy'), names(answer(asked, 'KEEP'), 'o', 'lib')]).toEqual([['craw_wurm'], ['craw_wurm', 'forest']]);
+  });
+
+  it('Stream of Destruction: costs {1} for each artifact, and destroys them all', () => {
+    const s = board(['ornithopter'], ['sol_ring', 'grizzly_bears']);
+    const paid = cast(s, 'stream_of_destruction', null, { xVal: 0 });
+    expect([names(paid), names(paid, 'o'), Object.values(paid.p.mana).reduce((a, b) => a + b, 0)]).toEqual([[], ['grizzly_bears'], 49]);
+  });
+});
+
 describe('Homesickness', () => {
   const homesick = (p, o = []) => board(['homesickness', ...p], o, { phase: PHASE.COMBAT_ATTACKERS });
   const ban = (id, p, o) => { const s = homesick([id, ...p], o); return attackBan(s, find(s, id)); };
@@ -1334,6 +1426,24 @@ describe('@engine Spectral Chaos: the AI', () => {
       const inFight = { active: 'p', phase: PHASE.COMBAT_AFTER_BLOCKERS, fights: [['craw_wurm', 'o-soul_sucker']], p: ['craw_wurm'] };
       expect(uses({ ...inFight, o: ['soul_sucker', 'llanowar_elves'] })).toEqual([['o-soul_sucker', null]]);
       expect(uses({ ...inFight, o: ['soul_sucker'] })).toEqual([]);
+    });
+
+    it('the red cards: when it casts them, and what it uses them on', () => {
+      const casts = (hand, position) => plays({ mana: 'RRRRRR', hand: [hand], ...position });
+      expect(casts('air_turbulence', { p: ['hill_giant', 'serra_angel'] })).toEqual([['air_turbulence', 'serra_angel']]);
+      expect([casts('incessant_tomtoms', { p: ['white_knight'] }).length, casts('incessant_tomtoms', { p: ['hill_giant'] }).length]).toEqual([1, 0]);
+      expect([casts('spontaneous_combustion_spectral', { p: ['hill_giant', 'grizzly_bears'] }).length, casts('spontaneous_combustion_spectral', { o: ['hill_giant'], p: ['wall_of_stone'] }).length]).toEqual([1, 0]);
+      expect([casts('stream_of_destruction', { p: ['juggernaut'] }).length, casts('stream_of_destruction', { o: ['juggernaut'] }).length]).toEqual([1, 0]);
+      expect(uses({ o: ['efreet'], p: ['scryb_sprites'], mana: 'G' })).toEqual([['o-efreet', 'scryb_sprites']]);
+      expect(uses({ active: 'p', phase: PHASE.UPKEEP, o: ['bog_orcs'], p: ['forest'] })).toEqual([['o-bog_orcs', 'forest']]);
+      expect(uses({ active: 'p', phase: PHASE.END, o: ['prometheus'] })).toEqual([['o-prometheus', 'p']]);
+      const blocks = { active: 'p', phase: PHASE.COMBAT_AFTER_BLOCKERS };
+      expect(uses({ ...blocks, fights: [['hill_giant', 'o-grizzly_bears']], p: ['hill_giant'], o: ['avatvian_fakir', 'grizzly_bears'], mana: 'R' })).toEqual([['o-avatvian_fakir', 'o-grizzly_bears']]);
+      expect(uses({ ...blocks, fights: [['grizzly_bears', 'o-black_knight']], p: ['grizzly_bears'], o: ['dusk_gargoyle', 'black_knight'], mana: 'B' })).toEqual([]);
+      const s = at({ hand: ['hill_giant'], mana: 'GRR', o: ['goblin_foresters'] });
+      expect(aiDecide(s).filter(a => a.type === 'ACTIVATE_ABILITY')).toEqual([]);
+      const rich = at({ hand: ['groaning_demon'], mana: 'GRRRB', o: ['goblin_foresters'] });
+      expect(aiDecide(rich).filter(a => a.type === 'ACTIVATE_ABILITY').map(a => a.sacIid)).toEqual(['land0']);
     });
 
     it('Martyr, Wall of Death, Avenger and Ophion', () => {

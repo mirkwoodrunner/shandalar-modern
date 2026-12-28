@@ -119,6 +119,8 @@ const AURAS = {
   // Best on a creature that stays out of danger. It isn't needed before life runs out.
   vicarious_entity: { own: (c, state) => (state.o.life <= 6 ? 40 + 5 * getTou(c, state) : 0) },
   // It shrinks each time that it untaps, so whoever is small dies, and the others think twice before they attack.
+  // Two damage, and the wings.
+  air_turbulence: { foe: (c, state) => (flies(c, state) && !takesNoDamage(c) && toughnessLeft(c, state) <= 2 ? value(c, state) * 0.7 : 0) },
   injury: { foe: (c, state) => value(c, state) * ({ 1: 0.7, 2: 0.4 }[toughnessLeft(c, state)] ?? 0.25) },
   // It costs more every turn, so sooner or later it takes the creature.
   illusion: { foe: (c, state) => (c.enchantments?.some(e => e.mod?.toll) ? 0 : value(c, state) * 0.6) },
@@ -197,6 +199,7 @@ function goblinHill(card, state) {
 
 const OTHER_AURAS = {
   blight: (card, state) => theirLand(card, state),
+  blight_spectral: (card, state) => theirLand(card, state),
   psychic_venom: (card, state) => theirLand(card, state),
   cursed_land: (card, state) => theirLand(card, state),
   evil_presence: (card, state) => theirLand(card, state, c => !isLandOf(c, 'Swamp')),
@@ -244,6 +247,7 @@ const walkers = (state, who) => creatures(state, who).filter(c => c.landwalkChao
 const walled = state => c => (c.subtypeEff ?? c.subtype ?? '').split(' ').includes('Wall') && hasKw(c, KEYWORDS.DEFENDER.id, state);
 const inHand = (state, is) => state.o.hand.filter(is).length;
 const powerOf = (state, who, is = () => true) => totalPower(creatures(state, who).filter(is), state);
+const isKnight = c => isOfType(c, 'Knight');
 const isTiny = c => isCre(c) && c.power <= 1 && c.toughness <= 1 && !c.variableSize && !/X/.test(c.cost ?? '');
 const legends = (state, who) => creatures(state, who).filter(isLegendary).length;
 
@@ -297,6 +301,8 @@ const WHEN = {
   lunacy: state => dyingOf(state, 1, 'o').length === 0 && (dyingOf(state, 1, 'p').length > 0 || colored(state, 'o', 'B') > colored(state, 'p', 'B')),
   white_doom: state => colored(state, 'p', 'W') > colored(state, 'o', 'W'),
   starvation: state => worthLost(state, c => isCre(c) && toughnessLeft(c, state) <= creatures(state, c.controller).length) >= 90,
+  incessant_tomtoms: state => facing(state, 'W') && colored(state, 'p', 'W') >= colored(state, 'o', 'W'),
+  spirit_of_excalibur: state => creatures(state, 'o').filter(isKnight).length > creatures(state, 'p').filter(isKnight).length,
   homesickness: state => walkers(state, 'p') > walkers(state, 'o'),
   necropolis_of_azar: true,
   soul_net: true,
@@ -402,7 +408,7 @@ const outOfColor = state => state.o.hand.filter(c => !isLand(c) && /[WUBRG]/.tes
 /** Where to cast an artifact or enchantment that AI.js has no rule for. Null to keep it. */
 export function permanentTargets(card, state) {
   if (OTHER_AURAS[card.id]) return OTHER_AURAS[card.id](card, state) || null;
-  if (card.effect === 'enchantCreature') return /^Enchant (creature|Wall)/i.test(card.text ?? '') ? creatureAura(card, state) : null;
+  if (card.effect === 'enchantCreature') return /^Enchant (flying )?(creature|Wall)/im.test(card.text ?? '') ? creatureAura(card, state) : null;
   // Dance of Many and Oubliette aim at a creature as they enter.
   if (SPELLS[card.effect]) return spellTargets(card, state);
   const when = WHEN[card.id];
@@ -575,6 +581,9 @@ const SPELLS = {
   cremation: () => null,
   deathshriek: (card, state) => (ownMain(state) && worthLost(state, c => isCre(c) && !takesNoDamage(c) && toughnessLeft(c, state) <= 2 && !willRegenerate(c, state)) >= MIN_SWEEP_GAIN ? [] : null),
   satansReward: (card, state) => (ownMain(state) && worthLost(state, isCre) + 12 * (creatures(state, 'o').length - creatures(state, 'p').length) >= 90 ? [] : null),
+  spontaneousCombustion: (card, state) => (ownMain(state) && worthLost(state, c => isCre(c) && !takesNoDamage(c) && getPow(c, state) >= Math.max(1, toughnessLeft(c, state))
+    && !willRegenerate(c, state)) >= 90 ? [] : null),
+  destroyAllArtifacts: (card, state) => (ownMain(state) && worthLost(state, isArt) >= 60 ? [] : null),
   handOfAnubis: (card, state) => first(bestOf(ownDying(state, c => !c.isToken && value(c, state) >= 150 && canTarget(c, card, state)).map(d => d.c), state)),
   pumpAllBlack(card, state) {
     if (!blocksMade(state)) return null;
@@ -1255,7 +1264,7 @@ const ABILITIES = {
   },
   hardenSelf(card, state, ability) {
     const doomed = ownDying(state, c => c.iid === card.iid)[0];
-    return doomed && doomed.missing <= (computeAvailableMana(state)[ability.mana ?? 'W'] ?? 0) ? { urgent: true } : null;
+    return doomed && doomed.missing <= (computeAvailableMana(state)[ability.mana ?? ability.cost] ?? 0) ? { urgent: true } : null;
   },
   // -- Black cards of Spectral Chaos --
   // A big one that a small blocker would stop.
@@ -1290,6 +1299,23 @@ const ABILITIES = {
     const saved = bestOf(ownDying(state, unmarked).map(d => d.c), state);
     return at(first(saved ?? (spareMana(state) ? bestOf(creatures(state, 'o').filter(unmarked), state) : null)));
   },
+  // -- Red cards of Spectral Chaos --
+  grantFirstStrikeBlack: (card, state) => at(trickTarget(card, state, () => ({ keywords: [KEYWORDS.FIRST_STRIKE.id] }), { legal: c => hasColor(c, 'B') && !hasKw(c, KEYWORDS.FIRST_STRIKE.id, state) })),
+  // Avatvian Fakir. planPump pays for the rest.
+  fireGreen(card, state) {
+    const red = computeAvailableMana(state).R ?? 0;
+    return red ? at(trickTarget(card, state, () => ({ power: red }), { hits: extra => extra >= 2, legal: c => hasColor(c, 'G') && !c.activated })) : null;
+  },
+  // Efreet: a kill, or a flyer that its friends can stop on the ground.
+  groundAndBurn: (card, state) => at(shoot(card, state, 1, { hits: c => flies(c, state), players: false })) ?? ABILITIES.removeFlying(card, state),
+  // Bog Orcs: one land less of the right color for the player's turn. They don't block then, so only if they aren't needed.
+  swampUntilUpkeep(card, state) {
+    if (!theirPhase(state, PHASE.UPKEEP) || count(state, 'p', isLand) > 6) return null;
+    if (creatures(state, 'p').some(c => !c.summoningSick && getPow(c, state) > 0 && toughnessLeft(c, state) <= getPow(card, state))) return null;
+    const lands = state.p.bf.filter(c => isLand(c) && !isLandOf(c, 'Swamp') && canTarget(c, card, state));
+    return lands.length ? { targets: [selectLandToDestroy({ ...state, p: { ...state.p, bf: lands } }).iid] } : null;
+  },
+  prometheus: (card, state) => (spareMana(state) && (state.p.lib.length > 1 || state.o.lib.length > 8) ? { targets: [state.p.lib.length > 1 ? 'p' : 'o'] } : null),
   // Graveyard Vulture, and nothing that costs mana.
   addCounterSelf(card, state, ability) {
     if (!ability.price || !spareMana(state)) return null;
@@ -1752,6 +1778,10 @@ export function planBoost(state, wanted) {
         for (const mana of ability.mana === 'any' ? ['W', 'U', 'B', 'R', 'G'] : [ability.mana]) {
           add(use(card, ability, state, { extra: ability.mana === 'any' ? { chosenColor: mana } : {} }), mana, [card.iid], false, true, manaIn(ability.cost));
         }
+      } else if (ability.effect === 'twoMana') {
+        // Goblin Foresters: a Forest for good, so only with lands to spare, and one that is tapped already if there is one.
+        const forest = count(state, 'o', isLand) >= 5 ? payer(card, ability, state, c => (c.tapped ? 0 : 1)) : null;
+        for (const mana of forest ? ['RR', 'BR', 'BB'] : []) add(use(card, ability, state, { extra: { sacIid: forest.iid, chosenColor: mana } }), mana, [card.iid, forest.iid], false);
       } else if (ability.effect === 'batteryMana') {
         const xVal = (card.counters?.CHARGE || 0) + 1;
         add(use(card, ability, state, { xVal }), card.batteryColor.repeat(xVal), [card.iid], false);
@@ -1893,6 +1923,9 @@ const ANSWERS = {
   skull: (choice, state) => (state.ruleset?.manaBurn ? 'NO' : 'YES'),
   // Five damage, or the creature that it can best do without.
   demonToll(choice, state, ids) {
+    // Lesser Red Demon: the same with lands. It needs some to go on.
+    const lands = state.o.bf.filter(c => isLand(c) && ids.includes(c.iid));
+    if (lands.length) return state.o.life > 10 && lands.length <= 6 ? 'NONE' : bestBy(lands, c => (c.tapped ? 1 : 0) - 2 * landColors(c, state).length).iid;
     const prey = creatures(state, 'o').filter(c => ids.includes(c.iid));
     const least = bestBy(prey.filter(c => c.iid !== choice.source.iid), c => -value(c, state));
     if (least && (state.o.life <= 10 || value(least, state) <= 150)) return least.iid;
@@ -1902,6 +1935,13 @@ const ANSWERS = {
   whiteDoom(choice, state, ids) {
     const lands = state.o.bf.filter(c => isLand(c) && ids.includes(c.iid));
     return state.o.life <= 4 && lands.length > 4 ? (lands.find(c => c.tapped) ?? lands[0]).iid : 'NONE';
+  },
+  // The player's next good card goes away, and so does a bad one of its own.
+  prometheus(choice, state) {
+    const [card] = state[choice.owner].lib;
+    const lands = count(state, choice.owner, isLand);
+    const good = isLand(card) ? lands < 5 : card.cmc <= lands + 2;
+    return good === (choice.owner === 'p') ? 'BURY' : 'KEEP';
   },
   sayers(choice, state, ids) {
     const lands = count(state, 'p', isLand);

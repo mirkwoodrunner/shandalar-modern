@@ -226,4 +226,18 @@ describe('@engine Spectral Chaos in the duel', () => {
     choose('p-grizzly_bears');
     expect([now().p.life, now().o.life, now().p.bf.filter(c => c.id === 'swamp' && !c.tapped).length]).toEqual([18, 18, 0]);
   });
+
+  it('Goblin Foresters ask for the mana, and Blight for the next land', () => {
+    start({ p: { bf: ['goblin_foresters', 'forest'] } });
+    expect(play('goblin_foresters').options.map(o => o.id)).toEqual(['p-forest', 'cancel']);
+    expect(choose('p-forest').options.map(o => o.id)).toEqual(['BB', 'BR', 'RR', 'cancel']);
+    choose('BR');
+    expect([now().p.mana.B, now().p.mana.R, now().p.bf.length]).toEqual([1, 1, 1]);
+    start({ p: { bf: ['swamp', 'swamp', 'swamp', 'forest'] }, o: { bf: ['swamp'] } });
+    host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { o: { ...now().o, bf: [...now().o.bf, { ...real('blight_spectral', 'o'), enchantedLandIid: 'p-swamp' }] } } });
+    host.apply({ type: 'TAP_LAND', who: 'p', iid: 'p-swamp' });
+    expect(untilAsked().options.map(o => o.id)).toEqual(['p-swamp1', 'p-swamp2']);
+    choose('p-swamp2');
+    expect(now().o.bf.find(c => c.id === 'blight_spectral').enchantedLandIid).toBe('p-swamp2');
+  });
 });

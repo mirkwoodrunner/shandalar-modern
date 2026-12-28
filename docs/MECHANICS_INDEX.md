@@ -10,7 +10,7 @@ Ban list (33 cards) stored as `legal:false` entries. See `docs/CURRENT_SPRINT.md
 
 ---
 
-## Spectral Chaos, first 173 cards (2026-12-28)
+## Spectral Chaos, first 198 cards (2026-12-28)
 
 Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tests/scenarios/spectral-chaos.test.js`,
 `src/session/__tests__/spectralChaos.test.js`.
@@ -70,6 +70,10 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 | Martyr, Wall of Death | `takeTheBlow`, `spite`, `spiteOf`, `applyCreatureDamageShields` in `DuelCore.js` |
 | Avenger | `avenge`, `noteDestroyed`, `noteKillers`, `hasKilled` in `DuelCore.js` |
 | Ophion | `ophionMark` in `zMove`, `ophion_zombie` in `tokens.js`, `whenCreatureDies` |
+| Blight (red) | `kudzuSpread`, `kudzuHosts` with `spreadsTo` in `DuelCore.js` |
+| Bog Orcs | `swampUntilUpkeep` in `DuelCore.js`, `swampFor` in `layers.js` |
+| Incessant Tomtoms, Dead Orc Swordsman, Gahchgah One-Eye | `gloomTax` in `DuelCore.js`, `lordItself` in `layers.js` |
+| Other red cards | `twoMana`, `pumpPower2`, `grantFirstStrikeBlack`, `fireGreen`, `groundAndBurn`, `spontaneousCombustion`, `prometheus`, `demonToll`, `fixedXOf`, `whenCombatEnds` (Killer Bee) in `DuelCore.js` |
 | Other black cards | `deathshriek`, `satansReward`, `pumpAllBlack`, `eelCounter`, `flySelf`, `grantTrampleBlue`, `grantPlainswalkRed` in `DuelCore.js` |
 | What the AI knows | `aiCards.js`, by effect or card id |
 

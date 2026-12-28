@@ -262,13 +262,16 @@ const dimmed = hasColor(targetCard, 'W') && (!requireEnchantment || isEnch(targe
 // Order: "Chaotic spells cost your opponents {3} more to cast."
 const orders = !requireEnchantment && isChaotic(targetCard) ? state[targetCard.controller === 'p' ? 'o' : 'p'].bf.filter(x => !x.abilitiesLost) : [];
 const tax = (dimmed ? 3 * glooms : 0) + orders.reduce((sum, x) => sum + (x.taxesChaotic ?? 0), 0);
+// Incessant Tomtoms: "White spells cost your opponents {1}{W} more to cast."
+const drums = requireEnchantment || !hasColor(targetCard, 'W') ? 0 : state[targetCard.controller === 'p' ? 'o' : 'p'].bf.filter(x => x.id === "incessant_tomtoms" && !x.abilitiesLost).length;
+costStr += "W".repeat(drums);
 // Mental Agility: "pay {U} for each card named Mental Agility on the battlefield."
 if (targetCard.id === "mental_agility" && !requireEnchantment) costStr += "U".repeat([...state.p.bf, ...state.o.bf].filter(x => x.name === targetCard.name).length);
 // Deadly Inflation: "Spells cost your opponents an additional {G}{G} to cast for each green mana symbol in their casting cost."
 const inflations = requireEnchantment ? 0 : state[targetCard.controller === 'p' ? 'o' : 'p'].bf.filter(x => x.id === "deadly_inflation" && !x.abilitiesLost).length;
 if (inflations) costStr += "GG".repeat(inflations * (targetCard.cost?.match(/G/g) ?? []).length);
-if (!tax) return costStr;
-return /\d/.test(costStr) ? costStr.replace(/\d+/, n => String(Number(n) + tax)) : costStr + tax;
+if (!tax && !drums) return costStr;
+return /\d/.test(costStr) ? costStr.replace(/\d+/, n => String(Number(n) + tax + drums)) : costStr + (tax + drums);
 }
 
 const cheaperBy = (cost, less) => (less > 0 ? cost.replace(/\d+/, n => String(Math.max(0, Number(n) - less))) : cost);
@@ -1289,7 +1292,7 @@ const FORGOTTEN_ON_LEAVING = [
   "abilitiesLost", "attackedLastTurn", "bandId", "berserked", "bleached", "blocksAllAttackers", "canAttackDespiteDefender", "cantAttackTurn", "cantBlockThisTurn", "cantPreventOrRedirectDamage",
   "cantRegenerateThisTurn", "damageSeen", "damageShield", "destroyAtNextEnd", "destroyIfIdleAtEnd", "ebonyHorsed", "exileOnDeathThisTurn", "forestWhile",
   "hasDamagedPlayers", "lockedByIid", "mustAttack", "paralyzed", "preventAllDamageByThisTurn", "preventAllDamageToThisTurn", "preventCombatDamageDealt",
-  "animatedFrom", "ophionMark", "regenerating", "returnToHandNextEnd", "skipNextUntap", "untapStepsSkipRemaining", "vaultIids",
+  "animatedFrom", "ophionMark", "regenerating", "returnToHandNextEnd", "skipNextUntap", "swampFor", "untapStepsSkipRemaining", "vaultIids",
 ];
 
 export function zMove(s, iid, fw, tw, tz, opts = {}) {
@@ -2528,6 +2531,7 @@ const SIDE_ABILITIES = new Set([
   "damage1", "damage2Any", // Ronnam Longbowman
   "hardenSelf", // Mist
   "flySelf", "regenerateSelf", "vileIncantation", // Black cards of Spectral Chaos
+  "twoMana", // Goblin Foresters
 ]);
 
 // The random effects of Faerie Dragon and Whimsy are the ones that the 1997 game had, as
@@ -2640,7 +2644,7 @@ const destroyIfAble = (state, c, source) => (hasKw(c, KEYWORDS.INDESTRUCTIBLE.id
 const gainsLife = (state, who, amount, card) => hurt(state, who, -amount, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
 
 /** Stream of Healing: "X is equal to the number of creatures you control as you cast this spell." For Deathshriek it's those you don't. Null if X is up to the caster. */
-export const fixedXOf = (card, state, who) => (card.xIsYourCreatures ? state[who].bf.filter(isCre).length : card.xIsTheirCreatures ? state[foeOf(who)].bf.filter(isCre).length : null);
+export const fixedXOf = (card, state, who) => (card.xIsYourCreatures ? state[who].bf.filter(isCre).length : card.xIsTheirCreatures ? state[foeOf(who)].bf.filter(isCre).length : card.xIsArtifacts ? everyone(state).filter(isArt).length : null);
 
 /** Great Flood: "creatures that don't have islandwalk, islandhome or flying" are destroyed. These have. */
 export const floats = (c, state) => hasKw(c, KEYWORDS.FLYING.id, state) || hasKw(c, KEYWORDS.ISLANDWALK.id, state) || computeCharacteristics(c, state).landhomes.includes("Island");
@@ -3103,6 +3107,29 @@ const MORE_EFFECTS = {
   },
   avenge: (ns, { card, tgt }) => (hasKilled(ns, tgt) ? burn(ns, card, tgt, 2) : fizzles(ns, card)),
   ophionMark: anyCreature((ns, { card, target }) => dlog(altered(ns, target.iid, () => ({ ophionMark: true })), `${card.name} marks ${target.name}. A Zombie takes its place when it would die.`, "effect")),
+  // -- Red cards of Spectral Chaos --
+  // Goblin Foresters: "Add {B/R}{B/R}." Which two is chosen as the ability is used.
+  twoMana(ns, { card, caster, item }) {
+    const made = ["BB", "BR", "RR"].includes(item.chosenColor) ? item.chosenColor : "RR";
+    const mana = { ...ns[caster].mana };
+    for (const m of made) mana[m] = (mana[m] || 0) + 1;
+    return dlog({ ...ns, [caster]: { ...ns[caster], mana } }, `${card.name}: ${caster} gets +${made}.`, "mana");
+  },
+  pumpPower2: (ns, { card }) => (getBF(ns, card.iid) ? dlog(buffed(ns, card.iid, { power: 2 }), `${card.name} gets +2/+0 until end of turn.`, "effect") : ns),
+  grantFirstStrikeBlack: toCreature(c => hasColor(c, "B"), (ns, { target }) => dlog(buffed(ns, target.iid, { keywords: [KEYWORDS.FIRST_STRIKE.id] }), `${target.name} gains first strike until end of turn.`, "effect")),
+  // Avatvian Fakir
+  fireGreen: toCreature(c => hasColor(c, "G"), (ns, { target }) => dlog(recomputeTypeEffects(buffed(ns, target.iid,
+    { layerDef: { layer: 6, addAbility: { cost: "R", effect: "pumpPower", description: "{R}: +1/+0 until end of turn" } } })), `${target.name} can get +1/+0 for {R} until end of turn.`, "effect")),
+  // Efreet
+  groundAndBurn: toCreature((c, ns) => hasKw(c, KEYWORDS.FLYING.id, ns), (ns, { card, target }) => hurtCreatures(
+    dlog(buffed(ns, target.iid, without([KEYWORDS.FLYING.id])), `${target.name} loses flying until end of turn.`, "effect"), [target], 1, card)),
+  // Bog Orcs: "Target land becomes a swamp until the beginning of your next upkeep." See enterPhase and layers.js.
+  swampUntilUpkeep: (ns, { card, caster, target }) => (target && isLand(target)
+    ? dlog(recomputeTypeEffects(altered(ns, target.iid, c => ({ swampFor: [...new Set([...(c.swampFor ?? []), caster])] }))), `${card.name}: ${target.name} becomes a Swamp until ${caster}'s next upkeep.`, "effect") : fizzles(ns, card)),
+  // "Spontaneous Combustion deals damage to each creature equal to that creature's power." All of it at once.
+  spontaneousCombustion: (ns, { card }) => checkDeath(everyone(ns).filter(isCre).map(c => [c.iid, Math.max(0, getPow(c, ns))]).filter(([, power]) => power)
+    .reduce((s, [iid, power]) => hurtCreature(s, iid, power, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card), sourceCard: card, untargeted: true }, { settle: false }), ns)),
+  prometheus: (ns, { card, caster, tgt }) => (ns[tgt]?.lib.length ? askLater(ns, 'prometheus', { source: card, who: caster, owner: tgt }) : dlog(ns, `${card.name}: there is no card to look at.`, "effect")),
   regenerateSelf: (ns, { card }) => (getBF(ns, card.iid) ? dlog(altered(ns, card.iid, () => ({ regenerating: true })), `${card.name} will regenerate.`, "effect") : ns),
   vileIncantation: (ns, { card, xVal }) => (xVal > 0 ? hurtEveryone(ns, isCre, xVal, card) : ns),
   // Deathshriek: "Whenever a creature dealt damage by Deathshriek dies this turn, you gain 1 life." See whenCreatureDies.
@@ -3693,10 +3720,17 @@ const QUESTIONS = {
     kind: 'skull', controller: who, sourceCardId: source.iid, source, amount, prompt: `${source.name}: add ${amount} blue mana?`,
     options: [{ id: "YES", label: `Add ${amount} blue mana` }, { id: "NO", label: "No" }],
   }),
-  // Lesser Black Demon
-  demonToll(ns, { source, who }) {
-    const prey = ns[who].bf.filter(isCre);
-    return prey.length ? askWhich(ns, 'demonToll', who, source, "sacrifice a creature?", prey, {}, "Take 5 damage") : SECOND_ANSWERS.demonToll(ns, { controller: who, source }, "NONE");
+  prometheus(ns, { source, who, owner }) {
+    const [top] = ns[owner].lib;
+    return top ? createPendingChoice(ns, {
+      kind: 'prometheus', controller: who, sourceCardId: source.iid, source, owner, prompt: `${source.name}: ${top.name} is on top of the library. Where does it go?`,
+      options: [{ id: "KEEP", label: "Back on top" }, { id: "BURY", label: "Into the graveyard" }],
+    }) : ns;
+  },
+  // Lesser Black Demon, and Lesser Red Demon with a land.
+  demonToll(ns, { source, who, land = false }) {
+    const prey = ns[who].bf.filter(land ? isLand : isCre);
+    return prey.length ? askWhich(ns, 'demonToll', who, source, `sacrifice a ${land ? "land" : "creature"}?`, prey, {}, "Take 5 damage") : SECOND_ANSWERS.demonToll(ns, { controller: who, source }, "NONE");
   },
   whiteDoom(ns, { source, who }) {
     const all = ns[who].bf.filter(c => !c.isToken);
@@ -3844,6 +3878,9 @@ const SECOND_ANSWERS = {
     const after = dlog(ns, `${source.name} names ${id}. ${foe} reveals ${shown.map(c => c.name).join(", ")}.`, "effect");
     return shown.filter(c => c.name === id).reduce((s, c) => discardCard(s, foe, c.iid, { cause: "effect", sourceName: source.name }), after);
   },
+  prometheus: (ns, { controller: who, source, owner }, id) => (id === "BURY" && ns[owner].lib.length
+    ? zMove(dlog(ns, `${source.name} puts ${ns[owner].lib[0].name} into the graveyard.`, "effect"), ns[owner].lib[0].iid, owner, owner, "gy")
+    : dlog(ns, `${source.name}: ${who} looks at a card and puts it back.`, "effect")),
   riddle(ns, { controller: who, source }, id) {
     const [top] = ns[who].lib;
     const right = top.name === id;
@@ -4054,6 +4091,10 @@ function whenCombatEnds(state) {
   for (const whale of everyone(ns).filter(c => c.id === "blue_whale" && !c.abilitiesLost)) {
     const iids = lastBlocks.flatMap(f => (f.attId === whale.iid ? [f.blId] : f.blId === whale.iid ? [f.attId] : [])).filter(iid => getBF(ns, iid));
     if (iids.length) ns = trigger(ns, { card: whale, controller: whale.controller, run: 'swallow', event: 'ON_COMBAT_END' }, { source: whale, iids });
+  }
+  // Killer Bee: "If Killer Bee attacks, destroy it at end of combat."
+  for (const bee of everyone(ns).filter(c => c.id === "killer_bee" && !c.abilitiesLost && ns.turnState.attackedThisCombat?.includes(c.iid))) {
+    ns = trigger(ns, { card: bee, controller: bee.controller, run: 'destroy', event: 'ON_COMBAT_END' }, { iid: bee.iid, source: bee, message: `${bee.name} dies after its attack.` });
   }
   // Vampire Bat: "At end of combat, if Vampire Bat blocked or was blocked this combat, put a +1/+1 counter on it."
   for (const bat of everyone(ns).filter(c => c.id === "vampire_bat" && !c.abilitiesLost && fights.some(f => f.attId === c.iid || f.blId === c.iid))) {
@@ -4754,6 +4795,8 @@ if (tgtC && card.mod) {
   if (card.mod.enchantWallOnly && !tgtC.subtype?.includes('Wall')) {
     return dlog(s, `${card.name} can only enchant Walls.`, 'info');
   }
+  // Air Turbulence: "Enchant flying creature". SIMPLIFICATION: only as it enters, or it would fall off by itself.
+  if (/^Enchant flying creature/m.test(card.text ?? '') && !hasKw(tgtC, KEYWORDS.FLYING.id, ns)) return auraWithoutHost(s, card, caster, `${card.name}: ${tgtC.name} doesn't fly any more.`);
   // Cocoon: "Enchant creature you control" -- reject an opponent's creature
   // before attaching.
   if (card.mod.enchantOwnOnly && tgtC.controller !== caster) {
@@ -4807,6 +4850,8 @@ if (tgtC && card.mod) {
   }
   // Page's Ward: "As Page's Ward enters the battlefield ..., choose a color."
   if (card.mod.wardOfChoice) ns = askLater(ns, 'wardColor', { source: card, who: caster, iid: card.iid });
+  // Air Turbulence: "deals 2 damage to enchanted creature."
+  if (card.mod.hurtsOnEnter) ns = hurtCreature(ns, tgtC.iid, card.mod.hurtsOnEnter, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card), sourceCard: card });
   // Earthbind: if host has flying at attach time, deal 2 damage and gain "loses flying".
   if (card.mod.earthbind && hasKw(tgtC, KEYWORDS.FLYING.id, ns)) {
     ns = hurtCreature(ns, tgtC.iid, 2, 'Earthbind', { sourceIid: card.iid, sourceType: inferSourceType(card) });
@@ -8962,6 +9007,9 @@ if (giantSlugPending.length) {
   }
   ns = { ...ns, pendingUpkeepLandwalk: (ns.pendingUpkeepLandwalk || []).filter(p => p.controller !== ns.active) };
 }
+// Bog Orcs: "... until the beginning of your next upkeep."
+const drained = everyone(ns).filter(c => c.swampFor?.includes(ns.active));
+if (drained.length) ns = recomputeTypeEffects(drained.reduce((s, c) => altered(s, c.iid, x => ({ swampFor: x.swampFor.filter(w => w !== ns.active) })), ns));
 ns = upkeepAbilities(ns);
 }
 return enterPhase(ns, next);
@@ -9435,7 +9483,7 @@ case "slimeUpkeep": // Slimeballs
 case "shrinkUpkeep": // Pteryx
   if (w === ns.active) ns = checkDeath(dlog(addCounters(ns, c.iid, "M1M1", 1), `${c.name} gets a -1/-1 counter.`, "effect"));
   break;
-case "demonTollUpkeep": if (w === ns.active) ns = askLater(ns, 'demonToll', { source: c, who: w }); break;
+case "demonTollUpkeep": if (w === ns.active) ns = askLater(ns, 'demonToll', { source: c, who: w, land: c.eatsLands }); break;
 // Lunacy: "put a shock counter on Lunacy. When there are four or more shock counters on Lunacy, remove them all."
 case "shockUpkeep": {
   if (w !== ns.active) break;
@@ -10886,10 +10934,14 @@ function resolveTriggeredEffect(state, sourceCard, effect, payload) {
     case 'kudzuSpread': {
       const host = getBF(state, sourceCard.enchantedLandIid);
       if (!host || !getBF(state, sourceCard.iid)) return state;
-      const s = destroyLand(state, host.iid, sourceCard.name);
+      // Blight of Spectral Chaos: "If that land's controller controls any lands that share a basic land type with the
+      // land that was destroyed, attach Blight to one of those lands of that player's choice."
+      const spreadsTo = sourceCard.spreadsAlike && { who: host.controller, types: BASIC_LAND_TYPES.filter(type => isLandOf(host, type)) };
+      const s = altered(destroyLand(state, host.iid, sourceCard.name), sourceCard.iid, () => (spreadsTo ? { spreadsTo } : {}));
       if (getBF(s, host.iid)) return s; // Pyramids kept it.
-      if (host.controller === 'p' && kudzuHosts(s).length) return queueUpkeepChoice(s, { cardName: sourceCard.name, handlerKey: 'kudzuSpread', iid: sourceCard.iid });
-      return attachKudzu(s, sourceCard.iid, worstLandToLose(kudzuHosts(s).filter(c => c.controller === 'p')));
+      const hosts = kudzuHosts(s, getBF(s, sourceCard.iid));
+      if (host.controller === 'p' && hosts.length) return queueUpkeepChoice(s, { cardName: sourceCard.name, handlerKey: 'kudzuSpread', iid: sourceCard.iid });
+      return attachKudzu(s, sourceCard.iid, spreadsTo ? hosts.find(c => c.tapped) ?? hosts[0] : worstLandToLose(hosts.filter(c => c.controller === 'p')));
     }
     // Psychic Venom: "Whenever enchanted land becomes tapped, this Aura deals
     // 2 damage to that land's controller."
@@ -11786,7 +11838,7 @@ const UPKEEP_CHOICE_HANDLERS = {
   sacrificeUnlessPaid: { resolve: resolveUpkeepCost },
   demonicHordesUpkeep: { resolve: resolveUpkeepCost },
   // Kudzu: action.choice is the land that it goes to, or anything else to let it go.
-  kudzuSpread: { resolve: (s, choice, action) => attachKudzu(s, choice.iid, kudzuHosts(s).find(c => c.iid === action.choice)) },
+  kudzuSpread: { resolve: (s, choice, action) => attachKudzu(s, choice.iid, kudzuHosts(s, getBF(s, choice.iid) ?? {}).find(c => c.iid === action.choice)) },
   // The Abyss: action.choice is the creature that the player gives up.
   abyssUpkeep: {
     resolve(s, choice, action) {
@@ -12352,8 +12404,10 @@ function worstLandToLose(lands) {
   return lands.reduce((a, b) => (!a || (colors(b).length - colors(a).length || alike(a) - alike(b)) > 0 ? b : a), undefined);
 }
 
-// The lands that Kudzu could spread to.
-const kudzuHosts = s => [...s.p.bf, ...s.o.bf].filter(c => isLand(c) && !c.enchantments?.some(e => e.mod?.noOtherAuras));
+const BASIC_LAND_TYPES = ["Plains", "Island", "Swamp", "Mountain", "Forest"];
+/** The lands that Kudzu, or the Blight of Spectral Chaos, could spread to. */
+export const kudzuHosts = (s, { spreadsTo } = {}) => [...s.p.bf, ...s.o.bf].filter(c => isLand(c) && !c.enchantments?.some(e => e.mod?.noOtherAuras)
+  && (!spreadsTo || (c.controller === spreadsTo.who && spreadsTo.types.some(type => isLandOf(c, type)))));
 
 // Puts Kudzu on this land, or into the graveyard if there is none.
 function attachKudzu(s, iid, land) {
@@ -13564,8 +13618,8 @@ case "ACTIVATE_ABILITY": {
       const payer = ab.price ? payersFor(card, ab, s, w).find(c => c.iid === action.sacIid) : null;
       const mana = applyCostTax(payer ? abilityManaWith(ab, payer, s) : ab.mana ?? "", card, s, true);
       const has = ab.removes ? (card.counters?.[ab.removes] ?? 0) : 0;
-      const isMana = ab.effect === "batteryMana";
-      const spent = isMana ? Math.min(has, Math.max(0, (action.xVal ?? 1) - 1)) : ab.removes ? 1 : 0;
+      const isMana = ab.effect === "batteryMana" || ab.effect === "twoMana";
+      const spent = ab.effect === "batteryMana" ? Math.min(has, Math.max(0, (action.xVal ?? 1) - 1)) : ab.removes ? 1 : 0;
       if (ab.cost?.tap && card.tapped) return dlog(s, `${card.name} is already tapped.`, "info");
       if (ab.cost?.tap && isCre(card) && card.summoningSick && !hasKw(card, KEYWORDS.HASTE.id, s)) return dlog(s, `${card.name} has summoning sickness.`, "info");
       const lacks = Object.entries(ab.needs ?? {}).find(([kind, n]) => (card.counters?.[kind] ?? 0) < n);
@@ -13594,7 +13648,7 @@ case "ACTIVATE_ABILITY": {
         ns = dlog(zMove(ns, iid, w, w, "gy"), `${w} sacrifices ${card.name}.`, "info");
       }
       if (ab.onceEachTurn) ns = { ...ns, turnState: { ...ns.turnState, activatedOnceIids: [...(ns.turnState.activatedOnceIids || []), iid] } };
-      const abItem = { id: makeId(), card: { ...card, effect: ab.effect }, caster: w, targets: ab.targets ? [tgt] : [], xVal: ab.xIsToughness ? Math.max(0, getTou(payer, s)) : spent + 1, isAbility: true, ...(payer && { sacrificedCard: payer }) };
+      const abItem = { id: makeId(), card: { ...card, effect: ab.effect }, caster: w, targets: ab.targets ? [tgt] : [], xVal: ab.xIsToughness ? Math.max(0, getTou(payer, s)) : spent + 1, isAbility: true, ...(payer && { sacrificedCard: payer }), ...(action.chosenColor && { chosenColor: action.chosenColor }) };
       if (isMana) return resolveEff(ns, abItem);
       if (ab.cost?.tap) ns = whenImprisonedActs(ns, iid, abItem.id);
       return dlog({ ...ns, stack: [...ns.stack, abItem], priorityWindow: true, priorityPasser: null }, `${card.name}: activated ${ab.effect}.`, "effect");
