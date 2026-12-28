@@ -175,30 +175,6 @@ describe('@engine-combat-1 Combat damage', () => {
     expect(s5.p.life).toBe(18);
   });
 
-  it('4h: non-first-strike combat is unchanged -- both a 2/2 attacker and 2/2 blocker die as before', () => {
-    // Regression: same scenario as 4b but verified explicitly as passing through the new two-pass logic.
-    const attacker = makeCreature('att-1', { controller: 'o' });
-    const blocker  = makeCreature('bl-1',  { controller: 'p' });
-    const state = makeState({
-      phase: PHASE.COMBAT_ATTACKERS,
-      active: 'o',
-      oBf: [attacker],
-      pBf: [blocker],
-    });
-
-    const s1 = duelReducer(state, { type: 'DECLARE_ATTACKER', iid: 'att-1' });
-    const s2 = duelReducer(s1,    { type: 'ADVANCE_PHASE' });
-    const s3 = duelReducer(s2,    { type: 'ADVANCE_PHASE' });
-    const s4 = duelReducer(s3,    { type: 'DECLARE_BLOCKER', attId: 'att-1', blId: 'bl-1' });
-    const s5 = duelReducer(s4,    { type: 'ADVANCE_PHASE' });
-    const s6 = duelReducer(s5,    { type: 'ADVANCE_PHASE' });
-
-    expect(s6.o.bf.some(c => c.iid === 'att-1')).toBe(false);
-    expect(s6.p.bf.some(c => c.iid === 'bl-1')).toBe(false);
-    expect(s6.o.gy.some(c => c.iid === 'att-1')).toBe(true);
-    expect(s6.p.gy.some(c => c.iid === 'bl-1')).toBe(true);
-  });
-
   it('4i: first-strike + lifelink gains life in the first-strike pass, not double-counted', () => {
     // Opponent 2/2 first-strike + lifelink attacks; player 2/2 (no first strike) blocks.
     // Attacker deals 2 in first-strike pass, gains 2 life, kills blocker.

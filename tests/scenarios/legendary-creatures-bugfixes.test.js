@@ -60,16 +60,6 @@ describe('@engine Scenario: legendary-creatures-bugfixes -- Bug 2: myTurnOnly ga
     expect(s1.p.bf.find(c => c.iid === gwendlyn.iid).tapped).toBe(false);
   });
 
-  it('Gwendlyn Di Corci: still works normally on the controller\'s own turn', () => {
-    const gwendlyn = makeReadyInstance('gwendlyn_di_corci', 'p');
-    const oppCard = { iid: 'oc-1', id: 'forest', name: 'Forest', type: 'Land' };
-    const base = makeState({ phase: PHASE.MAIN_1, active: 'p', pBf: [gwendlyn], oHand: [oppCard] });
-    const s1 = duelReducer(base, { type: 'ACTIVATE_ABILITY', who: 'p', iid: gwendlyn.iid, tgt: 'o' });
-    const s2 = duelReducer(s1, { type: 'RESOLVE_STACK' });
-    expect(s2.o.hand.length).toBe(0);
-    expect(s2.o.gy.some(c => c.iid === 'oc-1')).toBe(true);
-  });
-
   it('Rag Man (pre-existing, already-shipped card): activating on the opponent\'s turn is rejected with an info log and no stack push', () => {
     const ragman = makeReadyInstance('rag_man', 'p');
     const base = makeState({ phase: PHASE.MAIN_1, active: 'o', pBf: [ragman] });

@@ -14,6 +14,22 @@ Cross-referenced from `CLAUDE.md` -- Targeted and audit scripts.
 
 ---
 
+## 2026-12-28 -- Source-text checks and repeated tests removed
+
+At the owner's request. None of them had failed. A search for text in a source file can fail after a harmless rewrite and
+miss a real bug, so don't add new ones. Older entries and docs may still name these tests.
+
+| Removed | What covers the rule |
+|---|---|
+| AA-23, TC-27, GLOOM-22 (one check, three times) | `cardSupport.test.js` refuses a card with the effect `stub` |
+| CDMG-12, DISC-24, LAND-08 | the tests in the same files that play out each of these effects |
+| TAP-14 | replaced: it now plays Feint and Telekinesis and looks for ON_TAP |
+| PROT-23, and the import check in `cardsPremodern.test.js` | nothing, because they checked how the code is written, not a rule |
+| RM-18 | RM-15, and the parity games, which would differ with unseeded randomness |
+| PW-07, 4h, Gwendlyn and Rag Man on their own turn, duplicate ids in the stub batch | the same test elsewhere: PW-04, 4b, `legendary-creatures-cleanup`, `legendary-creatures-bugfixes`, `enemy-deck-audit-missing-cards` |
+
+---
+
 ## 2026-12-28 -- All known failures evaluated, web and Learn Mode tests removed
 
 The owner asked to evaluate all failures, to eliminate false ones, and to remove the tests of Learn Mode and those that

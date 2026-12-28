@@ -14,8 +14,6 @@
 // points, and the optionalUntapAlways artifact-branch fix).
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { duelReducer, zMove } from '../../src/engine/DuelCore.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { makeState, makeCreature, makeLand } from '../../src/engine/__tests__/_factory.js';
@@ -455,13 +453,6 @@ describe("@engine-card-scenarios-2 Scenario: Tawnos's Coffin", () => {
     expect(returned).toBeDefined();
     expect(returned.tapped).toBe(true);
     expect(returned.counters).toEqual({ P1P1: 1 });
-  });
-
-  it('TC-27: the untriaged lowercase stub sentinel count in cards.js is exactly 0', () => {
-    const cardsPath = fileURLToPath(new URL('../../src/data/cards.js', import.meta.url));
-    const src = readFileSync(cardsPath, 'utf8');
-    const stubCount = (src.match(/effect:"stub"/g) || []).length;
-    expect(stubCount).toBe(0);
   });
 
   it('TC-28: regression -- an unrelated card\'s own ON_PERMANENT_LEAVES_BF trigger (Titania\'s Song) is unaffected by Tawnos\'s Coffin sharing the same event name', () => {

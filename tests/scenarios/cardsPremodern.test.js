@@ -7,7 +7,6 @@
 
 import { describe, it, expect } from 'vitest';
 import { CARD_DB_PREMODERN } from '../../src/data/cardsPremodern.js';
-import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import path from 'path';
 
@@ -140,16 +139,5 @@ describe('@premodern CARD_DB_PREMODERN structural integrity', () => {
   it('no entry has an undefined oracleText (text may be empty string for vanilla)', () => {
     const bad = CARD_DB_PREMODERN.filter(c => c.text === undefined || c.text === null);
     expect(bad).toEqual([]);
-  });
-
-  it('file does not import anything from cards.js or reference CARD_DB directly', () => {
-    const filePath = path.join(__dirname, '../../src/data/cardsPremodern.js');
-    const src = readFileSync(filePath, 'utf8');
-    // No import statements referencing cards.js
-    expect(src).not.toMatch(/^import\s.*['"].*cards\.js['"]/m);
-    // No import/require of the CARD_DB export (the export of the premodern file
-    // itself is named CARD_DB_PREMODERN and is fine)
-    expect(src).not.toMatch(/^import\s.*CARD_DB[^_]/m);
-    expect(src).not.toMatch(/require\s*\(\s*['"].*cards\.js['"]\s*\)/);
   });
 });

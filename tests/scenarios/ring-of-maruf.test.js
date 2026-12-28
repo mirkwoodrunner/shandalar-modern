@@ -15,9 +15,6 @@
 // RM-19..22  regression / meta
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
 import { duelReducer, buildDuelState, drawD } from '../../src/engine/DuelCore.js';
 import { chooseMarufFetch } from '../../src/engine/AI.js';
 import { CARD_DB, ARCHETYPES } from '../../src/data/cards.js';
@@ -290,28 +287,6 @@ describe('@engine-card-scenarios-2 Ring of Maruf -- AI policy', () => {
     expect(s1.pendingMarufPicks ?? []).toHaveLength(0);
     expect(s1.o.hand).toHaveLength(1);
     expect(s1.o.marufCharges).toBe(0);
-  });
-
-  it('RM-18: no Math.random in any of the new code (source inspection of the new function bodies)', () => {
-    const here = dirname(fileURLToPath(import.meta.url));
-    const aiSrc = readFileSync(join(here, '../../src/engine/AI.js'), 'utf8');
-    const coreSrc = readFileSync(join(here, '../../src/engine/DuelCore.js'), 'utf8');
-
-    const marufFetchBody = aiSrc.slice(aiSrc.indexOf('export function chooseMarufFetch'), aiSrc.indexOf('function planAttack'));
-    expect(marufFetchBody.length).toBeGreaterThan(0);
-    expect(marufFetchBody).not.toMatch(/Math\.random/);
-
-    const marufPickCase = coreSrc.slice(coreSrc.indexOf('case "MARUF_PICK"'), coreSrc.indexOf('case "RIVER_DIVIDE"'));
-    expect(marufPickCase.length).toBeGreaterThan(0);
-    expect(marufPickCase).not.toMatch(/Math\.random/);
-
-    const marufChargeCase = coreSrc.slice(coreSrc.indexOf('case "marufCharge"'), coreSrc.indexOf('case "guardianAngel"'));
-    expect(marufChargeCase.length).toBeGreaterThan(0);
-    expect(marufChargeCase).not.toMatch(/Math\.random/);
-
-    const performDrawsBody = coreSrc.slice(coreSrc.indexOf('function performDraws'), coreSrc.indexOf('export function drawD'));
-    expect(performDrawsBody).toContain('marufCharges');
-    expect(performDrawsBody).not.toMatch(/Math\.random/);
   });
 });
 

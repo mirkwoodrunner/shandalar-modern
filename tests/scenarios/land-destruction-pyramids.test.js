@@ -10,7 +10,6 @@
 // two activated-ability modes. See docs/ENGINE_CONTRACT_SPEC.md -- Land
 // Destruction.
 
-import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
 import {
   duelReducer, resolveEff, destroyLand, makeCardInstance,
@@ -37,8 +36,6 @@ function makePyramids(iid, overrides = {}) {
     ...overrides,
   };
 }
-
-const SRC = readFileSync(new URL('../../src/engine/DuelCore.js', import.meta.url), 'utf8');
 
 // ─── Infrastructure (LAND-01 .. LAND-09) ─────────────────────────────────────
 
@@ -108,22 +105,6 @@ describe('@engine-card-scenarios-6 Scenario: destroyLand -- landDestructionShiel
     const s1 = destroyLand(state, 'l1', 'Armageddon');
     expect(s1.p.bf.some(c => c.iid === 'l1')).toBe(true);
     expect(s1.turnState.landDestructionShields.l1).toHaveLength(1);
-  });
-});
-
-describe('@engine-card-scenarios-6 Scenario: land destruction centralization -- migration tripwire', () => {
-  it('LAND-08: none of the 9 migrated sites still contain their pre-migration raw zMove(...,"gy") call', () => {
-    expect(SRC).not.toContain('if (tgtC && isLand(tgtC)) { ns = zMove(ns, tgtC.iid, tgtC.controller, tgtC.controller, "gy"); ns = dlog(ns, `${card.name} destroys ${tgtC.name}.`, "effect"); }');
-    expect(SRC).not.toContain('for (const w of ["p","o"]) for (const c of [...ns[w].bf].filter(isLand)) ns = zMove(ns, c.iid, w, w, "gy");');
-    expect(SRC).not.toContain('for (const w of ["p","o"]) for (const c of [...ns[w].bf].filter(c => isLand(c) && c.subtype?.includes("Island"))) ns = zMove(ns, c.iid, w, w, "gy");');
-    expect(SRC).not.toContain('for (const w of ["p","o"]) for (const c of [...ns[w].bf].filter(c => isLand(c) && c.subtype?.includes("Plains"))) ns = zMove(ns, c.iid, w, w, "gy");');
-    expect(SRC).not.toContain("for (const f of forests) ns = zMove(ns, f.iid, w, w, 'gy');");
-    expect(SRC).not.toContain('ns = zMove(ns, enchLand.iid, landCtrl, landCtrl, "gy");');
-    expect(SRC).not.toContain('ns = zMove(ns, c.iid, w, w, "gy");\n      ns = dlog(ns, "Erosion destroys the enchanted land.", "effect");');
-    expect(SRC).not.toContain('const ns = zMove(s, choice.iid, owner, owner, "gy");\n      return dlog(ns, "Erosion destroys the enchanted land.", "effect");');
-    expect(SRC).not.toContain('let s = zMove(state, hostIid, hostOwner, hostOwner, "gy");\n      return dlog(s, "Blight destroys the enchanted land.", \'effect\');');
-    // Kudzu's own move to the graveyard is not a land's.
-    expect(SRC).toContain('return dlog(zMove(s, iid, w, w, "gy"), `${kudzu.name} has no land to grow on.`, "effect");');
   });
 });
 

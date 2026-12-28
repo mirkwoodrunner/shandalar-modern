@@ -8,9 +8,6 @@
 // docs/ENGINE_CONTRACT_SPEC.md S7.5 and docs/MECHANICS_INDEX.md.
 
 import { describe, it, expect } from 'vitest';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { duelReducer, checkDeath, tapPermanent, makeCardInstance } from '../../src/engine/DuelCore.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { makeState, makeCreature, makeLand } from '../../src/engine/__tests__/_factory.js';
@@ -196,34 +193,12 @@ describe('@engine-core-mechanics-2 Scenario: tap centralization Phase 1', () => 
     expect(() => duelReducer(ns, { type: 'ADVANCE_PHASE' })).not.toThrow(); // -> COMBAT_BEGIN
   });
 
-  it('TAP-14: meta -- zero remaining direct tapped:true assignments in DuelCore.js outside tapPermanent and the untap-step exception', () => {
-    const here = path.dirname(fileURLToPath(import.meta.url));
-    const src = fs.readFileSync(path.join(here, '../../src/engine/DuelCore.js'), 'utf8');
-    const lines = src.split('\n');
-    const matches = [];
-    lines.forEach((line, idx) => {
-      if (/tapped:\s*true/.test(line)) matches.push({ line: idx + 1, text: line.trim() });
-    });
-    // 2026-09-18: this expected exactly 2 and found 5. Three of the five were
-    // new sites added after the migration. Two were genuine bypasses and have
-    // been routed through tapPermanent (Feint's feintTapBlockersPreventDamage
-    // and Telekinesis's telekinesisTapPreventUntapSkip -- both tap a permanent
-    // already on the battlefield, a real untapped->tapped transition that owes
-    // an ON_TAP event per CR 603.2e). The third is legitimate and is now
-    // enumerated below: Tawnos's Coffin returns/phases its creature in ALREADY
-    // tapped, and CR 603.2e is explicit that a permanent entering in that state
-    // never "becomes tapped" -- routing it through tapPermanent would emit a
-    // spurious ON_TAP.
-    //
-    // 2026-12-24: the untap step no longer sets it for Paralyze. The creature
-    // simply doesn't untap, so one that paid {4} in the upkeep stays untapped.
-    //
-    // Expect exactly 2, each individually accounted for. Assert identity rather
-    // than a bare count so a future bypass cannot hide behind a number bump.
-    expect(matches.length).toBe(2);
-    // 1. tapPermanent's own mutation -- the choke point itself.
-    expect(matches.some(m => m.text.includes('c.iid === iid ? { ...c, tapped: true }'))).toBe(true);
-    // 2. Tawnos's Coffin: the creature ENTERS the battlefield tapped (CR 603.2e).
-    expect(matches.some(m => m.text.includes('enchantments: embeddedAuras'))).toBe(true);
+  it.each([['feint', 'a-1'], ['telekinesis', 'c-1']])('TAP-14: %s fires ON_TAP for the creature it taps', (id, tgt) => {
+    const creature = makeCreature('c-1', { controller: 'o', blocking: 'a-1' });
+    const spell = { ...makeCardInstance(id, 'p'), iid: 's1' };
+    const state = makeState({ pBf: [makeCreature('a-1', { attacking: true }), makeWatcher('w1', 'c-1')], oBf: [creature], pHand: [spell], phase: PHASE.MAIN_1 });
+    const ready = { ...state, blockers: { 'c-1': 'a-1' }, p: { ...state.p, mana: { ...state.p.mana, U: 2, R: 1 } } };
+    const s = duelReducer(duelReducer(ready, { type: 'CAST_SPELL', who: 'p', iid: 's1', tgt }), { type: 'RESOLVE_STACK' });
+    expect([s.o.bf[0].tapped, fired(s, 'w1')]).toEqual([true, 1]);
   });
 });

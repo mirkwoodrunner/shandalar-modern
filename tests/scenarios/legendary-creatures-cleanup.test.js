@@ -185,17 +185,6 @@ describe('@engine Scenario: legendary-creatures-cleanup -- regression coverage',
     expect(s2.p.hand.length).toBe(0);
   });
 
-  it('Rag Man (discardOne) still always discards from the opponent, with no tgt available to it', () => {
-    const ragman = makeReadyInstance('rag_man', 'p');
-    const oppCreature = { iid: 'rm-1', id: 'grizzly_bears', name: 'Grizzly Bears', type: 'Creature' };
-    const base = makeState({ phase: PHASE.MAIN_1, active: 'p', pBf: [ragman], oHand: [oppCreature] });
-    const funded = { ...base, p: { ...base.p, mana: { ...base.p.mana, B: 3 } } };
-    const s1 = duelReducer(funded, { type: 'ACTIVATE_ABILITY', who: 'p', iid: ragman.iid });
-    const s2 = duelReducer(s1, { type: 'RESOLVE_STACK' });
-    expect(s2.o.hand.length).toBe(0);
-    expect(s2.o.gy.some(c => c.iid === 'rm-1')).toBe(true);
-  });
-
   it('Regrowth (regrowth) still ends up with the same chosen card in hand when no tgt is available to it', () => {
     // Bug 3 (legendary-creatures-bugfixes): with 2+ eligible graveyard cards,
     // Regrowth now opens a gyCardChoice pendingChoice instead of silently

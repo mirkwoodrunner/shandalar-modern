@@ -8,7 +8,6 @@
 // string -- safe against parseMana's digit-run accumulation and the
 // activated-ability cost-stripping regex chain. See docs/ENGINE_CONTRACT_SPEC.md.
 
-import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { duelReducer, applyCostTax, canPay } from '../../src/engine/DuelCore.js';
 import { PHASE } from '../../src/engine/phases.js';
@@ -225,18 +224,5 @@ describe('@engine-card-scenarios-5 Scenario: Gloom -- paying the taxed cost', ()
 
     const fullPool = { W: 1, U: 0, B: 0, R: 0, G: 0, C: 4 }; // taxed-cost-sufficient
     expect(canPay(fullPool, applyCostTax(card.cost, card, state), 0)).toBe(true);
-  });
-});
-
-// ─── Meta (GLOOM-22) ────────────────────────────────────────────────────────────
-
-describe('@engine-card-scenarios-5 Scenario: Gloom -- stub count meta test', () => {
-  // 2026-09-18: was `toHaveLength(2)` (Animate Artifact, Tawnos's Coffin). Both
-  // have since been implemented and the lowercase effect:"stub" bucket is now
-  // empty. Same stricter forward invariant as animate-artifact AA-23.
-  it('GLOOM-22: the lowercase effect:"stub" bucket in cards.js is empty -- Gloom no longer appears in it', () => {
-    const src = readFileSync(new URL('../../src/data/cards.js', import.meta.url), 'utf8');
-    const matches = src.match(/effect:"stub"/g) || [];
-    expect(matches).toHaveLength(0);
   });
 });
