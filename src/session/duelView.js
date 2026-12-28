@@ -23,6 +23,7 @@ const MAKES_TOKEN = {
   the_hive: 'wasp', serpent_generator: 'snake_poison', boris_devilboon: 'minor_demon', rukh_egg: 'bird_rukh',
   tetravus: 'tetravite', hazezon_tamar: 'sand_warrior', bottle_of_suleiman: 'djinn_suleiman', necropolis_of_azar: 'spawn_of_azar',
   whimsy: ['wasp', 'djinn_suleiman'], master_of_the_hunt: 'wolves_of_the_hunt', illusionary_mask: 'face_down',
+  ophion: 'ophion_zombie',
 };
 
 /** What the printed text can't say about a permanent: how its luck turned out, and which counters it has. */
@@ -36,6 +37,7 @@ function notesOn(card, state) {
     card.randomProtection && card.protection && `(Protection from ${color(card.protection[0])}.)`,
     ...(isCre(card) ? homesGained(card, state).map(kind => `(${kind}home instead of ${kind.toLowerCase()}walk.)`) : []),
     card.huntsRandomType && `(Chosen type: ${card.chosenType ?? 'none'}.)`,
+    card.ophionMark && '(Ophion: the next time it would die, a 2/2 Zombie takes its place.)',
     given && `(${given.description}.)`,
     ...counters.map(([kind, n]) => `(${kind[0]}${kind.slice(1).toLowerCase()} counters: ${n}.)`),
   ].filter(Boolean);

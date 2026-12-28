@@ -552,7 +552,7 @@ function resolveDamageShieldChoice(ns, card, caster, tgtC, redirectToCreatureIid
       : c.attacking ? (isBlocked(ns, c.iid) ? 0 : 1) + getPow(c, ns) : 0);
     const chosen = pool.reduce((a, b) => (danger(b) > danger(a) ? b : a));
     if (tgtC) {
-      const entry = { mode: 'redirect', chosenSourceIid: chosen.iid, redirectToPlayer: caster, shieldSourceIid: card.iid, shieldSourceName: card.name };
+      const entry = { mode: 'redirect', chosenSourceIid: chosen.iid, redirectToPlayer: caster, shieldSourceIid: card.iid, shieldSourceName: card.name, ...(redirectToCreatureIid && { redirectToCreatureIid }) };
       ns = { ...ns, turnState: { ...ns.turnState, creatureDamageShields: { ...ns.turnState.creatureDamageShields, [tgtC.iid]: [...(ns.turnState.creatureDamageShields?.[tgtC.iid] || []), entry] } } };
     } else {
       const entry = {
@@ -694,11 +694,16 @@ function applyCreatureDamageShields(state, targetIid, amt, srcMeta) {
   if (!shields.length) return { state: ns, remainingAmt: amt };
 
   // Exact-source pass first (Jade Monolith): consumes the whole event.
-  const exactIdx = shields.findIndex(sh => sh.mode === 'redirect' && sh.chosenSourceIid === srcMeta?.sourceIid);
+  // Martyr takes it instead (redirectToCreatureIid), if it is still there.
+  const exactIdx = shields.findIndex(sh => sh.mode === 'redirect' && sh.chosenSourceIid === srcMeta?.sourceIid && (!sh.redirectToCreatureIid || getBF(ns, sh.redirectToCreatureIid)));
   if (exactIdx >= 0) {
     const shield = shields[exactIdx];
     const remaining = [...shields.slice(0, exactIdx), ...shields.slice(exactIdx + 1)];
     ns = { ...ns, turnState: { ...ns.turnState, creatureDamageShields: { ...ns.turnState.creatureDamageShields, [targetIid]: remaining } } };
+    if (shield.redirectToCreatureIid) {
+      ns = dlog(ns, `${shield.shieldSourceName} takes ${amt} damage for ${targetCreature.name}.`, 'effect');
+      return { state: hurtCreature(ns, shield.redirectToCreatureIid, amt, sourceCard?.name ?? shield.shieldSourceName, srcMeta, { settle: !srcMeta?.combat }), remainingAmt: 0 };
+    }
     ns = hurt(ns, shield.redirectToPlayer, amt, shield.shieldSourceName, null);
     ns = dlog(ns, `${shield.shieldSourceName}: redirects ${amt} damage to ${shield.redirectToPlayer}.`, 'effect');
     return { state: ns, remainingAmt: 0 };
@@ -718,8 +723,21 @@ function applyCreatureDamageShields(state, targetIid, amt, srcMeta) {
     ns = dlog(ns, `${shield.shieldSourceName}: redirects 1 damage to ${shield.redirectToPlayer}.`, 'effect');
     remainingAmt -= 1;
   }
+  // Wall of Death: "instead Wall of Death is dealt that much damage reduced by 1 and Wall of Death deals 1 damage to any other target."
+  const spite = remainingAmt > 0 && targetCreature && !takesNoDamage(targetCreature) && spiteOf(ns, targetIid);
+  if (spite) {
+    const rest = ns.turnState.creatureDamageShields[targetIid].filter(sh => sh !== spite);
+    ns = { ...ns, turnState: { ...ns.turnState, creatureDamageShields: { ...ns.turnState.creatureDamageShields, [targetIid]: rest } } };
+    remainingAmt -= 1;
+    const meta = { sourceIid: targetIid, sourceType: 'creature', sourceCard: targetCreature };
+    if (["p", "o"].includes(spite.target)) ns = hurt(ns, spite.target, 1, targetCreature.name, meta);
+    // In combat, whoever is about to die still deals its damage. resolveCombat looks who is dead after that.
+    else if (getBF(ns, spite.target)) ns = hurtCreature(ns, spite.target, 1, targetCreature.name, meta, { settle: !srcMeta?.combat });
+  }
   return { state: ns, remainingAmt };
 }
+/** What Wall of Death's ability waits for, or undefined. It can only be used again after that. */
+export const spiteOf = (state, iid) => state.turnState.creatureDamageShields?.[iid]?.find(sh => sh.mode === 'spite');
 
 // Creature-damage choke point (Jade Monolith / Personal Incarnation): checks
 // turnState.creatureDamageShields first via consumeCreatureDamageShields, then
@@ -812,7 +830,7 @@ export function hurtCreature(state, targetIid, amt, src = "", meta = null, { set
 function noteHit(state, by, on, amount, name = "") {
   if (amount <= 0) return state;
   const source = by ? getBF(state, by) : null;
-  let ns = { ...state, turnState: { ...state.turnState, creatureHits: [...(state.turnState.creatureHits ?? []), { by: by ?? null, on, amount, name: source?.name ?? name }] } };
+  let ns = { ...state, turnState: { ...state.turnState, creatureHits: [...(state.turnState.creatureHits ?? []), { by: by ?? null, who: source?.controller ?? state.turnState.acting?.who, on, amount, name: source?.name ?? name }] } };
   // Glyph of Life: "Whenever that creature is dealt damage by an attacking creature this turn, you gain that much life."
   if (source && ns.attackers.includes(by)) {
     for (const { who, card } of (ns.turnState.glyphsOfLife ?? []).filter(g => g.iid === on)) ns = triggerDamage(ns, card, who, who, -amount);
@@ -825,6 +843,20 @@ function noteHit(state, by, on, amount, name = "") {
   // Runesword: what this creature damages can't be regenerated this turn, and is exiled if it would die.
   if (source?.eotBuffs?.some(b => b.runeswordIid)) ns = altered(ns, on, () => ({ cantRegenerateThisTurn: true, exileOnDeathThisTurn: true }));
   return noteSorcery(ns, by, amount);
+}
+
+// Avenger looks back at who destroyed a creature this turn, or dealt damage to one that died: turnState.killers, as
+// [{ by, who }], the source and its controller. Without a `source`, it is what resolves right now (turnState.acting).
+function noteKillers(state, killers) {
+  const known = killers.filter(k => k.by && k.who);
+  return known.length ? { ...state, turnState: { ...state.turnState, killers: [...(state.turnState.killers ?? []), ...known] } } : state;
+}
+/** Whom Avenger can hurt: a creature that killed another one this turn, or a player who controlled what did. */
+export const hasKilled = (state, id) => Boolean(state.turnState.killers?.some(k => k.who === id || k.by === id));
+function noteDestroyed(state, victim, source = null) {
+  const { acting } = state.turnState;
+  const by = source?.iid ?? acting?.iid;
+  return isCre(victim) ? noteKillers(state, [{ by, who: getBF(state, by)?.controller ?? (by === acting?.iid ? acting?.who : source?.controller) }]) : state;
 }
 
 // Backdraft looks back at how much damage each sorcery of this turn dealt. RESOLVE_STACK lists them in turnState.sorceries.
@@ -1257,7 +1289,7 @@ const FORGOTTEN_ON_LEAVING = [
   "abilitiesLost", "attackedLastTurn", "bandId", "berserked", "bleached", "blocksAllAttackers", "canAttackDespiteDefender", "cantAttackTurn", "cantBlockThisTurn", "cantPreventOrRedirectDamage",
   "cantRegenerateThisTurn", "damageSeen", "damageShield", "destroyAtNextEnd", "destroyIfIdleAtEnd", "ebonyHorsed", "exileOnDeathThisTurn", "forestWhile",
   "hasDamagedPlayers", "lockedByIid", "mustAttack", "paralyzed", "preventAllDamageByThisTurn", "preventAllDamageToThisTurn", "preventCombatDamageDealt",
-  "animatedFrom", "regenerating", "returnToHandNextEnd", "skipNextUntap", "untapStepsSkipRemaining", "vaultIids",
+  "animatedFrom", "ophionMark", "regenerating", "returnToHandNextEnd", "skipNextUntap", "untapStepsSkipRemaining", "vaultIids",
 ];
 
 export function zMove(s, iid, fw, tw, tz, opts = {}) {
@@ -1297,6 +1329,9 @@ if (fromZone === "bf" && tz === "gy" && isCre(card) && card.eotBuffs?.some(b => 
 }
 // Whippoorwill and Runesword: "If the creature would die this turn, exile it instead."
 if (fromZone === "bf" && tz === "gy" && isCre(card) && card.exileOnDeathThisTurn) tz = "exile";
+// Ophion: "The next time target creature would die, instead exile that creature and its controller creates a 2/2 black Zombie creature token."
+const raisesZombie = fromZone === "bf" && tz === "gy" && isCre(card) && card.ophionMark;
+if (raisesZombie) tz = "exile";
 
 // A card that someone else controls goes to its owner's graveyard, hand, exile or library (CR 400.3).
 if (fromZone === "bf" && tz !== "bf" && !opts.suppressLeaveEvent && card.owner) tw = card.owner;
@@ -1455,6 +1490,8 @@ if (fromZone === 'bf' && tz !== 'bf' && !opts.suppressLeaveEvent) {
   }
   moved = processTriggerQueue(moved);
 }
+// The Zombie knows by its sourceIid whose card goes to the graveyard when it dies. See whenCreatureDies.
+if (raisesZombie) moved = dlog(createToken(moved, "ophion_zombie", 1, fw, iid), `${card.name} is exiled instead of dying, and a Zombie takes its place (Ophion).`, "effect");
 // Battlefield membership changed in either direction -- re-bake typeEff/subtypeEff/
 // colorEff/landTypeOverride for every remaining permanent (e.g. Living Lands itself
 // leaving reverts every animated Forest; a land entering while Blood Moon is out is
@@ -1635,7 +1672,7 @@ function destroyPermanent(state, target, source, message = `${source.name} destr
   if (willRegenerate(c, state) && isCre(c) && !/can't be regenerated/i.test(source?.text ?? "")) {
     return regenerateNow(state, c);
   }
-  return zMove(message ? dlog(state, message, "effect") : state, c.iid, c.controller, c.controller, "gy");
+  return zMove(noteDestroyed(message ? dlog(state, message, "effect") : state, c, source), c.iid, c.controller, c.controller, "gy");
 }
 
 // Fungusaur: "Whenever this creature is dealt damage, put a +1/+1 counter on it." Every way of dealing
@@ -3053,6 +3090,19 @@ const MORE_EFFECTS = {
   eelCounter: (ns, { card }) => (getBF(ns, card.iid) ? checkDeath(dlog(addCounters(ns, card.iid, "P1M1", 1), `${card.name} gets a +1/-1 counter.`, "effect")) : ns),
   pumpAllBlack: (ns, { card }) => dlog(everyone(ns).filter(c => isCre(c) && hasColor(c, "B")).reduce((s, c) => buffed(s, c.iid, { power: 2, toughness: 2 }), ns), "All black creatures get +2/+2 until end of turn.", "effect"),
   flySelf: (ns, { card }) => (getBF(ns, card.iid) ? dlog(buffed(ns, card.iid, { keywords: [KEYWORDS.FLYING.id] }), `${card.name} gains flying until end of turn.`, "effect") : ns),
+  // Martyr: "The next time a source of your choice would deal damage this turn to a creature you control, that damage is dealt to Martyr instead."
+  takeTheBlow: (ns, { card, caster, target }) => (target && isCre(target) && target.controller === caster && target.iid !== card.iid && getBF(ns, card.iid)
+    ? resolveDamageShieldChoice(ns, card, caster, target, card.iid) : fizzles(ns, card)),
+  // Wall of Death. See spiteOf.
+  spite(ns, { card, tgt, target }) {
+    if (!getBF(ns, card.iid) || spiteOf(ns, card.iid) || tgt === card.iid || !(["p", "o"].includes(tgt) || (target && isCre(target)))) return fizzles(ns, card);
+    const shields = ns.turnState.creatureDamageShields ?? {};
+    const entry = { mode: 'spite', target: tgt, shieldSourceIid: card.iid, shieldSourceName: card.name };
+    return dlog({ ...ns, turnState: { ...ns.turnState, creatureDamageShields: { ...shields, [card.iid]: [...(shields[card.iid] ?? []), entry] } } },
+      `${card.name} waits for damage, to pass 1 on to ${target?.name ?? tgt}.`, "effect");
+  },
+  avenge: (ns, { card, tgt }) => (hasKilled(ns, tgt) ? burn(ns, card, tgt, 2) : fizzles(ns, card)),
+  ophionMark: anyCreature((ns, { card, target }) => dlog(altered(ns, target.iid, () => ({ ophionMark: true })), `${card.name} marks ${target.name}. A Zombie takes its place when it would die.`, "effect")),
   regenerateSelf: (ns, { card }) => (getBF(ns, card.iid) ? dlog(altered(ns, card.iid, () => ({ regenerating: true })), `${card.name} will regenerate.`, "effect") : ns),
   vileIncantation: (ns, { card, xVal }) => (xVal > 0 ? hurtEveryone(ns, isCre, xVal, card) : ns),
   // Deathshriek: "Whenever a creature dealt damage by Deathshriek dies this turn, you gain 1 life." See whenCreatureDies.
@@ -3857,8 +3907,10 @@ const MORE_ANSWERS = {
 
 /** `card` has just died. It was under `who`, and its card is in the graveyard of `owner`. */
 function whenCreatureDies(state, card, who, owner) {
-  let ns = state;
   const hits = (state.turnState.creatureHits ?? []).filter(h => h.on === card.iid);
+  let ns = noteKillers(state, hits);
+  // Ophion: "When that token dies, put the creature from exile into its owner's graveyard."
+  if (card.isToken && card.tokenId === "ophion_zombie" && card.sourceIid) ns = trigger(ns, { card, controller: who, run: 'loseVault' }, { iids: [card.sourceIid] });
   // Axelrod Gunnarson: "Whenever a creature dealt damage by Axelrod Gunnarson this turn dies ..." SIMPLIFICATION: the player is always the opponent.
   for (const axelrod of everyone(state).filter(c => c.id === "axelrod_gunnarson" && !c.abilitiesLost && hits.some(h => h.by === c.iid))) {
     ns = trigger(ns, { card: axelrod, controller: axelrod.controller, run: 'axelrod', targets: [foeOf(axelrod.controller)] }, { source: axelrod, who: axelrod.controller });
@@ -4406,7 +4458,7 @@ break;
 }
 case "wrathAll": {
 ns = dlog(ns, "Wrath of God — all creatures destroyed!", "effect");
-for (const w of ["p","o"]) for (const c of [...ns[w].bf].filter(isCre)) ns = zMove(ns, c.iid, w, w, "gy");
+for (const w of ["p","o"]) for (const c of [...ns[w].bf].filter(isCre)) ns = zMove(noteDestroyed(ns, c, card), c.iid, w, w, "gy");
 break;
 }
 case "destroyAllLands": {
@@ -5197,7 +5249,7 @@ case "destroyAllArtifacts": {
 for (const w of ['p', 'o']) {
   const arts = [...ns[w].bf.filter(a => isArt(a) && !hasKw(a, KEYWORDS.INDESTRUCTIBLE.id, ns))];
   for (const a of arts) {
-    ns = zMove(ns, a.iid, w, w, 'gy');
+    ns = zMove(noteDestroyed(ns, a, card), a.iid, w, w, 'gy');
   }
 }
 ns = dlog(ns, `${card.name}: all artifacts destroyed.`, 'effect');
@@ -5277,7 +5329,7 @@ case "detonate": {
 if (tgtC && isArt(tgtC) && (tgtC.cmc || 0) === (item.xVal || 0)) {
   const xDmg = tgtC.cmc || 0;
   const victim = tgtC.controller;
-  ns = zMove(ns, tgtC.iid, victim, victim, 'gy');
+  ns = zMove(noteDestroyed(ns, tgtC, card), tgtC.iid, victim, victim, 'gy');
   if (xDmg > 0) ns = hurt(ns, victim, xDmg, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
   ns = dlog(ns, `${card.name}: destroyed ${tgtC.name}; dealt ${xDmg} damage to ${victim}.`, 'effect');
 }
@@ -8346,7 +8398,7 @@ export const abyssTargets = (s, abyss) => s[s.active].bf.filter(c => isCre(c) &&
 function abyssDestroys(state, creature) {
   if (hasKw(creature, KEYWORDS.INDESTRUCTIBLE.id, state)) return dlog(state, `${creature.name} is indestructible.`, "effect");
   const w = creature.controller;
-  return dlog(zMove(state, creature.iid, w, w, "gy"), `The Abyss destroys ${creature.name} (can't be regenerated).`, "death");
+  return dlog(zMove(noteDestroyed(state, creature, everyone(state).find(c => c.name === "The Abyss")), creature.iid, w, w, "gy"), `The Abyss destroys ${creature.name} (can't be regenerated).`, "death");
 }
 
 // Power Struggle: the player whose upkeep it is gives a random artifact, creature or
@@ -8707,7 +8759,7 @@ ns = { ...ns, active: nx };
 ns = dlog(ns, `-- Turn ${ns.turn + 1} — ${nx} --`, "phase");
 }
 ns = { ...ns, turn: ns.turn + 1, landsPlayed: 0, attackers: [], blockers: {}, ...(ns.alsoBlocks && { alsoBlocks: {} }), spellsThisTurn: 0,
-  turnState: { ...ns.turnState, sorceries: undefined, martyrs: undefined, drewInDrawStep: undefined, creatureHits: undefined, shrieks: undefined, fights: undefined, lastBlocks: undefined, glyphsOfLife: undefined, glyphsOfDoom: undefined, authority: undefined, didSomething: undefined, noAttacks: undefined, tabernacleSettled: undefined, damageTakers: undefined, instantsCast: undefined, lastAttackers: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], combatDamageShares: {}, bandOf: {} } };
+  turnState: { ...ns.turnState, sorceries: undefined, martyrs: undefined, drewInDrawStep: undefined, creatureHits: undefined, shrieks: undefined, killers: undefined, fights: undefined, lastBlocks: undefined, glyphsOfLife: undefined, glyphsOfDoom: undefined, authority: undefined, didSomething: undefined, noAttacks: undefined, tabernacleSettled: undefined, damageTakers: undefined, instantsCast: undefined, lastAttackers: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], combatDamageShares: {}, bandOf: {} } };
 // Time Vault: "If you would begin your turn while this artifact is tapped,
 // you may skip that turn instead. If you do, untap this artifact."
 // The player was asked at the top of advPhase. The AI always skips.
@@ -9659,7 +9711,7 @@ case "dropOfHoneyUpkeep": {
     const minPow = Math.min(...allCreatures.map(x => getPow(x, ns)));
     const target = allCreatures.find(x => getPow(x, ns) === minPow);
     const tw = ns.p.bf.some(x => x.iid === target.iid) ? 'p' : 'o';
-    ns = zMove(ns, target.iid, tw, tw, "gy");
+    ns = zMove(noteDestroyed(ns, target, c), target.iid, tw, tw, "gy");
     ns = dlog(ns, `Drop of Honey destroys ${target.name} (least power).`, "effect");
   }
   break;
@@ -10697,7 +10749,7 @@ function resolveTriggeredEffect(state, sourceCard, effect, payload) {
       let s = state;
       for (const id of ids) {
         const c = getBF(s, id);
-        if (c) s = zMove(s, id, c.controller, c.controller, 'gy');
+        if (c) s = zMove(noteDestroyed(s, c, sourceCard), id, c.controller, c.controller, 'gy');
       }
       if (ids.length) s = dlog(s, `${sourceCard.name}: destroys creatures blocking or blocked by it.`, 'effect');
       return s;
@@ -11548,13 +11600,13 @@ const TRIGGER_RUNS = {
     const c = getBF(s, iid);
     if (!c) return s;
     if (willRegenerate(c, s)) return regenerateNow(s, c);
-    return zMove(dlog(s, `Venom destroys ${c.name}.`, 'effect'), iid, c.controller, c.controller, 'gy');
+    return zMove(noteDestroyed(dlog(s, `Venom destroys ${c.name}.`, 'effect'), c), iid, c.controller, c.controller, 'gy');
   },
   berserkEnds(s, { iid }) {
     const c = getBF(s, iid);
     if (!c || hasKw(c, KEYWORDS.INDESTRUCTIBLE.id, s)) return s;
     if (willRegenerate(c, s)) return regenerateNow(s, c);
-    return zMove(dlog(s, `${c.name} is destroyed (Berserk).`, 'death'), iid, c.controller, c.controller, 'gy');
+    return zMove(noteDestroyed(dlog(s, `${c.name} is destroyed (Berserk).`, 'death'), c), iid, c.controller, c.controller, 'gy');
   },
   voodooDoll(s, { source, who }) {
     if (getBF(s, source.iid)?.tapped ?? true) return s;
@@ -12913,6 +12965,7 @@ case "RESOLVE_STACK": {
   // if more items remain.
   s = { ...s, stack: s.stack.slice(0, -1), priorityWindow: false, priorityPasser: null, turnState: { ...s.turnState,
     actor: top.caster, // Psychic Purge asks whose spell or ability causes a discard.
+    acting: { iid: top.card.iid, who: top.caster }, // Until it has resolved. See noteDestroyed.
     ...(isSort(top.card) && !top.isAbility && !top.isCopy && { sorceries: [...(s.turnState.sorceries ?? []), { iid: top.card.iid, who: top.caster, damage: 0 }] }) } };
   // action.copyTgt: the new target for the copy that Fork makes.
   const lostHost = !top.isAbility && top.card.subtype?.includes("Aura") && top.card.effect !== "reanimate" && top.targets?.[0] && !getBF(s, top.targets[0]);
@@ -12986,6 +13039,8 @@ case "RESOLVE_STACK": {
   s = checkLegendRule(checkWorldRule(s));
   // Old Man of the Sea loses a creature that this made stronger than him.
   s = checkControlGrants(s);
+  const { acting: _acting, ...turnState } = s.turnState;
+  s = { ...s, turnState };
   return isPerm(top.card) && !top.isAbility ? processTriggerQueue(entered(s, top.card.iid)) : s;
 }
 
@@ -14183,7 +14238,7 @@ case "RESOLVE_DAMAGE_SHIELD_CHOICE": {
   const chosen = pool.find(c => c.iid === action.iid);
   if (!chosen) return s;
   if (tgtIid) {
-    const entry = { mode: 'redirect', chosenSourceIid: chosen.iid, redirectToPlayer: caster, shieldSourceIid, shieldSourceName };
+    const entry = { mode: 'redirect', chosenSourceIid: chosen.iid, redirectToPlayer: caster, shieldSourceIid, shieldSourceName, ...(redirectToCreatureIid && { redirectToCreatureIid }) };
     const ns = {
       ...s,
       pendingDamageShieldChoice: null,

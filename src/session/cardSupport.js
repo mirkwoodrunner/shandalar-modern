@@ -7,7 +7,7 @@
 // the start instead of getting stuck halfway through a duel.
 
 import {
-  CAN_COUNTER, abilityManaWith, allBlocks, castableNow, colorWordsOf, counterColorOf, foesOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isChaotic, isColorless, isQuick,
+  CAN_COUNTER, abilityManaWith, allBlocks, hasKilled, spiteOf, castableNow, colorWordsOf, counterColorOf, foesOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isChaotic, isColorless, isQuick,
   isPerm, isProtectedFromSource, isSort, isUsedUp, ownAbility, payersFor, blockedByWall, canBeTarget, getBF, inCombat, canReflect, hasBandsWithOther, mostToEnter, hackPlaces, newHostsFor, partnersFor, swapsFor,
 } from '../engine/DuelCore.js';
 import { PHASE, PHASE_SEQUENCE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
@@ -90,6 +90,10 @@ const TARGETS = {
   killable: (s, card) => creatures(s, card, c => !hasColor(c, 'B') && !(card.restriction === 'nonArtifactNonBlack' && isArt(c))),
   blackCreature: (s, card) => creatures(s, card, c => hasColor(c, 'B')),
   whiteCreature: (s, card) => creatures(s, card, c => hasColor(c, 'W')),
+  // Avenger, Wall of Death and Martyr.
+  killer: (s, card) => ['o', 'p', ...creatures(s, card)].filter(id => hasKilled(s, id)),
+  anyOther: (s, card) => ['o', 'p', ...creatures(s, card, c => c.iid !== card.iid)],
+  ownOtherCreature: (s, card) => creatures(s, card, c => isMine(c) && c.iid !== card.iid),
   smallRedCreature: (s, card) => creatures(s, card, (c, now) => hasColor(c, 'R') && getPow(c, now) <= 3),
   smallBlackCreature: (s, card) => creatures(s, card, (c, now) => hasColor(c, 'B') && getPow(c, now) <= 3),
   landOrArtifact: (s, card) => permanents(s, card, c => isLand(c) || isArt(c)),
@@ -404,6 +408,10 @@ const ABILITIES = {
   flySelf: 'none abns',
   regenerateSelf: 'none bns',
   vileIncantation: 'none abne',
+  takeTheBlow: 'ownOtherCreature bns',
+  spite: 'anyOther bns',
+  avenge: 'killer bnde',
+  ophionMark: 'creature bnse',
   preventDamageX: 'any bns',
   swapPowers: 'fighter bn',
   destroyBlackCreature: 'blackCreature abnse',
@@ -625,6 +633,9 @@ const ONLY_IF = {
   shuffleGYIntoLibrary: (_, s) => s.p.gy.length > 0,
   gainFlying: (card, s) => !flies(card, s),
   flySelf: (card, s) => !flies(card, s),
+  takeTheBlow: (card, s) => sources(card, s).length > 0,
+  // Once for each time that it is dealt damage.
+  spite: (card, s) => !spiteOf(s, card.iid) && !s.stack.some(i => i.isAbility && i.card.iid === card.iid),
   regenerateSelf: card => !card.regenerating,
   setOwnPT: (card, s) => getPow(card, s) !== card.activated.power || getTou(card, s) !== card.activated.toughness,
   gainFirstStrikeEOT: (card, s) => !hasKw(card, KEYWORDS.FIRST_STRIKE.id, s),
@@ -672,7 +683,7 @@ const ONLY_IF = {
 const PROTECTS = new Set([
   'preventDamage1Any', 'preventDamage1AnyReturnEnd', 'preventDamage1Creature', 'preventDamage2Creature', 'preventDamage2ArtifactCreature',
   'preventDamage2Self', 'regenerateTarget', 'preventAllDamageToTarget', 'pumpToughnessByTargetCMC', 'guardianAngel', 'alabasterPotionChoice',
-  'chooseDamageShieldSource', 'chooseDamageShieldSourceForTarget', 'novaPentacleRedirect', 'addCreatureDamageShieldSelf',
+  'chooseDamageShieldSource', 'chooseDamageShieldSourceForTarget', 'takeTheBlow', 'spite', 'novaPentacleRedirect', 'addCreatureDamageShieldSelf',
   'rasputinPreventDamage1Self', 'preventDamage1Self', 'safeHavenExile', 'bouncePermanentControlled', 'preventLandDestructionOnce', 'tawnosCoffinExile',
   'pumpAssemblyWorker', 'gainLife3', 'pumpSmallCreature', 'wardGoblin', 'grantProtection', 'hardenGreen', 'hardenSelf', 'hardenAll', 'preventDamageX', 'reflectDamage', 'regenerateBlack', 'gainThreeLife',
 ]);
@@ -729,6 +740,9 @@ export function worthStopping({ card, effect, moments }, s) {
   if (effect === 'chooseDamageShieldSource' || effect === 'novaPentacleRedirect') {
     return now === 's' ? shieldsAgainst(card, top.card) : attackingMe(s, c => shieldsAgainst(card, c));
   }
+  // Only when somebody is in a fight.
+  if (effect === 'takeTheBlow' && now !== 's') return s.p.bf.some(c => c.iid !== card.iid && inCombat(s, c));
+  if (effect === 'spite' && now !== 's') return inCombat(s, card);
   // Nothing that came in this turn, or is tapped, can join the attack.
   if (now === 'c') return !card.tapped && !card.summoningSick;
   // Clergy of the Holy Nimbus: only while something is about to kill it.

@@ -10,7 +10,7 @@ Ban list (33 cards) stored as `legal:false` entries. See `docs/CURRENT_SPRINT.md
 
 ---
 
-## Spectral Chaos, first 169 cards (2026-12-28)
+## Spectral Chaos, first 173 cards (2026-12-28)
 
 Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tests/scenarios/spectral-chaos.test.js`,
 `src/session/__tests__/spectralChaos.test.js`.
@@ -67,6 +67,9 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 | Vampire Bat, Medusa | `whenCombatEnds`, `whenBlocksAreFinal` in `DuelCore.js` |
 | Groaning Demon, Lunacy, Starvation | `collectEffects` in `layers.js` |
 | Slimeballs, Pteryx, Lunacy | `slimeUpkeep`, `shrinkUpkeep`, `shockUpkeep` in `DuelCore.js` |
+| Martyr, Wall of Death | `takeTheBlow`, `spite`, `spiteOf`, `applyCreatureDamageShields` in `DuelCore.js` |
+| Avenger | `avenge`, `noteDestroyed`, `noteKillers`, `hasKilled` in `DuelCore.js` |
+| Ophion | `ophionMark` in `zMove`, `ophion_zombie` in `tokens.js`, `whenCreatureDies` |
 | Other black cards | `deathshriek`, `satansReward`, `pumpAllBlack`, `eelCounter`, `flySelf`, `grantTrampleBlue`, `grantPlainswalkRed` in `DuelCore.js` |
 | What the AI knows | `aiCards.js`, by effect or card id |
 

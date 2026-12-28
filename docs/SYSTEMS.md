@@ -710,7 +710,7 @@ rulesets may modify:
 
 ## 8.5 Spectral Chaos
 
-The set that was never released. 169 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
+The set that was never released. 173 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
 in Classic. It is hidden (Section 8.4) until it has enemy decks. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
@@ -803,6 +803,16 @@ Rules that only this set has:
 - **White Doom**: at each player's upkeep they lose 1 life for each white permanent they control. Then they may sacrifice
   nontoken permanents, one after the other, for 1 life each.
 - **Medusa**: whoever blocks her or is blocked by her has defender from then on.
+- **Martyr**: its controller picks another creature of theirs and a source. The next damage from that source to that
+  creature this turn is dealt to Martyr instead, all of it, if Martyr is still there.
+- **Wall of Death** (`spiteOf`): its controller picks another target. The next time the Wall would be dealt damage this turn,
+  it is dealt 1 less and deals 1 damage to that target. The ability can't be used again before that.
+- **Avenger**: 2 damage to a creature that killed another one this turn, or to a player who controlled what did
+  (`turnState.killers`). To kill is to destroy the creature, or to have dealt damage to it before it died that turn. The
+  source's controller at that time counts. SIMPLIFICATION: its two abilities are one, and the target decides.
+- **Ophion** (`ophionMark`): the marked creature is exiled the next time it would die, on any turn, and its controller gets a
+  2/2 black Zombie. When that Zombie dies, the card goes to its owner's graveyard. If the Zombie leaves in any other way,
+  the card stays in exile. SIMPLIFICATION: Hand of Anubis and exile effects of that turn come first.
 
 ---
 

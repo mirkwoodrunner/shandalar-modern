@@ -21,7 +21,7 @@ import {
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
   isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, blockedByWall, willRegenerate,
   blocksOf, canReflect, castableNow, payMana, disguised, duelReducer, hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
-  abilityManaWith, floats, fuelIn, inCombat, sizeFrom, takesNoDamage, hackPlaces, hackChoices, parseMana,
+  abilityManaWith, floats, fuelIn, hasKilled, inCombat, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, parseMana,
 } from './DuelCore.js';
 import { getCardById } from '../data/cards.js';
 import { PRINTED_IN } from '../data/printedIn.js';
@@ -1264,6 +1264,32 @@ const ABILITIES = {
   grantPlainswalkRed: (card, state) => at(evasionTarget(card, state, { keywords: [KEYWORDS.PLAINSWALK.id] }, c => hasColor(c, 'R') && getPow(c, state) <= 3)),
   eelCounter: (card, state) => (spareMana(state) && toughnessLeft(card, state) > 2 ? {} : null),
   flySelf: (card, state) => (evasionTarget(card, state, { keywords: [KEYWORDS.FLYING.id] }, c => c.iid === card.iid) ? {} : null),
+  // Martyr takes the damage, if it lives through that or the other one is worth more. dying() leaves out what it takes already.
+  takeTheBlow(card, state) {
+    const item = top(state);
+    const hit = d => (item ? burnDamage(item.card, item.xVal) ?? 0 : Math.max(0, ...d.foes.map(foe => getPow(foe, state))));
+    const lives = d => hit(d) < toughnessLeft(card, state) && !dying(state).some(x => x.c.iid === card.iid);
+    const best = bestOf(dying(state).filter(d => d.c.iid !== card.iid && canTarget(d.c, card, state) && hit(d) >= d.missing
+      && (lives(d) || value(d.c, state) >= value(card, state) + 20)).map(d => d.c), state);
+    return best ? { targets: [best.iid], urgent: true } : null;
+  },
+  // Wall of Death: when it is about to be hit.
+  spite(card, state) {
+    const item = top(state);
+    const hit = item ? item.caster === 'p' && item.targets?.includes(card.iid) && (burnDamage(item.card, item.xVal) ?? 0) > 0
+      : blocksMade(state) && ownFights(state).some(f => f.c.iid === card.iid && totalPower(f.foes, state) > 0);
+    return hit && !takesNoDamage(card) && !spiteOf(state, card.iid) ? { targets: shoot(card, state, 1) ?? ['p'], urgent: true } : null;
+  },
+  avenge(card, state) {
+    if (hasKilled(state, 'p') && state.p.life <= 2) return at(['p']);
+    return at(shoot(card, state, 2, { hits: c => hasKilled(state, c.iid), players: false }) ?? (hasKilled(state, 'p') && spareMana(state) ? ['p'] : null));
+  },
+  // At the end of the player's turn, since it untaps right after. Or for one that is about to die.
+  ophionMark(card, state) {
+    const unmarked = c => !c.ophionMark && !c.isToken && canTarget(c, card, state);
+    const saved = bestOf(ownDying(state, unmarked).map(d => d.c), state);
+    return at(first(saved ?? (spareMana(state) ? bestOf(creatures(state, 'o').filter(unmarked), state) : null)));
+  },
   // Graveyard Vulture, and nothing that costs mana.
   addCounterSelf(card, state, ability) {
     if (!ability.price || !spareMana(state)) return null;

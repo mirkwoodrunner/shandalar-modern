@@ -1,6 +1,6 @@
 # Card sets instead of rule sets (proposal)
 
-Status: proposed on 2026-12-28. The groundwork (step 1 below) is built, and so are the first 169 cards of Spectral Chaos,
+Status: proposed on 2026-12-28. The groundwork (step 1 below) is built, and so are the first 173 cards of Spectral Chaos,
 both agreed to by the owner. The rest is not.
 
 The player chooses by which cards there are, not by rules: Classic, Premodern or Spectral Chaos. Each card set stands
@@ -10,7 +10,7 @@ poison), and Contemporary plays exactly like Modern.
 | | Cards | Playable today | Rules |
 |---|---|---|---|
 | Classic | the 901 of the original game and its expansions, as in `scryfall/shandalar-card-pool.json` and Aswan Jaguar | all | Classic, as today |
-| Spectral Chaos | the 429 of the set that was never released, and nothing else (decided by the owner) | 177 | Classic, because some of its cards need mana burn |
+| Spectral Chaos | the 429 of the set that was never released, and nothing else (decided by the owner) | 181 | Classic, because some of its cards need mana burn |
 | Premodern | 5,408, from Fourth Edition to Scourge, as in `cardsPremodern.js` | 505 | Modern, as today |
 
 **Classic has lost 7 cards** that were not in the original game: Phantom Warrior, Glacial Wall, Stromgald Cabal, Fyndhorn
@@ -110,9 +110,9 @@ The owner agreed to these rules on 2026-12-28.
 | Urza's Spectral Shift | The player picks a color, or colorless, for each of the X mana one after the other. What they don't use burns them, as always. The AI casts it only if that pays for a card whose colors it can't make otherwise. |
 | Magic Marker | The player picks the permanent, then what to do from one list: remove 1 or 2 of its counters, or add 1 or 2 of a kind that is already there. |
 
-### The 4 black cards that need new rules (proposed)
+### The 4 black cards that needed new rules (built)
 
-The other 28 are built. These wait for the owner's yes. Elric's Oath is one of the 29 hard cards that come last.
+The owner agreed to these rules on 2026-12-28. Elric's Oath is one of the 29 hard cards that come last.
 
 | Card | Rule |
 |---|---|
@@ -147,6 +147,6 @@ The other 28 are built. These wait for the owner's yes. Elric's Oath is one of t
 1. **Groundwork (done).** Items 1 to 3 and 6 above, in `src/data/cardSets.js`. Classic is exactly the original game. The
    question at the start appears once there is a second set. Single duels and the sandbox don't ask yet, because the new
    sets have no decks. They come with step 2.
-2. **Spectral Chaos.** First the easy cards and the mechanics that several cards share (done: 169 cards, SYSTEMS Section
+2. **Spectral Chaos.** First the easy cards and the mechanics that several cards share (done: 173 cards, SYSTEMS Section
    8.5, hidden from players), then the rest by color, with enemy decks. The 29 hard ones last.
 3. **Premodern**, starting with Tempest, then block by block.

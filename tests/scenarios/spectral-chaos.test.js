@@ -755,6 +755,54 @@ describe('Black cards', () => {
   });
 });
 
+describe('Black cards with rules of their own', () => {
+  const names = (s, who = 'p', zone = 'bf') => s[who][zone].map(c => c.id ?? c.tokenId).sort();
+  const pick = (s, iid) => settle(duelReducer(s, { type: 'RESOLVE_DAMAGE_SHIELD_CHOICE', iid }));
+  const fight = (s, attacker, blocker) => {
+    let ns = until({ ...s, active: 'p', phase: PHASE.MAIN_1 }, PHASE.COMBAT_ATTACKERS);
+    ns = until(duelReducer(ns, { type: 'DECLARE_ATTACKER', iid: attacker }), PHASE.COMBAT_BLOCKERS);
+    return until(duelReducer(ns, { type: 'DECLARE_BLOCKER', blId: blocker, attId: attacker }), PHASE.COMBAT_AFTER_BLOCKERS);
+  };
+
+  it('Martyr takes what one source deals to one other creature, once', () => {
+    const met = fight(board(['martyr', 'grizzly_bears'], ['hill_giant']), 'grizzly_bears', 'o-hill_giant');
+    const s = until(pick(use(met, 'martyr', 'grizzly_bears'), 'o-hill_giant'), PHASE.MAIN_2);
+    expect([names(s), find(s, 'grizzly_bears').damage]).toEqual([['grizzly_bears'], 0]);
+    const shielded = pick(use(board(['martyr', 'grizzly_bears'], ['prodigal_sorcerer']), 'martyr', 'grizzly_bears'), 'o-prodigal_sorcerer');
+    const bolted = cast(shielded, 'lightning_bolt', 'grizzly_bears');
+    expect([names(bolted), find(bolted, 'martyr').damage]).toEqual([['martyr'], 0]);
+  });
+
+  it('Wall of Death: 1 less, and 1 to its target, each time it is used', () => {
+    const waiting = use(board(['wall_of_death'], ['llanowar_elves']), 'wall_of_death', 'o-llanowar_elves');
+    const s = cast(use(waiting, 'wall_of_death', 'o'), 'lightning_bolt', 'wall_of_death');
+    expect([find(s, 'wall_of_death').damage, names(s, 'o'), s.o.life]).toEqual([2, [], 20]);
+    expect(names(cast(s, 'lightning_bolt', 'wall_of_death'))).toEqual([]);
+  });
+
+  it('Avenger: only whoever killed, in a fight, with an ability or with a spell', () => {
+    const o = ['royal_assassin', 'grizzly_bears'];
+    const calm = board(['avenger'], o);
+    expect(use(calm, 'avenger', 'o').o.life).toBe(20);
+    const shot = settle(duelReducer({ ...board(['avenger', real('craw_wurm', 'p', { tapped: true })], o), active: 'o' }, { type: 'ACTIVATE_ABILITY', who: 'o', iid: 'o-royal_assassin', tgt: 'craw_wurm' }));
+    expect(names(shot, 'p', 'gy')).toEqual(['craw_wurm']);
+    expect([names(use(shot, 'avenger', 'o-royal_assassin'), 'o'), use(shot, 'avenger', 'o').o.life, find(use(shot, 'avenger', 'o-grizzly_bears'), 'o-grizzly_bears').damage]).toEqual([['grizzly_bears'], 18, 0]);
+    const mine = cast(calm, 'lightning_bolt', 'o-grizzly_bears');
+    expect([use(mine, 'avenger', 'p').p.life, use(mine, 'avenger', 'o').o.life]).toEqual([18, 20]);
+    const met = until(fight(board(['avenger', 'grizzly_bears'], ['hill_giant']), 'grizzly_bears', 'o-hill_giant'), PHASE.MAIN_2);
+    expect(find(use(met, 'avenger', 'o-hill_giant'), 'o-hill_giant') ?? null).toBe(null);
+  });
+
+  it('Ophion: a Zombie instead of dying, and the card in the graveyard once the Zombie dies', () => {
+    const s = cast(use(board(['ophion', 'grizzly_bears']), 'ophion', 'grizzly_bears'), 'lightning_bolt', 'grizzly_bears');
+    expect([names(s), names(s, 'p', 'exile'), names(s, 'p', 'gy')]).toEqual([['ophion', 'ophion_zombie'], ['grizzly_bears'], ['lightning_bolt']]);
+    const zombie = s.p.bf.find(c => c.isToken);
+    const dead = cast(s, 'lightning_bolt', zombie.iid);
+    expect([names(dead, 'p', 'exile'), names(dead, 'p', 'gy')]).toEqual([[], ['grizzly_bears', 'lightning_bolt', 'lightning_bolt']]);
+    expect(names(cast(s, 'swords_to_plowshares', zombie.iid), 'p', 'exile')).toEqual(['grizzly_bears']);
+  });
+});
+
 describe('Homesickness', () => {
   const homesick = (p, o = []) => board(['homesickness', ...p], o, { phase: PHASE.COMBAT_ATTACKERS });
   const ban = (id, p, o) => { const s = homesick([id, ...p], o); return attackBan(s, find(s, id)); };
@@ -1286,6 +1334,24 @@ describe('@engine Spectral Chaos: the AI', () => {
       const inFight = { active: 'p', phase: PHASE.COMBAT_AFTER_BLOCKERS, fights: [['craw_wurm', 'o-soul_sucker']], p: ['craw_wurm'] };
       expect(uses({ ...inFight, o: ['soul_sucker', 'llanowar_elves'] })).toEqual([['o-soul_sucker', null]]);
       expect(uses({ ...inFight, o: ['soul_sucker'] })).toEqual([]);
+    });
+
+    it('Martyr, Wall of Death, Avenger and Ophion', () => {
+      const inFight = (blocker, o, p = 'hill_giant') => ({ active: 'p', phase: PHASE.COMBAT_AFTER_BLOCKERS, fights: [[p, `o-${blocker}`]], p: [p], o });
+      expect(uses(inFight('serra_angel', ['martyr', 'serra_angel'], 'craw_wurm'))).toEqual([['o-martyr', 'o-serra_angel']]);
+      expect(uses(inFight('llanowar_elves', ['martyr', 'llanowar_elves']))).toEqual([]);
+      expect(uses({ ...inFight('wall_of_death', ['wall_of_death']), p: ['hill_giant', 'royal_assassin'] })).toEqual([['o-wall_of_death', 'royal_assassin']]);
+      const s = at({ o: ['avenger'], p: ['hill_giant', 'grizzly_bears'] });
+      s.turnState = { ...s.turnState, killers: [{ by: 'grizzly_bears', who: 'p' }] };
+      expect(aiDecide(s).filter(a => a.type === 'ACTIVATE_ABILITY').map(a => a.tgt)).toEqual(['grizzly_bears']);
+      expect(uses({ active: 'p', phase: PHASE.END, o: ['ophion', 'grizzly_bears'] })).toEqual([['o-ophion', 'o-ophion']]);
+    });
+
+    it('Great Flood: its lands make blue mana that turn, whatever they are', () => {
+      const position = { hand: ['air_elemental'], mana: 'RRRRR' };
+      const s = at(position);
+      expect(aiDecide({ ...s, o: { ...s.o, deepWater: true } }).some(a => a.type === 'CAST_SPELL')).toBe(true);
+      expect(plays(position)).toEqual([]);
     });
 
     it('its answers: Lesser Black Demon and White Doom', () => {
