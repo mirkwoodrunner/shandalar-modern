@@ -129,6 +129,27 @@ describe('@engine AI card knowledge: Auras', () => {
     expect(spellTargets(mine(id), at({ p: [yours('serra_angel')] }))).toEqual(['p-serra_angel']);
   });
 
+  it('Dance of Many: copies the best creature, pays for it, and is cast once', () => {
+    const position = { hand: ['dance_of_many'], mana: 'UU' };
+    const angel = yours('serra_angel');
+    expect(first(at({ ...position, p: [yours('hill_giant'), angel] }))).toMatchObject({ ...using('dance_of_many'), tgt: 'p-serra_angel' });
+    expect(first(at({ ...position, p: [yours('grizzly_bears')] }))).toBeUndefined();
+    expect(first(at({ ...position, p: [{ ...angel, isToken: true }] }))).toBeUndefined();
+    expect(first(at({ ...position, o: [mine('dance_of_many', { iid: 'first' })], p: [angel] }))).toBeUndefined();
+    let s = played(at({ ...position, p: [angel] }));
+    expect(s.o.bf.filter(c => c.isToken).map(c => c.name)).toEqual(['Serra Angel']);
+    s = duelReducer({ ...s, phase: PHASE.UNTAP, active: 'o', o: { ...s.o, bf: s.o.bf.map(c => ({ ...c, tapped: false })) } }, { type: 'ADVANCE_PHASE' });
+    while (s.stack.length) s = duelReducer(s, { type: 'RESOLVE_STACK' });
+    expect(s.o.bf.map(c => c.id)).toContain('dance_of_many');
+  });
+
+  it('Oubliette: takes the player\'s best creature, not a small one', () => {
+    const position = { hand: ['oubliette'], mana: 'BBB' };
+    expect(first(at({ ...position, p: [yours('grizzly_bears'), yours('serra_angel')] }))).toMatchObject({ ...using('oubliette'), tgt: 'p-serra_angel' });
+    expect(first(at({ ...position, p: [yours('llanowar_elves')] }))).toBeUndefined();
+    expect(played(at({ ...position, p: [yours('serra_angel')] })).p.bf.map(c => c.id)).not.toContain('serra_angel');
+  });
+
   it('Wild Growth goes on its own land, and its mana counts from then on', () => {
     expect(first(at({ hand: ['wild_growth'], mana: 'G' }))).toMatchObject({ ...using('wild_growth'), tgt: 'o-land0' });
     const grown = lands('GG');

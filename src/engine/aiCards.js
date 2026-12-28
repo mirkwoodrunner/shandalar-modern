@@ -363,6 +363,8 @@ const outOfColor = state => state.o.hand.filter(c => !isLand(c) && /[WUBRG]/.tes
 export function permanentTargets(card, state) {
   if (OTHER_AURAS[card.id]) return OTHER_AURAS[card.id](card, state) || null;
   if (card.effect === 'enchantCreature') return /^Enchant (creature|Wall)/i.test(card.text ?? '') ? creatureAura(card, state) : null;
+  // Dance of Many and Oubliette aim at a creature as they enter.
+  if (SPELLS[card.effect]) return spellTargets(card, state);
   const when = WHEN[card.id];
   if (!when || (!STACKS.has(card.id) && inPlay(state, 'o', card.id))) return null;
   return when === true || when(state) ? [] : null;
@@ -540,7 +542,8 @@ const SPELLS = {
   // Copies of the best creature there is, on either side
   clone: (card, state) => bestCopy(state),
   vesuvanEtbCopy: (card, state) => bestCopy(state),
-  danceOfManyCopy: (card, state) => bestCopy({ ...state, o: { ...state.o, bf: state.o.bf.filter(c => !c.isToken) }, p: { ...state.p, bf: state.p.bf.filter(c => !c.isToken) } }, c => canTarget(c, card, state)),
+  // It costs {U}{U} every turn, so only for a creature worth that, and one at a time.
+  danceOfManyCopy: (card, state) => (inPlay(state, 'o', card.id) ? null : bestCopy(state, c => !c.isToken && value(c, state) >= WORTH_LIFE && canTarget(c, card, state))),
   oubliettePhaseOut: (card, state) => first(bestBy(creatures(state, 'p').filter(c => scoreThreat(c, state) >= 4 && canTarget(c, card, state)), c => value(c, state))),
 
   // Words and colors

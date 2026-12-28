@@ -9,6 +9,7 @@
   - Recurring Nightmare and Homesickness came second, once the owner had approved `layers.js`, `AI.js` and `DuelCore.js` for them. The AI now also counts the mana of Wildfire, and plays another land when it controls a Fen already.
   - Coral Reef, Archangel, Wildfire and Enrage share their names with other cards of Premodern, so their ids end in `_spectral` now.
   - Fixed: CAST_SPELL treated what Clone, Vesuvan Doppelganger and Copy Artifact copy as a target, so the two blue creature copiers couldn't copy a creature with protection from blue, for example one with a Blue Ward. The Godot duel and the AI left it out as well.
+  - The AI casts Dance of Many and Oubliette now. Its rules for them were among the instants and sorceries, where it never looked for an enchantment. For Dance of Many it wants a creature worth {U}{U} every turn, and only one at a time.
 - **Tests that failed for no reason are gone** -- so are all tests of the web version and of Learn Mode, because neither will be kept (owner's wish). No test is expected to fail any more. `docs/TEST_AUDIT_LOG.md` has the list.
   - Checks for both: the whole Vitest suite 3187 passed, 0 failed. C# 174 passed. Three duels with cards of the set by mouse and gamepad and `--engine-check` exit 0, and a picture was looked at.
 - **Three small fixes before the next version**, all asked for by the owner:
