@@ -1,12 +1,17 @@
 // src/session/cardPool.js
-// The cards the campaign deals in.
+// The cards a journey deals in.
 
 import { isLand } from '../engine/DuelCore.js';
 import { CARD_DB } from '../data/cards.js';
+import { CARD_SETS } from '../data/cardSets.js';
 import { unsupportedCards } from './cardSupport.js';
 
+/** Every card there is, whichever set it is from. */
 export const CARDS = new Map(CARD_DB.map(c => [c.id, c]));
 const spells = CARD_DB.filter(c => !isLand(c) && !unsupportedCards([c], true).length);
-/** Every card a campaign can hand out, by whether it is played for ante. */
-const POOLS = { true: spells, false: spells.filter(c => !c.anteOnly) };
-export const poolFor = ante => POOLS[Boolean(ante)];
+const POOLS = Object.fromEntries(Object.values(CARD_SETS).map(({ id, has }) => {
+  const own = spells.filter(has);
+  return [id, { true: own, false: own.filter(c => !c.anteOnly) }];
+}));
+/** Every card a journey with this card set can hand out, by whether it is played for ante. */
+export const poolFor = (ante, cards = 'CLASSIC') => POOLS[cards][Boolean(ante)];

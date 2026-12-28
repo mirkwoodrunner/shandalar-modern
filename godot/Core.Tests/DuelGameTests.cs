@@ -109,7 +109,7 @@ public class DuelGameTests
         const string giant = "two_headed_giant_of_foriys";
         var step = await _game.BeginAsync(new()
         {
-            Seed = 5, PlayerArchetype = "RED_BURN", Opponent = "GREEN_STOMPY", Hand = [giant, "mountain", "mountain", "mountain", "mountain", "mountain"],
+            Seed = 7, PlayerArchetype = "RED_BURN", Opponent = "WHITE_WEENIE", Hand = [giant, "mountain", "mountain", "mountain", "mountain", "mountain"],
         });
         PlayerAction? twice = null;
         while (twice is null && step.Waiting?.Kind != "over")

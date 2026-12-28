@@ -30,6 +30,7 @@ public partial class Main : Node
     /// <summary>The map or the Ascent, which can be waiting for a duel to end.</summary>
     private Node? _journey;
     private bool _climbs;
+    private string _cards = "";
     private string _name = "";
     private CardStock? _stock;
     private CampaignFile? _store;
@@ -158,8 +159,8 @@ public partial class Main : Node
 
     private sealed record Difficulty(string Id, string Name, string Description, int Life);
     private sealed record Relic(string Id, string Name);
-    private sealed record Ruleset(string Id, string Name, string Effect);
-    private sealed record StartData(Difficulty[] Difficulties, Relic[] Relics, Ruleset[] Rulesets, string[] Levels, string[] Opponents);
+    private sealed record CardSet(string Id, string Name, string Effect);
+    private sealed record StartData(Difficulty[] Difficulties, Relic[] Relics, CardSet[] CardSets, string[] Levels, string[] Opponents);
     private static readonly StartData Start = JsonSerializer.Deserialize<StartData>(EngineFiles.Read("start.json"), JsonSerializerOptions.Web)!;
     private static Difficulty[] Difficulties => Start.Difficulties;
 
@@ -173,12 +174,23 @@ public partial class Main : Node
             id => { if (id == "continue") Climb(null); else NewJourney(true); }, Menu);
     }
 
+    /// <summary>Asks which cards there should be, if there is more than one set.</summary>
     /// <param name="climbs">For an Ascent, not a campaign.</param>
     private void NewJourney(bool climbs)
     {
-        _climbs = climbs;
+        (_climbs, _cards) = (climbs, Start.CardSets[0].Id);
+        if (Start.CardSets.Length == 1) AskMagic();
+        else _title.Ask("Which cards?", "They stay the same for the whole journey, and so do the rules that come with them.",
+            [.. Start.CardSets.Select(s => new TitleChoice(s.Id, s.Name, s.Effect))], id => { _cards = id; AskMagic(); }, Back);
+    }
+
+    private void Back() { if (_climbs) AskAscent(); else Menu(); }
+
+    private void AskMagic()
+    {
+        var climbs = _climbs;
         _title.Ask("Choose your magic", climbs ? "Each color opens its own ascension levels." : "Five mages vie for dominion, and Arzakon waits beyond the barrier.",
-            [.. Magics.Select(m => new TitleChoice(m.Color, m.Name, climbs && LevelOf(m.Color) is > 0 and var level ? $"Up to level {level}. {m.Motto}" : m.Motto, m.Color))], AskName, climbs ? AskAscent : Menu);
+            [.. Magics.Select(m => new TitleChoice(m.Color, m.Name, climbs && LevelOf(m.Color) is > 0 and var level ? $"Up to level {level}. {m.Motto}" : m.Motto, m.Color))], AskName, Start.CardSets.Length > 1 ? () => NewJourney(climbs) : Back);
     }
 
     private void AskName(string color) => _title.AskWords("What is your name?", "", GameSettings.PlayerName, $"The {Magics.First(m => m.Color == color).Name} Mage", 24, name =>
@@ -188,7 +200,7 @@ public partial class Main : Node
         GameSettings.PlayerName = Magics.Any(m => name == $"The {m.Name} Mage") ? "" : name;
         if (_climbs) AskLevel(color, LevelOf(color));
         else AskDifficulty(color);
-    }, () => NewJourney(_climbs), color);
+    }, AskMagic, color);
 
     private int LevelOf(string color) => Math.Min(Start.Levels.Length, _records?.LevelOf(color) ?? 0);
 
@@ -204,7 +216,7 @@ public partial class Main : Node
             [new("go", "Set out"), new("higher", "Higher level", higher), new("lower", "Lower level", level == 0 ? "This is the lowest." : level == 1 ? "No handicap" : $"Level {level - 1}")],
             id =>
             {
-                if (id == "go") Climb(new(Seed(), color, Name: _name, Mode: "ascent", Ruleset: Rules.Id, Level: level));
+                if (id == "go") Climb(new(Seed(), color, Name: _name, Mode: "ascent", Cards: _cards, Level: level));
                 else if (id == "higher" && level < open) AskLevel(color, level + 1, id);
                 else if (id == "lower" && level > 0) AskLevel(color, level - 1, id);
             }, () => AskName(color), color);
@@ -226,7 +238,7 @@ public partial class Main : Node
     /// <summary>Asks whether the relics of earlier campaigns come along, if there are any.</summary>
     private void AskRelics(string color, string difficulty, bool ante)
     {
-        void Go(string[] relics) => Walk(new(Seed(), color, difficulty, ante, relics, _records?.Best ?? 0, _name));
+        void Go(string[] relics) => Walk(new(Seed(), color, difficulty, ante, relics, _records?.Best ?? 0, _name, Cards: _cards));
         var known = Start.Relics.Where(r => _records?.Relics.Contains(r.Id) == true).ToArray();
         if (known.Length == 0) { Go([]); return; }
         _title.Ask("Bring your relics?", $"You took these from the mages you defeated: {string.Join(", ", known.Select(r => r.Name))}.",
@@ -295,28 +307,18 @@ public partial class Main : Node
         Held.Close();
     }
 
-    private static Ruleset Rules => Start.Rulesets.FirstOrDefault(r => r.Id == GameSettings.DuelRules) ?? Start.Rulesets[0];
-
     /// <summary>A duel outside a campaign.</summary>
     private void AskDuel() => _title.Ask("Duel", "",
         [
             new("decks", "Two decks", "Pick a deck for you and one for your opponent."),
             new("sandbox", "Sandbox", "Start with the cards you want in your hand."),
-            new("rules", "Rules", Rules.Name),
         ],
-        id =>
-        {
-            if (id == "rules") AskRules();
-            else Duel(id == "sandbox");
-        }, Menu);
-
-    private void AskRules() => _title.Ask("Which rules?", "", [.. Start.Rulesets.Select(r => new TitleChoice(r.Id, r.Name, r.Effect))],
-        id => { GameSettings.DuelRules = id; AskDuel(); }, AskDuel);
+        id => Duel(id == "sandbox"), Menu);
 
     private void Duel(bool sandbox = false)
     {
         var duel = Held.Load<PackedScene>("res://Scenes/Duel.tscn").Instantiate<DuelScene>();
-        (duel.Left, duel.Sandbox, duel.Ruleset, duel.Unattended) = (Menu, sandbox, Argument("rules") ?? Rules.Id, Argument("tour") is not null);
+        (duel.Left, duel.Sandbox, duel.Ruleset, duel.Unattended) = (Menu, sandbox, Argument("rules"), Argument("tour") is not null);
         Open(duel);
     }
 }

@@ -200,9 +200,9 @@ public sealed record WalkInput
 /// <param name="Best">The best score so far, for the end to compare with.</param>
 /// <param name="Name">What the player is called.</param>
 /// <param name="Mode">ascent for an Ascent, which knows no ante, relics or best score. Null for a campaign.</param>
-/// <param name="Ruleset">The rules of an Ascent. A campaign starts with the classic ones.</param>
+/// <param name="Cards">The card set (src/data/cardSets.js), which brings its rules. Null for Classic.</param>
 /// <param name="Level">The ascension level, from 0 to 20.</param>
-public sealed record JourneySetup(int Seed, string Color = "R", string Difficulty = "APPRENTICE", bool Ante = false, string[]? Relics = null, int Best = 0, string Name = "", string? Mode = null, string? Ruleset = null, int Level = 0);
+public sealed record JourneySetup(int Seed, string Color = "R", string Difficulty = "APPRENTICE", bool Ante = false, string[]? Relics = null, int Best = 0, string Name = "", string? Mode = null, string? Cards = null, int Level = 0);
 
 /// <summary>One journey, run by <c>src/session/campaign.js</c> or <c>ascent.js</c>.</summary>
 public sealed class OverworldGame(string bundle, Action<string, string>? log = null) : IDisposable

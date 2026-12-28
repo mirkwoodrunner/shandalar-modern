@@ -7557,3 +7557,18 @@ What they do is in `docs/SYSTEMS.md`, Section 9.5.
   Standing Stones turns it into another color (`planBoost` in `aiCards.js`), which Mana Surge had made common.
 - **Removed:** the old Silence, which stopped priority windows and all upkeep triggers. No duel ever had it.
 - **Tests:** `src/session/__tests__/dungeonRules.test.js`, and `PW-05` in `phase6.test.js`.
+
+---
+
+## Card Sets -- 2026-12-28 (CARD-SETS-1)
+
+Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`, Section 8.4.
+
+| What | Where |
+|---|---|
+| The sets, and the cards in none of them | `CARD_SETS`, `LATER` in `src/data/cardSets.js` |
+| What a journey hands out | `poolFor(ante, cards)` in `cardPool.js`; `startingDeck.js` |
+| The set of a journey | `run.cards` in `campaign.js` and `ascent.js`, from `cards` in the setup |
+| The question at the start | `SET_CHOICES` in `rules.js`, through `start.json` to `NewJourney` in `Main.cs` |
+
+- **Tests:** `src/session/__tests__/cardSets.test.js` compares Classic with `scryfall/Shandalar Cardpool.txt`.

@@ -1,7 +1,7 @@
 // scripts/godot-bundle.mjs
 // Builds the JavaScript the Godot game runs, plus the results it must reproduce:
 //   godot/generated/engine.bundle.js   rules engine, AI and card data in one file
-//   godot/generated/start.json         what the title screen needs before any engine runs: difficulties, relics, rulesets, ascension levels, and the cards that opponents play
+//   godot/generated/start.json         what the title screen needs before any engine runs: difficulties, relics, card sets, ascension levels, and the cards that opponents play
 //   godot/generated/cards.json         every card as it is painted, so that this can be done ahead of time
 //   godot/generated/parity.json        final fingerprints of the parity games, from Node
 // All are generated and git-ignored. The Godot build runs this when src/ changes.
@@ -15,7 +15,7 @@ import { DIFFICULTIES } from '../src/data/difficulties.js';
 import { RELICS } from '../src/session/campaignPlaces.js';
 import { deckFaces } from '../src/session/duelView.js';
 import { LEVELS } from '../src/session/ascentLevels.js';
-import { RULE_CHOICES } from '../src/session/rules.js';
+import { SET_CHOICES } from '../src/session/rules.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const out = `${root}godot/generated`;
@@ -36,7 +36,7 @@ await build({
 
 const difficulties = Object.values(DIFFICULTIES).map(({ id, name, description, startingLife }) => ({ id, name, description, life: startingLife }));
 const relics = Object.entries(RELICS).map(([id, { name }]) => ({ id, name }));
-writeFileSync(`${out}/start.json`, `${JSON.stringify({ difficulties, relics, rulesets: RULE_CHOICES, levels: LEVELS.map(([text]) => text), opponents: [...new Set(Object.values(ARCHETYPES).flatMap(a => a.deck))] }, null, 2)}\n`);
+writeFileSync(`${out}/start.json`, `${JSON.stringify({ difficulties, relics, cardSets: SET_CHOICES, levels: LEVELS.map(([text]) => text), opponents: [...new Set(Object.values(ARCHETYPES).flatMap(a => a.deck))] }, null, 2)}\n`);
 writeFileSync(`${out}/cards.json`, JSON.stringify(deckFaces(CARD_DB.map(c => c.id))));
 
 // Run the bundle itself, not the sources, so Node and Godot execute the same file.

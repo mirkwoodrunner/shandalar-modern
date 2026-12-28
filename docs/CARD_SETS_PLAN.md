@@ -1,6 +1,6 @@
 # Card sets instead of rule sets (proposal)
 
-Status: a proposal from 2026-12-28. Nothing here is built.
+Status: proposed on 2026-12-28. The groundwork (step 1 below) is built, and the owner agreed to it. The rest is not.
 
 The player chooses by which cards there are, not by rules: Classic, Premodern or Spectral Chaos. Each card set stands
 alone and brings its own rules. The three rule sets of today differ in only three things (mana burn, mulligans and
@@ -12,9 +12,9 @@ poison), and Contemporary plays exactly like Modern.
 | Spectral Chaos | the 429 of the set that was never released, and nothing else (decided by the owner) | 8 | Classic, because some of its cards need mana burn |
 | Premodern | 5,408, from Fourth Edition to Scourge, as in `cardsPremodern.js` | 505 | Modern, as today |
 
-**Classic loses 7 cards** that were not in the original game: Phantom Warrior, Glacial Wall, Stromgald Cabal, Fyndhorn
+**Classic has lost 7 cards** that were not in the original game: Phantom Warrior, Glacial Wall, Stromgald Cabal, Fyndhorn
 Elves, Dark Banishing, Lava Axe and Consume Spirit. The first six are in Premodern. Consume Spirit is too new for any of
-the three. Five of the seven are used by enemy decks or by the Ascent, which need others in their place.
+the three. Enemy decks and the Ascent have others in their place.
 
 ## How much work the two new sets are
 
@@ -100,8 +100,9 @@ the 1990s is playing. They stay out.
 
 ## Order
 
-1. **Groundwork.** Every card knows its sets, and items 1 to 3 and 6 above. Classic becomes exactly the original game.
-   The new sets are not shown yet.
+1. **Groundwork (done).** Items 1 to 3 and 6 above, in `src/data/cardSets.js`. Classic is exactly the original game. The
+   question at the start appears once there is a second set. Single duels and the sandbox don't ask yet, because the new
+   sets have no decks. They come with step 2.
 2. **Spectral Chaos.** First the 68 easy cards and the mechanics that several cards share, then the rest by color, with
    enemy decks. The 29 hard ones last.
 3. **Premodern**, starting with Tempest, then block by block.

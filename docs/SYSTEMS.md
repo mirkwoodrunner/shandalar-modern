@@ -698,6 +698,17 @@ rulesets may modify:
 
 ---
 
+## 8.4 Card sets
+
+- A journey (Sections 34 and 35) starts with a card set, and it brings its ruleset. Both stay the same until the journey ends.
+  `src/data/cardSets.js`. There is one so far, Classic: the 901 cards of the original game and its expansions, by the
+  Classic ruleset. The start asks only once there are several.
+- Shops, rewards, starting decks, the themes of the Ascent, the sandbox and the enemies' decks have only cards of the set.
+- `CARD_DB` has 7 cards that belong to no set yet. Journeys from before card sets keep those they own, and the ruleset
+  the player had chosen. What a town had in stock stays there too.
+
+---
+
 # 9. Keyword System
 
 keywords.js defines reusable mechanical primitives:
@@ -3719,9 +3730,9 @@ on past 20 minutes (12 lands).
   mage, 10 for each dungeon cleared, 5 for each town saved, 2 for each card owned, 100 more for each of the Power Nine
   (`POWERED_NINE_IDS`), and 25 less for each time a mage took a town. It is never below 0. The best score is kept.
 - The player gives a name when they set out. Without one they are the mage of their color, such as The Green Mage.
-- Under Rules in the menu, the player can change three things at any time on the road: whether duels are for ante, whether
-  they eat, and which of the three rulesets (Section 1) the next duels are played by. A new campaign starts with food and
-  the Classic rules. The page describes only differences that `DuelCore.js` really makes. For now, Contemporary plays like Modern.
+- Under Rules in the menu, the player can change two things at any time on the road: whether duels are for ante, and whether
+  they eat. A new campaign starts with food. The page also names the card set (Section 8.4) and what its ruleset does, and
+  describes only what `DuelCore.js` really does.
 - The chronicle keeps the last 200 things the player was told, and each duel they went into, with the time on the road
   and in dungeons. It can be read anywhere, also in a dungeon.
 
@@ -3858,7 +3869,7 @@ in `src/session/ascent.js`. The numbers are in `src/session/ascentLevels.js`, fi
 - A lost duel leaves half the maximum life, rounded up, and leads back to the stop before. The third defeat ends the run.
 - Opponents have the life they have in a campaign for apprentices, times 0.5, 0.6, 0.7, 0.8 and 0.9 in the five acts. Mages count as if one more
   had been beaten in each act. Each castle's rule (Section 19) applies.
-- There is no ante, food, Arzakon or clock. Duels follow the rules chosen on the Duel page.
+- There is no ante, food, Arzakon or clock. Duels follow the rules of the card set (Section 8.4).
 - A duel that breaks down counts for nothing and leads back to the stop before.
 - Score: 500 for completing it, 100 for each mage, 25 for each lair, 10 for each other duel, 5 for each relic, 200 for
   Arzakon. Each ascension level adds 5% of the sum.

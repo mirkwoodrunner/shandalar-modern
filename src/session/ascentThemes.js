@@ -17,16 +17,16 @@ export const THEMES = {
   },
   B: {
     Horde: ['plague_rats', 'scathe_zombies', 'walking_dead', 'black_knight', 'erg_raiders', 'headless_horseman', 'hasran_ogress', 'cyclopean_mummy', 'bad_moon', 'unholy_strength'],
-    Blood: ['drain_life', 'consume_spirit', 'syphon_soul', 'pestilence', 'greed', 'vampire_bats', 'frozen_shade', 'el_hajjaj'],
+    Blood: ['drain_life', 'syphon_soul', 'pestilence', 'greed', 'vampire_bats', 'frozen_shade', 'el_hajjaj'],
     Grave: ['animate_dead', 'raise_dead', 'call_from_the_grave', 'nether_shadow', 'sengir_vampire', 'fallen_angel', 'yawgmoth_demon', 'khabal_ghoul'],
   },
   R: {
     Goblins: ['goblin_king', 'goblin_balloon_brigade', 'monss_goblin_raiders', 'goblin_hero', 'goblins_of_the_flarg', 'goblin_digging_team', 'orcish_oriflamme', 'keldon_warlord'],
-    Burn: ['lightning_bolt', 'chain_lightning', 'fireball', 'disintegrate', 'lava_axe', 'pyrotechnics', 'brothers_of_fire', 'orcish_artillery', 'fork'],
+    Burn: ['lightning_bolt', 'chain_lightning', 'fireball', 'disintegrate', 'pyrotechnics', 'brothers_of_fire', 'orcish_artillery', 'fork'],
     Dragons: ['shivan_dragon', 'dragon_whelp', 'roc_of_kher_ridges', 'granite_gargoyle', 'fire_drake', 'crimson_manticore', 'rock_hydra', 'mana_flare'],
   },
   G: {
-    Giants: ['llanowar_elves', 'fyndhorn_elves', 'birds_of_paradise', 'wild_growth', 'untamed_wilds', 'craw_wurm', 'force_of_nature', 'erhnam_djinn', 'durkwood_boars', 'moss_monster', 'ironroot_treefolk', 'war_mammoth'],
+    Giants: ['llanowar_elves', 'birds_of_paradise', 'wild_growth', 'untamed_wilds', 'craw_wurm', 'force_of_nature', 'erhnam_djinn', 'durkwood_boars', 'moss_monster', 'ironroot_treefolk', 'war_mammoth'],
     Growth: ['scryb_sprites', 'fire_sprites', 'emerald_dragonfly', 'killer_bees', 'elvish_archers', 'whirling_dervish', 'giant_growth', 'berserk'],
     Auras: ['verduran_enchantress', 'rabid_wombat', 'aspect_of_wolf', 'instill_energy', 'web', 'venom', 'regeneration', 'lure'],
   },

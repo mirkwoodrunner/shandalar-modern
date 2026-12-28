@@ -57,7 +57,7 @@ public partial class DuelScene : Node3D
 
     /// <summary>The player puts their opening hand together first.</summary>
     public bool Sandbox { get; set; }
-    /// <summary>The id of the ruleset for duels the player sets up here.</summary>
+    /// <summary>The id of the ruleset for duels the player sets up here. Null for the classic one.</summary>
     public string? Ruleset { get; set; }
     /// <summary>The window of the sandbox.</summary>
     public WindowPanel Table { get; } = new();

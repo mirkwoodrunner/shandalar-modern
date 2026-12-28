@@ -12,7 +12,7 @@ import { CASTLE_NAMES, COLORS, MAGE_NAMES, MAGE_TITLES, pickMonster } from '../e
 import { isCre, isLand } from '../engine/DuelCore.js';
 import DIFFICULTIES, { COLOR_LAND, RARITY_WEIGHTS } from '../data/difficulties.js';
 import { ARCHETYPES } from '../data/cards.js';
-import { RULESETS } from '../data/rulesets.js';
+import { CARD_SETS } from '../data/cardSets.js';
 import { LEVELS, numbersAt } from './ascentLevels.js';
 import { HEIGHT, LANDS, WIDTH, createAct } from './ascentMap.js';
 import { THEMES } from './ascentThemes.js';
@@ -82,7 +82,7 @@ const PLAIN = ['pikemen', 'moorish_cavalry', 'thunder_spirit', 'amrou_kithkin', 
 /** White and black win far fewer first duels than the others with what chance gives them, so they always have these. */
 const CORE = {
   W: ['swords_to_plowshares', 'swords_to_plowshares', 'white_knight', 'white_knight', 'savannah_lions', 'savannah_lions', 'serra_angel'],
-  B: ['terror', 'terror', 'dark_banishing', 'black_knight', 'black_knight', 'sengir_vampire', 'sengir_vampire'],
+  B: ['terror', 'terror', 'drain_life', 'black_knight', 'black_knight', 'sengir_vampire', 'sengir_vampire'],
 };
 const FIRST = [...PROVEN.filter(c => !IDLE.includes(c.id)), ...PLAIN.map(id => CARDS.get(id)).filter(c => !proven.has(c.id))];
 
@@ -187,7 +187,7 @@ export function createAscent() {
         const most = c => (c.rarity === 'C' ? 2 : 1);
         const free = c => c.color === color && c.rarity !== 'R' && deck.filter(id => id === c.id).length < most(c);
         // Not every color has enough of both. Then it is any proven card, or in the end any creature.
-        const among = [FIRST.filter(c => free(c) && fits(c)), FIRST.filter(free), poolFor(false).filter(c => free(c) && isCre(c))].find(l => l.length);
+        const among = [FIRST.filter(c => free(c) && fits(c)), FIRST.filter(free), poolFor(false, run.cards).filter(c => free(c) && isCre(c))].find(l => l.length);
         // Commons turn up twice as often.
         deck.push(pick(among.flatMap(c => Array(most(c)).fill(c))).id);
       }
@@ -225,7 +225,7 @@ export function createAscent() {
       }
       const own = run.random() < 0.8;
       // One in five comes from all the cards there are.
-      const among = (run.random() < 0.8 ? PROVEN : poolFor(false)).filter(c => rarities[c.rarity] && !found.includes(c)
+      const among = (run.random() < 0.8 ? PROVEN : poolFor(false, run.cards)).filter(c => rarities[c.rarity] && !found.includes(c)
         && (own ? c.color === color : !c.color && !others.includes(c.activated?.mana)));
       const card = draw(among, weightIn(rarities)) ?? among[0];
       if (card) found.push(card);
@@ -701,15 +701,15 @@ export function createAscent() {
     /** For tests only. */
     current: () => run,
 
-    /** Sets out: { seed, name, color, level, ruleset }. Returns the first land and view. */
+    /** Sets out: { seed, name, color, level, cards }. Returns the first land and view. */
     start(setupJson) {
-      const { seed, name = '', color = 'R', level = 0, ruleset = 'CLASSIC' } = JSON.parse(setupJson);
-      if (!COLOR_LAND[color] || !(level >= 0 && level <= LEVELS.length) || !RULESETS[ruleset]) throw new Error(`Unknown start: ${color}, ${level}, ${ruleset}`);
+      const { seed, name = '', color = 'R', level = 0, cards = 'CLASSIC' } = JSON.parse(setupJson);
+      if (!COLOR_LAND[color] || !(level >= 0 && level <= LEVELS.length) || !CARD_SETS[cards]) throw new Error(`Unknown start: ${color}, ${level}, ${cards}`);
       const numbers = numbersAt(level);
       const life = DIFFICULTIES[BASE].startingLife + numbers.extraLife;
       const random = createSeededRandom(seed ^ 0x5bd1e995);
       run = {
-        random, name: name.trim(), difficulty: BASE, level, ruleset, you: { color, life: life - numbers.hurt, maxLife: life, gold: numbers.startGold },
+        random, name: name.trim(), difficulty: BASE, level, cards, ruleset: CARD_SETS[cards].ruleset, you: { color, life: life - numbers.hurt, maxLife: life, gold: numbers.startGold },
         deck: [], left: numbers.defeats, curse: null, final: false, relics: [], scrolls: [], events: [], forgotten: 0,
         number: 0, order: [], act: null, at: 0, done: [], defeated: [], lairs: 0, wins: 0,
         easy: false, page: null, duel: null, over: null, news: [],
@@ -734,7 +734,7 @@ export function createAscent() {
       for (const { stock } of state.run.act.stops) if (stock && !stock.relics) stock.relics = [stock.relic].filter(Boolean);
       const missing = state.run.deck.find(id => !CARDS.has(id));
       if (missing) throw new Error(`Unknown card: ${missing}`);
-      run = { level: 0, curse: null, final: false, easy: false, ...state.run, random: createSeededRandom(state.run.random) };
+      run = { level: 0, cards: 'CLASSIC', curse: null, final: false, easy: false, ...state.run, random: createSeededRandom(state.run.random) };
       return journey();
     },
 

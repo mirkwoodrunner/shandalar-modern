@@ -5,6 +5,7 @@
 // Its pages look like those of the campaign (campaign.js), so a host draws them
 // with the same window. Nothing here outlives the program.
 
+import { CARD_SETS } from '../data/cardSets.js';
 import { COLOR_LAND } from '../data/difficulties.js';
 import { unsupportedCards } from './cardSupport.js';
 import { CARDS } from './cardPool.js';
@@ -41,8 +42,8 @@ export function createSandbox() {
 
   const decks = deckList();
   const nameOf = id => decks.find(d => d.id === id).name;
-  /** Every card a hosted duel can play, lands too. Ante cards only do anything when something is at stake. */
-  const pools = Object.fromEntries([true, false].map(ante => [ante, [...CARDS.values()].filter(c => !unsupportedCards([c], ante).length && (ante || !c.anteOnly))]));
+  /** Every Classic card a hosted duel can play, lands too. Ante cards only do anything when something is at stake. */
+  const pools = Object.fromEntries([true, false].map(ante => [ante, [...CARDS.values()].filter(c => CARD_SETS.CLASSIC.has(c) && !unsupportedCards([c], ante).length && (ante || !c.anteOnly))]));
 
   const pickDeck = (which, title) => () => ({
     kind: 'decks', title, lines: [],
