@@ -87,6 +87,8 @@ public partial class Hud : CanvasLayer
     public IEnumerable<Button> Actions => [_main, _second];
     /// <summary>How much of the right side of the screen those buttons take. The hand stays out of it.</summary>
     public const float ActionsWide = 268;
+    /// <summary>How wide a button of a choice can get before its text wraps.</summary>
+    private const float LongestLine = 700;
     /// <summary>How far the rule of a dungeon reaches from the left edge.</summary>
     public const float RuleWide = 300;
     public bool Choosing => _choices.Visible;
@@ -295,6 +297,7 @@ public partial class Hud : CanvasLayer
         EndChoice();
         _question.Text = question;
         var cards = choices.Any(c => c.Face is not null);
+        var buttonSize = new Vector2(300, 58);
         foreach (var choice in choices)
         {
             var button = Action(cards ? 19 : 21, choice.Color is { } color ? ColorTabs.Shade(color) : new("3a3440"));
@@ -315,12 +318,21 @@ public partial class Hud : CanvasLayer
             }
             button.Pressed += () => { if (_looking) return; EndChoice(); picked(choice.Id); };
             _options.AddChild(button);
+            if (cards) continue;
+            if (button.GetCombinedMinimumSize().X > LongestLine)
+            {
+                // Several long names, as at a Raging River, take more than one line.
+                button.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                var lines = button.GetThemeFont("font").GetMultilineStringSize(choice.Label, HorizontalAlignment.Center, LongestLine - 40, button.GetThemeFontSize("font_size"));
+                button.CustomMinimumSize = new(LongestLine, Math.Max(58, lines.Y + 24));
+            }
+            buttonSize = buttonSize.Max(button.GetCombinedMinimumSize());
         }
         (_never.Visible, _never.Text, _onNever) = (cancel is not null, cancel?.Text ?? "", cancel?.Do);
         PadBadge.On(_never, _never.Text == "Quit" ? null : JoyButton.B);
 
-        // Wide enough for four cards or three buttons, and clear of the big preview on the left.
-        var (columns, wide, tall) = cards ? (4, 182, 266) : (Math.Clamp(choices.Count, 1, 3), 314, 72);
+        // Wide enough for four cards or three short buttons, and clear of the big preview on the left.
+        var (columns, wide, tall) = cards ? (4, 182, 266) : (Math.Clamp(choices.Count, 1, buttonSize.X > 450 ? 1 : buttonSize.X > 300 ? 2 : 3), buttonSize.X + 14, buttonSize.Y + 14);
         var count = tab is null ? choices.Count : ColorTabs.Most(choices.Select(c => c.Color));
         var rows = Math.Min((count + columns - 1) / columns, cards ? 2 : 6);
         _tabs.Open(tab);

@@ -269,6 +269,14 @@ describe('@engine Card support', () => {
       expect(now().pendingRiverSides).toBeNull();
     });
 
+    it('makes the AI guard both sides of the Raging River, whatever else it has', () => {
+      toAttack({ p: { bf: ['raging_river', 'hill_giant'] }, o: { bf: ['wall_of_stone', 'pearled_unicorn', 'grizzly_bears', 'savannah_lions', ...lands('plains', 5)] } });
+      act({ type: 'attack', iids: ['hill_giant'] });
+      untilAsked();
+      const piles = ['wall_of_stone', 'pearled_unicorn', 'grizzly_bears', 'savannah_lions'].map(iid => inPlay(iid).riverPile);
+      expect([piles.filter(p => p === 'left').length, piles.filter(p => p === 'right').length]).toEqual([2, 2]);
+    });
+
     describe('when the AI attacks across its Raging River', () => {
       const cross = (mine, theirs = ['hill_giant', 'grizzly_bears']) => {
         start({ p: { bf: mine }, o: { bf: ['raging_river', ...theirs] } });

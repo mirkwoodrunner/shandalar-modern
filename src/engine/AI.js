@@ -2507,7 +2507,12 @@ export function chooseRiverDivide(nonFlyerIids, state, profile) {
     return { leftIids: [], rightIids: [] };
   }
 
-  const nonFlyers = nonFlyerIids.map(iid => state.o.bf.find(c => c.iid === iid)).filter(Boolean);
+  // The engine lists everything without flying, lands too. Only what can block is worth dividing. The rest has to be
+  // in a pile as well, but it doesn't matter in which.
+  const canGuard = c => isCre(c) && !c.tapped;
+  const listed = nonFlyerIids.map(iid => state.o.bf.find(c => c.iid === iid)).filter(Boolean);
+  const nonFlyers = listed.filter(canGuard);
+  const others = listed.filter(c => !canGuard(c)).map(c => c.iid);
 
   // Conservative profile: try to split strong blockers across both piles
   if (profile.aggression < 0.5) {
@@ -2518,7 +2523,7 @@ export function chooseRiverDivide(nonFlyerIids, state, profile) {
     });
     const mid = Math.ceil(byStat.length / 2);
     return {
-      leftIids: byStat.slice(0, mid).map(c => c.iid),
+      leftIids: [...byStat.slice(0, mid).map(c => c.iid), ...others],
       rightIids: byStat.slice(mid).map(c => c.iid),
     };
   }
@@ -2531,7 +2536,7 @@ export function chooseRiverDivide(nonFlyerIids, state, profile) {
   });
   const weakCount = Math.floor(byVal.length / 2);
   return {
-    leftIids: byVal.slice(0, weakCount).map(c => c.iid),
+    leftIids: [...byVal.slice(0, weakCount).map(c => c.iid), ...others],
     rightIids: byVal.slice(weakCount).map(c => c.iid),
   };
 }

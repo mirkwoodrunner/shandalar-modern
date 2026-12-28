@@ -1,0 +1,107 @@
+# Card sets instead of rule sets (proposal)
+
+Status: a proposal from 2026-12-28. Nothing here is built.
+
+The player chooses by which cards there are, not by rules: Classic, Premodern or Spectral Chaos. Each card set stands
+alone and brings its own rules. The three rule sets of today differ in only three things (mana burn, mulligans and
+poison), and Contemporary plays exactly like Modern.
+
+| | Cards | Playable today | Rules |
+|---|---|---|---|
+| Classic | the 901 of the original game and its expansions, as in `scryfall/shandalar-card-pool.json` and Aswan Jaguar | all | Classic, as today |
+| Spectral Chaos | the 429 of the set that was never released, and nothing else (decided by the owner) | 8 | Classic, because some of its cards need mana burn |
+| Premodern | 5,408, from Fourth Edition to Scourge, as in `cardsPremodern.js` | 505 | Modern, as today |
+
+**Classic loses 7 cards** that were not in the original game: Phantom Warrior, Glacial Wall, Stromgald Cabal, Fyndhorn
+Elves, Dark Banishing, Lava Axe and Consume Spirit. The first six are in Premodern. Consume Spirit is too new for any of
+the three. Five of the seven are used by enemy decks or by the Ascent, which need others in their place.
+
+## How much work the two new sets are
+
+Every ability of both sets was compared with the abilities of the 908 cards the game plays today, by one script for both.
+As a control, it also graded the 505 cards that Premodern shares with Classic: 497 came out as known. The grades compare
+wording, not effort, so they are a guide and not a promise.
+
+| | Spectral Chaos | Premodern, all new cards | One Premodern block |
+|---|---|---|---|
+| Cards | 429 | 4,903 | 587 to 646 |
+| Only keywords, or an ability we have with other numbers | 68 (16 %) | 660 (13 %) | 41 to 104 |
+| Close to an ability we have | 132 (31 %) | 1,473 (30 %) | 109 to 228 |
+| New ability or new mechanic | 229 (53 %) | 2,770 (56 %) | 299 to 457 |
+| Different wordings we don't have | 412 | 3,960 | not counted without those we have |
+| Examples to work from | none, only the page's text and rulings | a Forge script for every card | same |
+| Art | see below | Scryfall, as today | same |
+
+- **Card for card, both are about equally hard.** Premodern is about 11 times the size. One of its eight blocks is
+  about one and a half times Spectral Chaos.
+- **Spectral Chaos has more cards that change the rules themselves**: 29 by reading all of them, 7 %. In a random sample
+  of 90 Premodern cards there were 2.
+- **Premodern needs the bigger mechanics**: morph, cycling, flashback, threshold, kicker, phasing, echo and others. They
+  come block by block.
+
+### The Premodern blocks
+
+| Block | New cards | What it needs first |
+|---|---|---|
+| Ice Age, Homelands, Alliances | 596 | cumulative upkeep (39 cards), snow (31) |
+| Mirage, Visions, Weatherlight | 646 | phasing (35), cumulative upkeep (24), flanking (20) |
+| Tempest, Stronghold, Exodus | 595 | buyback (29), shadow (24), Licids (12) |
+| Urza | 606 | cycling (48), echo (34) |
+| Masques, Nemesis, Prophecy | 597 | other ways to pay (34), fading (17) |
+| Invasion, Planeshift, Apocalypse | 587, and 10 split cards missing from our data | kicker (64), split cards |
+| Odyssey, Torment, Judgment | 605 | threshold (84), flashback (55), madness (10) |
+| Onslaught, Legions, Scourge | 607 | morph (99), cycling (50), storm (12), amplify, provoke |
+
+64 more cards are in none of these sets. Because 505 cards already work, Premodern can open with a single block.
+Tempest is the lightest start: its mechanics are small ones, and only Urza has fewer different wordings.
+
+## Spectral Chaos
+
+Source: <https://thechaosorb.com/spectralchaos-set-images/>, RagingRiver's reconstruction from 2020. It lists 438 cards.
+9 of them are RagingRiver's own Specials, not part of the lost set. They ask for a player's age, or whether a song from
+the 1990s is playing. They stay out.
+
+- **Enough for a world of its own**: 186 creatures and 13 lands besides the basic ones, 37 to 50 cards of each color, and
+  121 of several colors. The 35 enemy decks of Classic use 243 different cards. But many cards of one color need a second
+  one in their text (51), so most enemies should play two colors.
+- **Everything around the cards is new too**: the decks of all enemies and bosses, starting decks, the 15 themes of the
+  Ascent, and the great prizes, since there is no Black Lotus.
+- **Only 8 cards are the same as in Classic**: the 5 basic lands, Power Sink, Spell Blast and Celestial Prism. 13 others
+  have a name from Classic with another cost or text, so they need ids of their own.
+- **New to the engine, for several cards each**: Chaotic as a supertype (99 cards), creatures that need a kind of land to
+  attack, hybrid mana, Equipment that moves in the upkeep, paying with another color, cumulative upkeep, kicker and
+  cards with two sides.
+- **The 29 hard ones**: Negate, Numerical Hack, Some Enchanted Evening (they change numbers and signs in texts), Spectral
+  Chaos (the players switch places), Fusion, Stunt Double, Enqueue, High Treason, Battle Swap, Mirror, Manipulation,
+  Changeling, Mimic, Polymorph, Pipe, Discovered Country, Undiscovered Country, Mox Diamond (half mana), Elric's Oath,
+  Graveyard Waltz, Mind Twister, Instigator, Defensive Maneuvers, El Timtor's Tiny Staff, Moonstone, Brainwash,
+  Unnatural Selection, Efficiency and Semaphore. They come last, and the set can be played before they are in.
+
+### Pictures
+
+- Every picture names its own artist, for example "Art by A. Petruk" and "Art by fotokostic". RagingRiver designed the
+  cards around them. So the credits need the artist of each card, as well as RagingRiver and Barry Reich, who designed
+  the set.
+- The page allows downloads that keep to Wizards' Fan Content Policy. It does not say that others may pass the pictures
+  on. This repository and the releases are public, so putting the pictures in either one passes them on to everyone.
+- Until RagingRiver has agreed, and has said whether the artists' terms allow it, the pictures stay out of both. The game
+  reads them from a folder on the player's own computer and cuts out the art, which sits in the same place on the cards
+  looked at. Without them, a card shows its text without art.
+
+## What changes in the game
+
+1. The start of a campaign, of an Ascent and of a single duel asks for the card set instead of the rules.
+2. The card set stays fixed for the campaign. The Rules window keeps ante and food.
+3. Shops, rewards, chests, binders and random effects only deal in cards of the set.
+4. Each set has its own enemy decks. The 35 of today are for Classic.
+5. The AI learns to play each new card.
+6. Old campaigns continue as Classic and keep every card they own. Those played by Modern or Contemporary rules keep
+   Modern rules.
+
+## Order
+
+1. **Groundwork.** Every card knows its sets, and items 1 to 3 and 6 above. Classic becomes exactly the original game.
+   The new sets are not shown yet.
+2. **Spectral Chaos.** First the 68 easy cards and the mechanics that several cards share, then the rest by color, with
+   enemy decks. The 29 hard ones last.
+3. **Premodern**, starting with Tempest, then block by block.

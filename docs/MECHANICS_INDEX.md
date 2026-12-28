@@ -4251,7 +4251,7 @@ Implementation notes:
 1. **SYSTEMS.md truth:** Section 9 defines pile membership as a card field and block restriction logic
 2. **Trigger mechanism:** `ON_ATTACKS_DECLARED` event fires when attackers are declared; the effect pops a `pendingRiverDivide` suspension
 3. **Two-step UI:** First, defender divides non-flying creatures (RIVER_DIVIDE action). Second, attacker chooses which piles their creatures attack (RIVER_SIDES action, if attacker is player; AI chooses if attacker is opponent)
-4. **AI behavior:** `chooseRiverDivide()` splits creatures by evaluation value for conservative profiles; `chooseRiverSides()` tries every way to split up to 8 attackers (the weakest of a larger attack take the emptier side), supposes that the player blocks well with their untapped creatures, and takes a way that kills, or else the one that costs it the least
+4. **AI behavior:** `chooseRiverDivide()` halves the untapped creatures, the stronger half on one side, and leaves lands and tapped creatures out of the count; `chooseRiverSides()` tries every way to split up to 8 attackers (the weakest of a larger attack take the emptier side), supposes that the player blocks well with their untapped creatures, and takes a way that kills, or else the one that costs it the least
 
 **State shape:**
 - `state.pendingRiverDivide: { defender: 'p'|'o', nonFlyerIids: string[], attackingPlayer: 'p'|'o' }` — suspension during first phase
