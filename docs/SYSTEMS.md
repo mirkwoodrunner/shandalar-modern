@@ -710,14 +710,15 @@ rulesets may modify:
 
 ## 8.5 Spectral Chaos
 
-The set that was never released. 115 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
+The set that was never released. 133 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
 in Classic. It is hidden (Section 8.4) until it has enemy decks. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
 
 Rules that only this set has:
 
-- **Chaotic** is a supertype of lands, creatures and spells. It does nothing by itself, but other cards ask for it.
+- **Chaotic** is a supertype, like Legendary. Any kind of card can have it ("Chaotic Sorcery"), and it stays what it is
+  otherwise. It does nothing by itself, but other cards ask for it.
 - **Landhome** ("Foresthome", `landhome`): the creature can't attack unless the defending player controls such a land.
   When its controller controls none, it is sacrificed. "Chaotic" stands for any chaotic land.
   SIMPLIFICATION: the second half is checked once each turn, in its controller's end step, as for Island Fish Jasconius.
@@ -758,6 +759,14 @@ Rules that only this set has:
   the source if it is a creature, or else to its controller. Damage to several targets at once is all sent back.
 - **Sanctuary** (`takesNoDamage`): its creature is dealt no damage and can't attack or block. In each of their upkeeps, its
   controller may move it to another creature that it can target.
+- **Mental Agility** costs {U} more for each Mental Agility on the battlefield, no matter whose.
+- **Dolphin King** (`dolphinHelp`): another dolphin of its controller's that is tapped for mana gives {C} more.
+- **Sultanic Ardor** looks at a creature's size right after it enters. Each player draws at most one card a turn from it.
+- **Great Flood** spares creatures that fly, or have islandwalk or islandhome (`floats`). After that all lands of both
+  players make {U} instead of their own mana for the turn, as with Deep Water.
+- **Blue Whale** exiles what it fought at the end of combat. The creatures come back as soon as it leaves the
+  battlefield. If it has left before the end of combat, it exiles nothing.
+- **Updraft** gives every creature flying, in layer 6 and in timestamp order.
 
 ---
 

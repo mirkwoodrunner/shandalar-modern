@@ -340,7 +340,7 @@ export function duelEvents(prev, next) {
   }
 
   for (const m of moved.filter(x => x.zone === 'bf' && x.iid !== resolving?.card.iid)) {
-    events.push({ type: m.card.type === 'Land' && m.from === 'hand' ? 'land' : 'enter', who: m.who, card: show(m.iid), from: m.from });
+    events.push({ type: isLand(m.card) && m.from === 'hand' ? 'land' : 'enter', who: m.who, card: show(m.iid), from: m.from });
   }
   const discarded = moved.filter(m => m.from === 'hand' && (m.zone === 'gy' || m.zone === 'exile'));
   if (discarded.length) events.push({ type: 'discard', who: discarded[0].who, cards: discarded.map(m => show(m.iid)) });

@@ -111,6 +111,20 @@ describe('@engine Spectral Chaos in the duel', () => {
     expect([now().p.damageShield, now().p.life]).toEqual([2, 20]);
   });
 
+  it('a chaotic land is played like any other', () => {
+    start({ p: { hand: ['fen'] } });
+    expect(act({ type: 'play', iid: 'p-fen' }).events.find(e => e.card?.id === 'fen').type).toBe('land');
+  });
+
+  it('Sayers\' Influence asks which card stays, and Dolphin King helps to pay', () => {
+    start({ p: { bf: ['island', 'island'], hand: ['sayers_influence'] } });
+    const top = now().o.lib.slice(0, 5).map(c => c.iid);
+    expect(play('sayers_influence', { target: 'o' }).options.map(o => o.id)).toEqual(top);
+    choose(top[2]);
+    expect([now().o.lib[0].iid, now().o.gy.length]).toEqual([top[2], 4]);
+    expect(offered(start({ p: { bf: ['dolphin_king', 'white_dolphin', 'island', 'island'], hand: ['air_elemental'] } }))).toContain('air_elemental');
+  });
+
   it('a second Fen stays in the hand', () => {
     expect(offered(start({ p: { bf: ['fen'], hand: ['fen'] } }))).toEqual([]);
     expect(offered(start({ p: { bf: ['fen'], hand: ['bog'] } }))).toContain('bog');

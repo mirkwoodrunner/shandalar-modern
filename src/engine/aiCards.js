@@ -21,7 +21,7 @@ import {
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
   isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, blockedByWall, willRegenerate,
   blocksOf, canReflect, castableNow, payMana, disguised, duelReducer, hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
-  inCombat, sizeFrom, takesNoDamage,
+  floats, inCombat, sizeFrom, takesNoDamage,
 } from './DuelCore.js';
 import { PRINTED_IN } from '../data/printedIn.js';
 import { PHASE } from './phases.js';
@@ -234,6 +234,7 @@ const walkers = (state, who) => creatures(state, who).filter(c => c.landwalkChao
 const walled = state => c => (c.subtypeEff ?? c.subtype ?? '').split(' ').includes('Wall') && hasKw(c, KEYWORDS.DEFENDER.id, state);
 const inHand = (state, is) => state.o.hand.filter(is).length;
 const powerOf = (state, who, is = () => true) => totalPower(creatures(state, who).filter(is), state);
+const isTiny = c => isCre(c) && c.power <= 1 && c.toughness <= 1 && !c.variableSize && !/X/.test(c.cost ?? '');
 const legends = (state, who) => creatures(state, who).filter(isLegendary).length;
 
 // When to cast each of these. `true` is for cards that are good at any time.
@@ -272,6 +273,11 @@ const WHEN = {
   purification: state => state.p.bf.some(isCre) && (state.o.bf.some(c => c.damageShieldColors?.includes('W') || (isCre(c) && isProtectedFromSource(c, { color: 'W' }, state)))
     || creatures(state, 'o').some(c => !hasColor(c, 'W') && state.p.bf.some(b => isCre(b) && isProtectedFromSource(b, c, state)))),
   ...Object.fromEntries([['white', 'W'], ['blue', 'U'], ['black', 'B'], ['red', 'R'], ['green', 'G']].map(([name, color]) => [`${name}_damping_field`, state => facing(state, color) && state.o.life > 5])),
+  mental_agility: state => state.o.hand.length <= state.p.hand.length + 2,
+  // Everybody flies: good against what already did, because the AI's other creatures can block it then.
+  updraft_spectral: state => powerOf(state, 'p', c => flies(c, state)) >= powerOf(state, 'o', c => flies(c, state)) + 2 && creatures(state, 'o').some(c => !flies(c, state)),
+  // Its own deck has to have small creatures left. In what order they come is none of its business.
+  sultanic_ardor: state => inHand(state, isTiny) + state.o.lib.filter(isTiny).length >= 2,
   homesickness: state => walkers(state, 'p') > walkers(state, 'o'),
   necropolis_of_azar: true,
   soul_net: true,
@@ -531,6 +537,23 @@ const SPELLS = {
     const hardened = changedCreatures(state, isCre, { power: 0, toughness: card.hardens });
     return combatScore(hardened) - combatScore(state) >= WORTH_LIFE ? [] : null;
   },
+  // -- Blue cards of Spectral Chaos --
+  psychicRipple(card, state) {
+    const damage = 2 + count(state, 'p', isEnch);
+    return state.p.life <= damage || (ownMain(state) && damage >= 3) ? ['p'] : null;
+  },
+  // Mana that the player can't use burns them. The AI's own creatures are untapped then.
+  daydream(card, state) {
+    if (!beforeAttack(state) || !state.ruleset?.manaBurn) return null;
+    const [theirs, own] = ['p', 'o'].map(w => creatures(state, w).filter(c => c.tapped).length);
+    return state.o.life > own && (state.p.life <= theirs || theirs - own >= 2) ? [] : null;
+  },
+  sayersInfluence: (card, state) => (ownMain(state) && state.p.lib.length > 1 ? ['p'] : null),
+  greatFlood: (card, state) => (ownMain(state) && worthLost(state, c => isCre(c) && !floats(c, state)) >= 90 ? [] : null),
+  massUnsummon: (card, state) => (ownMain(state) && worthLost(state, isCre) >= 110 ? [] : null),
+  // After the attack: what attacked can block again, and the player's lands stay tapped until they untap.
+  massTwiddle: (card, state) => (ownMain(state) && state.phase === PHASE.MAIN_2 && creatures(state, 'p').length
+    && powerOf(state, 'o', c => c.tapped) >= powerOf(state, 'o', c => !c.tapped) + 3 ? [] : null),
   // A body worth exiling, of those the one it would miss the least.
   phoenix: (card, state) => (sizeFrom(phoenixFuel(state) ?? { power: 0 }) >= 3 ? [] : null),
   alabasterPotionChoice: (card, state) => (state.o.life <= 10 && ownMain(state) ? ['o'] : null),
@@ -1109,6 +1132,15 @@ const ABILITIES = {
   grantForestwalkTarget: (card, state) => at(evasionTarget(card, state, { keywords: [KEYWORDS.FORESTWALK.id] }, c => c.iid !== card.iid)),
   slipPastWalls: (card, state) => at(evasionTarget(card, state, { slipsPastWalls: true })),
   wardGoblin: (card, state) => protectFrom('W', card, state, c => isOfType(c, 'Goblin')),
+  damage2Flying: (card, state) => at(shoot(card, state, 2, { hits: c => flies(c, state) && value(c, state) > value(card, state), players: false })),
+  grantFlyingWhite: (card, state) => at(evasionTarget(card, state, { keywords: [KEYWORDS.FLYING.id] }, c => hasColor(c, 'W'))),
+  grantForestwalkBlack: (card, state) => at(evasionTarget(card, state, { keywords: [KEYWORDS.FORESTWALK.id] }, c => hasColor(c, 'B') && getPow(c, state) <= 3)),
+  // Twiddlebug: something that would fight, or a land, for the whole turn of the player.
+  twiddleLandOrArtifact(card, state) {
+    if (!theirPhase(state, PHASE.UPKEEP)) return null;
+    const prey = state.p.bf.filter(c => !c.tapped && (isLand(c) || isArt(c)) && canTarget(c, card, state));
+    return at(first(bestBy(prey.filter(c => isCre(c) && getPow(c, state) >= 2), c => getPow(c, state)) ?? bestBy(prey.filter(c => isLand(c) && landColors(c, state).length), c => landColors(c, state).length)));
+  },
   // Cleric of Sameze, and what it gives to the creature
   hardenGreen(card, state) {
     const white = computeAvailableMana(state).W ?? 0;
@@ -1681,6 +1713,12 @@ const ANSWERS = {
   reincarnate(choice, state, ids) {
     const bodies = state[choice.owner].gy.filter(c => ids.includes(c.iid));
     return bestBy(bodies, c => (choice.owner === 'o' ? 1 : -1) * presence(c, state)).iid;
+  },
+  // The card that helps the player least. A land, if they have plenty.
+  sayers(choice, state, ids) {
+    const lands = count(state, 'p', isLand);
+    const use = c => (isLand(c) ? (lands >= 5 ? 0 : 4 - lands / 2) : c.cmc > lands + 2 ? 1 : 2 + (c.cmc ?? 0));
+    return bestBy(state[choice.owner].lib.filter(c => ids.includes(c.iid)), c => (choice.owner === 'p' ? -1 : 1) * use(c))?.iid;
   },
   // The color that most of the player's strength has. Their lands tell what is still to come.
   wardColor: (choice, state, ids) => bestBy(ids, color => state.p.bf.reduce((sum, c) => sum + (isCre(c) && hasColor(c, color) ? 2 + getPow(c, state) : isLand(c) && landColors(c, state).includes(color) ? 0.5 : 0), 0)),

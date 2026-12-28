@@ -4,7 +4,7 @@
 // The rules that only Spectral Chaos needs (docs/SYSTEMS.md S8.5), and its first cards.
 
 import { describe, it, expect } from 'vitest';
-import { applyCostTax, attackBan, canBlockDuel, duelReducer, getPow, getTou, landColors, recomputeTypeEffects } from '../../src/engine/DuelCore.js';
+import { applyCostTax, attackBan, canBlockDuel, duelReducer, isArt, isChaotic, isCre, isEnch, isInst, isLand, isLegendary, isSort, getPow, getTou, landColors, recomputeTypeEffects } from '../../src/engine/DuelCore.js';
 import { aiDecide } from '../../src/engine/AI.js';
 import { chooseOption } from '../../src/engine/aiCards.js';
 import { ALL_CARDS, CARD_DB, getCardById } from '../../src/data/cards.js';
@@ -295,6 +295,160 @@ describe('White cards with rules of their own', () => {
   });
 });
 
+describe('Chaotic is a supertype, like Legendary', () => {
+  it.each(['Chaotic', 'Legendary'])('%s says nothing about what kind of card it is', supertype => {
+    const kinds = { Land: isLand, Creature: isCre, Artifact: isArt, Enchantment: isEnch, Instant: isInst, Sorcery: isSort };
+    for (const type of Object.keys(kinds)) {
+      const card = { type: `${supertype} ${type}` };
+      expect(Object.keys(kinds).filter(k => kinds[k](card))).toEqual([type]);
+      expect([isChaotic(card), isLegendary(card)]).toEqual([supertype === 'Chaotic', supertype === 'Legendary']);
+    }
+  });
+
+  it('a permanent keeps it when it becomes something else', () => {
+    const land = (type, id) => real('swamp', 'p', { iid: id, type: `${type} Land` });
+    const s = cast(board([land('Chaotic', 'c'), land('Legendary', 'l')]), 'kormus_bell');
+    expect(['c', 'l'].map(iid => [isCre(find(s, iid)), isLand(find(s, iid)), isChaotic(find(s, iid)), isLegendary(find(s, iid))])).toEqual([[true, true, true, false], [true, true, false, true]]);
+  });
+});
+
+describe('Blue cards', () => {
+  const answer = (s, optionId) => settle(duelReducer(s, { type: 'RESOLVE_CHOICE', optionId }));
+  const fight = (s, attackers, blocks = {}) => {
+    let ns = until({ ...s, active: 'p', phase: PHASE.MAIN_1 }, PHASE.COMBAT_ATTACKERS);
+    for (const iid of attackers) ns = duelReducer(ns, { type: 'DECLARE_ATTACKER', iid });
+    ns = until(ns, PHASE.COMBAT_BLOCKERS);
+    for (const [blId, attId] of Object.entries(blocks)) ns = duelReducer(ns, { type: 'DECLARE_BLOCKER', blId, attId });
+    return until(ns, PHASE.COMBAT_AFTER_BLOCKERS);
+  };
+  const names = (s, who = 'p', zone = 'bf') => s[who][zone].map(c => c.id).sort();
+  const tapped = (s, iid) => find(s, iid).tapped;
+
+  it('Storm Cloud: 2 damage to a flying creature, and it is gone', () => {
+    const s = use(board(['storm_cloud'], ['scryb_sprites', 'grizzly_bears']), 'storm_cloud', 'o-scryb_sprites');
+    expect([names(s), names(s, 'o')]).toEqual([[], ['grizzly_bears']]);
+    expect(find(use(board(['storm_cloud'], ['grizzly_bears']), 'storm_cloud', 'o-grizzly_bears'), 'o-grizzly_bears').damage).toBe(0);
+  });
+
+  it('Ravenous Shark: +3/+1 against a creature that has been dealt damage this turn', () => {
+    const start = board(['ravenous_shark', 'prodigal_sorcerer'], ['craw_wurm']);
+    const blocks = { 'o-craw_wurm': 'ravenous_shark' };
+    expect(size(fight(start, ['ravenous_shark'], blocks), 'ravenous_shark')).toEqual([2, 2]);
+    expect(size(fight(use(start, 'prodigal_sorcerer', 'o-craw_wurm'), ['ravenous_shark'], blocks), 'ravenous_shark')).toEqual([5, 3]);
+  });
+
+  it('Twiddlebug: taps or untaps a land or an artifact, and nothing else', () => {
+    const s = board(['twiddlebug'], ['forest', 'juggernaut', 'grizzly_bears']);
+    const turned = use(s, 'twiddlebug', 'o-forest');
+    expect(tapped(turned, 'o-forest')).toBe(true);
+    const again = { ...turned, p: { ...turned.p, bf: turned.p.bf.map(c => ({ ...c, tapped: false })) } };
+    expect([tapped(use(again, 'twiddlebug', 'o-forest'), 'o-forest'), tapped(use(s, 'twiddlebug', 'o-juggernaut'), 'o-juggernaut'), tapped(use(s, 'twiddlebug', 'o-grizzly_bears'), 'o-grizzly_bears')]).toEqual([false, true, false]);
+  });
+
+  it('Mages: flying for a white creature, forestwalk for a black one with power 3 or less', () => {
+    const stopped = (s, blocker, attacker) => !canBlockDuel(find(s, `o-${blocker}`), find(s, attacker), s.o.bf, s);
+    const lodge = board(['mage_of_the_white_lodge', 'savannah_lions', 'hill_giant'], ['grizzly_bears']);
+    expect(['savannah_lions', 'hill_giant'].map(id => stopped(use(lodge, 'mage_of_the_white_lodge', id), 'grizzly_bears', id))).toEqual([true, false]);
+    const way = board(['mage_of_the_hidden_way', 'scathe_zombies', 'sengir_vampire', 'hill_giant'], ['forest', 'air_elemental']);
+    expect(['scathe_zombies', 'sengir_vampire', 'hill_giant'].map(id => stopped(use(way, 'mage_of_the_hidden_way', id), 'air_elemental', id))).toEqual([true, false, false]);
+  });
+
+  it('Mist: grows against red, and has a pump for each stat', () => {
+    const attacked = id => size(until(duelReducer(until(duelReducer(until({ ...board(['mist'], [id]), active: 'o', phase: PHASE.MAIN_1 }, PHASE.COMBAT_ATTACKERS),
+      { type: 'DECLARE_ATTACKER', iid: `o-${id}` }), PHASE.COMBAT_BLOCKERS), { type: 'DECLARE_BLOCKER', blId: 'mist', attId: `o-${id}` }), PHASE.COMBAT_AFTER_BLOCKERS), 'mist');
+    expect([attacked('hill_giant'), attacked('grizzly_bears')]).toEqual([[1, 3], [0, 2]]);
+    expect(size(use(use(board(['mist']), 'mist'), 'mist', undefined, 'mist_white'), 'mist')).toEqual([1, 3]);
+  });
+
+  it('Mental Agility: {U} more for each one, a card at once, and one more in every draw step', () => {
+    const cost = (p, o = []) => { const c = real('mental_agility'); return applyCostTax(c.cost, c, board(p, o)); };
+    expect([cost([]), cost(['mental_agility']), cost(['mental_agility'], ['mental_agility'])]).toEqual(['1U', '1UU', '1UUU']);
+    const lib = Array.from({ length: 9 }, (_, i) => real('forest', 'p', { iid: `lib${i}` }));
+    const s = board([]);
+    const cast_ = cast({ ...s, p: { ...s.p, lib }, o: { ...s.o, lib: lib.map(c => ({ ...c, iid: `o${c.iid}`, controller: 'o' })) } }, 'mental_agility');
+    expect(cast_.p.hand).toHaveLength(1);
+    const theirs = until({ ...cast_, active: 'p', phase: PHASE.CLEANUP }, PHASE.MAIN_1);
+    expect(theirs.o.hand).toHaveLength(2);
+  });
+
+  it('Psychic Ripple counts the enchantments that player controls', () => {
+    const s = board(['conversion'], ['conversion', 'gloom', 'grizzly_bears']);
+    expect([cast(s, 'psychic_ripple', 'o').o.life, cast(s, 'psychic_ripple', 'p').p.life]).toEqual([16, 17]);
+  });
+
+  it('Daydream: {W} for each player\'s own tapped creatures', () => {
+    const lying = (id, w) => real(id, w, { tapped: true });
+    const s = board([lying('grizzly_bears', 'p'), 'hill_giant', lying('forest', 'p')], [lying('craw_wurm', 'o'), lying('ornithopter', 'o')]);
+    const after = settle(duelReducer({ ...s, o: { ...s.o, mana: EMPTY }, p: { ...s.p, mana: { ...EMPTY, U: 1 }, hand: [real('daydream')] } }, { type: 'CAST_SPELL', who: 'p', iid: 'daydream' }));
+    expect([after.p.mana.W, after.o.mana.W]).toEqual([1, 2]);
+  });
+
+  it('Dolphin King: another dolphin gives {C} more, but not he himself', () => {
+    const s = board(['dolphin_king', 'white_dolphin', real('dolphin_king', 'p', { iid: 'second' })]);
+    const mana = iid => duelReducer({ ...s, p: { ...s.p, mana: EMPTY } }, { type: 'TAP_ART_MANA', who: 'p', iid }).p.mana;
+    expect([mana('white_dolphin'), mana('dolphin_king')]).toEqual([{ ...EMPTY, W: 1, C: 2 }, { ...EMPTY, C: 2 }]);
+  });
+
+  it('Sultanic Ardor: a card for each player\'s first small creature of the turn', () => {
+    const lib = Array.from({ length: 5 }, (_, i) => real('forest', 'p', { iid: `lib${i}` }));
+    const s = board([], ['sultanic_ardor']);
+    const once = cast({ ...s, p: { ...s.p, lib } }, 'scryb_sprites');
+    expect([once.p.hand.length, once.o.hand.length]).toEqual([1, 0]);
+    expect(cast(once, 'mons_goblin_raiders').p.hand).toHaveLength(1);
+    expect(cast({ ...s, p: { ...s.p, lib } }, 'grizzly_bears').p.hand).toHaveLength(0);
+  });
+
+  it('Updraft: everybody flies', () => {
+    const s = cast(board(['grizzly_bears'], ['hill_giant', 'giant_spider']), 'updraft_spectral');
+    expect(use({ ...s, p: { ...s.p, bf: [...s.p.bf, real('storm_cloud')] } }, 'storm_cloud', 'o-hill_giant').o.bf.find(c => c.id === 'hill_giant').damage).toBe(2);
+    expect(canBlockDuel(find(s, 'o-hill_giant'), find(s, 'grizzly_bears'), s.o.bf, s)).toBe(true);
+  });
+
+  it('Sayers\' Influence: one of the top five stays on top, and the others go', () => {
+    const lib = ['forest', 'island', 'swamp', 'plains', 'mountain', 'bog', 'fen'].map(id => real(id, 'o', { iid: `lib-${id}` }));
+    const s = board([]);
+    const asked = cast({ ...s, o: { ...s.o, lib } }, 'sayers_influence', 'o');
+    expect(asked.pendingChoice.options.map(o => o.id)).toEqual(lib.slice(0, 5).map(c => c.iid));
+    const after = answer(asked, 'lib-swamp');
+    expect([after.o.lib.map(c => c.id), names(after, 'o', 'gy')]).toEqual([['swamp', 'bog', 'fen'], ['forest', 'island', 'mountain', 'plains']]);
+  });
+
+  it('Great Flood: destroys what neither flies nor lives on Islands, and turns all land mana blue this turn', () => {
+    const s = cast(board(['grizzly_bears', 'segovian_leviathan', 'forest'], ['hill_giant', 'air_elemental', 'kraken', 'swamp']), 'great_flood');
+    expect([names(s), names(s, 'o')]).toEqual([['forest', 'segovian_leviathan'], ['air_elemental', 'kraken', 'swamp']]);
+    const mana = (ns, who, iid, asked) => duelReducer({ ...ns, [who]: { ...ns[who], mana: EMPTY } }, { type: 'TAP_LAND', who, iid, mana: asked })[who].mana;
+    expect([mana(s, 'p', 'forest', 'G').U, mana(s, 'o', 'o-swamp', 'B').U]).toEqual([1, 1]);
+    expect(landColors(find(until({ ...s, phase: PHASE.END }, PHASE.UPKEEP), 'forest'), until({ ...s, phase: PHASE.END }, PHASE.UPKEEP))).toEqual(['G']);
+  });
+
+  it('Magpie: as big as there are artifacts, on both sides', () => {
+    expect(size(board(['magpie', 'mox_ruby'], ['ornithopter']), 'magpie')).toEqual([2, 2]);
+    expect(names(cast(board([]), 'magpie'))).toEqual([]);
+  });
+
+  describe('Blue Whale', () => {
+    const swallowed = () => until(fight(board(['blue_whale', 'hill_giant'], ['wall_of_stone', 'grizzly_bears']), ['blue_whale'], { 'o-wall_of_stone': 'blue_whale' }), PHASE.MAIN_2);
+    it('exiles what it fought at the end of combat, until it leaves', () => {
+      const s = swallowed();
+      expect([names(s, 'o'), names(s, 'o', 'exile')]).toEqual([['grizzly_bears'], ['wall_of_stone']]);
+      const freed = cast(s, 'swords_to_plowshares_spectral', 'blue_whale');
+      expect([names(freed, 'o'), names(freed, 'o', 'exile'), names(freed)]).toEqual([['grizzly_bears', 'wall_of_stone'], [], ['hill_giant']]);
+    });
+    it('exiles nothing if it has left by then', () => {
+      const s = cast(fight(board(['blue_whale'], ['wall_of_stone']), ['blue_whale'], { 'o-wall_of_stone': 'blue_whale' }), 'swords_to_plowshares_spectral', 'blue_whale');
+      expect(names(until(s, PHASE.MAIN_2), 'o')).toEqual(['wall_of_stone']);
+    });
+  });
+
+  it('Mass Unsummon and Mass Twiddle', () => {
+    const s = board([real('grizzly_bears', 'p', { tapped: true }), 'forest'], ['hill_giant', real('swamp', 'o', { tapped: true })]);
+    const home = cast(s, 'mass_unsummon');
+    expect([names(home), names(home, 'p', 'hand'), names(home, 'o', 'hand')]).toEqual([['forest'], ['grizzly_bears'], ['hill_giant']]);
+    const turned = cast(s, 'mass_twiddle');
+    expect(['grizzly_bears', 'forest', 'o-hill_giant', 'o-swamp'].map(iid => tapped(turned, iid))).toEqual([false, true, true, false]);
+  });
+});
+
 describe('Homesickness', () => {
   const homesick = (p, o = []) => board(['homesickness', ...p], o, { phase: PHASE.COMBAT_ATTACKERS });
   const ban = (id, p, o) => { const s = homesick([id, ...p], o); return attackBan(s, find(s, id)); };
@@ -567,7 +721,7 @@ describe('@engine Spectral Chaos: the AI', () => {
 
   it('every creature and artifact that costs no choice: cast when there is mana', () => {
     const plain = CARD_DB_SPECTRAL_CHAOS.filter(c => /Creature|Artifact/.test(c.type) && !c.additionalCost);
-    const kept = plain.filter(c => !plays({ hand: [c.id], mana: 'WWWWUUUUUBBBBRRRRGGGG', o: ['fen'], p: ['fen', 'forest'] }).length).map(c => c.id);
+    const kept = plain.filter(c => !plays({ hand: [c.id], mana: 'WWWWUUUUUBBBBRRRRGGGG', o: ['fen'], p: ['fen', 'forest', 'ornithopter'] }).length).map(c => c.id);
     expect(kept).toEqual([]);
   });
 
@@ -689,6 +843,55 @@ describe('@engine Spectral Chaos: the AI', () => {
     it('Page\'s Lace: gets its creature out of reach of a spell', () => {
       const s = { hand: ['pages_lace'], mana: 'W', o: ['craw_wurm'], active: 'p', stack: [{ id: 'x', card: real('terror'), caster: 'p', targets: ['o-craw_wurm'], xVal: 1 }] };
       expect(spell(s)).toMatchObject({ tgt: 'o-craw_wurm', toColor: 'B' });
+    });
+  });
+
+  describe('Blue cards', () => {
+    it('sorceries: only when they hurt the player more', () => {
+      expect(plays({ hand: ['great_flood'], mana: 'UUUUU', p: ['craw_wurm', 'hill_giant'], o: ['air_elemental'] })).toEqual([['great_flood', null]]);
+      expect(plays({ hand: ['great_flood'], mana: 'UUUUU', o: ['craw_wurm'], p: ['air_elemental'] })).toEqual([]);
+      expect(plays({ hand: ['mass_unsummon'], mana: 'UUUU', p: ['craw_wurm', 'hill_giant'] })).toEqual([['mass_unsummon', null]]);
+      expect(plays({ hand: ['mass_unsummon'], mana: 'UUUU', o: ['craw_wurm'], p: ['grizzly_bears'] })).toEqual([]);
+      expect(plays({ hand: ['psychic_ripple'], mana: 'UU', p: ['conversion'] })).toEqual([['psychic_ripple', 'p']]);
+      expect(plays({ hand: ['psychic_ripple'], mana: 'UU' })).toEqual([]);
+    });
+
+    it('Mass Twiddle: after its own attack', () => {
+      const s = phase => ({ hand: ['mass_twiddle'], mana: 'UUUU', phase, o: [real('craw_wurm', 'o', { tapped: true })], p: ['hill_giant'] });
+      expect([plays(s(PHASE.MAIN_1)), plays(s(PHASE.MAIN_2))]).toEqual([[], [['mass_twiddle', null]]]);
+    });
+
+    it('Daydream: to burn a player whose creatures are tapped', () => {
+      const s = n => ({ hand: ['daydream'], mana: 'U', p: Array.from({ length: n }, (_, i) => real('grizzly_bears', 'p', { iid: `b${i}`, tapped: true })) });
+      const casts = n => aiDecide({ ...at(s(n)), ruleset: RULESETS.CLASSIC }).filter(a => a.type === 'CAST_SPELL').length;
+      expect([casts(3), casts(1)]).toEqual([1, 0]);
+    });
+
+    it('Sayers\' Influence: leaves the player the worst card', () => {
+      expect(plays({ hand: ['sayers_influence'], mana: 'UU', p: [], pLib: ['forest', 'craw_wurm'] })).toEqual([['sayers_influence', 'p']]);
+      const s = at({ p: Array(6).fill('forest').map((id, i) => real(id, 'p', { iid: `f${i}` })) });
+      const lib = ['craw_wurm', 'island', 'grizzly_bears'].map(id => real(id));
+      expect(chooseOption({ kind: 'sayers', controller: 'o', owner: 'p', options: lib.map(c => ({ id: c.iid })) }, { ...s, p: { ...s.p, lib } })).toBe('island');
+    });
+
+    it('Updraft, Sultanic Ardor, Mental Agility, Magpie', () => {
+      expect([plays({ hand: ['updraft_spectral'], mana: 'U', o: ['hill_giant'], p: ['air_elemental'] }).length, plays({ hand: ['updraft_spectral'], mana: 'U', o: ['air_elemental'], p: ['hill_giant'] }).length]).toEqual([1, 0]);
+      const ardor = small => { const s = at({ hand: ['sultanic_ardor'], mana: 'U' }); return aiDecide({ ...s, o: { ...s.o, lib: [...s.o.lib, ...Array(small).fill(real('white_dolphin', 'o'))] } }).filter(a => a.type === 'CAST_SPELL').length; };
+      expect([ardor(4), ardor(0)]).toEqual([1, 0]);
+      expect(plays({ hand: ['mental_agility'], mana: 'UU' })).toHaveLength(1);
+      expect([plays({ hand: ['magpie'], mana: 'UUUU' }).length, plays({ hand: ['magpie'], mana: 'UUUU', p: ['juggernaut'] }).length]).toEqual([0, 1]);
+    });
+
+    it('abilities: Storm Cloud, the Mages and Twiddlebug', () => {
+      expect(uses({ mana: 'B', o: ['storm_cloud'], p: ['serra_angel', real('phantom_monster', 'p', { damage: 1 })] })).toEqual([['o-storm_cloud', 'phantom_monster']]);
+      expect(uses({ o: ['mage_of_the_white_lodge', 'white_knight'], p: ['hill_giant'] })).toEqual([['o-mage_of_the_white_lodge', 'o-white_knight']]);
+      expect(uses({ o: ['mage_of_the_hidden_way', 'scathe_zombies'], p: ['hill_giant', 'forest'] })).toEqual([['o-mage_of_the_hidden_way', 'o-scathe_zombies']]);
+      expect(uses({ active: 'p', phase: PHASE.UPKEEP, o: ['twiddlebug'], p: ['forest', 'juggernaut'] })).toEqual([['o-twiddlebug', 'juggernaut']]);
+    });
+
+    it('pays with the mana that Dolphin King adds', () => {
+      const s = at({ hand: ['air_elemental'], mana: 'UU', o: ['dolphin_king', 'white_dolphin'] });
+      expect(aiDecide(s).filter(a => a.type === 'CAST_SPELL')).toHaveLength(1);
     });
   });
 

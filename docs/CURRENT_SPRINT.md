@@ -3,11 +3,15 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-28)
-- **The first 115 cards of Spectral Chaos** -- with the rules that several cards share, such as Chaotic and creatures that need a certain land to attack. The owner approved `cards.js` and `DuelCore.js` for it. The set stays hidden until it has enemy decks. SYSTEMS Section 8.5.
+- **The first 133 cards of Spectral Chaos** -- with the rules that several cards share, such as Chaotic and creatures that need a certain land to attack. The owner approved `cards.js` and `DuelCore.js` for it. The set stays hidden until it has enemy decks. SYSTEMS Section 8.5.
   - The AI plays all of them but Copy Spell. It copies only spells that draw cards, take a turn or make the other side discard, and the set has none of those so far. 290 duels with random decks of the set ran to their end without an error or a refused action.
   - They have no pictures yet, and never get one from Scryfall, where another card may have the same name.
   - Recurring Nightmare and Homesickness came second, once the owner had approved `layers.js`, `AI.js` and `DuelCore.js` for them. The AI now also counts the mana of Wildfire, and plays another land when it controls a Fen already.
   - The white cards came third: 28 of the 38 that were missing. The owner approved `DuelCore.js`, `layers.js` and `AI.js` for them. The other 10 needed new rules. The owner agreed to the proposed ones, and they are built too, so all 50 white cards are in.
+  - Blue came next: 18 of the 33 that were missing, with the owner's approval for `DuelCore.js`, `layers.js` and `AI.js`. Power Sink and Spell Blast are the same as in Classic, 5 are among the hard ones, and 8 need rules that `docs/CARD_SETS_PLAN.md` proposes.
+  - Fixed: a "Chaotic Sorcery" didn't count as a sorcery. Chaotic is a supertype like Legendary. The duel view had the same mistake with lands, so playing a legendary land such as Karakas didn't show as a land drop.
+  - Fixed: the AI cast Nightmare without a Swamp, and others whose size is counted, although they die at once.
+  - Known, not fixed: when the AI picks what to cast, it sets mana aside for a card whose color it can't make (`selectPlayableCards` in `AI.js`), so it can hold back something else that it could pay for.
   - Fixed: Consecrate Land in Classic didn't protect its land from being destroyed. Its entry in `cards.js` said `indestructible:true`, which nothing reads.
   - Fixed: the Godot duel didn't ask for X if a creature had an ability of its own next to one with X. It now asks once the player has picked the ability.
   - Coral Reef, Archangel, Wildfire and Enrage share their names with other cards of Premodern, so their ids end in `_spectral` now.

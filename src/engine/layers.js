@@ -491,6 +491,12 @@ function collectEffects(card, state) {
     if (auraCount > 0) effects.push({ layer: '7c', power: auraCount * 2, toughness: auraCount * 2, enterTs: 0 });
   }
 
+  // Magpie: "gets +1/+1 for each artifact on the battlefield."
+  if (card.id === 'magpie' && !card.abilitiesLost) {
+    const artifacts = allBf.filter(isArt).length;
+    if (artifacts) effects.push({ layer: '7c', power: artifacts, toughness: artifacts, enterTs: 0 });
+  }
+
   // 15b. Jihad: "White creatures get +2/+1 as long as the chosen player
   //      controls a nontoken permanent of the chosen color."
   //      Adapted from Card-Forge/forge (j/jihad.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
@@ -514,6 +520,7 @@ function collectEffects(card, state) {
     for (const src of allBf) {
       if (src.name === 'Concordant Crossroads') effects.push({ layer: 6, addKeywords: [KEYWORDS.HASTE.id], enterTs: src.enterTs ?? 0 });
       if (src.name === 'Gravity Sphere') effects.push({ layer: 6, removeKeywords: [KEYWORDS.FLYING.id], enterTs: src.enterTs ?? 0 });
+      if (src.id === 'updraft_spectral') effects.push({ layer: 6, addKeywords: [KEYWORDS.FLYING.id], enterTs: src.enterTs ?? 0 });
       if (src.id === 'homesickness') effects.push({ layer: 6, walksToHomes: true, enterTs: src.enterTs ?? 0 });
       // Animate Walls: "Wall creatures can attack as though they didn't have defender." Like Animate Wall, for all.
       if (src.id === 'animate_walls' && subOf(card).split(' ').includes('Wall')) effects.push({ layer: 6, removeKeywords: [KEYWORDS.DEFENDER.id], enterTs: Number.MAX_SAFE_INTEGER });

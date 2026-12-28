@@ -10,7 +10,7 @@ Ban list (33 cards) stored as `legal:false` entries. See `docs/CURRENT_SPRINT.md
 
 ---
 
-## Spectral Chaos, first 115 cards (2026-12-28)
+## Spectral Chaos, first 133 cards (2026-12-28)
 
 Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tests/scenarios/spectral-chaos.test.js`,
 `src/session/__tests__/spectralChaos.test.js`.
@@ -39,6 +39,15 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 | Hyperion | `swapPowers`, `inCombat` in `DuelCore.js`, `combatScore` in `aiCards.js` |
 | Oasis | `makesInstead` in `landColors` and `manaPerTap` |
 | X for one of several abilities | `activate` in `duelFlow.js` asks for it once the ability is chosen |
+| Chaotic as a supertype | `isInst` and `isSort` in `DuelCore.js` look for the word, as the other kinds do |
+| Mental Agility | `gloomTax`, `drawOnEnter` in `DuelCore.js` |
+| Dolphin King | `dolphinHelp` in `DuelCore.js`, used by `AI.js` and `session/mana.js` too |
+| Ravenous Shark, Mist | `whenBlocksAreFinal` in `DuelCore.js` |
+| Blue Whale | `whenCombatEnds`, `swallow`, `heldBy` in `whenPermanentLeaves` |
+| Sultanic Ardor | `whenPermanentEnters`, `ardor` in `DuelCore.js` |
+| Great Flood | `greatFlood`, `floats` in `DuelCore.js` |
+| Updraft, Magpie | `collectEffects` in `layers.js` |
+| Other blue cards | `damage2Flying`, `twiddleLandOrArtifact`, `grantFlyingWhite`, `grantForestwalkBlack`, `psychicRipple`, `daydream`, `sayersInfluence`, `massUnsummon`, `massTwiddle` in `DuelCore.js` |
 | What the AI knows | `aiCards.js`, by effect or card id |
 
 ---

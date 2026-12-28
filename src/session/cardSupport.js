@@ -89,6 +89,9 @@ const TARGETS = {
   // Terror and Dark Banishing name what they can't touch.
   killable: (s, card) => creatures(s, card, c => !hasColor(c, 'B') && !(card.restriction === 'nonArtifactNonBlack' && isArt(c))),
   blackCreature: (s, card) => creatures(s, card, c => hasColor(c, 'B')),
+  whiteCreature: (s, card) => creatures(s, card, c => hasColor(c, 'W')),
+  smallBlackCreature: (s, card) => creatures(s, card, (c, now) => hasColor(c, 'B') && getPow(c, now) <= 3),
+  landOrArtifact: (s, card) => permanents(s, card, c => isLand(c) || isArt(c)),
   greenCreature: (s, card) => creatures(s, card, c => hasColor(c, 'G')),
   blueCreature: (s, card) => creatures(s, card, c => hasColor(c, 'U')),
   flyer: (s, card) => creatures(s, card, flies),
@@ -264,6 +267,8 @@ const SPELLS = {
   destroyBlueOrCounter: 'blueThing abnse',
   colorLace: 'spellOrPermanent',
   phoenix: 'none',
+  ...each(['drawOnEnter', 'daydream', 'greatFlood', 'massUnsummon', 'massTwiddle'], 'none'),
+  ...each(['psychicRipple', 'sayersInfluence'], 'player'),
   hardenAll: 'none bns',
   reflectDamage: 'none bs',
   textSwapLandtype: 'landwalker',
@@ -372,6 +377,10 @@ const ABILITIES = {
   destroyBlack: 'blackPermanent abnse',
   destroyRed: 'redPermanent abnse',
   hardenGreen: 'greenCreature bns',
+  damage2Flying: 'flyer abns',
+  twiddleLandOrArtifact: 'landOrArtifact u',
+  grantFlyingWhite: 'whiteCreature',
+  grantForestwalkBlack: 'smallBlackCreature',
   hardenSelf: 'none bns',
   preventDamageX: 'any bns',
   swapPowers: 'fighter bn',
@@ -644,7 +653,7 @@ const PROTECTS = new Set([
 ]);
 const SWEEPERS = new Set([
   'earthquake', 'hurricane', 'inferno6', 'pestilence', 'volcanicEruption', 'wrathAll', 'destroyAllLands', 'armageddonDisk',
-  'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'debuffNonwhiteEOT', 'destroyAllOfType', 'cleansing', 'hellfire',
+  'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'debuffNonwhiteEOT', 'destroyAllOfType', 'cleansing', 'hellfire', 'greatFlood', 'massUnsummon',
 ]);
 const threatens = (item, s) => SWEEPERS.has(item.card.effect) || (item.targets ?? []).some(t => t === 'p' || s.p.bf.some(c => c.iid === t));
 

@@ -21,7 +21,7 @@ import {
   hasColor, getBF, getPow, getTou, canBlockDuel, canBlockTwo, getEffectiveBlockers, isBlocked,
   parseMana, reflectedColor, xManaOf, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
   applyCostTax, xToPay, spellTaxes, castableNow, isBottled, isOneTooMany, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
-  fixedXOf, takesNoDamage,
+  dolphinHelp, fixedXOf, takesNoDamage,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
 import { getBestMove } from './MCTS.js';
@@ -220,7 +220,7 @@ function manaFrom(card, state, color = 'C') {
     case 'addManaAny': return color;
     case 'addMana3Any': return color.repeat(3);
     case 'addManaReflected': return reflectedColor(state, 'o');
-    default: return card.activated.mana || '';
+    default: return (card.activated.mana || '') + 'C'.repeat(dolphinHelp(card, state));
   }
 }
 
@@ -875,6 +875,12 @@ function selectTarget(card, state, profile, xVal = null) {
 
   const known = cards.spellTargets(card, state, xVal);
   if (known !== undefined) return known;
+
+  // Nightmare without a Swamp, or Magpie without an artifact, would die at once.
+  if (isCre(card) && (card.layerDef?.toughnessFn || card.id === 'magpie')) {
+    const arrived = { ...card, controller: 'o', counters: { ...card.etbCounters } };
+    if (getTou(arrived, { ...state, o: { ...state.o, bf: [...state.o.bf, arrived] } }) <= 0) return null;
+  }
 
   const targetsSelf = ['draw3','draw1','drawX','gainLife3','gainLifeX','gainLife1',
     'gainLife2','gainLife6','tutor'].includes(card.effect);
