@@ -163,6 +163,7 @@ public partial class Effects : Node3D
     /// <summary>Forked lightning. Redrawn a few times so it crackles.</summary>
     public async Task Bolt(Vector3 from, Vector3 to, Color color)
     {
+        Sounds.Play("bolt");
         var mesh = new ImmediateMesh().Kept();
         var glow = new StandardMaterial3D
         {
@@ -220,6 +221,7 @@ public partial class Effects : Node3D
         });
         AddChild(ball);
         ball.Scale = Vector3.One * 0.1f;
+        Sounds.Play("fireball", size < Director.Big ? 7 : 0);
         var tween = ball.CreateTween();
         tween.TweenProperty(ball, "scale", Vector3.One, 0.22).SetEase(Tween.EaseType.Out);
         tween.TweenMethod(Callable.From((float t) => ball.Position = from.Lerp(to, t) + Vector3.Up * 1.3f * 4 * t * (1 - t)), 0f, 1f, 0.36f)
@@ -241,6 +243,7 @@ public partial class Effects : Node3D
     public async Task Quake(int size)
     {
         Heat(1.6f);
+        Sounds.Play("quake", size < Director.Big ? 8 : 0);
         for (var i = 0; i < 4; i++)
         {
             Shake(0.35f + Mathf.Min(size, 8) * 0.07f);
@@ -255,6 +258,7 @@ public partial class Effects : Node3D
     public async Task Wrath()
     {
         var white = new Color("fff4d2");
+        Sounds.Play("wrath");
         Flash(new(0, 4, -0.5f), white, 5, 1.2f);
         await Pause(0.35f);
         Wave(new(0, 0, -0.2f), white, 2.4f);
@@ -290,8 +294,10 @@ public partial class Effects : Node3D
     public async Task Prewarm()
     {
         var away = new Vector3(0, -30, 0);
+        Sounds.Hushed = true;
         _ = Bolt(away, away + Vector3.Right, Colors.White);
         _ = Fireball(away, away + Vector3.Right, 4);
+        Sounds.Hushed = false;
         _ = Beam(away, Colors.White);
         Number(away, "0", Colors.White);
         foreach (var kind in new[] { "W", "U", "B", "R", "G", "" }) Bloom(away, kind, 1);

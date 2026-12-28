@@ -2,8 +2,14 @@
 
 ## Focus (priority order)
 
+## Completed (2026-12-28)
+- **Duels have sound and battle music** -- 31 effects in 59 variants. Routine plays are barely heard, and only big moments are loud. Ordinary duels have one of two pieces, the mages and their castles have their own, and winning and losing have one each. The settings have a volume each for sound and music. The game is silent while its window is in the background. The owner asked for it. `godot/Scripts/Sound/Sounds.cs`, `tools/sounds/make.py`, and `SOURCES.md` in `godot/Sounds` and `godot/Music`.
+  - The pack grows by 0.8 MB. The 4.4 MB of music lie beside it, so an update downloads them only once.
+  - Checks: C# 174 passed. `--engine-check`, `--walk=check`, `--tour`, `--ascent=check` and 12 duels by mouse and gamepad exit 0, and so do two duels and `--engine-check` in an exported Windows build. In a recorded duel nothing clips. Nobody has listened to it yet, so the owner decides what stays. Not run: Vitest, because nothing in `src` changed, and a Steam Deck.
+  - Next: sounds for the map, towns, dungeons, the Ascent and the menus, then their music.
+
 ## Completed (2026-12-27)
-- **Version 0.4.5 of the Godot game** -- Everything since 0.4.4: the six dungeon rules, large hands that stay in reach, symbols for all mana, and an AI that plays Raging River and plans around Kismet. Built and signed, and not published yet.
+- **Version 0.4.5 of the Godot game** -- Everything since 0.4.4: the six dungeon rules, large hands that stay in reach, symbols for all mana, and an AI that plays Raging River and plans around Kismet. Published 2026-12-28.
   - Checks: a copy of the published 0.4.4 updated itself to 0.4.5 with every file right, and another went back to 0.4.4. The updated copy passed `--engine-check`, `--walk=check` twice (once into a Power Struggle dungeon), `--ascent=check`, five of `--tour`, and 7 duels by mouse and gamepad. One of those was in a window and was looked at. C# 174 passed. Vitest `(engine || overworld) && !learn` 3157 passed, 1 failed: PROT-20 (a known Windows failure). The build for the Steam Deck was only compared with its zip. Not tried on a Steam Deck.
   - Left alone: the opponent's leftmost land can lie partly behind the text of a dungeon's rule.
 - **The AI casts Raging River and plans around Kismet** -- It casts Raging River once it has two creatures. Against Kismet it no longer counts mana from the land or Mox it is about to play, and keeps Ball Lightning. The owner approved the edits to `AI.js`.

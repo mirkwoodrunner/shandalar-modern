@@ -35,6 +35,15 @@ export function writeLicenses(build, godot) {
   }
   for (const file of named) copy(`${root}godot/Fonts/${file}`, 'Fonts', file);
 
+  // Every sound and piece of music has to be in its folder's list.
+  for (const folder of ['Sounds', 'Music']) {
+    const list = readFileSync(`${root}godot/${folder}/SOURCES.md`, 'utf8');
+    for (const file of readdirSync(`${root}godot/${folder}`).filter(f => /\.(ogg|wav|mp3)$/.test(f))) {
+      if (!list.includes(`\`${file.replace(/(-\d+)?\.\w+$/, '')}\``)) throw new Error(`No source for the sound ${folder}/${file}.`);
+    }
+    copy(`${root}godot/${folder}/SOURCES.md`, folder, 'SOURCES.txt');
+  }
+
   mkdirSync(`${out}/Godot`, { recursive: true });
   const text = resolve(`${out}/Godot/LICENSE.txt`);
   spawnSync(godot, ['--headless', '--path', `${root}godot`, '--script', `${root}scripts/godot-licenses.gd`, '--', text], { timeout: 60_000 });
@@ -100,6 +109,7 @@ It is made with the parts below. Each folder has their licenses.
 
 - Godot
 - Fonts (Almendra, Cinzel and Crimson Text)
+- Sounds and Music (public domain, by Kenney, rubberduck, artisticdude, RandomMind, Eldritch Grim and Emma_MA)
 ${groups.map(names => `- ${names.join('\n  and ')}\n  (in "${names[0]}")`).join('\n')}
 
 Microsoft.ClearScript.V8.Native contains V8, the JavaScript engine by Google.

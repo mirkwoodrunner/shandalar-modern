@@ -74,6 +74,7 @@ public partial class DuelScene : Node3D
         try
         {
             await Prepare();
+            if (Sounds.Prepare() is { Length: > 0 } silent && _autoplay) throw new InvalidOperationException($"No sound for {string.Join(", ", silent)}");
             if (Argument("autoplay") == "mouse") AddChild(_mouse = new() { Hud = _hud, Players = _players });
             if (Argument("autoplay") == "pad") AddChild(_mouse = new PadCheck { Hud = _hud, Players = _players });
             if (Setup is not null)
@@ -100,7 +101,12 @@ public partial class DuelScene : Node3D
                 await PrepareCards([you, opponent, .. hand, .. CardsOf(Argument("dungeon"))]);
                 GD.Print($"Duel seed {seed}, {you} against {opponent}");
                 var again = await PlayDuel(new() { Seed = seed++, PlayerArchetype = you, Opponent = opponent, Ante = Argument("ante") is not null, Ruleset = Ruleset, Hand = hand, DungeonMod = Argument("dungeon") });
-                if (_autoplay) { GetTree().Quit(0); return; }
+                if (_autoplay)
+                {
+                    GD.Print($"Heard {string.Join(", ", Sounds.Heard)}");
+                    GetTree().Quit(0);
+                    return;
+                }
                 if (!again) (you, opponent) = (null, null);
             }
         }
@@ -144,6 +150,7 @@ public partial class DuelScene : Node3D
     {
         if (Argument("speed") is null) Engine.TimeScale = 1;
         _closing.Cancel();
+        Sounds.StopMusic(1);
         _game?.Dispose();
     }
 
@@ -291,6 +298,7 @@ public partial class DuelScene : Node3D
         }
         ShowLife();
         _hud.Reveal();
+        Sounds.PlayMusic(Sounds.Battle(body.Who, field), loop: true);
         if (Argument("from-turn") is { } turn)
         {
             step = await Task.Run(() => SkipTo(turn.ToInt(), step));
@@ -313,7 +321,11 @@ public partial class DuelScene : Node3D
         }
 
         bool? won = step.View.Victor is { } victor ? victor == "p" : null;
-        if (won is { } decided) _hud.Finale(decided);
+        if (won is { } decided)
+        {
+            _hud.Finale(decided);
+            Sounds.PlayMusic(decided ? "victory" : "defeat", loop: false);
+        }
         var (ending, tint) = won switch { true => ("Victory", new Color("ffce6b")), false => ("Defeat", new("c9cede")), null => ("Draw", new("e6dcc4")) };
         _hud.Banner(ending, tint, stay: true);
         GD.Print($"{won switch { true => "Won", false => "Lost", null => "Drawn" }} on turn {step.View.Turn}");

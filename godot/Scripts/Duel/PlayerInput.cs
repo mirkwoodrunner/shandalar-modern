@@ -218,6 +218,7 @@ public partial class PlayerInput : Node
         if (raised != Board.Raised)
         {
             Board.Raised = raised;
+            if (raised is not null) Sounds.Play("point");
             Board.Layout();
         }
         // Only while the player is deciding, so it never hides what is happening.

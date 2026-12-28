@@ -62,6 +62,7 @@ public partial class Main : Node
         }
         GameSettings.Load();
         AddChild(new Pad());
+        AddChild(new Sounds());
         AddChild(_title);
         // The checks must never touch the player's own campaign.
         var walk = Argument("walk") is not null;

@@ -20,7 +20,7 @@ public static class GameSettings
 
     private static string? _file;
     private static bool _fullScreen, _checkUpdates = true, _cardArt = true;
-    private static int _duelSpeed;
+    private static int _duelSpeed, _soundVolume = 2, _musicVolume = 2;
     private static string _duelRules = "", _playerName = "";
 
     /// <summary>Reads the file and takes over what it says. Call it once, before anything else is shown.</summary>
@@ -34,6 +34,8 @@ public static class GameSettings
         _cardArt = file.GetValue("cards", "art", true).AsBool();
         // Somebody may have edited the file.
         _duelSpeed = Mathf.Clamp(file.GetValue("duel", "speed", 0).AsInt32(), 0, DuelSpeeds.Length - 1);
+        _soundVolume = Mathf.Clamp(file.GetValue("volume", "sound", 2).AsInt32(), 0, Sounds.Volumes.Length - 1);
+        _musicVolume = Mathf.Clamp(file.GetValue("volume", "music", 2).AsInt32(), 0, Sounds.Volumes.Length - 1);
         _duelRules = file.GetValue("duel", "rules", "").AsString();
         _playerName = file.GetValue("player", "name", "").AsString();
         if (_fullScreen) ShowFullScreen();
@@ -55,6 +57,28 @@ public static class GameSettings
     {
         get => _duelSpeed;
         set => Save("duel", "speed", _duelSpeed = value);
+    }
+
+    /// <summary>Which of the <see cref="Sounds.Volumes"/> the effects have.</summary>
+    public static int SoundVolume
+    {
+        get => _soundVolume;
+        set
+        {
+            Save("volume", "sound", _soundVolume = value);
+            Sounds.Tune();
+        }
+    }
+
+    /// <summary>Which of the <see cref="Sounds.Volumes"/> the music has.</summary>
+    public static int MusicVolume
+    {
+        get => _musicVolume;
+        set
+        {
+            Save("volume", "music", _musicVolume = value);
+            Sounds.Tune();
+        }
     }
 
     /// <summary>The id of the ruleset for duels outside a campaign. Empty until the player picks one.</summary>

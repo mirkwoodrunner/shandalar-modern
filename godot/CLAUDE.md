@@ -56,6 +56,8 @@ Setup on Windows and the next steps are in `docs/LOCAL_SETUP.md`.
 - Effects in duels are rare on purpose, or they lose their impact. `Director.Big` says from when on something gets the full show.
   A creature's arrival is one short effect for its family (`Effects.Creatures.cs`), and Humans have none.
   Serra Angel and Shivan Dragon rise out of their card as models (`Effects.Summons.cs`, the owner's wish). The duel waits until they fade.
+- Sounds follow the same rule (`Sounds.cs`): routine is barely heard, only big moments are loud, and nothing waits for a sound. `tools/sounds/make.py` makes the files.
+  Only public domain (CC0) recordings, each listed in the folder's `SOURCES.md`, or the export stops. Music lies beside the pack, so that updates don't download it again.
 - `generated/` is built from `src/` and git-ignored. Don't edit it.
 
 ## Commands

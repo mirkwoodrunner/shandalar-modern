@@ -4,7 +4,7 @@
 // GODOT must hold the path of the Godot binary (on Windows, the _console.exe).
 
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { writeLicenses } from './godot-licenses.mjs';
 
@@ -44,6 +44,9 @@ child.on('close', () => {
   clearTimeout(timer);
   const made = [target.binary, 'ShandalarModern.pck'].every(file => existsSync(`${out}/${file}`));
   if (!made || /^ERROR/m.test(log)) { console.error(log); fail(`The ${name} export failed.`); }
+  // The music lies beside the pack, or every update would download it again.
+  mkdirSync(`${out}/music`);
+  for (const file of readdirSync(`${root}godot/Music`).filter(f => f.endsWith('.ogg'))) copyFileSync(`${root}godot/Music/${file}`, `${out}/music/${file}`);
   try { writeLicenses(out, godot); } catch (error) { fail(`The licenses are missing: ${error.message}`); }
   console.log(`Exported to godot/build/${name}/${target.binary}`);
 });
