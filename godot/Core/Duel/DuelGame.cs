@@ -206,6 +206,8 @@ public sealed record CardView
     public CardView? Hidden { get; init; }
     /// <summary>Shared by the attackers of one band.</summary>
     public string? Band { get; init; }
+    /// <summary>Its side of a Raging River, left or right, until the fight is over.</summary>
+    public string? River { get; init; }
     /// <summary>What this Aura enchants.</summary>
     public string? AttachedTo { get; init; }
     public string[] Keywords { get; init; } = [];

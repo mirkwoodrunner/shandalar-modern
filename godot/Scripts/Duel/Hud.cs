@@ -87,6 +87,8 @@ public partial class Hud : CanvasLayer
     public IEnumerable<Button> Actions => [_main, _second];
     /// <summary>How much of the right side of the screen those buttons take. The hand stays out of it.</summary>
     public const float ActionsWide = 268;
+    /// <summary>How far the rule of a dungeon reaches from the left edge.</summary>
+    public const float RuleWide = 300;
     public bool Choosing => _choices.Visible;
     /// <summary>The card under the mouse in a list of cards.</summary>
     public Texture2D? Pointed { get; private set; }
@@ -122,7 +124,7 @@ public partial class Hud : CanvasLayer
         PadBadge.On(_log, JoyButton.Back);
         Pin(root, _hints, 0, 0, 0, 0, 240, 22, 700, 48);
         Pin(root, _rule, 0, 0, 0, 0, 28, 62, 400, 86);
-        Pin(root, _ruleText, 0, 0, 0, 0, 28, 86, 300, 86);
+        Pin(root, _ruleText, 0, 0, 0, 0, 28, 86, RuleWide, 86);
         _rule.Modulate = new("ffd98a");
         _ruleText.AddThemeFontOverride("font", CardFaces.Body);
         _ruleText.AutowrapMode = TextServer.AutowrapMode.WordSmart;

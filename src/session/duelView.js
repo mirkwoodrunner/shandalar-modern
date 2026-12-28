@@ -78,6 +78,8 @@ function cardView(card, state, onBattlefield = false) {
     attacking: fighting && state.attackers.includes(card.iid),
     blocking: fighting && card.blocking ? blocksOf(state, card.iid) : [],
     band: fighting && state.attackers.includes(card.iid) ? (card.bandId ?? null) : null,
+    // The side of a Raging River: of an attacker the one it took, and of a creature that could block the one it guards.
+    river: (creature && (card.riverSide ?? card.riverPile)) || null,
     attachedTo: hostOf(card, state)?.iid ?? null,
     keywords: creature ? KEYWORD_IDS.filter(id => hasKw(card, id, state)) : [],
     auras: (card.enchantments ?? []).map(e => e.name).filter(Boolean),

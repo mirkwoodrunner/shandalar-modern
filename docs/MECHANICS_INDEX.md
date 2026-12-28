@@ -4251,7 +4251,7 @@ Implementation notes:
 1. **SYSTEMS.md truth:** Section 9 defines pile membership as a card field and block restriction logic
 2. **Trigger mechanism:** `ON_ATTACKS_DECLARED` event fires when attackers are declared; the effect pops a `pendingRiverDivide` suspension
 3. **Two-step UI:** First, defender divides non-flying creatures (RIVER_DIVIDE action). Second, attacker chooses which piles their creatures attack (RIVER_SIDES action, if attacker is player; AI chooses if attacker is opponent)
-4. **AI behavior:** `chooseRiverDivide()` splits creatures by evaluation value for conservative profiles; `chooseRiverSides()` spreads attackers evenly, pushing flyers to one side for aggressive profiles
+4. **AI behavior:** `chooseRiverDivide()` splits creatures by evaluation value for conservative profiles; `chooseRiverSides()` tries every way to split up to 8 attackers (the weakest of a larger attack take the emptier side), supposes that the player blocks well with their untapped creatures, and takes a way that kills, or else the one that costs it the least
 
 **State shape:**
 - `state.pendingRiverDivide: { defender: 'p'|'o', nonFlyerIids: string[], attackingPlayer: 'p'|'o' }` — suspension during first phase
@@ -4278,7 +4278,7 @@ Implementation notes:
 **Bug fix note (2026-07-XX):** the divide-panel guard originally checked `defender === 'o'`, which showed the panel during the AI's own auto-resolve window and never showed it when the human was actually the defender, deadlocking `ADVANCE_PHASE` whenever the AI attacked with Raging River. Corrected to `defender === 'p'`. Two additional engine bugs were found and fixed in the same pass: (1) the `ON_ATTACKS_DECLARED` trigger emission in `DuelCore.js` was missing the `activePlayer` payload key that Raging River's `scope:'controller'` trigger filter checks, so the trigger never fired in real gameplay at all, for either player; (2) `chooseRiverSides()` in `AI.js` read `state.p.bf` instead of `state.o.bf`, so whenever the AI was the Raging River attacker, its own `RIVER_SIDES` dispatch was always rejected as invalid, deadlocking `pendingRiverSides` indefinitely.
 
 **Tests:**
-- Vitest: `tests/scenarios/raging-river.test.js` (RR-01 through RR-20, 20 cases total)
+- Vitest: `tests/scenarios/raging-river.test.js` (RR-01 through RR-21)
   - RR-01: trigger populates pendingRiverDivide
   - RR-03: RIVER_DIVIDE stamps piles and opens pendingRiverSides
   - RR-06: RIVER_SIDES stamps sides and sets latch

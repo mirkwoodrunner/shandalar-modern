@@ -233,7 +233,18 @@ public partial class Board : Node3D
     private void LayLands(string who)
     {
         var lands = In(Zone.Battlefield, who, c => c is { Host: null, Data: { Land: true, Creature: false } });
-        LayRow(lands, new(-3.6f, 0.03f, who == "p" ? 2.42f : -3.2f), 1.08f, 4.9f, 0.84f);
+        var centre = new Vector3(-3.6f, 0.03f, who == "p" ? 2.42f : -3.2f);
+        var (widest, half) = (4.9f, 0.6f);
+        if (who == "o" && View?.Rule is not null)
+        {
+            // The rule of a dungeon stands in the corner above them. They keep to the right of it.
+            var away = -(Camera.GlobalTransform.AffineInverse() * centre).Z;
+            var (from, to) = (Across(Hud.RuleWide, away) + half, centre.X + widest / 2);
+            widest = Math.Min(widest, to - from);
+            var wide = Math.Min(widest, lands.Sum(c => 1.08f + AurasOn(c).Count * Peek * 0.84f));
+            centre.X = Math.Max(centre.X, from + wide / 2);
+        }
+        LayRow(lands, centre, 1.08f, widest, 0.84f);
     }
 
     /// <summary>
@@ -324,9 +335,14 @@ public partial class Board : Node3D
     private (float From, float To) Room(float away, float half)
     {
         const float gap = 10;
+        return (Across(gap, away) + half, Across(GetViewport().GetVisibleRect().Size.X - Hud.ActionsWide - gap, away) - half);
+    }
+
+    /// <summary>How far to the side of the camera's middle a pixel of the screen is, this far away.</summary>
+    private float Across(float pixel, float away)
+    {
         var screen = GetViewport().GetVisibleRect().Size;
-        float Across(float pixel) => (pixel - screen.X / 2) / (screen.Y / 2) * Mathf.Tan(Mathf.DegToRad(Camera.Fov / 2)) * away;
-        return (Across(gap) + half, Across(screen.X - Hud.ActionsWide - gap) - half);
+        return (pixel - screen.X / 2) / (screen.Y / 2) * Mathf.Tan(Mathf.DegToRad(Camera.Fov / 2)) * away;
     }
 
     /// <summary>A place in front of the camera, facing it.</summary>

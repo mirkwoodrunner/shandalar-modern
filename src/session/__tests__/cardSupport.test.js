@@ -9,7 +9,7 @@ import { CARD_DB } from '../../data/cards.js';
 import { unsupportedCards } from '../cardSupport.js';
 import { createDuelFlow } from '../duelFlow.js';
 import { createDuelHost } from '../duelHost.js';
-import { deckFaces } from '../duelView.js';
+import { deckFaces, duelView } from '../duelView.js';
 
 let host;
 let flow;
@@ -289,7 +289,9 @@ describe('@engine Card support', () => {
         expect([now().pendingRiverDivide, now().pendingRiverSides]).toEqual([null, null]);
         // Each of them only blocks on its side, and the Angel flies.
         const at = side => ['hill_giant', 'grizzly_bears'].filter(iid => inPlay(iid).riverSide === side);
-        expect([at('left').length, at('right').length]).toEqual([1, 1]);
+        const shown = iid => duelView(now()).battlefield.find(c => c.iid === iid).river;
+        for (const side of ['left', 'right']) for (const iid of at(side)) expect(shown(iid)).toBe(side);
+        expect(['wall_of_stone', 'pearled_unicorn', 'serra_angel', 'forest'].map(shown)).toEqual(['left', 'right', null, null]);
         expect(blocking.blocks).toEqual({ wall_of_stone: at('left'), pearled_unicorn: at('right'), serra_angel: expect.arrayContaining([...at('left'), ...at('right')]) });
       });
 

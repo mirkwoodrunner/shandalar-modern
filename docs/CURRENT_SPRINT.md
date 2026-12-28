@@ -3,6 +3,12 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-28)
+- **Three small fixes before the next version**, all asked for by the owner:
+  - The AI looks at the player's blockers when it picks sides at Raging River. On 1,500 random boards it finds all 255 attacks that must kill (148 before), and the player's best blocks cost it about half as much. The owner asked for the edit to `AI.js` (`chooseRiverSides`).
+  - During a fight at Raging River, "Left side" or "Right side" stands on each attacker and on each creature that was divided (`river` in `duelView.js`, `CardNode.cs`).
+  - The opponent's lands keep to the right of a dungeon rule's text (`Board.LayLands`).
+  - Checks: Vitest `(engine || overworld) && !learn` 3161 passed, 1 failed: PROT-20 (a known Windows failure). C# 174 passed. Duels with Raging River and with a dungeon rule by mouse and gamepad exit 0, and pictures were looked at.
+  - Seen on the way, not fixed: when the AI divides its creatures at the player's Raging River, it counts its lands too, so all its creatures can end up on one side. And with long card names, the second choice of a side is half hidden until the player scrolls.
 - **The map, towns, dungeons and castles have music** -- 35 pieces that the owner listened to and chose: 11 for the map and the Ascent, 10 for towns, 3 for towns that a mage holds, 5 for dungeons, and 6 for the castles. Each place plays its own in a random order, with 25 seconds of quiet after each piece. Back from a duel or a town, the piece goes on where it was. This is the last of the three steps the owner agreed to. `godot/Scripts/Sound/Sounds.Score.cs`, `SCORES` in `tools/sounds/make.py`, `godot/Music/SOURCES.md`.
   - The credits have 15 more names, so the page now rolls by itself, and scrolls with the stick, the arrow keys and the wheel (owner's wish).
   - The music beside the pack grows by 49 MB. It is downloaded once, and not again with an update.

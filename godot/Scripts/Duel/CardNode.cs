@@ -138,7 +138,8 @@ public partial class CardNode : Node3D
         ShowStrength(data.Power, data.Toughness, data.Damage);
         // Each Aura shows beside the creature, so names that would not fit are left to those.
         var auras = data.Band is not null ? [] : data.Auras.Length > 1 ? [$"{data.Auras.Length} Auras"] : data.Auras;
-        _note.Text = string.Join(", ", auras
+        // The side of the river decides who can block whom, so it stands alone and is easy to compare.
+        _note.Text = data.River is { } side ? $"{(side == "left" ? "Left" : "Right")} side" : string.Join(", ", auras
             .Concat(data.Regenerating ? ["Regenerating"] : Array.Empty<string>())
             .Concat(data.Hidden is null ? [] : new[] { data.Hidden.Name })
             .Concat(data.Band is null ? [] : new[] { "Banded" }));

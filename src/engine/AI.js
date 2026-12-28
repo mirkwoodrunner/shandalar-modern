@@ -2538,27 +2538,53 @@ export function chooseRiverDivide(nonFlyerIids, state, profile) {
 
 // --- RAGING RIVER SIDE SELECTION ---------------------------------------------
 
-// AI choice for Raging River: selects which piles attackers can be blocked by.
-export function chooseRiverSides(attackerIids, state, profile) {
-  if (!attackerIids || attackerIids.length === 0) {
-    return {};
-  }
+// AI choice for Raging River: selects which piles attackers can be blocked by. It tries every way to split the
+// attackers, supposes that the player blocks well, and takes the one that kills, or else the one that costs it the least.
+export function chooseRiverSides(attackerIids, state) {
+  const POINT = 15; // What a point of damage is worth, as in evaluateCreatureValue.
+  const TRIED = 8;  // So many attackers can go every way. In a larger attack the weakest take the emptier side.
+  const attackers = (attackerIids ?? []).map(iid => state.o.bf.find(c => c.iid === iid)).filter(Boolean)
+    .sort((a, b) => getPow(b, state) - getPow(a, state));
+  const defenders = state.p.bf.filter(c => isCre(c) && !c.tapped);
+  const most = fightersAllowed(state);
 
-  const attackers = attackerIids.map(iid => state.o.bf.find(c => c.iid === iid)).filter(Boolean);
-  const sides = {};
-
-  // Simple heuristic: spread attackers across both sides evenly
-  for (let i = 0; i < attackers.length; i++) {
-    const att = attackers[i];
-    // Aggressive profile: push flyers to one side
-    if (hasKw(att, KEYWORDS.FLYING.id, state) && profile.aggression >= 0.7) {
-      sides[att.iid] = 'left';
-    } else {
-      sides[att.iid] = i % 2 === 0 ? 'left' : 'right';
+  // Who can block whom, and what the player gains by it. The attackers have no side yet, so canBlockDuel leaves the
+  // river out. A flying blocker crosses it, and one without a pile can't block at all.
+  const blocks = attackers.flatMap((att, i) => defenders.filter(b => canBlockDuel(b, att, state.p.bf, state)).map(b => {
+    const fight = foreseeFight(att, b, state);
+    const stopped = Math.max(0, getPow(att, state));
+    const trade = (fight.attDies ? evaluateCreatureValue(att, state) : 0) - (fight.blockerDies ? evaluateCreatureValue(b, state) : 0);
+    return { i, blocker: b.iid, stopped, gain: trade + stopped * POINT, pile: hasKw(b, KEYWORDS.FLYING.id, state) ? 'both' : b.riverPile };
+  }));
+  // Of two blocks as good, the one by a creature that can't cross.
+  const crosses = b => Number(b.pile === 'both');
+  const byDamage = [...blocks].sort((a, b) => b.stopped - a.stopped || crosses(a) - crosses(b));
+  const byGain = blocks.filter(b => b.gain > 0).sort((a, b) => b.gain - a.gain || crosses(a) - crosses(b));
+  // Each blocker stops one attacker, and one blocker is enough for that. The best block goes first.
+  const best = (list, sides, worth) => {
+    const [blocked, busy] = [new Set(), new Set()];
+    let sum = 0;
+    for (const b of list) {
+      if (busy.size >= most) break;
+      if (blocked.has(b.i) || busy.has(b.blocker) || (b.pile !== 'both' && b.pile !== sides[b.i])) continue;
+      blocked.add(b.i);
+      busy.add(b.blocker);
+      sum += b[worth];
     }
-  }
+    return sum;
+  };
 
-  return sides;
+  const inPile = side => defenders.filter(b => b.riverPile === side).length;
+  const emptier = inPile('right') < inPile('left') ? 'right' : 'left';
+  const power = attackers.reduce((sum, att) => sum + Math.max(0, getPow(att, state)), 0);
+  let chosen = null;
+  for (let way = 0; way < 2 ** Math.min(TRIED, attackers.length); way++) {
+    const sides = attackers.map((_, i) => (i < TRIED && (way >> i) % 2 ? (emptier === 'left' ? 'right' : 'left') : emptier));
+    const kills = power - best(byDamage, sides, 'stopped') >= state.p.life;
+    const cost = best(byGain, sides, 'gain');
+    if (!chosen || (kills && !chosen.kills) || (kills === chosen.kills && cost < chosen.cost)) chosen = { sides, kills, cost };
+  }
+  return Object.fromEntries(attackers.map((att, i) => [att.iid, chosen.sides[i]]));
 }
 
 export default { getAIPlan, aiDecide, AI_PROFILES };
