@@ -21,6 +21,7 @@ import {
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
   isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, blockedByWall, willRegenerate,
   blocksOf, canReflect, castableNow, payMana, disguised, duelReducer, hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
+  inCombat, sizeFrom, takesNoDamage,
 } from './DuelCore.js';
 import { PRINTED_IN } from '../data/printedIn.js';
 import { PHASE } from './phases.js';
@@ -59,7 +60,7 @@ const attackers = state => creatures(state, 'o').filter(c => isReady(c, state) &
 const blockable = (c, state) => creatures(state, 'p').some(b => canBlockDuel(b, c, state.p.bf, state));
 
 const unblocked = state => combats(state).filter(f => !f.blocked).map(f => f.att);
-const isShielded = (c, state) => (state.turnState?.damageShields?.o ?? []).some(e => e.chosenSourceIid === c.iid);
+const isShielded = (c, state) => [...(state.turnState?.damageShields?.o ?? []), ...(state.turnState?.reflections ?? [])].some(e => e.chosenSourceIid === c.iid);
 
 // Damage that is about to hit the AI: by unblocked attackers, or by a spell on the stack.
 function incoming(state) {
@@ -116,6 +117,10 @@ const AURAS = {
   enrage_spectral: { own: (c, state) => (blockable(c, state) || toughnessLeft(c, state) < 2 ? 0 : 45), foe: (c, state) => (toughnessLeft(c, state) === 1 ? value(c, state) * 0.8 : 0) },
   // Best on a creature that stays out of danger. It isn't needed before life runs out.
   vicarious_entity: { own: (c, state) => (state.o.life <= 6 ? 40 + 5 * getTou(c, state) : 0) },
+  // The player's best creature is out of the duel then.
+  sanctuary: { foe: (c, state) => (takesNoDamage(c) ? 0 : value(c, state) * 0.8) },
+  pages_ward: { own: (c, state) => (state.p.bf.some(x => isCre(x) && !isColorless(x)) ? value(c, state) * 0.35 : 0) },
+  medical_training: { own: (c, state) => (!c.activated && count(state, 'o', x => isLand(x) && landColors(x, state).includes('G')) >= 2 ? 45 : 0) },
   instill_energy: { own: (c, state) => (c.activated?.cost?.includes('T') ? 60 : 12 * getPow(c, state) + 10) },
   eternal_warrior: { own: (c, state) => 5 * getPow(c, state) },
   lure: { own: (c, state) => (creatures(state, 'o').length > 1 && creatures(state, 'p').length > 1 ? 10 * toughnessLeft(c, state) : 0) },
@@ -195,6 +200,7 @@ const OTHER_AURAS = {
   wild_growth: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
   wildfire_spectral: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
   blessed_land: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
+  oasis_spectral: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
   living_artifact: (card, state) => first(hosts(card, state, 'o', isArt)[0]),
   warp_artifact: (card, state) => first(hosts(card, state, 'p', isArt)[0]),
   feedback: (card, state) => first(hosts(card, state, 'p', isEnch)[0]),
@@ -503,6 +509,30 @@ const SPELLS = {
     const hit = bestBy(incoming(state), h => h.damage);
     return hit && (hit.damage >= 4 || total(incoming(state)) >= state.o.life) ? [] : null;
   },
+  // Back at the player, or at the creature that deals it. DuelCore picks the strongest one the same way.
+  reflectDamage(card, state) {
+    const item = top(state);
+    if (item) {
+      const hit = item.caster === 'p' && !isShielded(item.card, state) ? burnDamage(item.card, item.xVal) ?? 0 : 0;
+      return hit >= 3 && item.targets?.some(t => t === 'o' || dying(state).some(d => d.c.iid === t)) ? [] : null;
+    }
+    if (state.active !== 'p' || !blocksMade(state)) return null;
+    const f = bestBy(combats(state).filter(x => !isShielded(x.att, state)), x => getPow(x.att, state) + (x.blocked ? 0 : 1));
+    if (!f) return null;
+    const hit = getPow(f.att, state);
+    const saved = f.blocked ? f.blockers.filter(b => dying(state).some(d => d.c.iid === b.iid)).reduce((sum, b) => sum + value(b, state), 0) : 12 * hit;
+    const killed = hit >= toughnessLeft(f.att, state) && !willRegenerate(f.att, state) ? value(f.att, state) : 0;
+    return hit > 0 && (saved + killed >= WORTH_LIFE || total(incoming(state)) >= state.o.life) ? [] : null;
+  },
+  // Three points of toughness for everybody, so it matters whose creatures were about to die.
+  hardenAll(card, state) {
+    if (top(state)) return dying(state).some(d => d.missing <= card.hardens && value(d.c, state) >= WORTH_LIFE) ? [] : null;
+    if (!blocksMade(state)) return null;
+    const hardened = changedCreatures(state, isCre, { power: 0, toughness: card.hardens });
+    return combatScore(hardened) - combatScore(state) >= WORTH_LIFE ? [] : null;
+  },
+  // A body worth exiling, of those the one it would miss the least.
+  phoenix: (card, state) => (sizeFrom(phoenixFuel(state) ?? { power: 0 }) >= 3 ? [] : null),
   alabasterPotionChoice: (card, state) => (state.o.life <= 10 && ownMain(state) ? ['o'] : null),
   guardianAngel: (card, state, x) => first(dying(state).find(d => d.missing <= x)?.c),
 
@@ -562,7 +592,7 @@ const SPELLS = {
     return beforeAttack(state) && to ? first(bestBy(attackers(state).filter(c => walker(c) && canTarget(c, card, state)), c => getPow(c, state))) : null;
   },
   textSwapColor: (card, state) => first(state.o.bf.find(c => misworded(c, state) && canTarget(c, card, state))),
-  colorLace: lace,
+  colorLace: (card, state) => (card.laceColor ? lace(card, state) : anyLace(card, state)?.aim ?? null),
 
   // The five that paint creatures for a turn, for the same reasons as the laces.
   recolorTargets(card, state) {
@@ -838,6 +868,17 @@ function lace(card, state) {
   }
   return null;
 }
+// Page's Lace: whichever color helps.
+const anyLace = (card, state) => ['W', 'U', 'B', 'R', 'G'].map(color => ({ color, aim: lace({ ...card, laceColor: color }, state) })).find(l => l.aim) ?? null;
+const phoenixFuel = state => bestBy(state.o.gy.filter(isCre), c => 1000 * sizeFrom(c) - presence(c, state));
+/** What this combat brings the AI, with the blocks that were made: creatures, and damage to either player. */
+function combatScore(state) {
+  const loose = totalPower(unblocked(state), state);
+  const hit = state.active === 'o' ? (loose >= state.p.life ? 1000 : 12 * loose) : (loose >= state.o.life ? -1000 : -12 * loose);
+  return hit + ownFights(state).reduce((sum, f) => sum + combatOutcome(f.c, f.foes, f.allies, state), 0);
+}
+const changedCreatures = (state, is, buff) => ({ ...state, ...Object.fromEntries(['p', 'o'].map(w => [w, { ...state[w],
+  bf: state[w].bf.map(c => (is(c) ? { ...c, eotBuffs: [...(c.eotBuffs ?? []), typeof buff === 'function' ? buff(c) : buff] } : c)) }])) });
 const richEnough = (state, mana) => Object.values(computeAvailableMana(state)).reduce((a, b) => a + b, 0) >= mana;
 
 // Winter Blast and Word of Binding: every blocker out of the way of a real attack.
@@ -902,6 +943,8 @@ export function chooseX(card, state, most) {
 /** What CAST_SPELL needs besides a target and X. */
 export function castExtras(card, targets, state) {
   if (card.effect === 'metamorphosis') return { additionalCostIid: changed(state)?.food.iid };
+  if (card.effect === 'phoenix') return { additionalCostIid: phoenixFuel(state)?.iid };
+  if (card.effect === 'colorLace' && !card.laceColor) return { toColor: anyLace(card, state)?.color };
   const target = [...state.o.bf, ...state.p.bf].find(c => c.iid === targets?.[0]);
   if (!target) return {};
   if (card.moreTargets) return targets.length > 1 ? { moreTgts: targets.slice(1) } : {};
@@ -948,7 +991,7 @@ function isUsable(card, ability, state) {
 // The best creature that `damage` kills, or the player if it is time for that.
 function shoot(card, state, damage, { hits = () => true, players = true } = {}) {
   if (players && state.p.life <= damage) return ['p'];
-  const best = bestBy(creatures(state, 'p').filter(c => hits(c) && canTarget(c, card, state) && !willRegenerate(c, state)
+  const best = bestBy(creatures(state, 'p').filter(c => !takesNoDamage(c) && hits(c) && canTarget(c, card, state) && !willRegenerate(c, state)
     && toughnessLeft(c, state) + (c.damageShield || 0) <= damage && scoreThreat(c, state) >= 2), c => value(c, state));
   if (best) return [best.iid];
   return players && spareMana(state) ? ['p'] : null;
@@ -1066,6 +1109,37 @@ const ABILITIES = {
   grantForestwalkTarget: (card, state) => at(evasionTarget(card, state, { keywords: [KEYWORDS.FORESTWALK.id] }, c => c.iid !== card.iid)),
   slipPastWalls: (card, state) => at(evasionTarget(card, state, { slipsPastWalls: true })),
   wardGoblin: (card, state) => protectFrom('W', card, state, c => isOfType(c, 'Goblin')),
+  // Cleric of Sameze, and what it gives to the creature
+  hardenGreen(card, state) {
+    const white = computeAvailableMana(state).W ?? 0;
+    const saved = ownDying(state, c => hasColor(c, 'G') && canTarget(c, card, state)).filter(d => d.missing <= 1 + white).map(d => d.c);
+    return at(first(bestOf(saved, state)));
+  },
+  hardenSelf(card, state) {
+    const doomed = ownDying(state, c => c.iid === card.iid)[0];
+    return doomed && doomed.missing <= (computeAvailableMana(state).W ?? 0) ? { urgent: true } : null;
+  },
+  // Medical Training
+  preventDamageX(card, state, ability) {
+    const pays = (x, target) => x > 0 && use(card, ability, state, { xVal: x, targets: [target], urgent: true }) !== null;
+    const saved = bestBy(dying(state).filter(d => value(d.c, state) >= 60 && canTarget(d.c, card, state) && pays(d.missing, d.c.iid)), d => value(d.c, state));
+    if (saved) return { targets: [saved.c.iid], xVal: saved.missing, urgent: true };
+    let x = state.active === 'p' || top(state) ? total(incoming(state)) : 0;
+    while (x > 0 && !pays(x, 'o')) x--;
+    return x > 0 ? { targets: ['o'], xVal: x, urgent: true } : null;
+  },
+  // Hyperion
+  swapPowers(card, state) {
+    if (!blocksMade(state)) return null;
+    const fighters = [...creatures(state, 'o'), ...creatures(state, 'p')].filter(c => inCombat(state, c) && canTarget(c, card, state));
+    const now = combatScore(state);
+    const pairs = fighters.flatMap((a, i) => fighters.slice(i + 1).filter(b => getPow(a, state) !== getPow(b, state)).map(b => {
+      const more = getPow(b, state) - getPow(a, state);
+      return { a, b, gain: combatScore(changedCreatures(state, c => c === a || c === b, c => ({ power: c === a ? more : -more, toughness: 0 }))) - now };
+    }));
+    const best = bestBy(pairs, p => p.gain);
+    return best && best.gain >= 40 ? { targets: [best.a.iid], extra: { tgt2: best.b.iid } } : null;
+  },
   grantProtection: (card, state) => protectFrom(COLOR_LETTERS[card.activated.protection] ?? '', card, state),
   // A Swamp for a creature that is worth more.
   regenerateBlack(card, state, ability) {
@@ -1438,7 +1512,7 @@ function preventOne(card, state) {
 export function planAbility(state) {
   if (top(state) && top(state).caster !== 'p') return null;
   for (const card of [...state.o.bf, ...state.p.bf]) {
-    for (const ability of [card.activated, ...(card.activatedAbilities ?? [])]) {
+    for (const ability of [card.activated, card.lordAbilityGiven, ...(card.activatedAbilities ?? [])]) {
       if (card.controller === 'p' && !ability?.anyPlayer) continue;
       const rule = ability && ABILITIES[ability.effect];
       if (!rule || !isUsable(card, ability, state)) continue;
@@ -1607,6 +1681,14 @@ const ANSWERS = {
   reincarnate(choice, state, ids) {
     const bodies = state[choice.owner].gy.filter(c => ids.includes(c.iid));
     return bestBy(bodies, c => (choice.owner === 'o' ? 1 : -1) * presence(c, state)).iid;
+  },
+  // The color that most of the player's strength has. Their lands tell what is still to come.
+  wardColor: (choice, state, ids) => bestBy(ids, color => state.p.bf.reduce((sum, c) => sum + (isCre(c) && hasColor(c, color) ? 2 + getPow(c, state) : isLand(c) && landColors(c, state).includes(color) ? 0.5 : 0), 0)),
+  // On to a creature that is a good deal better than the one it is on.
+  moveSanctuary(choice, state, ids) {
+    const host = [...state.o.bf, ...state.p.bf].find(c => c.enchantments?.some(e => e.iid === choice.iid));
+    const best = bestOf(state.p.bf.filter(c => ids.includes(c.iid) && !takesNoDamage(c)), state);
+    return best && (host?.controller === 'o' || value(best, state) >= value(host, state) + 30) ? best.iid : 'NONE';
   },
   dreamCoat(choice, state) {
     if (choice.colors) return 'DONE';

@@ -1,6 +1,6 @@
 # Card sets instead of rule sets (proposal)
 
-Status: proposed on 2026-12-28. The groundwork (step 1 below) is built, and so are the first 105 cards of Spectral Chaos,
+Status: proposed on 2026-12-28. The groundwork (step 1 below) is built, and so are the first 115 cards of Spectral Chaos,
 both agreed to by the owner. The rest is not.
 
 The player chooses by which cards there are, not by rules: Classic, Premodern or Spectral Chaos. Each card set stands
@@ -10,7 +10,7 @@ poison), and Contemporary plays exactly like Modern.
 | | Cards | Playable today | Rules |
 |---|---|---|---|
 | Classic | the 901 of the original game and its expansions, as in `scryfall/shandalar-card-pool.json` and Aswan Jaguar | all | Classic, as today |
-| Spectral Chaos | the 429 of the set that was never released, and nothing else (decided by the owner) | 113 | Classic, because some of its cards need mana burn |
+| Spectral Chaos | the 429 of the set that was never released, and nothing else (decided by the owner) | 123 | Classic, because some of its cards need mana burn |
 | Premodern | 5,408, from Fourth Edition to Scourge, as in `cardsPremodern.js` | 505 | Modern, as today |
 
 **Classic has lost 7 cards** that were not in the original game: Phantom Warrior, Glacial Wall, Stromgald Cabal, Fyndhorn
@@ -78,18 +78,18 @@ the 1990s is playing. They stay out.
   Graveyard Waltz, Mind Twister, Instigator, Defensive Maneuvers, El Timtor's Tiny Staff, Moonstone, Brainwash,
   Unnatural Selection, Efficiency and Semaphore. They come last, and the set can be played before they are in.
 
-### The 10 white cards that need new rules (proposal)
+### The 10 white cards that needed new rules (built)
 
-Not agreed to yet. The other 28 white cards that were missing are built.
+The owner agreed to these rules on 2026-12-28.
 
-| Card | Proposed rule |
+| Card | Rule |
 |---|---|
 | Page's Lace | The caster picks one of five colors when casting it. The rest works like the five Laces of Classic. |
 | Page's Ward | Its controller picks a color when it enters and again at each of their upkeeps. The creature has protection from the last one, and the Ward stays on. |
 | Stream of Healing | X can't be chosen. It is the number of creatures the caster controls, and the mana for it is paid when casting. Every creature gets +0/+3. |
 | Arizona Phoenix | The caster exiles a creature card from their graveyard to cast it, and can't cast it without one. Its base size stays set while it is in play. A card with X or * for its power makes it 3/3. |
 | Cleric of Sameze | The green creature gets +0/+1, and until end of turn its controller can pay {W} for another +0/+1, as often as they like. |
-| Medical Training | The creature gains the ability. Only green mana pays for X, and X can be 0. |
+| Medical Training | The creature gains the ability. Only green mana pays for X, which is at least 1. |
 | Oasis | The land makes exactly {G}{W}, and no longer its own mana. Mana Flare and the like still add theirs. |
 | Hyperion | It swaps the powers that the two creatures have as the ability resolves. Later boosts count on top. |
 | Reflection | The caster picks a source. Its next damage this turn, to anyone, goes to the source if that is a creature, or else to its controller. If one source hits several targets at once, all of that is sent back. |
@@ -121,6 +121,6 @@ Not agreed to yet. The other 28 white cards that were missing are built.
 1. **Groundwork (done).** Items 1 to 3 and 6 above, in `src/data/cardSets.js`. Classic is exactly the original game. The
    question at the start appears once there is a second set. Single duels and the sandbox don't ask yet, because the new
    sets have no decks. They come with step 2.
-2. **Spectral Chaos.** First the easy cards and the mechanics that several cards share (done: 105 cards, SYSTEMS Section
+2. **Spectral Chaos.** First the easy cards and the mechanics that several cards share (done: 115 cards, SYSTEMS Section
    8.5, hidden from players), then the rest by color, with enemy decks. The 29 hard ones last.
 3. **Premodern**, starting with Tempest, then block by block.

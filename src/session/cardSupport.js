@@ -8,7 +8,7 @@
 
 import {
   CAN_COUNTER, allBlocks, castableNow, colorWordsOf, counterColorOf, foesOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isChaotic, isColorless, isQuick,
-  isPerm, isProtectedFromSource, isSort, isUsedUp, ownAbility, payersFor, blockedByWall, canBeTarget, getBF, canReflect, hasBandsWithOther, mostToEnter, newHostsFor, partnersFor, swapsFor,
+  isPerm, isProtectedFromSource, isSort, isUsedUp, ownAbility, payersFor, blockedByWall, canBeTarget, getBF, inCombat, canReflect, hasBandsWithOther, mostToEnter, newHostsFor, partnersFor, swapsFor,
 } from '../engine/DuelCore.js';
 import { PHASE, PHASE_SEQUENCE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { KEYWORDS } from '../data/keywords.js';
@@ -89,6 +89,7 @@ const TARGETS = {
   // Terror and Dark Banishing name what they can't touch.
   killable: (s, card) => creatures(s, card, c => !hasColor(c, 'B') && !(card.restriction === 'nonArtifactNonBlack' && isArt(c))),
   blackCreature: (s, card) => creatures(s, card, c => hasColor(c, 'B')),
+  greenCreature: (s, card) => creatures(s, card, c => hasColor(c, 'G')),
   blueCreature: (s, card) => creatures(s, card, c => hasColor(c, 'U')),
   flyer: (s, card) => creatures(s, card, flies),
   walker: (s, card) => creatures(s, card, (c, now) => !c.tapped && !flies(c, now)),
@@ -262,6 +263,9 @@ const SPELLS = {
   destroyRedOrCounter: 'redThing abnse',
   destroyBlueOrCounter: 'blueThing abnse',
   colorLace: 'spellOrPermanent',
+  phoenix: 'none',
+  hardenAll: 'none bns',
+  reflectDamage: 'none bs',
   textSwapLandtype: 'landwalker',
   textSwapColor: 'colorWorded',
   forkSpell: 'instantOrSorcery so',
@@ -367,6 +371,10 @@ const ABILITIES = {
   destroyEnchantedCreature: 'enchantedCreature abne',
   destroyBlack: 'blackPermanent abnse',
   destroyRed: 'redPermanent abnse',
+  hardenGreen: 'greenCreature bns',
+  hardenSelf: 'none bns',
+  preventDamageX: 'any bns',
+  swapPowers: 'fighter bn',
   destroyBlackCreature: 'blackCreature abnse',
   destroyBlueCreature: 'blueCreature abnse',
   destroyWall: 'wall',
@@ -551,6 +559,7 @@ export const stakeOf = (s, w) => (w === 'p' ? [s.anteP, ...s.anteExtraP] : [s.an
 /** Effects that would do nothing, or aren't allowed, unless this holds. They aren't offered then. */
 const ONLY_IF = {
   fog: (_, s) => fighting(s),
+  swapPowers: (card, s) => both(s).filter(c => inCombat(s, c) && canBeTarget(c, card, s)).length > 1,
   pumpAttackersEOT: (_, s) => fighting(s),
   pumpAttackersPower2EOT: (_, s) => fighting(s),
   damageAttackers1: (_, s) => fighting(s),
@@ -631,7 +640,7 @@ const PROTECTS = new Set([
   'preventDamage2Self', 'regenerateTarget', 'preventAllDamageToTarget', 'pumpToughnessByTargetCMC', 'guardianAngel', 'alabasterPotionChoice',
   'chooseDamageShieldSource', 'chooseDamageShieldSourceForTarget', 'novaPentacleRedirect', 'addCreatureDamageShieldSelf',
   'rasputinPreventDamage1Self', 'preventDamage1Self', 'safeHavenExile', 'bouncePermanentControlled', 'preventLandDestructionOnce', 'tawnosCoffinExile',
-  'pumpAssemblyWorker', 'gainLife3', 'pumpSmallCreature', 'wardGoblin', 'grantProtection', 'regenerateBlack', 'gainThreeLife',
+  'pumpAssemblyWorker', 'gainLife3', 'pumpSmallCreature', 'wardGoblin', 'grantProtection', 'hardenGreen', 'hardenSelf', 'hardenAll', 'preventDamageX', 'reflectDamage', 'regenerateBlack', 'gainThreeLife',
 ]);
 const SWEEPERS = new Set([
   'earthquake', 'hurricane', 'inferno6', 'pestilence', 'volcanicEruption', 'wrathAll', 'destroyAllLands', 'armageddonDisk',
@@ -707,8 +716,8 @@ export function unsupportedCards(cards, ante = false) {
   }).map(card => card.name))];
 }
 
-/** What a spell may ask for besides mana, as what can pay it. */
-export const EXTRA_COSTS = { sacrificeCreature: isCre, sacrificeLand: isLand };
+/** What a spell may ask for besides mana, as what the player can pay it with. */
+export const EXTRA_COSTS = { sacrificeCreature: s => s.p.bf.filter(isCre), sacrificeLand: s => s.p.bf.filter(isLand), exileCreature: s => s.p.gy.filter(isCre) };
 
 /** Spells that exile two things. */
 export const TWO_TARGETS = new Set(['ashesToAshes', 'exileTwoArtifacts']);
@@ -726,7 +735,7 @@ export function spellTargets(card, state) {
     && PHASE_SEQUENCE.indexOf(state.phase) >= PHASE_SEQUENCE.indexOf(PHASE.COMBAT_DAMAGE)) return [];
   if (!castableNow(card, state, 'p')) return [];
   if (ONLY_IF[card.effect] && !ONLY_IF[card.effect](card, state)) return [];
-  if (card.additionalCost && !state.p.bf.some(EXTRA_COSTS[card.additionalCost.type])) return [];
+  if (card.additionalCost && !EXTRA_COSTS[card.additionalCost.type](state).length) return [];
   const targets = TARGETS[kindOf(SPELLS, card.effect)](state, card);
   return TWO_TARGETS.has(card.effect) && targets.length < 2 ? [] : targets;
 }
@@ -817,6 +826,7 @@ function mainAbility(card, state) {
     // Clockwork Beast can't be wound past the counters it came with.
     rewindSelf: () => card.etbCounters.P1P0 - (card.counters?.P1P0 ?? 0),
     aladdinsLampCharge: () => state.p.lib.length,
+    preventDamageX: () => Infinity,
     untapXLands: () => state.p.bf.filter(isLand).length,
     bansheeDrain: () => Infinity,
     tapRandomCreatures: () => creatures(state, card).length,

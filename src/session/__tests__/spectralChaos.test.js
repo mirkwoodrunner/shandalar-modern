@@ -51,6 +51,66 @@ describe('@engine Spectral Chaos in the duel', () => {
     expect(SET_CHOICES.map(s => s.id ?? s.value)).toEqual(['CLASSIC']);
   });
 
+  const choose = label => { const asked = act({ type: 'choose', id: label }); void asked; return untilAsked(); };
+  const mine = id => now().p.bf.find(c => c.id === id);
+
+  it('Page\'s Lace and Page\'s Ward ask for a color', () => {
+    start({ p: { bf: ['plains', 'grizzly_bears'], hand: ['pages_lace'] } });
+    expect(play('pages_lace', { target: 'p-grizzly_bears' }).options.map(o => o.id)).toEqual(['W', 'U', 'B', 'R', 'G', 'cancel']);
+    choose('B');
+    expect(mine('grizzly_bears').color).toBe('B');
+    start({ p: { bf: ['plains', 'plains', 'grizzly_bears'], hand: ['pages_ward'] } });
+    expect(play('pages_ward', { target: 'p-grizzly_bears' }).options).toHaveLength(5);
+    choose('R');
+    expect(mine('grizzly_bears').enchantments[0].mod.protection).toEqual(['R']);
+  });
+
+  it('Arizona Phoenix: offered with a creature card in the graveyard, and asks which one', () => {
+    const p = { bf: Array(6).fill('plains'), hand: ['arizona_phoenix'] };
+    expect(offered(start({ p }))).toEqual([]);
+    start({ p: { ...p, gy: cards(['grizzly_bears', 'craw_wurm', 'terror'], 'p') } });
+    expect(play('arizona_phoenix').options.map(o => o.id)).toEqual(['p-grizzly_bears', 'p-craw_wurm', 'cancel']);
+    choose('p-craw_wurm');
+    expect([mine('arizona_phoenix').power, now().p.exile.map(c => c.id)]).toEqual([6, ['craw_wurm']]);
+  });
+
+  it('Stream of Healing: X isn\'t asked for, and has to be paid', () => {
+    const bf = ['grizzly_bears', 'hill_giant', 'plains', 'plains'];
+    expect(offered(start({ p: { bf, hand: ['stream_of_healing'] } }))).toEqual([]);
+    const asked = start({ p: { bf: [...bf, 'plains'], hand: ['stream_of_healing'] } });
+    expect(asked.playable.find(c => c.iid === 'p-stream_of_healing').maxX ?? null).toBe(null);
+    play('stream_of_healing');
+    expect(mine('hill_giant').eotBuffs).toEqual([{ power: 0, toughness: 3 }]);
+    expect(now().p.bf.filter(c => c.id === 'plains').every(c => c.tapped)).toBe(true);
+  });
+
+  it('Oasis: its land pays for {G} and {W} at once', () => {
+    start({ p: { bf: ['plains', 'swamp'], hand: ['oasis_spectral', 'golden_fleece'] } });
+    play('oasis_spectral', { target: 'p-swamp' });
+    expect(offered(start({ p: { bf: ['swamp'], hand: ['golden_fleece'] } }))).toEqual([]);
+    start({ p: { bf: ['plains', 'swamp', 'grizzly_bears'], hand: ['oasis_spectral', 'golden_fleece'] } });
+    expect(offered(play('oasis_spectral', { target: 'p-swamp' }))).toContain('golden_fleece');
+  });
+
+  it('Medical Training: asks for X, up to the green mana there is', () => {
+    start({ p: { bf: ['plains', 'plains', 'forest', 'forest', 'forest', 'grizzly_bears'], hand: ['medical_training'] } });
+    const asked = play('medical_training', { target: 'p-grizzly_bears' });
+    expect(asked.playable.find(c => c.iid === 'p-grizzly_bears')).toMatchObject({ maxX: 3 });
+    play('grizzly_bears', { target: 'p', x: 2 });
+    expect(now().p.damageShield).toBe(2);
+  });
+
+  it('Medical Training on a creature with an ability of its own: first which one, then X', () => {
+    const forests = ['forest', 'forest'];
+    start({ p: { bf: ['plains', 'plains', ...forests, 'prodigal_sorcerer'], hand: ['medical_training'] } });
+    play('medical_training', { target: 'p-prodigal_sorcerer' });
+    const asked = play('prodigal_sorcerer', { target: 'p' });
+    expect(asked.options).toHaveLength(3);
+    expect(choose(asked.options[1].id).options.map(o => o.id)).toEqual(['1', '2', 'cancel']);
+    choose('2');
+    expect([now().p.damageShield, now().p.life]).toEqual([2, 20]);
+  });
+
   it('a second Fen stays in the hand', () => {
     expect(offered(start({ p: { bf: ['fen'], hand: ['fen'] } }))).toEqual([]);
     expect(offered(start({ p: { bf: ['fen'], hand: ['bog'] } }))).toContain('bog');

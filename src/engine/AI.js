@@ -21,6 +21,7 @@ import {
   hasColor, getBF, getPow, getTou, canBlockDuel, canBlockTwo, getEffectiveBlockers, isBlocked,
   parseMana, reflectedColor, xManaOf, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
   applyCostTax, xToPay, spellTaxes, castableNow, isBottled, isOneTooMany, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
+  fixedXOf, takesNoDamage,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
 import { getBestMove } from './MCTS.js';
@@ -350,7 +351,7 @@ function planTaps(state, cost, skip = new Set()) {
 }
 
 // Clergy of the Holy Nimbus regenerates whatever happens to it, until somebody pays to stop that.
-const outlasts = (c, state) => Boolean(c.alwaysRegenerates) && willRegenerate(c, state);
+const outlasts = (c, state) => (Boolean(c.alwaysRegenerates) && willRegenerate(c, state)) || takesNoDamage(c);
 
 // --- ARTIFACTS AND ENCHANTMENTS -----------------------------------------------
 // The AI casts one of these only with a rule for it, here or in aiCards.js. Anything else stays in hand.
@@ -728,6 +729,11 @@ function withX(card, state, ceiling) {
   const costWith = xMana ? x => `${generic}${letters}${xMana.repeat(xToPay(card, state, x))}` : x => `${generic + xToPay(card, state, x)}${letters}`;
   const ransom = x => ransomFor(card, x, state);
   if (ransom(1) === Infinity) return null;
+  const fixed = fixedXOf(card, state, 'o');
+  if (fixed !== null) {
+    const effectiveCmc = baseManaNeeded + xToPay(card, state, fixed) + ransom(fixed);
+    return effectiveCmc <= ceiling && buildTapActions(state, dearer(costWith(fixed), ransom(fixed))).affordable ? { effectiveCost: costWith(fixed), xVal: fixed, effectiveCmc, ransom: ransom(fixed) } : null;
+  }
   let xVal = 0;
   while (xToPay(card, state, xVal + 1) <= ceiling - baseManaNeeded) xVal++;
   while (xVal > 0 && !buildTapActions(state, dearer(costWith(xVal), ransom(xVal))).affordable) xVal--;

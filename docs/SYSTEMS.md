@@ -710,7 +710,7 @@ rulesets may modify:
 
 ## 8.5 Spectral Chaos
 
-The set that was never released. 105 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
+The set that was never released. 115 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
 in Classic. It is hidden (Section 8.4) until it has enemy decks. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
@@ -740,7 +740,24 @@ Rules that only this set has:
   Taking back a tap for mana doesn't count.
 - **Purification** makes everything but lands and artifacts white, in layer 5 and in timestamp order.
 - **Damping Fields** are Circles of Protection that cost 1 life instead of mana.
-- **Indestructible lands** (Blessed Land): `destroyLand` doesn't destroy them, whatever asks for it.
+- **Indestructible lands** (Blessed Land, and Consecrate Land of Classic): `destroyLand` doesn't destroy them, whatever
+  asks for it.
+- **Page's Lace**: its caster picks one of the five colors while casting it (`toColor`).
+- **Page's Ward** asks for a color when it enters and at the beginning of each of its controller's upkeeps. The creature
+  has protection from the last one, and the Ward stays on.
+- **Stream of Healing** (`xIsYourCreatures`, `fixedXOf`): X is the number of creatures its caster controls, and can be 0.
+  They pay for it, and can't choose another X.
+- **Arizona Phoenix** is cast by exiling a creature card from your graveyard, whose power sets its base size. If that power
+  isn't a printed number, it is 3/3. A Phoenix that enters without being cast is 0/0, so it dies.
+- **Cleric of Sameze and Medical Training** lend a creature an ability. SIMPLIFICATION: next to its own abilities, a
+  creature can have only one lent ability at a time. X of Medical Training is at least 1 and is paid with green mana only.
+- **Oasis** (`makesInstead`): the land makes exactly {G}{W}. Mana Flare and the like still add theirs.
+- **Hyperion** swaps the powers that two attacking or blocking creatures have as the ability resolves. Later changes count
+  on top. If either one is no longer a legal target, nothing happens.
+- **Reflection** (`turnState.reflections`): all damage that the chosen source deals the next time, to anyone, is dealt to
+  the source if it is a creature, or else to its controller. Damage to several targets at once is all sent back.
+- **Sanctuary** (`takesNoDamage`): its creature is dealt no damage and can't attack or block. In each of their upkeeps, its
+  controller may move it to another creature that it can target.
 
 ---
 

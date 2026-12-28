@@ -19,7 +19,7 @@ import AI, {
 } from '../engine/AI.js';
 import { chooseOption, commandPlan, transmutePlan } from '../engine/aiCards.js';
 import {
-  abyssTargets, applyCostTax, attackBan, bandGroups, canBlockDuel, canBlockTwo, canPay, castableNow, colorWordsOf, disguised, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, isQuick, mirrorCost, pitVictims, xManaOf, xToPay,
+  abyssTargets, applyCostTax, attackBan, bandGroups, canBlockDuel, canBlockTwo, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, isQuick, mirrorCost, pitVictims, xManaOf, xToPay,
 } from '../engine/DuelCore.js';
 import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { ALL_CARDS } from '../data/cards.js';
@@ -284,7 +284,10 @@ export function createDuelFlow(host) {
     let targets = spellTargets(card, s);
     if (targets?.length === 0 || !affords(cost)) return null;
     let maxX = null;
-    if (hasX(card)) {
+    const fixedX = fixedXOf(card, s, 'p');
+    if (fixedX !== null) {
+      if (!affords(cost, xToPay(card, s, fixedX))) return null;
+    } else if (hasX(card)) {
       maxX = mostX(cost, mostXOf(card, s), null, xManaOf(card), x => xToPay(card, s, x));
       if (maxX < 1) return null;
     }
@@ -318,7 +321,8 @@ export function createDuelFlow(host) {
     }
     if (!uses.length) return null;
     const targets = uses.some(u => u.targets) ? [...new Set(uses.flatMap(u => u.targets ?? []))] : null;
-    const { maxX } = uses[0];
+    // With several abilities, X is asked for once the player has picked one of them. See activate.
+    const { maxX } = uses.length === 1 ? uses[0] : {};
     return { iid: card.iid, kind: uses.every(u => u.mana) ? 'mana' : 'ability', targets, ...(maxX && { maxX }), uses };
   }
 
@@ -964,6 +968,13 @@ export function createDuelFlow(host) {
       if (!known.handIid) return pick(`${card.name}: cast which creature face down?`, maskable().map(cardOption), handIid => ({ handIid }));
       cost = maskCost(state().p.hand.find(c => c.iid === known.handIid));
     }
+    if (use.maxX && !x) {
+      const amounts = Array.from({ length: use.maxX }, (_, n) => option(String(n + 1), String(n + 1)));
+      return ask(`${card.name}: how much is X?`, [...amounts, CANCEL], n => { if (n !== 'cancel') activate(use, target, Number(n), known); });
+    }
+    if (effect === 'swapPowers' && !known.tgt2) {
+      return pick(`${card.name}: switch powers with which creature?`, use.targets.filter(iid => iid !== target).map(targetOption), tgt2 => ({ tgt2 }));
+    }
     if (effect === 'reflectSpell') x = mirrorOf(target);
     if (effect === 'swordOfTheAges' && !known.enough) {
       const { sacIids = [] } = known;
@@ -991,10 +1002,14 @@ export function createDuelFlow(host) {
     const pick = (title, choices, answer) => ask(title, [...choices, CANCEL], id => { if (id !== 'cancel') again(answer(id)); });
     const cost = spellCost(card);
     if (X_IS_MANA_VALUE.has(card.id)) x = manaValue(target);
+    x = fixedXOf(card, state(), 'p') ?? x;
 
     if (card.additionalCost && !known.additionalCostIid) {
-      const fits = state().p.bf.filter(EXTRA_COSTS[card.additionalCost.type]);
-      return pick(`${card.name}: sacrifice which one?`, fits.map(cardOption), additionalCostIid => ({ additionalCostIid }));
+      const fits = EXTRA_COSTS[card.additionalCost.type](state());
+      return pick(card.additionalCost.type === 'exileCreature' ? `${card.name}: exile which creature card from your graveyard?` : `${card.name}: sacrifice which one?`, fits.map(cardOption), additionalCostIid => ({ additionalCostIid }));
+    }
+    if (card.effect === 'colorLace' && !card.laceColor && !known.toColor) {
+      return pick(`${card.name}: which color?`, Object.entries(COLOR_NAMES).map(([id, label]) => option(id, label)), toColor => ({ toColor }));
     }
     if (card.effect === 'textSwapLandtype') {
       const name = kw => KEYWORDS[kw].name;

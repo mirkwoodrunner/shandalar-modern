@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { applyCostTax, attackBan, canBlockDuel, duelReducer, getPow, getTou, landColors, recomputeTypeEffects } from '../../src/engine/DuelCore.js';
 import { aiDecide } from '../../src/engine/AI.js';
+import { chooseOption } from '../../src/engine/aiCards.js';
 import { ALL_CARDS, CARD_DB, getCardById } from '../../src/data/cards.js';
 import { CARD_DB_SPECTRAL_CHAOS } from '../../src/data/cardsSpectralChaos.js';
 import { CARD_DB_PREMODERN } from '../../src/data/cardsPremodern.js';
@@ -146,6 +147,151 @@ describe('White cards', () => {
     const id = `${color}_damping_field`;
     const s = use(board([id], [foe, 'juggernaut']), id);
     expect([s.p.life, s.pendingDamageShieldChoice.pool.map(c => c.id).filter(x => x !== id)]).toEqual([19, [foe]]);
+  });
+});
+
+describe('White cards with rules of their own', () => {
+  const answer = (s, optionId) => settle(duelReducer(s, { type: 'RESOLVE_CHOICE', optionId }));
+  /** The player attacks with these, blocked as in `blocks`, and nobody has dealt damage yet. */
+  const fight = (s, attackers, blocks = {}) => {
+    let ns = until({ ...s, active: 'p', phase: PHASE.MAIN_1 }, PHASE.COMBAT_ATTACKERS);
+    for (const iid of attackers) ns = duelReducer(ns, { type: 'DECLARE_ATTACKER', iid });
+    ns = until(ns, PHASE.COMBAT_BLOCKERS);
+    for (const [blId, attId] of Object.entries(blocks)) ns = duelReducer(ns, { type: 'DECLARE_BLOCKER', blId, attId });
+    return until(ns, PHASE.COMBAT_AFTER_BLOCKERS);
+  };
+
+  it('Page\'s Lace: the color chosen while casting it, for a permanent or a spell', () => {
+    expect(find(cast(board(['grizzly_bears']), 'pages_lace', 'grizzly_bears', { toColor: 'U' }), 'grizzly_bears').color).toBe('U');
+    const bolt = { ...board([]), stack: [{ id: 'x', card: real('lightning_bolt', 'o'), caster: 'o', targets: ['p'], xVal: 1 }], priorityWindow: true };
+    const s = duelReducer(duelReducer({ ...rich(bolt), p: { ...bolt.p, mana: RICH, hand: [real('pages_lace')] } }, { type: 'CAST_SPELL', who: 'p', iid: 'pages_lace', tgt: 'x', toColor: 'W' }), { type: 'RESOLVE_STACK' });
+    expect(s.stack[0].card.color).toBe('W');
+  });
+
+  it('Page\'s Ward: a color as it enters and in each of its controller\'s upkeeps', () => {
+    let s = cast(board(['grizzly_bears'], ['hill_giant', 'air_elemental']), 'pages_ward', 'grizzly_bears');
+    const stops = ns => ['o-hill_giant', 'o-air_elemental'].map(iid => !canBlockDuel(find(ns, iid), find(ns, 'grizzly_bears'), ns.o.bf, ns));
+    expect(s.pendingChoice).toMatchObject({ kind: 'wardColor', controller: 'p' });
+    s = answer(s, 'R');
+    expect(stops(s)).toEqual([true, false]);
+    expect(until({ ...s, active: 'p', phase: PHASE.CLEANUP }, PHASE.UPKEEP).pendingChoice ?? null).toBe(null);
+    s = until({ ...s, active: 'o', phase: PHASE.CLEANUP }, PHASE.UPKEEP);
+    s = answer(s, 'U');
+    expect(stops(s)).toEqual([false, true]);
+    // White doesn't take it off, or keep it from going on.
+    s = answer(until({ ...s, active: 'o', phase: PHASE.CLEANUP }, PHASE.UPKEEP), 'W');
+    expect(find(s, 'grizzly_bears').enchantments).toHaveLength(1);
+  });
+
+  it('Stream of Healing: X is the number of creatures its caster controls', () => {
+    const s = board(['grizzly_bears', 'hill_giant'], ['craw_wurm']);
+    const pay = mana => settle(duelReducer({ ...s, p: { ...s.p, hand: [real('stream_of_healing')], mana: { ...EMPTY, ...mana } } }, { type: 'CAST_SPELL', who: 'p', iid: 'stream_of_healing', xVal: 0 }));
+    expect(pay({ W: 2 }).p.hand).toHaveLength(1);
+    const healed = pay({ W: 3 });
+    expect([healed.p.mana.W, size(healed, 'grizzly_bears'), size(healed, 'o-craw_wurm')]).toEqual([0, [2, 5], [6, 7]]);
+    expect(size(until({ ...healed, phase: PHASE.END }, PHASE.UPKEEP), 'grizzly_bears')).toEqual([2, 2]);
+    const alone = board([], ['craw_wurm']);
+    expect(size(settle(duelReducer({ ...alone, p: { ...alone.p, hand: [real('stream_of_healing')], mana: { ...EMPTY, W: 1 } } }, { type: 'CAST_SPELL', who: 'p', iid: 'stream_of_healing' })), 'o-craw_wurm')).toEqual([6, 7]);
+  });
+
+  describe('Arizona Phoenix', () => {
+    const with_ = (gy, additionalCostIid) => { const s = board([]); return cast({ ...s, p: { ...s.p, gy: cards(gy, 'p') } }, 'arizona_phoenix', undefined, { additionalCostIid }); };
+    it('has the power of the creature card that was exiled for it', () => {
+      const s = with_(['craw_wurm', 'lightning_bolt'], 'craw_wurm');
+      expect([size(s, 'new-arizona_phoenix'), s.p.exile.map(c => c.id), s.p.gy.map(c => c.id)]).toEqual([[6, 6], ['craw_wurm'], ['lightning_bolt']]);
+    });
+    it('is 3/3 if that power isn\'t a printed number', () => {
+      for (const id of ['recurring_nightmare_spectral', 'arizona_phoenix']) expect(size(with_([id], id), 'new-arizona_phoenix')).toEqual([3, 3]);
+    });
+    it('can\'t be cast without one', () => {
+      expect(with_(['lightning_bolt'], 'lightning_bolt').p.bf).toEqual([]);
+      expect(with_([]).p.hand).toHaveLength(1);
+    });
+    it('is 0/0 again in any other zone', () => {
+      const s = cast(with_(['craw_wurm'], 'craw_wurm'), 'swords_to_plowshares_spectral', 'new-arizona_phoenix');
+      expect(s.p.exile.at(-1)).toMatchObject({ id: 'arizona_phoenix', power: 0, toughness: 0 });
+    });
+  });
+
+  it('Cleric of Sameze: +0/+1 and an ability for a green creature, until end of turn', () => {
+    let s = use(board(['cleric_of_sameze', 'grizzly_bears', 'hill_giant']), 'cleric_of_sameze', 'grizzly_bears');
+    expect(size(s, 'grizzly_bears')).toEqual([2, 3]);
+    s = use(use(s, 'grizzly_bears'), 'grizzly_bears');
+    expect([size(s, 'grizzly_bears'), find(s, 'grizzly_bears').tapped]).toEqual([[2, 5], false]);
+    s = until({ ...s, phase: PHASE.END }, PHASE.UPKEEP);
+    expect([size(s, 'grizzly_bears'), find(s, 'grizzly_bears').activated]).toEqual([[2, 2], undefined]);
+    expect(size(use(board(['cleric_of_sameze', 'hill_giant']), 'cleric_of_sameze', 'hill_giant'), 'hill_giant')).toEqual([3, 3]);
+    // Next to an ability of its own
+    const own = use(board(['cleric_of_sameze', 'llanowar_elves']), 'cleric_of_sameze', 'llanowar_elves');
+    expect(size(use(own, 'llanowar_elves', undefined, find(own, 'llanowar_elves').lordAbilityGiven.id), 'llanowar_elves')).toEqual([1, 3]);
+  });
+
+  it('Medical Training: {X} in green mana, for a player or a creature', () => {
+    const s = cast(board(['grizzly_bears']), 'medical_training', 'grizzly_bears');
+    const heal = (mana, xVal, tgt) => settle(duelReducer({ ...s, p: { ...s.p, mana: { ...EMPTY, ...mana } } }, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'grizzly_bears', tgt, xVal }));
+    expect([heal({ G: 3 }, 3, 'p').p.damageShield, find(heal({ G: 3 }, 3, 'p'), 'grizzly_bears').tapped]).toEqual([3, true]);
+    expect(heal({ G: 2, W: 5 }, 3, 'p').p.damageShield ?? 0).toBe(0);
+    expect(find(heal({ G: 2 }, 2, 'grizzly_bears'), 'grizzly_bears').damageShield).toBe(2);
+    expect(find(cast(s, 'disenchant_spectral', 'new-medical_training'), 'grizzly_bears').activated).toBeUndefined();
+  });
+
+  it('Oasis: exactly {G}{W} instead of the land\'s own mana', () => {
+    for (const id of ['swamp', 'mishrass_workshop']) {
+      const s = cast(board([id]), 'oasis_spectral', id);
+      expect(duelReducer({ ...s, p: { ...s.p, mana: EMPTY } }, { type: 'TAP_LAND', who: 'p', iid: id, mana: 'B' }).p.mana).toEqual({ ...EMPTY, G: 1, W: 1 });
+    }
+  });
+
+  it('Hyperion: two fighting creatures switch their powers until end of turn', () => {
+    const s = fight(board(['hyperion', 'grizzly_bears'], ['craw_wurm']), ['grizzly_bears'], { 'o-craw_wurm': 'grizzly_bears' });
+    const swap = (a, b) => act(s, { type: 'ACTIVATE_ABILITY', iid: 'hyperion', tgt: a, tgt2: b });
+    let after = swap('grizzly_bears', 'o-craw_wurm');
+    expect([size(after, 'grizzly_bears'), size(after, 'o-craw_wurm')]).toEqual([[6, 2], [2, 4]]);
+    after = cast(after, 'giant_growth', 'o-craw_wurm');
+    expect(size(after, 'o-craw_wurm')).toEqual([5, 7]);
+    // Not with one that stays out of the fight, or with itself
+    for (const b of ['hyperion', 'grizzly_bears', undefined]) expect([size(swap('grizzly_bears', b), 'grizzly_bears'), find(swap('grizzly_bears', b), 'hyperion').tapped]).toEqual([[2, 2], false]);
+  });
+
+  describe('Reflection', () => {
+    const reflect = (s, iid) => { const ns = cast(s, 'reflection'); return ns.pendingDamageShieldChoice ? settle(duelReducer(ns, { type: 'RESOLVE_DAMAGE_SHIELD_CHOICE', iid })) : ns; };
+    const enemySpell = (s, id, targets, xVal = 1) => ({ ...s, stack: [{ id: 'spell', card: real(id, 'o'), caster: 'o', targets, xVal }] });
+    it('sends an attacker\'s damage back to it, whoever it was meant for', () => {
+      const s = reflect(fight(board(['hill_giant', 'craw_wurm'], ['grizzly_bears']), ['hill_giant', 'craw_wurm'], { 'o-grizzly_bears': 'hill_giant' }), 'hill_giant');
+      const after = until(s, PHASE.COMBAT_END);
+      expect([after.p.gy.map(c => c.id).filter(id => id !== 'reflection'), after.o.bf.map(c => c.id), after.o.life]).toEqual([['hill_giant'], ['grizzly_bears'], 14]);
+    });
+    it('sends a spell\'s damage back to its controller, all of it at once, and only once', () => {
+      const s = board(['grizzly_bears', 'hill_giant', 'mountain']);
+      const quake = cast(s, 'earthquake', undefined, { xVal: 2 });
+      expect([quake.p.life, quake.o.life, quake.p.bf.length]).toEqual([18, 18, 2]);
+      const asked = duelReducer(duelReducer({ ...enemySpell(s, 'earthquake', [], 2), p: { ...s.p, mana: RICH, hand: [real('reflection')] } }, { type: 'CAST_SPELL', who: 'p', iid: 'reflection' }), { type: 'RESOLVE_STACK' });
+      const chosen = duelReducer(asked, { type: 'RESOLVE_DAMAGE_SHIELD_CHOICE', iid: 'o-earthquake' });
+      const after = settle(chosen);
+      // 2 for each player and for each of the two creatures
+      expect([after.p.life, after.o.life, after.p.bf.length]).toEqual([20, 12, 3]);
+      expect(after.turnState.reflections ?? []).toEqual([]);
+    });
+    it('works once, and wears off at the end of the turn', () => {
+      let s = reflect(board(['grizzly_bears'], ['prodigal_sorcerer']), 'o-prodigal_sorcerer');
+      const ping = ns => settle(duelReducer(ns, { type: 'ACTIVATE_ABILITY', who: 'o', iid: 'o-prodigal_sorcerer', tgt: 'p' }));
+      expect([ping(s).p.life, ping(s).o.gy.map(c => c.id)]).toEqual([20, ['prodigal_sorcerer']]);
+      s = until({ ...s, phase: PHASE.END }, PHASE.UPKEEP);
+      expect(ping(s).p.life).toBe(19);
+    });
+  });
+
+  it('Sanctuary: no damage, no attack, no block, and it may move in its controller\'s upkeep', () => {
+    let s = cast(board([], ['craw_wurm', 'hill_giant']), 'sanctuary', 'o-craw_wurm');
+    expect(find(cast(s, 'fireball', 'o-craw_wurm', { xVal: 9 }), 'o-craw_wurm').damage).toBe(0);
+    expect(duelReducer({ ...s, active: 'o', phase: PHASE.COMBAT_ATTACKERS }, { type: 'DECLARE_ATTACKER', iid: 'o-craw_wurm' }).attackers).toEqual([]);
+    const may = ns => { const b = board(['grizzly_bears']); return canBlockDuel(find(ns, 'o-craw_wurm'), find(b, 'grizzly_bears'), ns.o.bf, ns); };
+    expect(may(s)).toBe(false);
+    s = until({ ...s, active: 'o', phase: PHASE.CLEANUP }, PHASE.UPKEEP);
+    expect(s.pendingChoice).toMatchObject({ kind: 'moveSanctuary', controller: 'p' });
+    expect(may(answer(s, 'NONE'))).toBe(false);
+    s = answer(s, 'o-hill_giant');
+    expect([may(s), find(s, 'o-hill_giant').enchantments.map(e => e.name)]).toEqual([true, ['Sanctuary']]);
   });
 });
 
@@ -420,7 +566,7 @@ describe('@engine Spectral Chaos: the AI', () => {
   });
 
   it('every creature and artifact that costs no choice: cast when there is mana', () => {
-    const plain = CARD_DB_SPECTRAL_CHAOS.filter(c => /Creature|Artifact/.test(c.type));
+    const plain = CARD_DB_SPECTRAL_CHAOS.filter(c => /Creature|Artifact/.test(c.type) && !c.additionalCost);
     const kept = plain.filter(c => !plays({ hand: [c.id], mana: 'WWWWUUUUUBBBBRRRRGGGG', o: ['fen'], p: ['fen', 'forest'] }).length).map(c => c.id);
     expect(kept).toEqual([]);
   });
@@ -468,6 +614,82 @@ describe('@engine Spectral Chaos: the AI', () => {
   it('Latonian Cleric: bands a small blue creature with the best attacker', () => {
     const helped = small => uses({ mana: 'W', o: ['latonian_cleric', 'hill_giant', small], p: ['hill_giant'] });
     expect([helped('merfolk_of_the_pearl_trident'), helped('monss_goblin_raiders')]).toEqual([[['o-latonian_cleric', 'o-merfolk_of_the_pearl_trident']], []]);
+  });
+
+  describe('White cards with rules of their own', () => {
+    const decided = position => aiDecide(at(position));
+    const spell = position => decided(position).find(a => a.type === 'CAST_SPELL') ?? null;
+    const theirTurn = { active: 'p', phase: PHASE.COMBAT_AFTER_BLOCKERS };
+    const bolt = { active: 'p', stack: [{ id: 'x', card: real('lightning_bolt'), caster: 'p', targets: ['o'], xVal: 1 }] };
+
+    it('Sanctuary goes on the player\'s best creature, and moves on to a better one', () => {
+      expect(plays({ hand: ['sanctuary'], mana: 'WWW', o: ['serra_angel'], p: ['grizzly_bears', 'craw_wurm'] })).toEqual([['sanctuary', 'craw_wurm']]);
+      expect(plays({ hand: ['sanctuary'], mana: 'WWW', o: ['serra_angel'] })).toEqual([]);
+      const asks = (p, host) => {
+        const s = cast({ ...board(p, [], {}) }, 'sanctuary', host);
+        const theirs = recomputeTypeEffects({ ...s, active: 'o', phase: PHASE.UPKEEP, o: { ...s.o, bf: s.p.bf.filter(c => c.id === 'sanctuary').map(c => ({ ...c, controller: 'o' })) },
+          p: { ...s.p, bf: s.p.bf.filter(c => c.id !== 'sanctuary').map(c => ({ ...c, enchantments: c.enchantments.map(e => ({ ...e, controller: 'o' })) })) } });
+        return chooseOption({ kind: 'moveSanctuary', controller: 'o', iid: 'new-sanctuary', options: [...p.filter(id => id !== host), 'NONE'].map(id => ({ id })) }, theirs);
+      };
+      expect([asks(['grizzly_bears', 'craw_wurm'], 'grizzly_bears'), asks(['grizzly_bears', 'craw_wurm'], 'craw_wurm')]).toEqual(['craw_wurm', 'NONE']);
+    });
+
+    it('Page\'s Ward guards from the color the player has', () => {
+      expect(plays({ hand: ['pages_ward'], mana: 'WW', o: ['serra_angel'], p: ['hill_giant'] })).toEqual([['pages_ward', 'o-serra_angel']]);
+      const color = p => chooseOption({ kind: 'wardColor', controller: 'o', iid: 'w', options: [...'WUBRG'].map(id => ({ id })) }, at({ p }));
+      expect([color(['hill_giant', 'forest', 'island']), color(['swamp', 'swamp'])]).toEqual(['R', 'B']);
+    });
+
+    it('Oasis and Medical Training', () => {
+      expect(plays({ hand: ['oasis_spectral'], mana: 'W' })).toEqual([['oasis_spectral', 'land0']]);
+      expect(plays({ hand: ['medical_training'], mana: 'WWGG', o: ['craw_wurm'] })).toEqual([['medical_training', 'o-craw_wurm']]);
+      const ability = getCardById('medical_training').mod.layerDef.addAbility;
+      const nurse = real('scryb_sprites', 'o', { enchantments: [{ iid: 'm', name: 'Medical Training', controller: 'o', mod: { layerDef: { layer: 6, addAbility: ability } } }] });
+      const used = decided({ ...theirTurn, mana: 'GGG', o: [nurse], p: ['hill_giant'], fights: [['hill_giant']] }).find(a => a.type === 'ACTIVATE_ABILITY');
+      expect(used).toMatchObject({ iid: 'o-scryb_sprites', tgt: 'o', xVal: 3 });
+      const saves = decided({ ...theirTurn, mana: 'GGG', o: [nurse, 'craw_wurm'], p: ['shivan_dragon'], fights: [['shivan_dragon', 'o-craw_wurm']] }).find(a => a.type === 'ACTIVATE_ABILITY');
+      expect(saves).toMatchObject({ iid: 'o-scryb_sprites', tgt: 'o-craw_wurm', xVal: 2 });
+    });
+
+    it('Arizona Phoenix: exiles its biggest creature card, and waits without one', () => {
+      const cast6 = gy => { const s = at({ hand: ['arizona_phoenix'], mana: 'WWWWWW' }); return aiDecide({ ...s, o: { ...s.o, gy: cards(gy, 'o') } }).find(a => a.type === 'CAST_SPELL') ?? null; };
+      expect(cast6(['grizzly_bears', 'craw_wurm'])).toMatchObject({ additionalCostIid: 'o-craw_wurm' });
+      expect([cast6([]), cast6(['grizzly_bears'])]).toEqual([null, null]);
+    });
+
+    it('Reflection: for a real hit, not for a small one', () => {
+      const has = { hand: ['reflection'], mana: 'WW' };
+      expect(spell({ ...has, ...bolt })).toMatchObject({ iid: 'hand-reflection' });
+      expect(spell({ ...has, ...theirTurn, p: ['hill_giant'], fights: [['hill_giant']] })).toMatchObject({ iid: 'hand-reflection' });
+      expect(spell({ ...has, ...theirTurn, p: ['wall_of_wood'], fights: [['wall_of_wood']] })).toBe(null);
+      const s = settle(aiDecide(at({ ...has, ...bolt })).reduce(duelReducer, at({ ...has, ...bolt })));
+      expect([s.p.life, s.o.life]).toEqual([17, 20]);
+    });
+
+    it('Stream of Healing: when its own creatures are the ones about to die', () => {
+      const has = { ...theirTurn, hand: ['stream_of_healing'], mana: 'WWW' };
+      expect(spell({ ...has, p: ['serra_angel'], o: ['hill_giant'], fights: [['serra_angel', 'o-hill_giant']] })).toMatchObject({ iid: 'hand-stream_of_healing', xVal: 1 });
+      expect(spell({ ...has, p: ['grizzly_bears'], o: ['serra_angel'], fights: [['grizzly_bears', 'o-serra_angel']] })).toBe(null);
+    });
+
+    it('Hyperion: makes the player\'s big attacker small', () => {
+      const s = { ...theirTurn, o: ['hyperion', 'grizzly_bears'], p: ['craw_wurm'], fights: [['craw_wurm', 'o-grizzly_bears']] };
+      const used = decided(s).find(a => a.type === 'ACTIVATE_ABILITY');
+      expect([used?.iid, [used?.tgt, used?.tgt2].sort()]).toEqual(['o-hyperion', ['craw_wurm', 'o-grizzly_bears']]);
+    });
+
+    it('Cleric of Sameze: saves a green creature, with {W} for the rest', () => {
+      const s = missing => ({ ...theirTurn, mana: 'WW', o: ['cleric_of_sameze', 'craw_wurm'], p: [missing], fights: [[missing, 'o-craw_wurm']] });
+      expect(uses(s('shivan_dragon'))).toEqual([['o-cleric_of_sameze', 'o-craw_wurm']]);
+      expect(uses(s('grizzly_bears'))).toEqual([]);
+      const after = settle(aiDecide(at(s('shivan_dragon'))).reduce(duelReducer, at(s('shivan_dragon'))));
+      expect(aiDecide(after).find(a => a.type === 'ACTIVATE_ABILITY')?.iid).toBe('o-craw_wurm');
+    });
+
+    it('Page\'s Lace: gets its creature out of reach of a spell', () => {
+      const s = { hand: ['pages_lace'], mana: 'W', o: ['craw_wurm'], active: 'p', stack: [{ id: 'x', card: real('terror'), caster: 'p', targets: ['o-craw_wurm'], xVal: 1 }] };
+      expect(spell(s)).toMatchObject({ tgt: 'o-craw_wurm', toColor: 'B' });
+    });
   });
 
   it('Damping fields: 1 life for a hit that costs more', () => {

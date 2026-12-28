@@ -10,7 +10,7 @@ Ban list (33 cards) stored as `legal:false` entries. See `docs/CURRENT_SPRINT.md
 
 ---
 
-## Spectral Chaos, first 105 cards (2026-12-28)
+## Spectral Chaos, first 115 cards (2026-12-28)
 
 Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tests/scenarios/spectral-chaos.test.js`,
 `src/session/__tests__/spectralChaos.test.js`.
@@ -29,6 +29,16 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 | Helms | `RESOLVE_STACK` in `DuelCore.js` |
 | Life at 0 or less | `survivesZero`, `outOfLife` in `DuelCore.js` |
 | New effects | `chaosCurse`, `destroyChaotic`, `setOwnPT`, `pumpHost` in `DuelCore.js` |
+| Reflection | `reflected`, `storeShield` in `DuelCore.js`; `withoutSpent` drops the used ones |
+| Sanctuary | `takesNoDamage`, `canBlockDuel`, `moveSanctuary` in `DuelCore.js` |
+| Page's Ward | `wardUpkeep`, `wardColor` in `DuelCore.js` |
+| Page's Lace | `colorLace` with `toColor` |
+| Stream of Healing | `fixedXOf`, `hardenAll` in `DuelCore.js`, `withX` in `AI.js` |
+| Arizona Phoenix | `exileCreature` in `CAST_SPELL`, `sizeFrom` in `RESOLVE_STACK` |
+| Cleric of Sameze, Medical Training | `hardenGreen`, `hardenSelf`, `preventDamageX`; the ability is lent with `layerDef.addAbility` |
+| Hyperion | `swapPowers`, `inCombat` in `DuelCore.js`, `combatScore` in `aiCards.js` |
+| Oasis | `makesInstead` in `landColors` and `manaPerTap` |
+| X for one of several abilities | `activate` in `duelFlow.js` asks for it once the ability is chosen |
 | What the AI knows | `aiCards.js`, by effect or card id |
 
 ---
