@@ -10,7 +10,7 @@ Ban list (33 cards) stored as `legal:false` entries. See `docs/CURRENT_SPRINT.md
 
 ---
 
-## Spectral Chaos, first 229 cards (2026-12-28)
+## Spectral Chaos, first 238 cards (2026-12-28)
 
 Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tests/scenarios/spectral-chaos.test.js`,
 `src/session/__tests__/spectralChaos.test.js`.
@@ -84,6 +84,12 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 | El Timtor's Charm | `pumpHostBy` in `DuelCore.js`, `planPump` in `AI.js` |
 | King of the Jungle, Highland Eagle, Elvish Aura, Hanging Vines | `lordExcept`, `ownMountains`, `ownPlains`, `ifFlying` in `layers.js` |
 | Old Man Willow, Tinkerer | `willow`, `tinkerer` in `QUESTIONS` and `SECOND_ANSWERS` in `DuelCore.js` |
+| Craw Chameleon, Worshipper of the Holy Flame | `recolorSelf`, `swapWhiteRed`, `landColors` in `DuelCore.js` |
+| Fizzle, Drought, Forbidden Lore | `fizzle`, `parch`, `lore` in `QUESTIONS` and `SECOND_ANSWERS` in `DuelCore.js`, `lends` in `layers.js` |
+| Lemming | `lemmingsJoin` in `DuelCore.js`, `planAttack`, `planBlock` in `AI.js` |
+| Frumious Bandersnatch | `deathBurst` in `whenCreatureDies` in `DuelCore.js`, `foreseeFight` in `AI.js` |
+| Alter Land | `alterLand` in `DuelCore.js`, `alterPlan` in `aiCards.js`, `prepareSpell` in `duelFlow.js` |
+| Lifebringer | `doubleLifeGain`, `hurt` in `DuelCore.js` |
 | Other green cards | `tempest`, `regenerateRed`, `onlyWallsBlock`, `tapOrUntap`, `hardenAtACost` in `DuelCore.js` |
 | Other red cards | `twoMana`, `pumpPower2`, `grantFirstStrikeBlack`, `fireGreen`, `groundAndBurn`, `spontaneousCombustion`, `prometheus`, `demonToll`, `fixedXOf`, `whenCombatEnds` (Killer Bee) in `DuelCore.js` |
 | Other black cards | `deathshriek`, `satansReward`, `pumpAllBlack`, `eelCounter`, `flySelf`, `grantTrampleBlue`, `grantPlainswalkRed` in `DuelCore.js` |

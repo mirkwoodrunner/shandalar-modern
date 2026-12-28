@@ -215,6 +215,8 @@ const OTHER_AURAS = {
   blessed_land: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
   oasis_spectral: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
   // Two blue mana from one land, for a deck that has a use for them.
+  // Best on a Plains, which gets the better ability.
+  forbidden_lore_spectral: (card, state) => first(bestBy(hosts(card, state, 'o', c => isLand(c) && !c.enchantments?.length), c => (isLandOf(c, 'Plains') ? 2 : 0) + (c.tapped ? 0 : 1))),
   // Any color, for a deck of two or more.
   spectral_growth: (card, state) => first(bestBy(hosts(card, state, 'o', c => isLand(c) && !c.enchantments?.length), c => (c.tapped ? 1 : 0))),
   waterfall: (card, state) => (count(state, 'o', isLand) >= 3 && [...state.o.hand, ...state.o.lib].some(c => /U/.test(c.cost ?? ''))
@@ -309,6 +311,7 @@ const WHEN = {
   lunacy: state => dyingOf(state, 1, 'o').length === 0 && (dyingOf(state, 1, 'p').length > 0 || colored(state, 'o', 'B') > colored(state, 'p', 'B')),
   white_doom: state => colored(state, 'p', 'W') > colored(state, 'o', 'W'),
   starvation: state => worthLost(state, c => isCre(c) && toughnessLeft(c, state) <= creatures(state, c.controller).length) >= 90,
+  drought_spectral: state => landsOf(state, 'p', 'Island') >= 1,
   elvish_aura: state => facing(state, 'B') && creatures(state, 'o').some(c => !hasColor(c, 'B')),
   hanging_vines: state => powerOf(state, 'p', c => flies(c, state)) >= powerOf(state, 'o', c => flies(c, state)) + 2,
   incessant_tomtoms: state => facing(state, 'W') && colored(state, 'p', 'W') >= colored(state, 'o', 'W'),
@@ -616,6 +619,8 @@ const SPELLS = {
     const best = bestBy(plans, p => p.gain);
     return best?.gain >= 110 ? [best.c.iid] : null;
   },
+  destroyThenSacrifice: (card, state, x) => (ownMain(state) ? fizzlePlan(card, state, x)?.targets ?? null : null),
+  alterLand: (card, state, x) => (ownMain(state) ? alterPlan(card, state, x)?.targets ?? null : null),
   // Tempest: Auras of either side, and small flyers.
   tempest(card, state) {
     if (!quiet(state)) return null;
@@ -1070,6 +1075,29 @@ export function spellTargets(card, state, xVal = null) {
 }
 
 /** How much to pay for X, at most `most`. 0 to keep the card. */
+/** Fizzle: the best X enchantments of the player's, for the least of the AI's own. */
+function fizzlePlan(card, state, x) {
+  const worth = c => worthOf(c, state);
+  const prey = state.p.bf.filter(c => isEnch(c) && canTarget(c, card, state)).sort((a, b) => worth(b) - worth(a)).slice(0, x);
+  const cost = state.o.bf.filter(isEnch).map(worth).sort((a, b) => a - b).slice(0, x);
+  const gain = prey.reduce((sum, c) => sum + worth(c), 0) - cost.reduce((sum, n) => sum + n, 0);
+  return prey.length === x && gain >= 40 ? { targets: prey.map(c => c.iid), gain } : null;
+}
+
+/** Alter Land: takes the color that the player uses most away from at least half of the lands that make it. */
+function alterPlan(card, state, most) {
+  const uses = type => colored(state, 'p', TYPE_COLOR[type]) + state.p.gy.filter(c => hasColor(c, TYPE_COLOR[type])).length;
+  const types = Object.keys(TYPE_COLOR);
+  const plans = types.map(from => {
+    const lands = state.p.bf.filter(c => isLandOf(c, from) && canTarget(c, card, state));
+    return { from, all: lands.length, targets: lands.slice(0, most).map(c => c.iid) };
+  }).filter(p => uses(p.from) && p.targets.length >= 2 && p.targets.length * 2 >= p.all);
+  const best = bestBy(plans, p => uses(p.from) * 2 + p.targets.length);
+  // A type that the AI's creatures walk past is the best one to leave behind.
+  const walked = type => creatures(state, 'o').some(c => LANDWALKS[walkOf(c)] === type);
+  return best && { ...best, to: bestBy(types.filter(type => type !== best.from), type => (walked(type) ? 5 : 0) - uses(type)) };
+}
+
 export function chooseX(card, state, most) {
   const sweep = SWEEP[card.effect]?.(state);
   if (sweep) {
@@ -1089,6 +1117,9 @@ export function chooseX(card, state, most) {
       const best = bestBy(state.p.bf.filter(c => isArt(c) && c.cmc >= 1 && c.cmc <= most && canTarget(c, card, state)), c => c.cmc);
       return best?.cmc ?? 0;
     }
+    case 'parch': return Math.min(most, landsOf(state, 'p', 'Island'));
+    case 'destroyThenSacrifice': return bestBy(Array.from({ length: most }, (_, i) => i + 1).filter(x => fizzlePlan(card, state, x)), x => fizzlePlan(card, state, x).gain) ?? 0;
+    case 'alterLand': return alterPlan(card, state, most)?.targets.length ?? 0;
     case 'winterBlastTapX':
     case 'tapXCreatures': return Math.min(most, creatures(state, 'p').filter(c => !c.tapped).length);
     case 'grantIslandwalkX': return Math.min(most, stoppable(state).length);
@@ -1128,6 +1159,7 @@ export function castExtras(card, targets, state) {
     const way = card.ways?.find(w => w.burns.length === targets.length);
     return { moreTgts: targets.slice(1), ...(way?.kick && { kicked: way.kick }) };
   }
+  if (card.effect === 'alterLand') { const { from, to } = alterPlan(card, state, targets.length) ?? {}; return { moreTgts: targets.slice(1), hack: { from, to } }; }
   const target = [...state.o.bf, ...state.p.bf].find(c => c.iid === targets?.[0]);
   if (!target) return {};
   if (card.moreTargets) return targets.length > 1 ? { moreTgts: targets.slice(1) } : {};
@@ -1437,6 +1469,28 @@ const ABILITIES = {
     return at(first(bestBy(prey.filter(c => isCre(c) && getPow(c, state) >= 2), c => getPow(c, state)) ?? bestBy(prey.filter(c => isLand(c) && landColors(c, state).length), c => landColors(c, state).length)));
   },
   forkSpell: (card, state) => at(SPELLS.forkSpell(card, state)),
+  // Craw Chameleon: out of reach of a spell, or past the protection of what it fights.
+  recolorSelf(card, state, { becomes }) {
+    if (hasColor(card, becomes)) return null;
+    if (top(state)?.caster === 'p') return top(state).targets?.includes(card.iid) && failsOn(top(state), becomes) ? { urgent: true } : null;
+    const fight = blocksMade(state) && ownFights(state).find(f => f.c.iid === card.iid);
+    return fight && combatOutcome(withBuff({ ...card, colorEff: becomes }, { layerDef: { layer: 5, setColor: becomes } }), fight.foes, fight.allies, state) > combatOutcome(card, fight.foes, fight.allies, state) ? {} : null;
+  },
+  // Worshipper of the Holy Flame, if that is what a card in hand is missing.
+  swapWhiteRed(card, state) {
+    if (!ownMain(state) || state.o.swapsWhiteAndRed) return null;
+    const pays = (c, s) => buildTapActions(s, applyCostTax(c.cost, c, s)).affordable;
+    const swapped = { ...state, o: { ...state.o, swapsWhiteAndRed: true } };
+    return state.o.hand.some(c => !isLand(c) && !/X/.test(c.cost ?? '') && !pays(c, state) && pays(c, swapped)) ? {} : null;
+  },
+  // Forbidden Lore: whichever of the two helps in a fight. See its answer `lore`.
+  loreBoost(card, state, { toughness }) {
+    const saved = bestOf(ownDying(state, c => canTarget(c, card, state)).filter(d => d.missing <= toughness).map(d => d.c), state);
+    if (saved) return { targets: [saved.iid], urgent: true };
+    return at(trickTarget(card, state, () => ({ power: 1 }), { hits: () => true }) ?? trickTarget(card, state, () => ({ toughness })));
+  },
+  // Lifebringer, about to hit the player. Two uses are plenty.
+  doubleLifeGain: (card, state) => (blocksMade(state) && state.active === 'o' && unblocked(state).some(c => c.iid === card.iid) && (state.turnState?.lifeDoubled?.o ?? 0) < 2 ? {} : null),
   // Lifestealer: at the cost of a creature that lives through it, or is worth less.
   hardenAtACost(card, state) {
     if (!ownDying(state, c => c.iid === card.iid).some(d => d.missing <= 3)) return null;
@@ -2093,6 +2147,13 @@ const ANSWERS = {
     }
     return 'NO';
   },
+  lore(choice, state) {
+    const saved = ownDying(state, c => c.iid === choice.iid).some(d => d.missing <= choice.toughness);
+    return !saved && trickTarget(choice.source, state, () => ({ power: 1 }), { hits: () => true, legal: c => c.iid === choice.iid }) ? 'POWER' : 'TOUGHNESS';
+  },
+  fizzle: (choice, state, ids) => bestBy(state.o.bf.filter(c => ids.includes(c.iid)), c => -worthOf(c, state)).iid,
+  // Drought: the player's Islands, untapped ones first.
+  parch: (choice, state, ids) => bestBy(state.p.bf.filter(c => ids.includes(c.iid)), c => (c.tapped ? 0 : 1))?.iid ?? 'NONE',
   // Old Man Willow grows once there is mana to spare, and Tinkerer draws whenever it can.
   willow: (choice, state) => (buildTapActions(state, 'G').affordable && (count(state, 'o', isLand) >= 4 || state.o.hand.every(isLand)) ? 'PAY' : 'NO'),
   tinkerer: (choice, state) => (state.o.lib.length > 5 && buildTapActions(state, 'U').affordable ? 'PAY' : 'NO'),

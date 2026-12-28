@@ -69,6 +69,10 @@ function enchantable(s, card) {
     && !(isArt(c) && !isCre(c) && guarded(c.controller)));
 }
 
+export const BASIC_TYPES = ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'];
+/** The basic land types that this land has now, for Alter Land. */
+export const basicTypesOf = land => BASIC_TYPES.filter(type => isLandOf(land, type));
+
 /** Each kind of target, as the iids and players it allows right now. */
 const TARGETS = {
   none: () => null,
@@ -96,6 +100,7 @@ const TARGETS = {
   anyOther: (s, card) => ['o', 'p', ...creatures(s, card, c => c.iid !== card.iid)],
   ownOtherCreature: (s, card) => creatures(s, card, c => isMine(c) && c.iid !== card.iid),
   smallWhiteCreature: (s, card) => creatures(s, card, (c, now) => hasColor(c, 'W') && getPow(c, now) <= 3),
+  basicType: (s, card) => permanents(s, card, c => basicTypesOf(c).length > 0),
   landOrCreature: (s, card) => permanents(s, card, c => isLand(c) || isCre(c)),
   smallRedCreature: (s, card) => creatures(s, card, (c, now) => hasColor(c, 'R') && getPow(c, now) <= 3),
   smallBlackCreature: (s, card) => creatures(s, card, (c, now) => hasColor(c, 'B') && getPow(c, now) <= 3),
@@ -182,6 +187,7 @@ const TARGETS = {
   colorWorded: (s, card) => permanents(s, card, c => colorWordsOf(c).length > 0),
   unenchanted: (s, card) => permanents(s, card, c => !c.enchantments?.length),
   land: (s, card) => permanents(s, card, isLand),
+  enchantment: (s, card) => permanents(s, card, isEnch),
   noSwamp: (s, card) => permanents(s, card, c => isLand(c) && !isLandOf(c, 'Swamp')),
   dryLand: (s, card) => permanents(s, card, c => isLand(c) && !isLandOf(c, 'Forest')),
   tappedLand: (s, card) => permanents(s, card, c => isLand(c) && c.tapped),
@@ -295,6 +301,9 @@ const SPELLS = {
   pumpAllBlack: 'none bn',
   ...each(['cremation', 'deathshriek', 'satansReward', 'spontaneousCombustion'], 'none'),
   tempest: 'none',
+  destroyThenSacrifice: 'enchantment',
+  parch: 'none',
+  alterLand: 'basicType',
   // -- Red spells of Spectral Chaos --
   burnEach: 'any',
   shockWave: 'none',
@@ -438,6 +447,10 @@ const ABILITIES = {
   pumpHostBy: 'none bns',
   onlyWallsBlock: 'smallWhiteCreature',
   tapOrUntap: 'landOrCreature u',
+  recolorSelf: 'none s',
+  swapWhiteRed: 'none',
+  loreBoost: 'creature bns',
+  doubleLifeGain: 'none n',
   forkSpell: 'instantOrSorcery so',
   hardenAtACost: 'ownOtherCreature bns',
   preventDamageX: 'any bns',
@@ -668,6 +681,7 @@ const ONLY_IF = {
   setOwnPT: (card, s) => getPow(card, s) !== card.activated.power || getTou(card, s) !== card.activated.toughness,
   gainFirstStrikeEOT: (card, s) => !hasKw(card, KEYWORDS.FIRST_STRIKE.id, s),
   wallOfWonderPump: (card, s) => getTou(card, s) > 4,
+  swapWhiteRed: (_, s) => !s.p.swapsWhiteAndRed,
   transform: card => Boolean(card.back && !card.ownCard),
   // DuelCore counts the creature itself as the target, so a ward against its own kind stops it.
   regenerate: (card, s) => !card.regenerating && !isProtectedFromSource(card, card, s),
@@ -713,7 +727,7 @@ const PROTECTS = new Set([
   'preventDamage2Self', 'regenerateTarget', 'preventAllDamageToTarget', 'pumpToughnessByTargetCMC', 'guardianAngel', 'alabasterPotionChoice',
   'chooseDamageShieldSource', 'chooseDamageShieldSourceForTarget', 'takeTheBlow', 'spite', 'novaPentacleRedirect', 'addCreatureDamageShieldSelf',
   'rasputinPreventDamage1Self', 'preventDamage1Self', 'safeHavenExile', 'bouncePermanentControlled', 'preventLandDestructionOnce', 'tawnosCoffinExile',
-  'pumpAssemblyWorker', 'gainLife3', 'pumpSmallCreature', 'wardGoblin', 'grantProtection', 'hardenGreen', 'hardenSelf', 'hardenAll', 'preventDamageX', 'reflectDamage', 'regenerateBlack', 'regenerateRed', 'hardenAtACost', 'setOwnPT', 'gainThreeLife',
+  'pumpAssemblyWorker', 'gainLife3', 'pumpSmallCreature', 'wardGoblin', 'grantProtection', 'hardenGreen', 'hardenSelf', 'hardenAll', 'preventDamageX', 'reflectDamage', 'regenerateBlack', 'regenerateRed', 'recolorSelf', 'loreBoost', 'hardenAtACost', 'setOwnPT', 'gainThreeLife',
 ]);
 const SWEEPERS = new Set([
   'earthquake', 'hurricane', 'inferno6', 'pestilence', 'volcanicEruption', 'wrathAll', 'destroyAllLands', 'armageddonDisk',
@@ -773,6 +787,8 @@ export function worthStopping({ card, effect, moments }, s) {
   if (effect === 'walkOfTapped') return attacks(card, s) && walksFor(card, s).some(c => WALK_KINDS.some(([kw, type]) => isLandOf(c, type) && s.o.bf.some(l => isLandOf(l, type)) && !hasKw(card, kw, s)));
   // Only when somebody is in a fight.
   if (effect === 'takeTheBlow' && now !== 's') return s.p.bf.some(c => c.iid !== card.iid && inCombat(s, c));
+  if (effect === 'loreBoost' && now !== 's') return both(s).some(c => inCombat(s, c));
+  if (effect === 'doubleLifeGain') return attacks(card, s) && !isBlocked(card, s);
   if (effect === 'spite' && now !== 's') return inCombat(s, card);
   // Nothing that came in this turn, or is tapped, can join the attack.
   if (now === 'c') return !card.tapped && !card.summoningSick;
@@ -839,6 +855,9 @@ export function mostXOf(card, state) {
   }
   if (card.effect === 'stitchTogether') return state.p.gy.filter(isCre).length;
   if (card.effect === 'recallCards') return state.p.hand.length - 1;
+  if (card.effect === 'parch') return both(state).filter(c => isLandOf(c, 'Island') && !c.parched).length;
+  // All of them have to be of one type.
+  if (card.effect === 'alterLand') return Math.max(0, ...BASIC_TYPES.map(type => spellTargets(card, state).filter(iid => isLandOf(getBF(state, iid), type)).length));
   if (card.moreTargets === 'X') return spellTargets(card, state).length;
   return Infinity;
 }
@@ -978,7 +997,9 @@ function sideAbility(card, ab, state, sorcerySpeed) {
  */
 export function abilitiesOf(card, state, sorcerySpeed) {
   // Blood Moon and the like take a land's own abilities away.
-  if (card.landTypeOverride || card.abilitiesLost) return [];
+  if (card.abilitiesLost) return [];
+  // What Forbidden Lore lends to it stays.
+  if (card.landTypeOverride) card = { ...card, activatedAbilities: undefined, ...(!card.activated?.fromLord && { activated: undefined }) };
   const open = ab => isMine(card) || ab?.anyPlayer;
   return [open(card.activated) && mainAbility(card, state), isMine(card) && givenAbility(card, state),
     ...(card.activatedAbilities ?? []).filter(open).map(ab => sideAbility(card, ab, state, sorcerySpeed))]

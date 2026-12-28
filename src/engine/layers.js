@@ -230,6 +230,8 @@ function collectEffects(card, state) {
     if (aura.mod.removeKeywords?.length) {
       effects.push({ layer: 6, removeKeywords: aura.mod.removeKeywords, enterTs: enchTs });
     }
+    // Forbidden Lore: "Enchanted land has '{T}: ...'", and another one if it is a Plains by then.
+    if (aura.mod.lends) effects.push({ layer: 6, addAbility: aura.mod.lends, onPlains: aura.mod.lendsPlains, enterTs: enchTs });
     if (aura.mod.layerDef) {
       effects.push({ ...aura.mod.layerDef, enterTs: enchTs });
     }
@@ -681,7 +683,7 @@ export function computeCharacteristics(card, state) {
       landhomes = [...new Set([...landhomes, ...lost])];
       homesick = true;
     }
-    if (eff.addAbility) givenAbility = eff.addAbility;
+    if (eff.addAbility) givenAbility = (subtypes.includes('Plains') && eff.onPlains) || eff.addAbility;
     // Titania's Song: "loses all abilities." Wipes keywords/protection
     // accumulated so far in this sorted timestamp pass; any Layer 6 effect
     // with a LATER timestamp still applies afterward (correct CR 613

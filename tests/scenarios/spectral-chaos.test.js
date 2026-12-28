@@ -1081,6 +1081,102 @@ describe('Green cards', () => {
   });
 });
 
+describe('Green cards with rules of their own', () => {
+  const answer = (s, id) => settle(duelReducer(s, { type: 'RESOLVE_CHOICE', optionId: id }));
+  const turns = (s, n) => { let ns = s; for (let i = 0; ns.turn < s.turn + n && i < 60; i++) ns = settle(duelReducer(ns, { type: 'ADVANCE_PHASE' })); return ns; };
+
+  // Whoever `attacks`, up to the declaration of blockers.
+  const attacked = (s, ...attacks) => until(attacks.reduce((ns, iid) => duelReducer(ns, { type: 'DECLARE_ATTACKER', iid }), { ...s, phase: PHASE.COMBAT_ATTACKERS }), PHASE.COMBAT_BLOCKERS);
+
+  it('Craw Chameleon takes the color of the mana that pays for it, for a turn', () => {
+    const s = use(board(['craw_chameleon']), 'craw_chameleon', undefined, 'chameleon_b');
+    expect([find(s, 'craw_chameleon').colorEff, find(turns(s, 1), 'craw_chameleon').colorEff]).toEqual(['B', undefined]);
+    const poor = board(['craw_chameleon']);
+    expect(duelReducer({ ...poor, p: { ...poor.p, mana: { ...EMPTY, C: 3 } } }, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'craw_chameleon', abilityId: 'chameleon_b' }).stack).toEqual([]);
+  });
+
+  it('Fizzle: X enchantments go, and X of its caster\'s own', () => {
+    const s = cast(board(['castle', 'crusade', 'bad_moon'], ['castle', 'crusade']), 'fizzle', 'o-castle', { moreTgts: ['o-crusade'] });
+    expect([s.o.bf.length, s.pendingChoice.options.map(o => o.id)]).toEqual([0, ['castle', 'crusade', 'bad_moon']]);
+    expect(answer(answer(s, 'castle'), 'bad_moon').p.bf.map(c => c.id)).toEqual(['crusade']);
+    expect(cast(board(['castle'], ['castle', 'crusade']), 'fizzle', 'o-castle', { moreTgts: ['o-crusade'] }).p.bf).toEqual([]);
+  });
+
+  it('Worshipper of the Holy Flame: white mana as red, and red as white, for a turn', () => {
+    const colors = s => ['plains', 'mountain', 'forest'].map(id => landColors(find(s, id), s).join(''));
+    const s = use(board(['worshipper_of_the_holy_flame', 'plains', 'mountain', 'forest']), 'worshipper_of_the_holy_flame');
+    expect([colors(s), colors(turns(s, 1))]).toEqual([['WR', 'RW', 'G'], ['W', 'R', 'G']]);
+  });
+
+  it('Lemming attacks and blocks with the others, and never alone', () => {
+    const attack = ids => {
+      let s = board(['lemming', 'grizzly_bears'], [], { phase: PHASE.COMBAT_ATTACKERS });
+      for (const iid of ids) s = duelReducer(s, { type: 'DECLARE_ATTACKER', iid });
+      return duelReducer(s, { type: 'ADVANCE_PHASE' }).attackers;
+    };
+    expect([attack(['grizzly_bears']), attack([])]).toEqual([['grizzly_bears', 'lemming'], []]);
+    const block = ids => {
+      let s = attacked(board(['craw_wurm', 'grizzly_bears'], ['lemming', 'hill_giant']), 'craw_wurm', 'grizzly_bears');
+      for (const blId of ids) s = duelReducer(s, { type: 'DECLARE_BLOCKER', blId, attId: 'craw_wurm' });
+      return duelReducer(s, { type: 'ADVANCE_PHASE' }).blockers;
+    };
+    expect([block(['o-hill_giant']), block([])]).toEqual([{ 'o-hill_giant': 'craw_wurm', 'o-lemming': 'grizzly_bears' }, {}]);
+  });
+
+  it('Forbidden Lore: the land has an ability, a better one as a Plains', () => {
+    const boost = (land, id, more = []) => {
+      const s = use(cast(board([land, 'grizzly_bears', ...more]), 'forbidden_lore_spectral', land), land, 'grizzly_bears');
+      return [s.pendingChoice.options.map(o => o.label), size(answer(s, id), 'grizzly_bears'), find(s, land).tapped];
+    };
+    expect(boost('forest', 'POWER')).toEqual([['+1/+0', '+0/+1'], [3, 2], true]);
+    expect(boost('plains', 'TOUGHNESS')).toEqual([['+1/+0', '+0/+2'], [2, 4], true]);
+    // Blood Moon takes a land's own abilities, not this one.
+    expect(boost('badlands', 'TOUGHNESS', ['blood_moon'])[1]).toEqual([2, 3]);
+  });
+
+  it('Drought: Islands stay tapped, until something else untaps them', () => {
+    let s = cast(board([], ['island', 'tropical_island', 'forest']), 'drought_spectral', undefined, { xVal: 2 });
+    expect(s.pendingChoice.options.map(o => o.id)).toEqual(['o-island', 'o-tropical_island', 'NONE']);
+    s = answer(answer(s, 'o-island'), 'o-tropical_island');
+    const tapped = state => ['o-island', 'o-tropical_island'].map(id => find(state, id).tapped);
+    const lib = Array.from({ length: 9 }, (_, i) => real('forest', 'p', { iid: `lib${i}` }));
+    const gone = { ...s, p: { ...s.p, bf: [], lib }, o: { ...s.o, lib } };
+    expect([tapped(turns(gone, 1)), tapped(turns(gone, 3))]).toEqual([[true, true], [true, true]]);
+    const freed = { ...gone, o: { ...gone.o, bf: gone.o.bf.map(c => (c.id === 'island' ? { ...c, tapped: false } : c)) } };
+    const later = turns(freed, 1);
+    expect(tapped(turns(duelReducer(later, { type: 'TAP_LAND', who: 'o', iid: 'o-island', mana: 'U' }), 2))).toEqual([false, true]);
+  });
+
+  it('Frumious Bandersnatch: 5 damage to whoever it fought, if combat killed it', () => {
+    let s = attacked(board(['craw_wurm'], ['frumious_bandersnatch', 'hill_giant']), 'craw_wurm');
+    s = duelReducer(s, { type: 'DECLARE_BLOCKER', blId: 'o-frumious_bandersnatch', attId: 'craw_wurm' });
+    s = until(s, PHASE.MAIN_2);
+    expect([s.p.bf, s.o.bf.map(c => [c.id, c.damage])]).toEqual([[], [['hill_giant', 0]]]);
+    expect(cast(board([], ['frumious_bandersnatch', 'hill_giant']), 'lightning_bolt', 'o-frumious_bandersnatch').o.bf.map(c => c.damage)).toEqual([0]);
+  });
+
+  it('Alter Land: one basic land type becomes another, and the rest stays', () => {
+    const lands = ['mountain', 'badlands', 'plains'];
+    const change = (tgt, moreTgts, hack) => cast(board([], lands), 'alter_land', tgt, { moreTgts, hack });
+    const s = change('o-mountain', ['o-badlands'], { from: 'Mountain', to: 'Forest' });
+    expect(s.o.bf.map(c => landColors(c, s).slice().sort().join(''))).toEqual(['G', 'BG', 'W']);
+    expect(landColors(find(turns(s, 2), 'o-mountain'), s)).toEqual(['G']);
+    // All of them need the type.
+    expect(change('o-mountain', ['o-plains'], { from: 'Mountain', to: 'Forest' }).o.bf.map(c => c.subtype)).toEqual(board([], lands).o.bf.map(c => c.subtype));
+  });
+
+  it('Lifebringer: life for its damage, doubled by each use of its ability', () => {
+    const hit = uses => {
+      let s = attacked(board(['lifebringer'], ['forest']), 'lifebringer');
+      s = until(s, PHASE.COMBAT_AFTER_BLOCKERS);
+      for (let i = 0; i < uses; i++) s = use(s, 'lifebringer');
+      s = { ...s, p: { ...s.p, mana: EMPTY } };
+      return until(s, PHASE.MAIN_2).p.life;
+    };
+    expect([hit(0), hit(1), hit(2)]).toEqual([22, 24, 28]);
+  });
+});
+
 describe('Homesickness', () => {
   const homesick = (p, o = []) => board(['homesickness', ...p], o, { phase: PHASE.COMBAT_ATTACKERS });
   const ban = (id, p, o) => { const s = homesick([id, ...p], o); return attackBan(s, find(s, id)); };
@@ -1505,6 +1601,32 @@ describe('@engine Spectral Chaos: the AI', () => {
     it('Atlas: the AI plays a second land', () => {
       const lands = o => aiDecide(at({ hand: ['forest'], o, landsPlayed: 1 })).filter(a => a.type === 'PLAY_LAND').length;
       expect([lands(['atlas']), lands([])]).toEqual([1, 0]);
+    });
+  });
+
+  describe('Green cards with rules of their own', () => {
+    it.each([
+      ['Craw Chameleon hides from Terror', { mana: 'WB', o: ['craw_chameleon'], active: 'p', stack: [{ id: 'x', card: real('terror'), caster: 'p', targets: ['o-craw_chameleon'] }] }, ['black']],
+      ['Craw Chameleon gets past protection from green', { mana: 'W', phase: PHASE.COMBAT_AFTER_BLOCKERS, o: ['craw_chameleon'], p: ['jade_acolyte'], fights: [['o-craw_chameleon', 'jade_acolyte']] }, ['white']],
+      ['Worshipper of the Holy Flame, for a red card', { o: ['worshipper_of_the_holy_flame', 'plains'], hand: ['lightning_bolt'], p: ['hill_giant'] }, ['swap']],
+      ['Worshipper of the Holy Flame, without a use', { o: ['worshipper_of_the_holy_flame', 'plains'], hand: ['counterspell'] }, []],
+      ['Lifebringer, unblocked', { mana: 'BBB', phase: PHASE.COMBAT_AFTER_BLOCKERS, o: ['lifebringer'], fights: [['o-lifebringer']] }, ['double']],
+    ])('%s', (_, position, expected) => expect(uses(position)).toHaveLength(expected.length));
+
+    it('Forbidden Lore turns a fight around', () => {
+      const s = at({ phase: PHASE.COMBAT_AFTER_BLOCKERS, o: ['grizzly_bears', 'plains'], p: ['hill_giant'], fights: [['o-grizzly_bears', 'hill_giant']] });
+      const lore = { ...real('forbidden_lore_spectral', 'o') };
+      const lent = recomputeTypeEffects({ ...s, o: { ...s.o, bf: [...s.o.bf.map(c => (c.id === 'plains' ? { ...c, enchantments: [lore] } : c)), lore] } });
+      expect(aiDecide(lent).find(a => a.type === 'ACTIVATE_ABILITY')).toMatchObject({ iid: 'o-plains', tgt: 'o-grizzly_bears' });
+      expect(chooseOption({ kind: 'lore', iid: 'o-grizzly_bears', toughness: 2, source: lore, controller: 'o', options: [{ id: 'POWER' }, { id: 'TOUGHNESS' }] }, lent)).toBe('TOUGHNESS');
+    });
+
+    it('Drought, Fizzle and Alter Land: only with something to win', () => {
+      const cast = position => aiDecide(at(position)).filter(a => a.type === 'CAST_SPELL').map(a => [a.xVal, a.tgt, a.moreTgts, a.hack?.from]);
+      expect(cast({ hand: ['drought_spectral'], mana: 'GGG', p: ['island', 'forest'] })).toEqual([[1, null, undefined, undefined]]);
+      expect(cast({ hand: ['fizzle'], mana: 'GGG', o: ['castle'], p: ['castle', 'crusade'] })).toEqual([[2, 'castle', ['crusade'], undefined]]);
+      expect(cast({ hand: ['fizzle'], mana: 'GG', o: ['castle'], p: ['castle'] })).toEqual([]);
+      expect(cast({ hand: ['alter_land'], mana: 'GGGGG', p: ['swamp', 'badlands', 'forest', 'black_knight'] })).toEqual([[2, 'swamp', ['badlands'], 'Swamp']]);
     });
   });
 

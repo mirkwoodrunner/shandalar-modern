@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getCardById } from '../../data/cards.js';
 import { CARD_DB_SPECTRAL_CHAOS } from '../../data/cardsSpectralChaos.js';
 import { unsupportedCards } from '../cardSupport.js';
+import { landColors } from '../../engine/DuelCore.js';
 import { createDuelFlow } from '../duelFlow.js';
 import { createDuelHost } from '../duelHost.js';
 import { deckFaces, duelView } from '../duelView.js';
@@ -279,6 +280,23 @@ describe('@engine Spectral Chaos in the duel', () => {
     expect(play('juggernaut').options.map(o => o.label)).toEqual(['Draw a card', 'Not now']);
     choose('PAY');
     expect([now().p.hand.length, now().p.bf.filter(c => c.id === 'island').every(c => c.tapped)]).toEqual([1, true]);
+  });
+
+  it('Alter Land asks for the type, for more lands of that type, and for the new one', () => {
+    const asked = start({ p: { bf: ['forest', 'forest', 'forest', 'forest', 'forest'], hand: ['alter_land'] }, o: { bf: ['badlands', 'mountain', 'plains'] } });
+    expect(targetsOf(asked, 'alter_land')).toHaveLength(8);
+    expect(play('alter_land', { target: 'o-badlands', x: 2 }).options.map(o => o.id)).toEqual(['Swamp', 'Mountain', 'cancel']);
+    expect(choose('Mountain').options.map(o => o.id)).toEqual(['o-mountain', 'cancel']);
+    expect(choose('o-mountain').options.map(o => o.id)).toEqual(['Plains', 'Island', 'Swamp', 'Forest', 'cancel']);
+    choose('Island');
+    expect(now().o.bf.map(c => landColors(c, now()))).toEqual([['B', 'U'], ['U'], ['W']]);
+  });
+
+  it('Forbidden Lore: the land offers its ability, and still makes mana', () => {
+    start({ p: { bf: ['forest', 'forest', 'plains', 'grizzly_bears'], hand: ['forbidden_lore_spectral', 'savannah_lions'] } });
+    expect(offered(play('forbidden_lore_spectral', { target: 'p-plains' }))).toEqual(['plains', 'savannah_lions']);
+    expect(play('plains', { target: 'p-grizzly_bears' }).options.map(o => o.label)).toEqual(['+1/+0', '+0/+2']);
+    expect(offered(choose('POWER'))).toEqual([]);
   });
 
   it('Keldon Walker asks for one land of each kind', () => {

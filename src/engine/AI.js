@@ -231,7 +231,7 @@ const extraFrom = (land, mana, state) => [...state.p.bf, ...state.o.bf].filter(c
 
 // The colors of mana that this land of the AI makes, and all the mana from tapping it for one of them. None from Diamond
 // Valley, three from Mishra's Workshop, and as much as City of Shadows has counters.
-const colorsOf = (land, state) => (land.bleached || land.landTypeOverride || state.o.deepWater || land.enchantments?.some(e => e.mod?.makesInstead || e.mod?.makesAny) ? landColors({ ...land, controller: 'o' }, state) : land.produces ?? []);
+const colorsOf = (land, state) => (land.bleached || land.landTypeOverride || state.o.deepWater || state.o.swapsWhiteAndRed || state.o.bf.some(c => c.swapsWhiteAndBlack) || land.enchantments?.some(e => e.mod?.makesInstead || e.mod?.makesAny) ? landColors({ ...land, controller: 'o' }, state) : land.produces ?? []);
 function landTaps(land, color, state) {
   const own = makesNoMana(land) ? '' : color.repeat(manaPerTap(land, state));
   return own && own + extraFrom(land, color, state);
@@ -1522,10 +1522,11 @@ function foreseeFight(att, blocker, state, attPower = getPow(att, state)) {
   const blockerKills = kills(getPow(blocker, state), att) && !isProtectedFromSource(att, blocker, state);
   const attFirst = hasKw(att, KEYWORDS.FIRST_STRIKE.id, state);
   const blockerFirst = hasKw(blocker, KEYWORDS.FIRST_STRIKE.id, state);
-  return {
-    attDies: blockerKills && !(attKills && attFirst && !blockerFirst),
-    blockerDies: attKills && !(blockerKills && blockerFirst && !attFirst),
-  };
+  const attDies = blockerKills && !(attKills && attFirst && !blockerFirst);
+  const blockerDies = attKills && !(blockerKills && blockerFirst && !attFirst);
+  // Frumious Bandersnatch takes whoever fought it along.
+  const bursts = (dead, other) => dead.deathBurst >= getTou(other, state) - (other.damage || 0) && !outlasts(other, state);
+  return { attDies: attDies || (blockerDies && bursts(blocker, att)), blockerDies: blockerDies || (attDies && bursts(att, blocker)) };
 }
 
 export const totalPower = (creatures, state) => creatures.reduce((sum, c) => sum + getPow(c, state), 0);
@@ -1902,6 +1903,11 @@ function planAttack(state, profile) {
   attackerIds.push(...added);
   if (!allOut) keepBlockersHome(attackerIds, state);
   if (!together()) attackerIds.splice(0, attackerIds.length, ...attackerIds.filter(iid => !added.includes(iid)));
+  // A Lemming goes along with any other attacker. If it would only die, a small attack isn't worth that.
+  const lemmings = able.filter(c => c.joinsFights && !attackerIds.includes(c.iid));
+  const doomed = lemmings.filter(c => blockersOf(c).some(b => { const fight = foreseeFight(c, b, state); return fight.attDies && !fight.blockerDies; }));
+  if (!allOut && doomed.length && totalPower(attackerIds.map(iid => getBF(state, iid)), state) < 3 * doomed.length) return passPlan(PHASE.COMBAT_ATTACKERS);
+  if (attackerIds.length) attackerIds.push(...lemmings.map(c => c.iid).slice(0, Math.max(0, most - attackerIds.length)));
   if (!attackerIds.length) return passPlan(PHASE.COMBAT_ATTACKERS);
 
   const actions = [{ type: 'ATTACK', attackerIds, defenderId: 'player' }];
@@ -2095,6 +2101,12 @@ function planBlock(state, profile) {
   }
 
   if (!blockActions.length) return passPlan(PHASE.COMBAT_BLOCKERS);
+
+  // A Lemming blocks with the others, so the AI picks the fight that suits it best.
+  for (const lemming of available.filter(c => c.joinsFights && !alreadyBlocking.has(c.iid))) {
+    const foe = bestBy(incomingAttackerIds.map(id => getBF(state, id)).filter(att => att && canBlockDuel(lemming, att, state.o.bf, state)), att => combatOutcome(lemming, [att], [], state));
+    if (foe) blockActions.push({ type: 'BLOCK', blockerId: lemming.iid, attackerId: foe.iid });
+  }
 
   // Caverns of Despair again. What keeps the AI alive was planned first.
   const allowed = [...new Set(blockActions.map(b => b.blockerId))].slice(0, fightersAllowed(state));

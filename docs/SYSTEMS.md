@@ -710,7 +710,7 @@ rulesets may modify:
 
 ## 8.5 Spectral Chaos
 
-The set that was never released. 229 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
+The set that was never released. 238 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
 in Classic. It is hidden (Section 8.4) until it has enemy decks. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
@@ -854,6 +854,20 @@ Rules that only this set has:
 - **Hanging Vines**: looks at who flies after everything that gives or takes flying.
 - **Tinkerer** (`drawsOnArtifact`) and **Old Man Willow**: their controller is asked whether to pay.
 - **Lifestealer** (`hardenAtACost`): needs another creature of its controller as a target.
+- **Craw Chameleon** (`recolorSelf`): one ability for each color, paid with one mana of it. The color lasts until end of turn.
+- **Fizzle** (`destroyThenSacrifice`): its caster picks what to sacrifice once the targets are destroyed. X is the number of
+  targets chosen, also if some of them are gone by then. If all of them are, nothing happens.
+- **Worshipper of the Holy Flame** (`swapsWhiteAndRed`): until end of turn, lands of its controller that make white mana can make
+  red, and the other way round, as with Arbez. SIMPLIFICATION: mana in the pool, and from anything but a land, doesn't change.
+- **Lemming** (`joinsFights`): if its controller declares any attacker or blocker, the Lemming is added when the declaration is
+  final, if it could be declared. It never pays for an attack. It blocks the weakest attacker that it can.
+- **Forbidden Lore** (`mod.lends`): the land has the ability for whoever controls the land. They pick the boost as it resolves.
+  What takes away the land's own abilities, such as Blood Moon, doesn't take this one.
+- **Drought** (`parched`): the caster picks up to X Islands as it enters. They don't untap in an untap step, also once Drought
+  is gone. SIMPLIFICATION: if something else untaps one, the effect is over for that land.
+- **Frumious Bandersnatch** (`deathBurst`): goes by the damage and the blocks of the whole turn, not only of the last fight.
+- **Alter Land** (`alterLand`): changes the type and its mana for as long as the land stays on the battlefield. The name stays.
+- **Lifebringer** (`turnState.lifeDoubled`): each use of its ability doubles every life gain of its controller until end of turn.
 
 ---
 

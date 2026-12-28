@@ -25,7 +25,7 @@ import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { ALL_CARDS } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
 import {
-  abilitiesOf, aimsAtStack, angelsOnCall, commandTargets, EXTRA_COSTS, TWO_TARGETS, landwalksOf, mostXOf, otherLandwalks, sacrificesFor, spellMoments, spellTargets,
+  BASIC_TYPES, abilitiesOf, aimsAtStack, angelsOnCall, basicTypesOf, commandTargets, EXTRA_COSTS, TWO_TARGETS, landwalksOf, mostXOf, otherLandwalks, sacrificesFor, spellMoments, spellTargets,
   stakeOf, unsupportedCards, worthStopping,
 } from './cardSupport.js';
 import { duelLog, turnHeading } from './duelLog.js';
@@ -1090,15 +1090,26 @@ export function createDuelFlow(host) {
         return pick(`${card.name}: ${next} damage to whom else?`, others.map(targetOption), id => ({ moreTgts: [...(known.moreTgts ?? []), id] }));
       }
     }
+    if (card.effect === 'alterLand' && !known.hack) {
+      const types = basicTypesOf(getBF(state(), target));
+      if (types.length === 1) return again({ hack: { from: types[0] } });
+      return pick(`${card.name}: change which land type?`, types.map(type => option(type, type)), from => ({ hack: { from } }));
+    }
     if (card.moreTargets) {
       const aimed = [target, ...(known.moreTgts ?? [])];
       const left = card.moreTargets === 'X' ? x - aimed.length : Infinity;
-      const others = spellTargets(card, state()).filter(id => !aimed.includes(id));
+      const others = spellTargets(card, state()).filter(id => !aimed.includes(id) && (!known.hack || basicTypesOf(getBF(state(), id)).includes(known.hack.from)));
+      if (left > 0 && !others.length && left < Infinity) x = aimed.length; // Fewer lands of this type than of another.
+      const kind = { alterLand: 'land', destroyThenSacrifice: 'enchantment' }[card.effect] ?? 'creature';
       if (left > 0 && others.length && !known.enough) {
         const done = left === Infinity ? [option('done', 'No more')] : [];
-        return pick(`${card.name}: ${left === Infinity ? 'which other creature too?' : `which other creature? (${left} to go)`}`, [...done, ...others.map(targetOption)],
+        return pick(`${card.name}: ${left === Infinity ? 'which other creature too?' : `which other ${kind}? (${left} to go)`}`, [...done, ...others.map(targetOption)],
           id => (id === 'done' ? { enough: true } : { moreTgts: [...(known.moreTgts ?? []), id] }));
       }
+    }
+    if (card.effect === 'alterLand' && !known.hack.to) {
+      const { from } = known.hack;
+      return pick(`${from} becomes`, BASIC_TYPES.filter(type => type !== from).map(type => option(type, type)), to => ({ hack: { from, to } }));
     }
     if (TWO_TARGETS.has(card.effect) && !known.tgt2) {
       return pick(`${card.name}: exile which other ${card.effect === 'ashesToAshes' ? 'creature' : 'artifact'}?`, spellTargets(card, state()).filter(id => id !== target).map(targetOption), tgt2 => ({ tgt2 }));

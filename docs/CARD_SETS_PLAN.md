@@ -1,6 +1,6 @@
 # Card sets instead of rule sets (proposal)
 
-Status: proposed on 2026-12-28. The groundwork (step 1 below) is built, and so are the first 229 cards of Spectral Chaos,
+Status: proposed on 2026-12-28. The groundwork (step 1 below) is built, and so are the first 238 cards of Spectral Chaos,
 both agreed to by the owner. The rest is not.
 
 The player chooses by which cards there are, not by rules: Classic, Premodern or Spectral Chaos. Each card set stands
@@ -10,7 +10,7 @@ poison), and Contemporary plays exactly like Modern.
 | | Cards | Playable today | Rules |
 |---|---|---|---|
 | Classic | the 901 of the original game and its expansions, as in `scryfall/shandalar-card-pool.json` and Aswan Jaguar | all | Classic, as today |
-| Spectral Chaos | the 429 of the set that was never released, and nothing else (decided by the owner) | 237 | Classic, because some of its cards need mana burn |
+| Spectral Chaos | the 429 of the set that was never released, and nothing else (decided by the owner) | 246 | Classic, because some of its cards need mana burn |
 | Premodern | 5,408, from Fourth Edition to Scourge, as in `cardsPremodern.js` | 505 | Modern, as today |
 
 **Classic has lost 7 cards** that were not in the original game: Phantom Warrior, Glacial Wall, Stromgald Cabal, Fyndhorn
@@ -138,13 +138,13 @@ The owner agreed to these. Of the red cards, only Polymorph is missing, one of t
 | Mana Beetle | While it is in its owner's graveyard, they can exile it for {B}{B}{R}, whenever they could use a mana ability. The Beetle shows next to their hand for that, so it works by mouse and by gamepad. The AI does it when that pays for a card. |
 | Starburst | Its caster picks a creature, and a source that isn't one. The next damage from that source to that creature this turn is prevented. Then each creature is dealt half of that amount, rounded down, the saved one too. |
 
-### The 9 green cards that need new rules (proposed)
+### The 9 green cards that need new rules (built)
 
-Of the green cards, Some Enchanted Evening is missing too, one of the 29 hard cards that come last.
+The owner agreed to these. Of the green cards, only Some Enchanted Evening is missing, one of the 29 hard cards that come last.
 
-| Card | Proposed rule |
+| Card | Rule |
 |---|---|
-| Craw Chameleon | Its controller picks one of the colors that they can make, and pays one mana of it. The Chameleon is only that color until end of turn. The AI uses it to get past a blocker, or out of reach of a spell that names a color. |
+| Craw Chameleon | Its controller picks one of the colors that they can make, and pays one mana of it. The Chameleon is only that color until end of turn. The AI uses it to get past the protection of a creature that it fights, or out of reach of a spell that names a color. |
 | Fizzle | Its caster picks X different enchantments as targets, one after the other. They are destroyed. Then the caster picks X of their own enchantments and sacrifices them, or all of them if they have fewer. The AI casts it if the player loses more. |
 | Worshipper of the Holy Flame | {T}: until end of turn, each land of its controller that makes white mana can make red instead, and the other way round, as with Arbez. The choice is made as the land is tapped. Mana that is in the pool already doesn't change. |
 | Lemming | If its controller attacks with anything, it attacks too if it can. If they block with anything, it blocks something too if it can. If they left it out, the game adds it to the declaration. The AI plans for it. |
@@ -180,6 +180,6 @@ Of the green cards, Some Enchanted Evening is missing too, one of the 29 hard ca
 1. **Groundwork (done).** Items 1 to 3 and 6 above, in `src/data/cardSets.js`. Classic is exactly the original game. The
    question at the start appears once there is a second set. Single duels and the sandbox don't ask yet, because the new
    sets have no decks. They come with step 2.
-2. **Spectral Chaos.** First the easy cards and the mechanics that several cards share (done: 229 cards, SYSTEMS Section
+2. **Spectral Chaos.** First the easy cards and the mechanics that several cards share (done: 238 cards, SYSTEMS Section
    8.5, hidden from players), then the rest by color, with enemy decks. The 29 hard ones last.
 3. **Premodern**, starting with Tempest, then block by block.
