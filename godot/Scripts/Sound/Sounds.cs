@@ -75,6 +75,7 @@ public partial class Sounds : Node
         for (var i = 0; i < Voices; i++) AddChild(_voices[i] = new() { Bus = Effects });
         for (var i = 0; i < 2; i++) AddChild(_airs[i] = new() { Bus = Effects });
         AddChild(_music = new() { Bus = Tunes });
+        AddChild(_score);
         _only = this;
         Tune();
         // All at once: when an update is in place, no sound can be loaded any more, not even that of a button.
@@ -101,7 +102,11 @@ public partial class Sounds : Node
     }
 
     // In seconds for the ear, also when the duel runs faster.
-    public override void _Process(double delta) => _now += delta / Engine.TimeScale;
+    public override void _Process(double delta)
+    {
+        _now += delta / Engine.TimeScale;
+        PlayScore(delta / Engine.TimeScale);
+    }
 
     public override void _ExitTree()
     {
@@ -130,7 +135,7 @@ public partial class Sounds : Node
     }
 
     /// <summary>Loads all effects, so that none is late the first time. Returns the names of those without a file.</summary>
-    public static string[] Prepare() => [.. Levels.Keys.Where(name => FilesOf(name).Length == 0), .. Airs.Keys.Select(a => $"air_{a}").Where(a => !File.Exists(Path.Combine(Folder, $"{a}.ogg")))];
+    public static string[] Prepare() => [.. Levels.Keys.Where(name => FilesOf(name).Length == 0), .. Airs.Keys.Select(a => $"air_{a}").Where(a => !File.Exists(Path.Combine(Folder, $"{a}.ogg"))), .. Places.Where(p => PiecesOf(p).Length == 0)];
 
     public static bool Has(string name) => Levels.ContainsKey(name) && FilesOf(name).Length > 0;
 

@@ -58,7 +58,7 @@ Setup on Windows and the next steps are in `docs/LOCAL_SETUP.md`.
   Serra Angel and Shivan Dragon rise out of their card as models (`Effects.Summons.cs`, the owner's wish). The duel waits until they fade.
 - Sounds follow the same rule (`Sounds.cs`): routine is barely heard, only big moments are loud, and nothing waits for a sound. `tools/sounds/make.py` makes the files.
   `TravelSounds.cs` says what the journey sounds like, from what differs between two views. A new kind of window is a page turning until it gets a sound there.
-  Only public domain (CC0) recordings, each listed in the folder's `SOURCES.md`, or the export stops. Music lies beside the pack, so that updates don't download it again.
+  Only public domain (CC0) recordings, each listed in the folder's `SOURCES.md`, or the export stops. Music lies beside the pack, so that updates don't download it again. `map_`, `town_`, `held_`, `dungeon_` and `castle_` pieces are found by their names.
 - `generated/` is built from `src/` and git-ignored. Don't edit it.
 
 ## Commands

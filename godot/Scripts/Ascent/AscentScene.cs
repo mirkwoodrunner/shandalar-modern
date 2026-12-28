@@ -226,11 +226,18 @@ public partial class AscentScene : Node3D, IJourney
 
     private int? Under(Vector2 mouse) => Open.Select(s => (s.Id, Far: OnScreen(s.Id).DistanceTo(mouse))).Where(s => s.Far < Near).OrderBy(s => s.Far).Select(s => (int?)s.Id).FirstOrDefault();
 
+    /// <summary>What kind of stop the player is at, while its window is open.</summary>
+    private string? StopKind => Window.Open is null ? null : _view!.Act!.Stops.First(s => s.Id == _view.Act.At).Kind;
     private string Ground => TravelSounds.LandOf(_view!.Act!.Color);
 
     public override void _Process(double delta)
     {
-        if (_view is not null) Sounds.Surround(TravelSounds.Air(Ground));
+        if (_view is not null)
+        {
+            Sounds.Surround(TravelSounds.Air(Ground));
+            // The mage waits at the end of each land.
+            Sounds.Score(StopKind is "castle" ? "castle" : "map");
+        }
         Step(Pad.Step(delta).Y);
     }
 

@@ -201,6 +201,7 @@ public partial class MapScene : Node3D, IJourney
         }
         Draw();
         Sounds.Surround(_square?.Town is { } town ? town.Held is null ? TravelSounds.Air(town.Land) : "night" : _cave is null ? TravelSounds.Air(View.Ground) : "cave");
+        Sounds.Score(Window.Open?.Kind is "castle" or "arzakon" ? "castle" : _square is { } square ? square.Town.Held is null ? "town" : "held" : _cave is null ? "map" : "dungeon");
         var ease = 1 - Mathf.Exp(-6 * (float)delta);
         _looking = _looking.Lerp(_you.Position, ease);
         if (!_stopped && Pad.Zoom is not 0 and var push) _zoomWanted = Mathf.Clamp(_zoomWanted * Mathf.Exp(-push * 1.4f * (float)delta), 7, 20);

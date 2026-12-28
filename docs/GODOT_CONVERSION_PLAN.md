@@ -250,7 +250,7 @@ seconds) lost the campaign in 22 seconds, so they come far less often. Both stil
 - **Sound**, in three steps (owner, 2026-12-28). Only public domain recordings, and what no pack has is computed.
   1. Duels, battle music, and a volume each for sound and music. Built 2026-12-28.
   2. Map, towns, dungeons, the Ascent and the menus: footsteps, doors, coins, buttons and quiet surroundings. Built 2026-12-28.
-  3. Music for the map, towns, dungeons and castles. If that adds anybody to the credits, the page becomes one that scrolls (owner, 2026-12-28).
+  3. Music for the map, towns, dungeons and castles, and credits that scroll. Built 2026-12-28.
 - Deck editing and difficulty came with G4.
 
 **Done when** a full campaign can be won in one sitting.

@@ -327,6 +327,47 @@ MUSIC = {
 }
 
 
+# The music of the journey: the file in the folder m3, and how often it plays before it ends. The first word is where
+# it belongs. The game finds the pieces by their names, so another one needs nothing but a line here and in SOURCES.md.
+SCORES = {
+    'map_exploration': ('Exploration.mp3', 1),
+    'map_harvest': ('harvestseason_2.mp3', 1),
+    'map_bard': ('The_Bards_Tale.mp3', 1),
+    'map_moon': ('Rising_Moon.mp3', 1),
+    'map_orchestral': ('FantasyOrchestralTheme_1.mp3', 1),
+    'map_dreams': ('the_field_of_dreams.mp3', 1),
+    'map_grasslands': ('Grasslands.ogg', 1),
+    'map_prairie': ('Prairie_Nights.ogg', 1),
+    'map_orchestra': ('rpg.ogg', 1),
+    'map_forest': ('forest_exploration.ogg', 1),
+    'map_woodsman': ('the_woodsman.ogg', 2),
+    'town_tower_inn': ('The_Old_Tower_Inn.mp3', 1),
+    'town_minstrel': ('Minstrel_Dance.mp3', 1),
+    'town_market': ('Market_Day.mp3', 1),
+    'town_feast': ('Kings_Feast.mp3', 1),
+    'town_rejoicing': ('Rejoicing.mp3', 1),
+    'town_theme': ('TownTheme.mp3', 1),
+    'town_new': ('025_A_New_Town.mp3', 1),
+    'town_still': ('Town2_-_Where_Time_Stands_Still.ogg', 1),
+    'town_bazaar': ('Town4_-_Bazaar.ogg', 1),
+    'town_quaint': ('Quaint_Town.mp3', 1),
+    'held_ruins': ('n3535n5n335n35nj.ogg', 2),
+    'held_war': ('Lament_of_the_War_-_MP3_Preview.mp3', 1),
+    'held_soul': ('Lament_for_a_Warriors_Soul_REUPLOAD.mp3', 1),
+    'dungeon_ambience': ('dungeon002.ogg', 1),
+    'dungeon_cave': ('cave_themeb4.ogg', 1),
+    'dungeon_labyrinth': ('great_labyrinth_bpm160.ogg', 1),
+    'dungeon_tombs': ('Forgoten_tombs_1.mp3', 1),
+    'dungeon_catacombs': ('Evil2_-_Catacombs.ogg', 1),
+    'castle_dark': ('dark_castle_-_part1.wav', 1),
+    'castle_sinister': ('sinister_abode.mp3', 1),
+    'castle_overlord': ('Creepy_Dungeon.mp3', 2),
+    'castle_evil': ('Evil1_-_Ancient_Evil_Awakens.ogg', 1),
+    'castle_whispers': ('Evil5_-_Whispers_From_Beyond.ogg', 1),
+    'castle_veranda': ('cursed_tower_veranda_loop.ogg', 1),
+}
+
+
 def level(x):
     """The same loudness for every effect. Peaks above that are rounded off instead of clipped."""
     n = int(0.05 * RATE)
@@ -338,9 +379,25 @@ def level(x):
     return x
 
 
-def write(file, x, quality):
+def score(file, times):
+    """A piece that is played from its start to its end, with quiet after it. Also returns its rate."""
+    x, rate = sf.read(PACKS / 'm3' / file, always_2d=True)
+    heard = np.nonzero(abs(x).max(1) > abs(x).max() * 0.004)[0]
+    x = np.concatenate([x[heard[0]:heard[-1] + 1]] * times)
+    x /= np.sqrt((x ** 2).mean())
+    # Those that were made to start over stop in the middle.
+    end = 6 if np.sqrt((x[-rate:] ** 2).mean()) > 0.25 else 0.5
+    n = int(end * rate)
+    x[-n:] *= np.linspace(1, 0, n)[:, None] ** 1.5
+    x *= 10 ** (-19 / 20)
+    over = abs(x) > 0.6
+    x[over] = np.sign(x[over]) * (0.6 + 0.35 * np.tanh((abs(x[over]) - 0.6) / 0.35))
+    return x, rate
+
+
+def write(file, x, quality, rate=RATE):
     # In pieces, because libsndfile runs out of stack with a long Vorbis file at once.
-    with sf.SoundFile(file, 'w', RATE, 1 if x.ndim == 1 else 2, format='OGG', subtype='VORBIS', compression_level=1 - quality) as out:
+    with sf.SoundFile(file, 'w', rate, 1 if x.ndim == 1 else 2, format='OGG', subtype='VORBIS', compression_level=1 - quality) as out:
         for i in range(0, len(x), 65536): out.write(x[i:i + 65536])
 
 
@@ -370,6 +427,11 @@ def main():
         print(name, f'{len(x) / RATE:.1f}s')
 
 
+    for name, (file, times) in SCORES.items():
+        if wanted and name not in wanted: continue
+        x, rate = score(file, times)
+        write(ROOT / f'godot/Music/{name}.ogg', x, 0.2, rate)
+        print(name, f'{len(x) / rate:.0f}s', f'peak {abs(x).max():.2f}', f'softened {(abs(x) > 0.6).mean():.2%}')
     for name, make in AIRS.items():
         if wanted and name not in wanted: continue
         x = wide(make)

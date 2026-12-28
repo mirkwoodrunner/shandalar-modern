@@ -3,6 +3,10 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-28)
+- **The map, towns, dungeons and castles have music** -- 35 pieces that the owner listened to and chose: 11 for the map and the Ascent, 10 for towns, 3 for towns that a mage holds, 5 for dungeons, and 6 for the castles. Each place plays its own in a random order, with 25 seconds of quiet after each piece. Back from a duel or a town, the piece goes on where it was. This is the last of the three steps the owner agreed to. `godot/Scripts/Sound/Sounds.Score.cs`, `SCORES` in `tools/sounds/make.py`, `godot/Music/SOURCES.md`.
+  - The credits have 15 more names, so the page now rolls by itself, and scrolls with the stick, the arrow keys and the wheel (owner's wish).
+  - The music beside the pack grows by 49 MB. It is downloaded once, and not again with an update.
+  - Checks: C# 174 passed. `--walk=check` (now fails without music on the map) with seeds 7, 11, 12, 14 and 22, `--tour` (now scrolls the credits to their end) with seeds 7 and 21, `--ascent=check` and a duel exit 0, and so do a walk, a tour, the Ascent, a duel and `--engine-check` in an exported Windows build. A probe went through all five places, and a recorded walk peaks at 0.20 without clipping. `--tour` with seed 3 fails, because it cannot get through the wish "Forget 2 cards"; that is the check's own weakness and is not fixed. Not run: Vitest, because nothing in `src` changed, and a Steam Deck.
 - **The map, towns, dungeons, the Ascent and the menus have sound** -- 23 effects: steps by the ground, buttons, pages, doors, coins, chests, and bells when a mage attacks a town or a town is free. Around the player are birds, wind, waves, crickets or a cave, seven quiet loops that turn into each other and stop for duels. The title screen has the sea. This is the second of three steps the owner agreed to. `godot/Scripts/Sound/TravelSounds.cs`, `Sounds.Surround`, `AIRS` in `tools/sounds/make.py`.
   - Seven more people are in the credits. All recordings are CC0. The surroundings are 2.9 MB beside the pack.
   - All effects are loaded when the game starts. A button on the update page also has a sound, and nothing can be loaded there once an update is in place.
@@ -14,7 +18,6 @@
 - **Duels have sound and battle music** -- 31 effects in 59 variants. Routine plays are barely heard, and only big moments are loud. Ordinary duels have one of several pieces, the mages and their castles have their own, and winning and losing have one each. The settings have a volume each for sound and music. The game is silent while its window is in the background. The owner asked for it. `godot/Scripts/Sound/Sounds.cs`, `tools/sounds/make.py`, and `SOURCES.md` in `godot/Sounds` and `godot/Music`.
   - The pack grows by 0.8 MB. The 4.4 MB of music lie beside it, so an update downloads them only once.
   - Checks: C# 174 passed. `--engine-check`, `--walk=check`, `--tour`, `--ascent=check` and 12 duels by mouse and gamepad exit 0, and so do two duels and `--engine-check` in an exported Windows build. In a recorded duel nothing clips. The owner listened to all of it and likes it. Not run: Vitest, because nothing in `src` changed, and a Steam Deck.
-  - Next: music for the map, towns, dungeons and castles.
 
 ## Completed (2026-12-27)
 - **Version 0.4.5 of the Godot game** -- Everything since 0.4.4: the six dungeon rules, large hands that stay in reach, symbols for all mana, and an AI that plays Raging River and plans around Kismet. Published 2026-12-28.

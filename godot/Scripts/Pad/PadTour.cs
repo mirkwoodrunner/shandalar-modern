@@ -47,6 +47,14 @@ public partial class PadTour : Node
                 await Until(() => Credits()?.Back.HasFocus() == true, "The credits did not open");
                 Check(Credits()!.Fits, "The credits do not fit on the screen");
                 await Picture("credits");
+                if (button == JoyButton.A)
+                {
+                    await Until(() => Credits()!.Down > 20, "The credits do not roll");
+                    Stick(JoyAxis.LeftY, 1);
+                    await Until(() => Credits()!.Most > 0 && Credits()!.Down == Credits()!.Most, "The left stick does not reach the end of the credits");
+                    Stick(JoyAxis.LeftY, 0);
+                    await Picture("credits-end");
+                }
                 await Press(button);
                 await Until(() => Credits() is null && Updates.Visible, $"{button} did not close the credits");
             }

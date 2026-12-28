@@ -64,6 +64,7 @@ public partial class WalkCheck : Node
             }
             Listen(Map.View);
             if (Sounds.Prepare() is { Length: > 0 } silent) throw new InvalidOperationException($"No sound for {string.Join(", ", silent)}");
+            if (!Sounds.Heard.Any(s => s.StartsWith("music map_"))) throw new InvalidOperationException("There is no music on the map");
             GD.Print($"Heard {string.Join(", ", Sounds.Heard)}");
             if (Map.Store is not null && Map.Setup is not null) await LeaveAndContinue();
             else GetTree().Quit(0);

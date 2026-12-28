@@ -48,7 +48,11 @@ public partial class Main : Node
         Held.Sweep();
         if (_open is not null) return;
         // The title screen looks over the sea.
-        if (_title.Visible) Sounds.Surround("sea");
+        if (_title.Visible)
+        {
+            Sounds.Surround("sea");
+            Sounds.Score(null);
+        }
         _title.Note = _stock?.Notice ?? "";
         if (_updates?.Offer is { } offer && _title.FindChoice("updates") is { } entry && entry.Text != offer) entry.Text = offer;
     }
