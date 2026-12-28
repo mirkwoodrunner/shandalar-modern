@@ -362,7 +362,9 @@ const atProt = state ? computeCharacteristics(at, state).protection
 // enforced by protection/Fear, not just the printed .color. See docs/SYSTEMS.md S18.9.
 const blColor = (state ? computeCharacteristics(bl, state).color : bl.color) ?? "";
 // Only the attacker's protection matters. A creature with protection from black may block a black one.
-if (atProt.some(q => blColor.includes(PROT_MAP[q] || q) || (q === 'artifact' && isArt(bl)))) return false;
+if (atProt.some(q => blColor.includes(PROT_MAP[q] || q) || (q === 'artifact' && isArt(bl)) || (q === 'colorless' && !blColor))) return false;
+// Shiva the Destroyer: "can't block white creatures."
+if (bl.cantBlockColor && hasColor(at, bl.cantBlockColor)) return false;
 // Invisibility: can only be blocked by Walls.
 const atInvisible = at.enchantments?.some(e => e.mod?.invisibility);
 if (atInvisible && !bl.subtype?.includes('Wall')) return false;
@@ -581,7 +583,7 @@ export function isProtectedFromSource(target, sourceCard, state) {
   if (prot.some(q => q === 'artifact' && isArt(sourceCard))) return true;
   const PROT_MAP = { black:'B', white:'W', blue:'U', red:'R', green:'G', colorless:'C' };
   const srcColor = (state ? computeCharacteristics(sourceCard, state).color : sourceCard.color) ?? "";
-  return prot.some(q => srcColor.includes(PROT_MAP[q] || q));
+  return prot.some(q => srcColor.includes(PROT_MAP[q] || q) || (q === 'colorless' && !srcColor));
 }
 
 // Whether this permanent can't be the target of a spell, or of an ability, for another reason than protection.
@@ -774,6 +776,9 @@ function noteHit(state, by, on, amount, name = "") {
   if (source && ns.attackers.includes(by)) {
     for (const { who, card } of (ns.turnState.glyphsOfLife ?? []).filter(g => g.iid === on)) ns = triggerDamage(ns, card, who, who, -amount);
   }
+  // Wall of Life: "Whenever Wall of Life is dealt damage, you gain that much life."
+  const hurtOne = getBF(ns, on);
+  if (hurtOne?.gainsLifeWhenHurt && !hurtOne.abilitiesLost) ns = triggerDamage(ns, hurtOne, hurtOne.controller, hurtOne.controller, -amount);
   // Runesword: what this creature damages can't be regenerated this turn, and is exiled if it would die.
   if (source?.eotBuffs?.some(b => b.runeswordIid)) ns = altered(ns, on, () => ({ cantRegenerateThisTurn: true, exileOnDeathThisTurn: true }));
   return noteSorcery(ns, by, amount);
@@ -821,6 +826,7 @@ export function destroyLand(state, targetIid, src = "", meta = null) {
   }
   const side = inP ? 'p' : 'o';
   const tgtC = state[side].bf.find(c => c.iid === targetIid);
+  if (hasKw(tgtC, KEYWORDS.INDESTRUCTIBLE.id, state)) return dlog(state, `${tgtC.name} is indestructible.`, 'effect');
   const shields = state.turnState.landDestructionShields?.[targetIid] || [];
   if (shields.length) {
     const [shield, ...rest] = shields;
@@ -2683,6 +2689,9 @@ const MORE_EFFECTS = {
   grantForestwalkTarget: anyCreature((ns, { target }) => dlog(buffed(ns, target.iid, { keywords: [KEYWORDS.FORESTWALK.id] }), `${target.name} gains forestwalk until end of turn.`, "effect")),
   slipPastWalls: anyCreature((ns, { card, target }) => dlog(buffed(ns, target.iid, { slipsPastWalls: true }), `${card.name}: Walls can't block ${target.name} this turn.`, "effect")),
   wardGoblin: toCreature(c => isOfType(c, "Goblin"), (ns, { target }) => dlog(buffed(ns, target.iid, { layerDef: { layer: 6, addProtection: ["white"] } }), `${target.name} gains protection from white until end of turn.`, "effect")),
+  // The Acolytes of Spectral Chaos
+  grantProtection: anyCreature((ns, { card, target }) => dlog(buffed(ns, target.iid, { layerDef: { layer: 6, addProtection: [card.activated.protection] } }), `${target.name} gains protection from ${card.activated.protection} until end of turn.`, "effect")),
+  grantBandingBlue: toCreature(c => hasColor(c, "U"), (ns, { target }) => dlog(buffed(ns, target.iid, { keywords: [KEYWORDS.BANDING.id] }), `${target.name} gains banding until end of turn.`, "effect")),
   regenerateBlack: toCreature(c => hasColor(c, "B"), (ns, { card, target }) => dlog(altered(ns, target.iid, () => ({ regenerating: true })), `${card.name} will regenerate ${target.name}.`, "effect")),
   addStorageCounter: (ns, { card }) => dlog(addCounters(ns, card.iid, "STORAGE", 1), `${card.name} gets a storage counter.`, "effect"),
   addHatchlingCounter: (ns, { card }) => dlog(addCounters(ns, card.iid, "HATCHLING", 1), `${card.name} gets a hatchling counter.`, "effect"),
@@ -3885,6 +3894,10 @@ case "cyclopeanTombMireCounter": {
 }
 case "destroyBlack": {
 if (tgtC && hasColor(tgtC, "B")) ns = destroyPermanent(ns, tgtC, card);
+break;
+}
+case "destroyRed": { // Northern Ranger
+if (tgtC && hasColor(tgtC, "R")) ns = destroyPermanent(ns, tgtC, card);
 break;
 }
 // Holy Water: "Destroy target chaotic permanent."
@@ -8980,6 +8993,11 @@ if (rackDmg > 0) ns = hurt(ns, rackOpp, rackDmg, c.name, { sourceIid: c.iid, sou
 break;
 }
 case "ivoryTower": { if (w !== ns.active) break; const gain = Math.max(0, ns[w].hand.length - 4); if (gain > 0) ns = hurt(ns, w, -gain, "Ivory Tower", { sourceIid: c.iid, sourceType: inferSourceType(c) }); break; }
+case "healthUpkeep": { // Health: "each player that controls any plains gains 1 life."
+if (w !== ns.active) break;
+for (const who of [w, foeOf(w)]) if (ns[who].bf.some(x => isLandOf(x, "Plains"))) ns = gainsLife(ns, who, 1, c);
+break;
+}
 case "karmaUpkeep": { // each player's upkeep, whoever controls Karma
 const kSwamps = ns[ns.active].bf.filter(x => isLandOf(x, "Swamp")).length;
 if (kSwamps > 0) ns = hurt(ns, ns.active, kSwamps, "Karma", { sourceIid: c.iid, sourceType: inferSourceType(c) });
@@ -9367,7 +9385,7 @@ return ns;
 // Upkeep damage and the like that happens even if its source is gone by the time it resolves,
 // by card.upkeep or by name. Everything else needs its permanent in play.
 const OUTLIVES_SOURCE = new Set([
-  "selfDamage1", "blackVise", "rackUpkeep", "ivoryTower", "karmaUpkeep", "landTax",
+  "selfDamage1", "blackVise", "rackUpkeep", "ivoryTower", "karmaUpkeep", "healthUpkeep", "landTax",
   "erhnamsUpkeep", "powerSurgeUpkeep", "theFallenUpkeep", "lordsUpkeep", "takklemaggotPingerUpkeep",
   "Copper Tablet", "Storm World", "The Abyss", "Feedback", "Wanderlust", "Warp Artifact", "Cursed Land",
 ]);
@@ -11954,8 +11972,18 @@ const DECLARE_ONLY_PHASES = new Set([
 // Pure function: (GameState, GameAction) ? GameState
 // This is the ONLY place GameState mutations are valid.
 
+// Bad Karma: "Whenever a swamp is untapped, Bad Karma deals 1 damage to that swamp's controller." Many things untap a
+// land, so this compares before and after. Taking back a tap for mana is no untapping.
+function badKarma(before, state, action) {
+  const karmas = everyone(state).filter(c => c.id === "bad_karma" && !c.abilitiesLost);
+  if (!karmas.length || state.over || /^(UNDO|LOAD|RESET|DEBUG)/.test(action.type)) return state;
+  const wereTapped = new Set(everyone(before).filter(c => c.tapped).map(c => c.iid));
+  const untapped = everyone(state).filter(c => !c.tapped && wereTapped.has(c.iid) && isLandOf(c, "Swamp"));
+  return untapped.reduce((s, swamp) => karmas.reduce((ns, karma) => triggerDamage(ns, karma, karma.controller, swamp.controller, 1), s), state);
+}
+
 export function duelReducer(state, action) {
-  const ns = afterSubgame(unmasked(state, outOfLife(buryShrunken(askWaiting(reduceAction(state, action)), action))));
+  const ns = afterSubgame(unmasked(state, outOfLife(buryShrunken(askWaiting(badKarma(state, reduceAction(state, action), action)), action))));
   if (!stacksTriggers(ns) || NO_PRIORITY_AFTER.has(action.type)) return ns;
   // An ability that resolved without the stack was for mana.
   if (action.type === 'ACTIVATE_ABILITY' && ns.stack.length <= state.stack.length) return ns;
@@ -12563,7 +12591,7 @@ case "DECLARE_BLOCKER": {
     const prot = computeCharacteristics(att, s).protection;
     const PROT_COLOR_MAP = { black:'B', white:'W', blue:'U', red:'R', green:'G', colorless:'C' };
     for (const quality of prot) {
-      const matches = quality === 'artifact' ? isArt(bl) : hasColor(bl, PROT_COLOR_MAP[quality] || quality);
+      const matches = quality === 'artifact' ? isArt(bl) : quality === 'colorless' ? isColorless(bl) : hasColor(bl, PROT_COLOR_MAP[quality] || quality);
       if (matches) {
         return dlog(s, `${bl.name} cannot block ${att.name} (protection from ${quality}).`, 'rule');
       }

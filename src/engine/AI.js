@@ -1299,11 +1299,11 @@ function shelters(leader, best, state) {
 // Whether `leader` can take `best` into a band: with banding, or if they are two of a kind that band with each other.
 const canLead = (leader, best, state) => hasKw(leader, KEYWORDS.BANDING.id, state) || bandGroups([leader, best], state).some(g => g.all.length === 2);
 
-/** Who should get banding before the attack to protect the best attacker, or null if nobody needs it. */
-export function bandLeader(attackers, state) {
+/** Who should get banding before the attack to protect the best attacker, or null if nobody needs it. `may`: who can get it. */
+export function bandLeader(attackers, state, may = () => true) {
   if (attackers.some(c => hasKw(c, KEYWORDS.BANDING.id, state))) return null;
   const best = bestBy(attackers, c => evaluateCreatureValue(c, state));
-  return leastValuable(attackers.filter(c => c.effect !== 'lordEffect' && shelters(c, best, state)), state);
+  return leastValuable(attackers.filter(c => may(c) && c.effect !== 'lordEffect' && shelters(c, best, state)), state);
 }
 
 // getBandFormationAction: decides whether the AI's already-declared attacker

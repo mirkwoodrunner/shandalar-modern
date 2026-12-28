@@ -515,7 +515,13 @@ function collectEffects(card, state) {
       if (src.name === 'Concordant Crossroads') effects.push({ layer: 6, addKeywords: [KEYWORDS.HASTE.id], enterTs: src.enterTs ?? 0 });
       if (src.name === 'Gravity Sphere') effects.push({ layer: 6, removeKeywords: [KEYWORDS.FLYING.id], enterTs: src.enterTs ?? 0 });
       if (src.id === 'homesickness') effects.push({ layer: 6, walksToHomes: true, enterTs: src.enterTs ?? 0 });
+      // Animate Walls: "Wall creatures can attack as though they didn't have defender." Like Animate Wall, for all.
+      if (src.id === 'animate_walls' && subOf(card).split(' ').includes('Wall')) effects.push({ layer: 6, removeKeywords: [KEYWORDS.DEFENDER.id], enterTs: Number.MAX_SAFE_INTEGER });
     }
+  }
+  // Purification: "All non-land, non-artifact permanents are white." Itself included.
+  if (!isLand(card) && !isArt(card)) {
+    for (const src of allBf.filter(c => c.id === 'purification')) effects.push({ layer: 5, setColor: 'W', enterTs: src.enterTs ?? 0 });
   }
 
   // 16b. Goblin Caves, Goblin Shrine: "As long as enchanted land is a basic Mountain, Goblin creatures get ..."

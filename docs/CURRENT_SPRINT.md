@@ -3,10 +3,12 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-28)
-- **The first 77 cards of Spectral Chaos** -- with the rules that several cards share, such as Chaotic and creatures that need a certain land to attack. The owner approved `cards.js` and `DuelCore.js` for it. The set stays hidden until it has enemy decks. SYSTEMS Section 8.5.
+- **The first 105 cards of Spectral Chaos** -- with the rules that several cards share, such as Chaotic and creatures that need a certain land to attack. The owner approved `cards.js` and `DuelCore.js` for it. The set stays hidden until it has enemy decks. SYSTEMS Section 8.5.
   - The AI plays all of them but Copy Spell. It copies only spells that draw cards, take a turn or make the other side discard, and the set has none of those so far. 290 duels with random decks of the set ran to their end without an error or a refused action.
   - They have no pictures yet, and never get one from Scryfall, where another card may have the same name.
   - Recurring Nightmare and Homesickness came second, once the owner had approved `layers.js`, `AI.js` and `DuelCore.js` for them. The AI now also counts the mana of Wildfire, and plays another land when it controls a Fen already.
+  - The white cards came third: 28 of the 38 that were missing. The owner approved `DuelCore.js`, `layers.js` and `AI.js` for them. The other 10 need new rules, which `docs/CARD_SETS_PLAN.md` proposes.
+  - Known, not fixed: Consecrate Land in Classic doesn't protect its land from being destroyed. Its entry in `cards.js` says `indestructible:true`, which nothing reads. It needs `keywords:["INDESTRUCTIBLE"]`, as Blessed Land has.
   - Coral Reef, Archangel, Wildfire and Enrage share their names with other cards of Premodern, so their ids end in `_spectral` now.
   - Fixed: CAST_SPELL treated what Clone, Vesuvan Doppelganger and Copy Artifact copy as a target, so the two blue creature copiers couldn't copy a creature with protection from blue, for example one with a Blue Ward. The Godot duel and the AI left it out as well.
   - The AI casts Dance of Many and Oubliette now. Its rules for them were among the instants and sorceries, where it never looked for an enchantment. For Dance of Many it wants a creature worth {U}{U} every turn, and only one at a time.

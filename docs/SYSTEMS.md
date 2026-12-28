@@ -710,7 +710,7 @@ rulesets may modify:
 
 ## 8.5 Spectral Chaos
 
-The set that was never released. 77 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
+The set that was never released. 105 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
 in Classic. It is hidden (Section 8.4) until it has enemy decks. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
@@ -734,6 +734,13 @@ Rules that only this set has:
 - **Homesickness** turns every landwalk of every creature into the landhome of the same land, in layer 6 and in timestamp
   order. `computeCharacteristics` returns the result as `landhomes`. SIMPLIFICATION: a landwalk that lasts until end of
   turn has no timestamp in this engine, so Homesickness changes it too, even if it came later.
+- **Protection from colorless** (Telmarian Acolyte, Colorless Ward) works like protection from a color, against whatever
+  has no color. That includes most artifacts, and lands.
+- **Bad Karma** triggers for each Swamp that is untapped after an action and was tapped before it, whatever untapped it.
+  Taking back a tap for mana doesn't count.
+- **Purification** makes everything but lands and artifacts white, in layer 5 and in timestamp order.
+- **Damping Fields** are Circles of Protection that cost 1 life instead of mana.
+- **Indestructible lands** (Blessed Land): `destroyLand` doesn't destroy them, whatever asks for it.
 
 ---
 

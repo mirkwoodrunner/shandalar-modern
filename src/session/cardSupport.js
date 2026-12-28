@@ -214,6 +214,7 @@ const TARGETS = {
   reflectable: onStack(i => canReflect(i, 'p')),
   spellOrPermanent: either(() => true),
   chaotic: (s, card) => permanents(s, card, isChaotic),
+  redPermanent: (s, card) => permanents(s, card, c => hasColor(c, 'R')),
   redThing: either(c => hasColor(c, 'R')),
   blueThing: either(c => hasColor(c, 'U')),
 };
@@ -365,6 +366,7 @@ const ABILITIES = {
   destroyTappedOrBlocking: 'tappedOrBlocking abne',
   destroyEnchantedCreature: 'enchantedCreature abne',
   destroyBlack: 'blackPermanent abnse',
+  destroyRed: 'redPermanent abnse',
   destroyBlackCreature: 'blackCreature abnse',
   destroyBlueCreature: 'blueCreature abnse',
   destroyWall: 'wall',
@@ -483,6 +485,8 @@ const ABILITIES = {
   loseFirstStrike: 'firstStriker bn',
   ...each(['grantForestwalkTarget', 'slipPastWalls'], 'creature'),
   wardGoblin: 'goblin bns',
+  grantProtection: 'creature bns',
+  grantBandingBlue: 'blueCreature',
   regenerateBlack: 'blackCreature bns',
   ...each(['gainThreeLife'], 'none bs'),
   ...each(['pumpOtherOrcs', 'growFromExiled', 'eelShock'], 'none bn'),
@@ -627,7 +631,7 @@ const PROTECTS = new Set([
   'preventDamage2Self', 'regenerateTarget', 'preventAllDamageToTarget', 'pumpToughnessByTargetCMC', 'guardianAngel', 'alabasterPotionChoice',
   'chooseDamageShieldSource', 'chooseDamageShieldSourceForTarget', 'novaPentacleRedirect', 'addCreatureDamageShieldSelf',
   'rasputinPreventDamage1Self', 'preventDamage1Self', 'safeHavenExile', 'bouncePermanentControlled', 'preventLandDestructionOnce', 'tawnosCoffinExile',
-  'pumpAssemblyWorker', 'gainLife3', 'pumpSmallCreature', 'wardGoblin', 'regenerateBlack', 'gainThreeLife',
+  'pumpAssemblyWorker', 'gainLife3', 'pumpSmallCreature', 'wardGoblin', 'grantProtection', 'regenerateBlack', 'gainThreeLife',
 ]);
 const SWEEPERS = new Set([
   'earthquake', 'hurricane', 'inferno6', 'pestilence', 'volcanicEruption', 'wrathAll', 'destroyAllLands', 'armageddonDisk',

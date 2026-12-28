@@ -194,6 +194,7 @@ const OTHER_AURAS = {
   phantasmal_terrain_spectral: (card, state) => theirLand(card, state),
   wild_growth: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
   wildfire_spectral: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
+  blessed_land: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
   living_artifact: (card, state) => first(hosts(card, state, 'o', isArt)[0]),
   warp_artifact: (card, state) => first(hosts(card, state, 'p', isArt)[0]),
   feedback: (card, state) => first(hosts(card, state, 'p', isEnch)[0]),
@@ -224,6 +225,7 @@ const richLands = state => state.o.bf.filter(c => isLand(c) && c.produces?.lengt
 
 const theirWalkers = (state, walk) => creatures(state, 'p').some(c => hasKw(c, walk, state)) && landsOf(state, 'o', LANDWALKS[walk]) > 0;
 const walkers = (state, who) => creatures(state, who).filter(c => c.landwalkChaotic || c.landwalkLegendary || c.landwalkType || Object.keys(LANDWALKS).some(kw => hasKw(c, kw, state))).length;
+const walled = state => c => (c.subtypeEff ?? c.subtype ?? '').split(' ').includes('Wall') && hasKw(c, KEYWORDS.DEFENDER.id, state);
 const inHand = (state, is) => state.o.hand.filter(is).length;
 const powerOf = (state, who, is = () => true) => totalPower(creatures(state, who).filter(is), state);
 const legends = (state, who) => creatures(state, who).filter(isLegendary).length;
@@ -257,6 +259,13 @@ const WHEN = {
   helm_of_disorder: true,
   helm_of_order: state => state.p.bf.some(isChaotic) || !inHand(state, isChaotic),
   order: state => state.p.bf.some(isChaotic),
+  bad_karma: state => landsOf(state, 'p', 'Swamp') > landsOf(state, 'o', 'Swamp'),
+  health: state => landsOf(state, 'o', 'Plains') >= 1,
+  animate_walls: state => powerOf(state, 'o', walled(state)) > powerOf(state, 'p', walled(state)),
+  // White is worth something to whoever is guarded from it, or whose creatures it slips past the player's protection.
+  purification: state => state.p.bf.some(isCre) && (state.o.bf.some(c => c.damageShieldColors?.includes('W') || (isCre(c) && isProtectedFromSource(c, { color: 'W' }, state)))
+    || creatures(state, 'o').some(c => !hasColor(c, 'W') && state.p.bf.some(b => isCre(b) && isProtectedFromSource(b, c, state)))),
+  ...Object.fromEntries([['white', 'W'], ['blue', 'U'], ['black', 'B'], ['red', 'R'], ['green', 'G']].map(([name, color]) => [`${name}_damping_field`, state => facing(state, color) && state.o.life > 5])),
   homesickness: state => walkers(state, 'p') > walkers(state, 'o'),
   necropolis_of_azar: true,
   soul_net: true,
@@ -805,7 +814,7 @@ const FAILS_AGAINST = {
 };
 // Whether a spell or ability can't touch what has this color.
 const failsOn = (item, color) => (/nonBlack/i.test(item.card.restriction ?? '') ? color === 'B' : FAILS_AGAINST[item.card.effect]?.(color));
-const HUNTS = { destroyBlack: 'B', destroyBlackCreature: 'B', destroyBlueCreature: 'U' };
+const HUNTS = { destroyBlack: 'B', destroyBlackCreature: 'B', destroyBlueCreature: 'U', destroyRed: 'R' };
 
 // Lifelace and the others. The new color lasts, so it is a spell to save something or to turn a card on.
 function lace(card, state) {
@@ -931,7 +940,8 @@ function isUsable(card, ability, state) {
   if (Object.entries(ability.needs ?? {}).some(([kind, n]) => !(card.counters?.[kind] >= n))) return false;
   if (ability.sorceryOnly && !ownMain(state)) return false;
   if (ability.blockersStepOnly && state.phase !== PHASE.COMBAT_AFTER_BLOCKERS) return false;
-  if (/payLife(\d)/.test(ability.cost) && state.o.life <= 5) return false;
+  // The damping fields pay 1 life to save more, so they only have to survive that.
+  if (/payLife(\d)/.test(ability.cost) && state.o.life <= (ability.effect === 'chooseDamageShieldSource' ? 1 : 5)) return false;
   return !(ability.notNew && card.summoningSick) && !isUsedUp(card, ability, state);
 }
 
@@ -963,6 +973,18 @@ const ownDying = (state, is = () => true) => dying(state).filter(d => is(d.c));
 // What the AI can best do without, of what this ability could be paid with.
 const payer = (card, ability, state, worth) => bestBy(payersFor(card, ability, state, 'o'), c => -worth(c));
 const fighting = (c, state) => c.attacking || Boolean(c.blocking);
+
+const COLOR_LETTERS = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
+/** Protection until end of turn, from a color or with '' from what has none: against a spell, or to get past the player's blockers. */
+function protectFrom(color, card, state, may = () => true) {
+  const has = c => (color ? hasColor(c, color) : isColorless(c));
+  const mine = creatures(state, 'o').filter(c => may(c) && canTarget(c, card, state) && !isProtectedFromSource(c, { color }, state));
+  const item = top(state);
+  if (item) return item.caster === 'p' && has(item.card) ? at(first(mine.find(c => item.targets?.includes(c.iid)))) : null;
+  const guards = creatures(state, 'p').filter(b => !b.tapped);
+  const past = c => { const able = guards.filter(b => canBlockDuel(b, c, state.p.bf, state)); return able.length > 0 && able.every(has); };
+  return beforeAttack(state) ? at(first(bestBy(mine.filter(c => c.iid !== card.iid && attackers(state).includes(c) && past(c)), c => getPow(c, state)))) : null;
+}
 
 const ABILITIES = {
   // Damage
@@ -1002,6 +1024,7 @@ const ABILITIES = {
   },
   // Destruction
   destroyBlack: destroys(c => hasColor(c, 'B')),
+  destroyRed: destroys(c => hasColor(c, 'R')),
   destroyBlackCreature: destroys(c => isCre(c) && hasColor(c, 'B')),
   destroyBlueCreature: destroys(c => isCre(c) && hasColor(c, 'U')),
   destroyEnchantedCreature: destroys(c => isCre(c) && c.enchantments?.length > 0),
@@ -1042,14 +1065,8 @@ const ABILITIES = {
   },
   grantForestwalkTarget: (card, state) => at(evasionTarget(card, state, { keywords: [KEYWORDS.FORESTWALK.id] }, c => c.iid !== card.iid)),
   slipPastWalls: (card, state) => at(evasionTarget(card, state, { slipsPastWalls: true })),
-  wardGoblin(card, state) {
-    const item = top(state);
-    const mine = creatures(state, 'o').filter(c => isOfType(c, 'Goblin') && !isProtectedFromSource(c, { color: 'W' }, state));
-    if (item) return hasColor(item.card, 'W') ? at(first(mine.find(c => item.targets?.includes(c.iid)))) : null;
-    const guards = creatures(state, 'p').filter(b => !b.tapped);
-    const past = c => { const able = guards.filter(b => canBlockDuel(b, c, state.p.bf, state)); return able.length > 0 && able.every(b => hasColor(b, 'W')); };
-    return beforeAttack(state) ? at(first(bestBy(mine.filter(c => attackers(state).includes(c) && past(c)), c => getPow(c, state)))) : null;
-  },
+  wardGoblin: (card, state) => protectFrom('W', card, state, c => isOfType(c, 'Goblin')),
+  grantProtection: (card, state) => protectFrom(COLOR_LETTERS[card.activated.protection] ?? '', card, state),
   // A Swamp for a creature that is worth more.
   regenerateBlack(card, state, ability) {
     const saved = bestOf(ownDying(state, c => hasColor(c, 'B') && !c.regenerating && !c.cantRegenerateThisTurn && canTarget(c, card, state)).map(d => d.c), state);
@@ -1290,8 +1307,10 @@ const ABILITIES = {
     return at(first(bestBy(doomed, c => value(c, state))));
   },
   // Helm of Chatzuk. The AI attacks in a band with whoever got it (planAttack), or divides the damage among its blockers.
-  grantBandingEOT(card, state) {
-    if (beforeAttack(state)) return at(first(bandLeader(attackers(state).filter(c => canTarget(c, card, state)), state)));
+  grantBandingBlue: (card, state) => ABILITIES.grantBandingEOT(card, state, card.activated, c => hasColor(c, 'U')),
+  grantBandingEOT(card, state, ability, may = () => true) {
+    const legal = c => may(c) && canTarget(c, card, state);
+    if (beforeAttack(state)) return at(first(bandLeader(attackers(state), state, legal)));
     if (state.active !== 'p' || !blocksMade(state)) return null;
     const saved = combats(state).filter(f => f.blockers.length > 1 && !f.blockers.some(b => hasKw(b, KEYWORDS.BANDING.id, state))).map(({ att, blockers }) => {
       const lost = order => {
@@ -1305,7 +1324,7 @@ const ABILITIES = {
       };
       // The attacker kills as many as it can. With banding, the AI divides the damage.
       const theirs = lost([...blockers].sort((a, b) => toughnessLeft(a, state) - toughnessLeft(b, state) || (b.cmc || 0) - (a.cmc || 0)));
-      return { b: blockers.find(b => canTarget(b, card, state)), gain: theirs - spreadDamage(getPow(att, state), blockers, att, state).lost };
+      return { b: blockers.find(legal), gain: theirs - spreadDamage(getPow(att, state), blockers, att, state).lost };
     });
     const best = bestBy(saved, s => s.gain);
     return best?.gain >= 20 ? at(first(best.b)) : null;
@@ -1326,7 +1345,8 @@ const ABILITIES = {
   chooseDamageShieldSource(card, state) {
     const matches = c => (card.damageShieldColors?.some(color => hasColor(c, color)) || (card.damageShieldTypes?.includes('artifact') && isArt(c))
       || (card.damageShieldTypes?.includes('colorless') && isColorless(c)));
-    return incoming(state).some(h => h.damage > 0 && matches(h.source)) ? { urgent: true } : null;
+    const price = /payLife/.test(card.activated?.cost) ? 1 : 0;
+    return incoming(state).some(h => h.damage > price && matches(h.source)) ? { urgent: true } : null;
   },
   addCreatureDamageShieldSelf(card, state) {
     const doomed = dying(state).find(d => d.c.iid === card.iid);

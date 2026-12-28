@@ -10,7 +10,7 @@ Ban list (33 cards) stored as `legal:false` entries. See `docs/CURRENT_SPRINT.md
 
 ---
 
-## Spectral Chaos, first 77 cards (2026-12-28)
+## Spectral Chaos, first 105 cards (2026-12-28)
 
 Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tests/scenarios/spectral-chaos.test.js`,
 `src/session/__tests__/spectralChaos.test.js`.
@@ -19,6 +19,12 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 |---|---|
 | Chaotic, landhome, chaotic landwalk, one of each | `isChaotic`, `isLandOfKind`, `isOneTooMany`, `attackBan`, `canBlockDuel` in `DuelCore.js` |
 | Homesickness | `walksToHomes`, `landhomes`, `homesick` in `layers.js`, `homeMissing`, `homesGained` in `DuelCore.js` |
+| Protection from colorless | `isProtectedFromSource`, `canBlockDuel`, `DECLARE_BLOCKER` in `DuelCore.js` |
+| Acolytes, Latonian Cleric | `grantProtection`, `grantBandingBlue` in `DuelCore.js`, `protectFrom` in `aiCards.js`, `bandLeader` in `AI.js` |
+| Bad Karma | `badKarma` in `DuelCore.js` |
+| Wall of Life, Shiva | `gainsLifeWhenHurt` in `noteHit`, `cantBlockColor` in `canBlockDuel` |
+| Purification, Animate Walls | `collectEffects` in `layers.js` |
+| Damping Fields | `chooseDamageShieldSource` for `payLife1` |
 | Flash | `isQuick` in `DuelCore.js`, `spellMoments` in `cardSupport.js` |
 | Helms | `RESOLVE_STACK` in `DuelCore.js` |
 | Life at 0 or less | `survivesZero`, `outOfLife` in `DuelCore.js` |

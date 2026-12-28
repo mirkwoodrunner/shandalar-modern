@@ -40,6 +40,115 @@ const until = (s, phase) => {
 };
 const EMPTY = { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 };
 
+describe('White cards', () => {
+  const ids = (s, who = 'p') => s[who].bf.map(c => c.id);
+  const blocks = (blocker, attacker, more = []) => { const s = board([attacker, ...more], [blocker]); return canBlockDuel(find(s, `o-${blocker}`), find(s, attacker), s.o.bf, s); };
+
+  it.each([['crimson', 'hill_giant'], ['obsidian', 'scathe_zombies'], ['jade', 'craw_wurm'], ['river', 'air_elemental'], ['ebony', 'serra_angel']])(
+    '%s Acolyte has protection from a color and lends it', (color, foe) => {
+      const id = CARD_DB_SPECTRAL_CHAOS.find(c => c.id.startsWith(`${color}_acolyte`)).id;
+      expect(blocks(foe, id)).toBe(false);
+      const s = use(board([id, 'grizzly_bears'], [foe]), id, 'grizzly_bears');
+      expect(canBlockDuel(find(s, `o-${foe}`), find(s, 'grizzly_bears'), s.o.bf, s)).toBe(false);
+      expect(find(s, id).tapped).toBe(true);
+      expect(blocks('savannah_lions', 'grizzly_bears')).toBe(true);
+    });
+
+  it('Telmarian Acolyte: protection from colorless, and other Clerics get +1/+1', () => {
+    expect([blocks('ornithopter', 'telmarian_acolyte'), blocks('hill_giant', 'telmarian_acolyte')]).toEqual([false, true]);
+    const s = board(['telmarian_acolyte', 'crimson_acolyte_spectral', 'grizzly_bears'], ['samite_healer']);
+    expect([size(s, 'telmarian_acolyte'), size(s, 'crimson_acolyte_spectral'), size(s, 'grizzly_bears'), size(s, 'o-samite_healer')]).toEqual([[3, 3], [3, 3], [2, 2], [2, 2]]);
+    const lent = use(s, 'telmarian_acolyte', 'grizzly_bears');
+    expect(use({ ...lent, p: { ...lent.p, bf: [...lent.p.bf, real('rod_of_ruin')] } }, 'rod_of_ruin', 'grizzly_bears').p.bf.find(c => c.id === 'grizzly_bears')?.damage).toBe(0);
+  });
+
+  it('Telmarian Ambassador can\'t be blocked', () => expect(blocks('hill_giant', 'telmarian_ambassador')).toBe(false));
+
+  it('Northern Ranger: destroys a red permanent for {W}{W} and 1 life', () => {
+    const s = use(board(['northern_ranger'], ['hill_giant', 'grizzly_bears']), 'northern_ranger', 'o-hill_giant');
+    expect([ids(s, 'o'), s.p.life]).toEqual([['grizzly_bears'], 19]);
+    expect(ids(use(board(['northern_ranger'], ['grizzly_bears']), 'northern_ranger', 'o-grizzly_bears'), 'o')).toEqual(['grizzly_bears']);
+  });
+
+  it('Latonian Cleric: banding for a blue creature only', () => {
+    const banding = id => find(use(board(['latonian_cleric', id]), 'latonian_cleric', id), id).eotBuffs.some(b => b.keywords?.includes('BANDING'));
+    expect([banding('air_elemental'), banding('grizzly_bears')]).toEqual([true, false]);
+  });
+
+  it('Wall of Life: its controller gains what it is dealt, in and out of combat', () => {
+    const s = act({ ...board(['mountain'], ['wall_of_life']), p: { ...board(['mountain']).p, hand: [real('lightning_bolt')] } }, { type: 'CAST_SPELL', iid: 'lightning_bolt', tgt: 'o-wall_of_life' });
+    expect([s.o.life, find(s, 'o-wall_of_life').damage]).toEqual([23, 3]);
+    let fight = { ...board(['craw_wurm'], ['wall_of_life'], { phase: PHASE.COMBAT_ATTACKERS, active: 'p' }) };
+    fight = duelReducer(fight, { type: 'DECLARE_ATTACKER', iid: 'craw_wurm' });
+    while (fight.phase !== PHASE.COMBAT_BLOCKERS) fight = settle(duelReducer(fight, { type: 'ADVANCE_PHASE' }));
+    fight = duelReducer(fight, { type: 'DECLARE_BLOCKER', blId: 'o-wall_of_life', attId: 'craw_wurm' });
+    fight = until(fight, PHASE.COMBAT_END);
+    expect([fight.o.life, fight.o.gy.map(c => c.id)]).toEqual([26, ['wall_of_life']]);
+  });
+
+  it('Shiva the Destroyer blocks anything but white creatures', () => {
+    expect([blocks('shiva_the_destroyer', 'savannah_lions'), blocks('shiva_the_destroyer', 'air_elemental')]).toEqual([false, true]);
+    expect(blocks('shiva_the_destroyer', 'air_elemental', ['purification'])).toBe(false);
+  });
+
+  it.each([['blue', 'air_elemental'], ['red', 'hill_giant'], ['white', 'savannah_lions'], ['black', 'scathe_zombies'], ['green', 'craw_wurm']])('%s Cloak: +1/+1 and protection', (color, foe) => {
+    const s = cast(board(['grizzly_bears'], [foe]), `${color}_cloak`, 'grizzly_bears');
+    expect(size(s, 'grizzly_bears')).toEqual([3, 3]);
+    expect(canBlockDuel(find(s, `o-${foe}`), find(s, 'grizzly_bears'), s.o.bf, s)).toBe(false);
+    expect(find(s, 'grizzly_bears').enchantments).toHaveLength(1);
+  });
+
+  it('Colorless Ward and Halo', () => {
+    const s = cast(board(['grizzly_bears'], ['juggernaut']), 'colorless_ward', 'grizzly_bears');
+    expect([size(s, 'grizzly_bears'), canBlockDuel(find(s, 'o-juggernaut'), find(s, 'grizzly_bears'), s.o.bf, s)]).toEqual([[3, 3], false]);
+    const halo = cast(board(['grizzly_bears']), 'halo', 'grizzly_bears');
+    expect(size(halo, 'grizzly_bears')).toEqual([2, 3]);
+    expect(duelReducer({ ...halo, phase: PHASE.COMBAT_ATTACKERS }, { type: 'DECLARE_ATTACKER', iid: 'grizzly_bears' })).toMatchObject({ attackers: ['grizzly_bears'], p: { bf: [{ tapped: false }, { id: 'halo' }] } });
+  });
+
+  it('Blessed Land: one more mana, and the land can\'t be destroyed or enchanted', () => {
+    const s = cast(board(['forest']), 'blessed_land', 'forest');
+    const tapped = duelReducer({ ...s, p: { ...s.p, mana: EMPTY } }, { type: 'TAP_LAND', who: 'p', iid: 'forest', mana: 'G' });
+    expect(tapped.p.mana).toMatchObject({ G: 1, C: 1 });
+    expect(ids(cast(s, 'stone_rain', 'forest'))).toContain('forest');
+    expect(ids(cast(s, 'armageddon'))).toContain('forest');
+    const worn = cast(cast(board(['forest']), 'wildfire_spectral', 'forest'), 'blessed_land', 'forest');
+    expect(find(worn, 'forest').enchantments.map(e => e.name)).toEqual(['Blessed Land']);
+  });
+
+  it('Bad Karma: 1 damage for each Swamp that untaps, to whoever controls it', () => {
+    const swamps = ['swamp', real('swamp', 'p', { iid: 'swamp2' }), 'bog', 'forest', 'swamp'].slice(0, 4).map(c => (typeof c === 'string' ? real(c) : c)).map((c, i) => ({ ...c, tapped: i !== 1 }));
+    const s = board(swamps, ['bad_karma', real('swamp', 'o', { tapped: true })], { active: 'o', phase: PHASE.CLEANUP });
+    const mine = until(s, PHASE.UPKEEP);
+    expect([mine.active, mine.p.life, mine.o.life]).toEqual(['p', 18, 20]);
+    const tap = duelReducer(board(['bad_karma', 'swamp']), { type: 'TAP_LAND', who: 'p', iid: 'swamp', mana: 'B' });
+    expect(settle(duelReducer(tap, { type: 'UNDO_MANA_TAPS' })).p.life).toBe(20);
+  });
+
+  it('Health: each player with a Plains, in its controller\'s upkeep only', () => {
+    const upkeep = (p, o, active) => { const s = until(board(p, o, { active: active === 'p' ? 'o' : 'p', phase: PHASE.CLEANUP }), PHASE.UPKEEP); return [s.p.life, s.o.life]; };
+    expect(upkeep(['health', 'plains'], ['plains'], 'p')).toEqual([21, 21]);
+    expect(upkeep(['health', 'plains'], ['mesa'], 'o')).toEqual([20, 20]);
+    expect(upkeep(['health', 'forest'], ['mesa'], 'p')).toEqual([20, 21]);
+  });
+
+  it('Purification: everything but lands and artifacts is white', () => {
+    const s = board(['purification', 'hill_giant', 'forest', 'ornithopter'], ['craw_wurm']);
+    expect([find(s, 'hill_giant'), find(s, 'o-craw_wurm'), find(s, 'forest'), find(s, 'ornithopter')].map(c => c.colorEff ?? c.color)).toEqual(['W', 'W', '', '']);
+  });
+
+  it('Animate Walls: Walls attack, on both sides', () => {
+    const attack = p => duelReducer(board(p, [], { phase: PHASE.COMBAT_ATTACKERS }), { type: 'DECLARE_ATTACKER', iid: 'wall_of_swords' }).attackers;
+    expect([attack(['wall_of_swords']), attack(['wall_of_swords', 'animate_walls'])]).toEqual([[], ['wall_of_swords']]);
+  });
+
+  it.each([['blue', 'air_elemental'], ['red', 'hill_giant'], ['white', 'serra_angel'], ['black', 'scathe_zombies'], ['green', 'craw_wurm']])('%s Damping Field: a shield for 1 life', (color, foe) => {
+    const id = `${color}_damping_field`;
+    const s = use(board([id], [foe, 'juggernaut']), id);
+    expect([s.p.life, s.pendingDamageShieldChoice.pool.map(c => c.id).filter(x => x !== id)]).toEqual([19, [foe]]);
+  });
+});
+
 describe('Homesickness', () => {
   const homesick = (p, o = []) => board(['homesickness', ...p], o, { phase: PHASE.COMBAT_ATTACKERS });
   const ban = (id, p, o) => { const s = homesick([id, ...p], o); return attackBan(s, find(s, id)); };
@@ -331,6 +440,41 @@ describe('@engine Spectral Chaos: the AI', () => {
     expect(lands(['fen', 'swamp'])).toEqual(['hand-swamp']);
     expect(lands(['fen'])).toEqual([]);
     expect(lands(['bog'])).toEqual(['hand-bog']);
+  });
+
+  it('White enchantments: only when they help', () => {
+    expect(plays({ hand: ['bad_karma'], mana: 'WWW', p: ['swamp'] })).toHaveLength(1);
+    expect(plays({ hand: ['bad_karma'], mana: 'WWW', p: ['forest'] })).toEqual([]);
+    expect(plays({ hand: ['health'], mana: 'WW' })).toHaveLength(1);
+    expect(plays({ hand: ['animate_walls'], mana: 'WWWW', o: ['wall_of_swords'] })).toHaveLength(1);
+    expect(plays({ hand: ['animate_walls'], mana: 'WWWW', o: ['grizzly_bears'] })).toEqual([]);
+    for (const [color, land] of [['white', 'plains'], ['blue', 'island'], ['black', 'swamp'], ['red', 'mountain'], ['green', 'forest']]) {
+      const field = (p, o = {}) => plays({ hand: [`${color}_damping_field`], mana: 'WW', p, ...o }).length;
+      expect([color, field([land]), field([color === 'green' ? 'island' : 'forest']), field([land], { oLife: 5 })]).toEqual([color, 1, 0, 0]);
+    }
+    expect(plays({ hand: ['purification'], mana: 'WWWW', o: ['ebony_acolyte'], p: ['hill_giant'] })).toHaveLength(1);
+    expect(plays({ hand: ['purification'], mana: 'WWWW', o: ['grizzly_bears'], p: ['hill_giant'] })).toEqual([]);
+    expect(plays({ hand: ['blessed_land'], mana: 'W' })).toEqual([['blessed_land', 'land0']]);
+    expect(plays({ hand: ['halo'], mana: 'W', o: ['craw_wurm'] })).toEqual([['halo', 'o-craw_wurm']]);
+    expect(plays({ hand: ['blue_cloak'], mana: 'W', o: ['craw_wurm'] })).toEqual([['blue_cloak', 'o-craw_wurm']]);
+  });
+
+  it('Acolytes and Northern Ranger: aim at the right creature', () => {
+    expect(uses({ mana: 'R', o: ['crimson_acolyte_spectral', 'craw_wurm'], p: ['hill_giant'] })).toEqual([['o-crimson_acolyte_spectral', 'o-craw_wurm']]);
+    expect(uses({ mana: 'R', o: ['crimson_acolyte_spectral', 'craw_wurm'], p: ['grizzly_bears'] })).toEqual([]);
+    expect(uses({ mana: 'WW', o: ['northern_ranger'], p: ['hill_giant', 'grizzly_bears'] })).toEqual([['o-northern_ranger', 'hill_giant']]);
+  });
+
+  it('Latonian Cleric: bands a small blue creature with the best attacker', () => {
+    const helped = small => uses({ mana: 'W', o: ['latonian_cleric', 'hill_giant', small], p: ['hill_giant'] });
+    expect([helped('merfolk_of_the_pearl_trident'), helped('monss_goblin_raiders')]).toEqual([[['o-latonian_cleric', 'o-merfolk_of_the_pearl_trident']], []]);
+  });
+
+  it('Damping fields: 1 life for a hit that costs more', () => {
+    const inFight = { active: 'p', phase: PHASE.COMBAT_AFTER_BLOCKERS, o: ['red_damping_field'] };
+    const paid = (attacker, over) => uses({ ...inFight, p: [attacker], fights: [[attacker]], ...over }).length;
+    expect([paid('hill_giant'), paid('hill_giant', { oLife: 2 }), paid('hill_giant', { oLife: 1 })]).toEqual([1, 1, 0]);
+    expect([paid('craw_wurm'), paid('monss_goblin_raiders')]).toEqual([0, 0]);
   });
 
   it('Homesickness: only against more walkers than its own', () => {
