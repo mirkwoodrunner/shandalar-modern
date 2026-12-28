@@ -154,6 +154,94 @@ The owner agreed to these. Of the green cards, only Some Enchanted Evening is mi
 | Alter Land | Its caster picks a basic land type that they want to change, X lands of that type, and the new type. The lands lose the old type and its mana, gain the new one, and keep all their other types. It lasts for the rest of the duel. |
 | Lifebringer | Damage that it deals to the opponent gives its controller that much life. {1}{B}{B}: until end of turn, each life gain of its controller is doubled. Used twice, it is four times as much. |
 
+### The last 136 cards (proposed)
+
+With these the set is complete, apart from the 9 Specials.
+
+**56 cards do what their text says**, with rules that the game has or that leave nothing to decide:
+
+Terramorph, Arsonist, Shield Bearer, Water Lilies, Poltergeist, Pettey's Hex, Crystal Sceptre, Iron Rose, Ivory
+Chalice, Crown of Bone, Ivy Sphere, Soul Gate, Rainbow Orb, Shylock's Mazer, Lifegiver, Ethereal Shifter, Mana Magnet,
+Jaccartel, Scroll of Papyrus, Sequential, Gymnasium, Unstable Terrain, Three-Headed Cyclops, Madness, Elvish Ranger,
+Acid Rain, Gremlin, Viscous Blob, Lunar Ring, Holy Grail, Orcish Canal, Mystical Runes, Wand of Resurrection, Ring of
+Unsummoning, Annihilator Orb, Jayellem Tome, The Hill, Symbol of Protection, Time Bomb, Segalasaurus,
+Perimeterradactyl, Great Bearded Hulker, Dale, Moor, Village in the Clouds, Greater Demon, Ion Storm, Mass
+Resurrection, Afterlife, Thief of Baghdad, Ring of Undoing, Symbol of Pain, Symbol of Power, Round Table, Felice of
+Many Colors, Staff of Odin.
+
+**51 cards need a decision:**
+
+| Card | Proposed rule |
+|---|---|
+| Paxin's Gauntlets, Paxin's Winged Boots, Paxin's Helm, Paxin's Armor, Paxin's Shield, Paxin's Sword | Equipment. As it enters, and in each of its controller's upkeeps, they may put it on one of their creatures that isn't a Wall, for free, or leave it where it is. If the creature leaves, the Equipment stays behind, but Helm, Armor, Shield and Sword are destroyed if it dies. If somebody takes the creature, the Equipment stays on it until its own controller moves it. |
+| Distracting Imp | The creature is gone until the Imp's controller's next upkeep, also if the Imp dies first. Its Auras go to the graveyard. A token doesn't come back. |
+| Cleric of Amon-Ra | X is picked like the X of a spell, and each one costs {1}{G}. |
+| Healing Potion | The caster picks the target of each of the 3 damage, one after the other. |
+| SIFT | X is fixed as it is cast. Without artifacts it is 0. The artifacts are looked for again as it resolves. |
+| Color Blindness | Both players can pay blue, red and green costs with any of the three. Lands and the mana pool look as before. |
+| Spitting Cobra | The counter works like Paralyze, with {4} to untap in the controller's own upkeep. It stays after the Cobra is gone. |
+| Voodoo Doll | The target is picked as it enters. If that creature leaves, the Doll does nothing more. Damage that is prevented doesn't count. |
+| Punishment, Manaddiction | Only the difference counts: with one color it is 3 life less, with five it is 1 more. For Manaddiction the game notes the tapped basic lands before the untap step. |
+| Lightning Rod | Either player picks a permanent or a spell on the stack. The next damage that it would deal this turn outside combat hits the Rod instead. |
+| Shift | Power and toughness are switched after everything else is counted. Two of them cancel each other. A Wall with 0 power dies. |
+| Entropy's Little Helper, Population Control, Psychic Storm | The player whose turn it is picks first, then the other one, and all of it is sacrificed at once. |
+| Mana Explosion | Until end of turn, each basic land gives its own mana and both others. What isn't used burns as usual. |
+| Mana Inversion | Each basic land makes one of its two new colors, picked as it is tapped, and every other land {C}. With two of them it is the same. |
+| Equilibrium | It comes after the normal draw. Whoever has more than X cards draws none. X follows cards that change the hand size, up to 10. |
+| Swarm, Army Ants | The number of kicks is picked like the X of a spell. |
+| Empathy, Chain Reaction, Soulitude | They trigger once for each creature that dies. The dead creature's controller answers. New deaths trigger them again. For Chain Reaction they have to pick a target if there is one. |
+| Virus | It spreads as blocks are declared. A creature can have only one counter. When the last Virus is gone, all of the counters are too. |
+| Landfall | The caster picks the lands first, then the target of each damage, one after the other. |
+| Lucky Number | X is fixed as it is cast. Each player can pay {2} for each of their creatures once in the upkeep of its controller. The game asks for them one after the other. |
+| Copy Chaos | It asks like Copy Enchantment, for any Chaotic permanent. It is an enchantment as well. |
+| Antiredundancy Coil | The game goes through all permanents with the same name but one, and asks for each: 1 life, {1}, or sacrifice it. The Coil's controller answers first. |
+| Weakstone | Creatures don't untap in the untap step. In their upkeep, each player goes through their tapped creatures and pays the power of each one that they want to untap. |
+| Hot Potato | In the final step the opponent gets it with one counter more. In their upkeep they pay one mana for each counter, or take that much damage, and it is destroyed. A player who pays keeps it until their own final step. |
+| Kaleidescope Beast | Five abilities, one for each color, each once a turn. SIMPLIFICATION: mana of that color from any land counts, not only from basic ones. |
+| Undo | Both cards go back to the hands of their owners. If the spell can't be countered, Undo goes to the graveyard. |
+| Animate Lands | Every land is a 1/2 creature of the colors that it makes, on both sides. A new land can't be tapped for mana in the turn in which it comes, like any creature. |
+| Bricklayer | Two counters. The creature can't block or be blocked. When it attacks, its damage takes off counters instead of hurting anybody, one for each damage. |
+| Dawn of the Dead | The creatures are black 2/2 Zombies without a mana cost for as long as they stay. They keep their names, abilities and other types. |
+| Python | A creature that it blocks becomes its prey. The counters and the damage are as printed. SIMPLIFICATION: a prey remembers its Python, so two Pythons each have their own. |
+| Multichannel | It works like Channel, but for any color. The first mana of the turn is free, and each one after that costs 2 life. |
+| Simplicity | All creatures are colorless artifact creatures, 2/2, without abilities. Counters and boosts still count. |
+| Stream of Consciousness | Every artifact is a creature as large as its cost. Artifacts that cost 0 die. |
+| Thought Stone, Earth Stone, Pure Stone, Death Stone, Life Stone | Spells of the color cost {1} less, for both players. If nothing generic is left in the cost, they cost one mana of the color less. SIMPLIFICATION: nobody has to pick. |
+| Ruin | In the upkeep, its controller goes through their creatures and may add or take off the counter. The creature can't attack or block, and each source does 1 damage less to it. |
+| Unruly Summons | With two or more creatures, the caster picks both of them: the one to keep first, then the one for the opponent. |
+
+**26 of the 29 hard cards:**
+
+| Card | Proposed rule |
+|---|---|
+| Spectral Chaos | The players trade everything: life, hand, library, graveyard and permanents. Then the turn ends, and the next one belongs to whoever cast it. That comes to the same as switching seats. |
+| High Treason | The creature attacks its own controller, who may block it with creatures that don't attack. If they don't, it damages them. |
+| Battle Swap | Its caster picks one: take a blocker out of combat, let it block another attacker, or exchange who blocks two attackers. |
+| Fusion | One creature takes the other one in: names, types, colors, abilities, counters and Auras, with both sizes added up. If it dies, both cards go to the graveyard. If Fusion leaves, they come apart. |
+| Stunt Double | The creature is exiled with its Auras, and one from the caster's hand takes its place, also in combat. At end of turn that one is sacrificed and the first one comes back. If it is gone already, the first one goes to the graveyard. |
+| Enqueue | The hands lie open, and each player puts theirs in order once. Lands and instants can be played at any time, other cards only from the top down. New cards go to the end. |
+| Mirror | As a creature with Auras blocks or is blocked, its Auras move to the other creature, if they can enchant it. With several blockers the defender picks for each Aura. |
+| Manipulation | The caster goes through the Auras on creatures and may move each to another creature of the same player. |
+| Changeling, Mimic | They copy like Clone, and may copy again in each upkeep. Changeling keeps its own colors and also gets the abilities that Auras give the creature. Mimic stays a blue 2/4 creature. |
+| Polymorph | The permanent becomes a copy of another one for good. An Aura needs a creature that it can go to, which the caster picks. |
+| Pipe | The caster picks one target of the spell and a new one that is allowed. |
+| Undiscovered Country, Mox Diamond | Half mana, counted for each color. Two halves of a color make one mana of it, two of different colors make {C}. A half that is left over burns for 1. |
+| Discovered Country | Its controller taps it for any color. The opponent may untap it, and gets one mana of a color of their choice. |
+| Elric's Oath | As printed: life goes to 0, that many cards are drawn, and damage costs permanents instead. It ends the duel when there are too few. |
+| Graveyard Waltz | In the draw step, the player is asked whether to exile an instant or sorcery instead of drawing. They can cast it that turn, and then it is exiled. |
+| Mind Twister | The creatures without Auras are shuffled and dealt, so each player has as many as before. They are tapped, and keep counters. |
+| Instigator, Defensive Maneuvers | The caster picks the creatures one after the other. The rest is as printed. |
+| El Timtor's Tiny Staff | Auras on creatures only give +1/+1. What they did when they came stays done, but Control Magic and its like give the creature back. |
+| Moonstone | Abilities of artifacts cost {1} less. If one cost less than that already, its controller gets {1}. |
+| Brainwash | The creature lies beside the caster's hand, and they can cast it for its cost, with their own mana. |
+| Unnatural Selection | The top card is played at once for free: a land also if one was played already. If it needs a target that isn't there, it goes to the graveyard. For X the caster is asked how much to pay. |
+| Efficiency | It is a creature, 5/7, since the card has a size. Damage beyond what kills a creature goes to the creature that did it, or to whoever cast the spell. |
+| Semaphore | The two permanents are picked as it is cast. When both are tapped, they are destroyed. When one leaves, Semaphore is sacrificed. |
+
+**3 cards wait for the card scripts: Negate, Numerical Hack and Some Enchanted Evening.** They change signs and numbers in
+the texts of other cards. Today the numbers of an effect are part of its code, so these three would need a change to almost
+every effect. With scripts the numbers are data. So the three are a good test of `docs/CARD_SCRIPT_LAYER_PROPOSAL.md`.
+
 ### Pictures
 
 - Every picture names its own artist, for example "Art by A. Petruk" and "Art by fotokostic". RagingRiver designed the
@@ -182,4 +270,6 @@ The owner agreed to these. Of the green cards, only Some Enchanted Evening is mi
    sets have no decks. They come with step 2.
 2. **Spectral Chaos.** First the easy cards and the mechanics that several cards share (done: 285 cards, SYSTEMS Section
    8.5, hidden from players), then the rest by color, with enemy decks. The 29 hard ones last.
-3. **Premodern**, starting with Tempest, then block by block.
+3. **A test of card scripts** (`docs/CARD_SCRIPT_LAYER_PROPOSAL.md`), decided by the owner: after Spectral Chaos and
+   before Premodern.
+4. **Premodern**, starting with Tempest, then block by block.
