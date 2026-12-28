@@ -40,6 +40,24 @@ public partial class PadTour : Node
             await Pick("settings");
             await Set("settings");
             await Until(() => Start.GetViewport().GuiGetFocusOwner() is not null && Updates.Visible, "The start screen did not come back after the settings");
+            CreditsPanel? Credits() => GetTree().Root.FindChildren("*", nameof(CanvasLayer), true, false).OfType<CreditsPanel>().FirstOrDefault(c => !c.IsQueuedForDeletion());
+            foreach (var button in new[] { JoyButton.A, JoyButton.B })
+            {
+                await Pick("credits");
+                await Until(() => Credits()?.Back.HasFocus() == true, "The credits did not open");
+                Check(Credits()!.Fits, "The credits do not fit on the screen");
+                await Picture("credits");
+                if (button == JoyButton.A)
+                {
+                    await Until(() => Credits()!.Down > 20, "The credits do not roll");
+                    Stick(JoyAxis.LeftY, 1);
+                    await Until(() => Credits()!.Most > 0 && Credits()!.Down == Credits()!.Most, "The left stick does not reach the end of the credits");
+                    Stick(JoyAxis.LeftY, 0);
+                    await Picture("credits-end");
+                }
+                await Press(button);
+                await Until(() => Credits() is null && Updates.Visible, $"{button} did not close the credits");
+            }
             await Sandbox();
             await Ascend();
             await Pick("walk");
@@ -169,6 +187,7 @@ public partial class PadTour : Node
                 await Until(() => Start.Choosing && Start.FindChoice("continue") is null, "A broken save did not lead back to the start");
                 await Picture("broken");
             }
+            GD.Print($"Heard {string.Join(", ", Sounds.Heard)}");
             GD.Print("The whole tour worked with the gamepad");
             GetTree().Quit(0);
         }
@@ -261,6 +280,12 @@ public partial class PadTour : Node
         await Press(JoyButton.A);
         await Until(() => Ascent()!.Window.Open?.Kind == "encounter", "A did not go to the first stop");
         await Picture("ascent-encounter");
+        // The menu opens over a window, and leaves it as it was.
+        var meeting = Ascent()!.Window.Open;
+        await Press(JoyButton.Start);
+        await Until(() => Ascent()!.Button("Save and leave")?.IsVisibleInTree() == true, "Start did not open the menu over a window of the Ascent");
+        await Press(JoyButton.B);
+        Check(Ascent()!.Button("Save and leave")?.IsVisibleInTree() != true && Ascent()!.Window.Open == meeting, "B did not just close the menu over a window of the Ascent");
         await PadCheck.FocusOn(this, Ascent()!.Window.Find("fight")!);
         await Press(JoyButton.A);
         await Until(() => Ascent() is { } back && back.IsInsideTree() && back.Window.Open?.Kind is "reward" or "defeat", "The first duel did not end", 240);

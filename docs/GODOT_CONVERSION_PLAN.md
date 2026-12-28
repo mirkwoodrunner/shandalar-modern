@@ -137,7 +137,7 @@ adjustments to the duel, not yet listed.
   `old_frame.gdshader`. No scan is used, and each
   card names its artist. Art comes from Scryfall on first run and stays on the
   player's computer. Without a connection, cards show a plain painted picture.
-- There is no sound yet.
+- There was no sound yet. Duels have it since 2026-12-28, see G5.
 - **The opponent blocks here and never does in the web game.** `AI.js` can plan blocks, but
   `useDuelController.ts` never asks it to. The Godot duel does ask, so it is harder. The web game stays
   as it is (decision 5).
@@ -246,8 +246,12 @@ seconds) lost the campaign in 22 seconds, so they come far less often. Both stil
 ### G5. Everything else (after G6)
 - **Walkable dungeons.** Built 2026-12-23. Rules in `docs/SYSTEMS.md` Section 34.8.
 - **Updates from the start screen.** Built 2026-12-24. See `docs/GODOT_UPDATES.md`.
-- **Title screen and settings.** Built 2026-12-24. The settings are full screen and duel speed, and wait for a volume.
-- Sound. Deck editing and difficulty came with G4.
+- **Title screen and settings.** Built 2026-12-24. The settings began with full screen and duel speed.
+- **Sound**, in three steps (owner, 2026-12-28). Only public domain recordings, and what no pack has is computed.
+  1. Duels, battle music, and a volume each for sound and music. Built 2026-12-28.
+  2. Map, towns, dungeons, the Ascent and the menus: footsteps, doors, coins, buttons and quiet surroundings. Built 2026-12-28.
+  3. Music for the map, towns, dungeons and castles, and credits that scroll. Built 2026-12-28.
+- Deck editing and difficulty came with G4.
 
 **Done when** a full campaign can be won in one sitting.
 

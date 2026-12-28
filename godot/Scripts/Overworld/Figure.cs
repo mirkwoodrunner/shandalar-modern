@@ -25,6 +25,8 @@ public partial class Figure : Node3D
     /// <summary>The figure's own color, for robes and shields.</summary>
     public required Color Color { get; init; }
     public bool Walking { get; set; }
+    /// <summary>A foot comes down.</summary>
+    public System.Action? Stepped { get; set; }
     public Vector2 Facing { get; set; } = new(0, 1);
 
     private MeshInstance3D Part(Sculptor shape, Node3D? parent = null, Material? material = null)
@@ -333,7 +335,9 @@ public partial class Figure : Node3D
         var dt = (float)delta;
         _time += dt;
         _pace = Mathf.MoveToward(_pace, Walking ? 1 : 0, dt * 6);
+        var strides = Mathf.FloorToInt(_stride / Mathf.Pi);
         _stride += dt * 11 * _pace;
+        if (_pace > 0.5f && Mathf.FloorToInt(_stride / Mathf.Pi) != strides) Stepped?.Invoke();
         Rotation = new(0, Mathf.LerpAngle(Rotation.Y, Mathf.Atan2(Facing.X, Facing.Y), 1 - Mathf.Exp(-12 * dt)), 0);
         var bob = _glides ? 0 : _floats ? Mathf.Sin(_time * 2.2f) * 0.03f : Mathf.Abs(Mathf.Sin(_stride)) * 0.03f * _pace + Mathf.Sin(_time * 2) * 0.004f;
         _body.Position = new(0, bob, 0);

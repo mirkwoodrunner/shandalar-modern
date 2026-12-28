@@ -34,7 +34,8 @@ public partial class WindowPanel : Control
     private string? _answer;
     private double _at;
     private int _settling, _place;
-    private Control? _start;
+    private Control? _start, _resting;
+    private bool _locked;
 
     /// <summary>What is open, or null.</summary>
     public MapWindow? Open { get; private set; }
@@ -49,6 +50,21 @@ public partial class WindowPanel : Control
     public event Action? Searched;
     /// <summary>How far down the list is.</summary>
     public int Down => _scroll.ScrollVertical;
+    /// <summary>The menu lies over the window, which takes no input meanwhile.</summary>
+    public bool Locked
+    {
+        get => _locked;
+        set
+        {
+            if (value == _locked) return;
+            if (value) _resting = GetViewport().GuiGetFocusOwner() is { } at && IsAncestorOf(at) ? at : null;
+            _locked = value;
+            FocusBehaviorRecursive = value ? FocusBehaviorRecursiveEnum.Disabled : FocusBehaviorRecursiveEnum.Inherited;
+            if (!value && Open is not null && IsInstanceValid(_resting)) _resting?.GrabFocus();
+        }
+    }
+    /// <summary>Whether the open window lies over this part of the screen. A town only lies around it.</summary>
+    public bool Covers(Rect2 place) => _box.IsVisibleInTree() && _box.GetGlobalRect().Intersects(place);
     /// <summary>The way out that costs nothing, if there is one.</summary>
     private Button? Out => new[] { "back", "leave", "stop" }.Select(Find).FirstOrDefault(b => b is { Disabled: false });
 
@@ -86,6 +102,8 @@ public partial class WindowPanel : Control
         var again = _last?.Kind == window.Kind && _last.Title == window.Title;
         var (scrolled, at, spot) = (_scroll.ScrollVertical, _answer, _faces.FindIndex(f => f.Button == Find(_answer ?? "")));
         (Open, _last, _picked) = (window, window, picked);
+        // Back out of a building, its door closes.
+        if (!again && (Outside(window) && _visited is not null ? "door" : TravelSounds.Opening(window)) is { } sound) Sounds.Play(sound);
         var accent = window.Color is null ? new Color("c39447") : CardFaces.Tint(window.Color).Lightened(0.1f);
         _box.AddThemeStyleboxOverride("panel", Hud.Box(new("17121af4"), accent, 14, 24));
         (_title.Text, _rule.Color) = (window.Title, accent);
@@ -170,6 +188,7 @@ public partial class WindowPanel : Control
     public override void _Process(double delta)
     {
         if (Open is not null && _town.Visible) PlaceSigns();
+        if (_locked) return;
         // While the letters are open, B only closes those.
         if (Open is not null && Out is { } way && PadBadge.Of(way) is null != _bar.Typing) PadBadge.On(way, _bar.Typing ? null : JoyButton.B);
         // The player is quicker, so the list follows them from here on.
@@ -215,6 +234,7 @@ public partial class WindowPanel : Control
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        if (_locked) return;
         if (Open is not null && (_bar.Visible && _bar.Press(@event) || _box.Visible && _tabs.Press(@event)))
         {
             GetViewport().SetInputAsHandled();
@@ -296,6 +316,7 @@ public partial class WindowPanel : Control
         button.FocusMode = off ? FocusModeEnum.None : FocusModeEnum.All;
         if (!still) button.Pressed += () =>
         {
+            if (_locked) return;
             // One answer for each window, however fast somebody clicks.
             (Open, _answer) = (null, id);
             // Opened again later, it starts at the top.

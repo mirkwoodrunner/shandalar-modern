@@ -62,6 +62,10 @@ public partial class WalkCheck : Node
                 if (Map.View.Dungeon is null) throw new InvalidOperationException($"{dungeon.Name} did not open");
                 await Dungeon();
             }
+            Listen(Map.View);
+            if (Sounds.Prepare() is { Length: > 0 } silent) throw new InvalidOperationException($"No sound for {string.Join(", ", silent)}");
+            if (!Sounds.Heard.Any(s => s.StartsWith("music map_"))) throw new InvalidOperationException("There is no music on the map");
+            GD.Print($"Heard {string.Join(", ", Sounds.Heard)}");
             if (Map.Store is not null && Map.Setup is not null) await LeaveAndContinue();
             else GetTree().Quit(0);
         }
@@ -72,12 +76,52 @@ public partial class WalkCheck : Node
         }
     }
 
+    /// <summary>What rarely happens on a short walk has its sound too. Two moments that differ in it are enough to tell.</summary>
+    private static void Listen(MapView now)
+    {
+        now = now with { News = [], Attacks = [], Window = null, Mages = [new("R", "Karag", 1, false)] };
+        var chest = new DungeonThing(1, 0, 0, "CHEST", false);
+        MapWindow Window(string kind) => new() { Kind = kind, Title = "" };
+        (string Sound, MapView Before, MapView After)[] moments =
+        [
+            ("chest", now with { Dungeon = new(1, "", [], 0, [chest]) }, now with { Dungeon = new(1, "", [], 0, [chest with { Open = true }]) }),
+            ("freed", now, now with { Mages = [new("R", "Karag", 0, false)] }),
+            ("freed", now, now with { Mages = [new("R", "Karag", 1, true)] }),
+            ("siege", now, now with { Attacks = [new(1, "R", "", "", 0, 0, 60)] }),
+            ("coins", now, now with { You = now.You with { Gold = now.You.Gold + 1 }, News = [new("", "good")] }),
+            ("bad", now, now with { You = now.You with { Gold = now.You.Gold - 1 }, News = [new("", "bad")] }),
+            ("gem", now, now with { You = now.You with { Gems = now.You.Gems + 1 } }),
+            ("rest", now with { Window = Window("inn") }, now with { You = now.You with { Life = now.You.Life + 1 }, News = [new("", "good")] }),
+            ("good", now, now with { News = [new("", "good")] }),
+        ];
+        foreach (var (sound, before, after) in moments)
+            if (TravelSounds.Sign(before, after) != sound) throw new InvalidOperationException($"{TravelSounds.Sign(before, after) ?? "Nothing"} is heard instead of {sound}");
+        if (TravelSounds.Sign(now, now) is { } odd) throw new InvalidOperationException($"{odd} is heard when nothing happens");
+        foreach (var kind in new[] { "encounter", "castle", "ruin", "shop", "inn", "market", "reward", "town", "deck" }) if (TravelSounds.Opening(Window(kind)) is not { } name || !Sounds.Has(name)) throw new InvalidOperationException($"A window of the kind {kind} is silent");
+    }
+
     private async Task LeaveAndContinue()
     {
         while (Map.Window.Open is { } window) await Answer(window);
         await Seconds(0.1);
-        Press(Key.Escape, true);
-        Press(Key.Escape, false);
+        // Out of a town, if one is near.
+        if (Map.Places.Where(p => p.Kind == "TOWN").MinBy(p => Math.Abs(p.X + 0.5 - Map.View.Player.X) + Math.Abs(p.Y + 0.5 - Map.View.Player.Y)) is { } town)
+        {
+            await WalkTo(town.X + 0.5, town.Y + 0.5);
+            while (Map.Window.Open is { } window) await Answer(window);
+            await Seconds(0.1);
+        }
+        if (Map.View.Place?.Kind == "TOWN" && Map.Button(Map.View.Menu.FirstOrDefault(m => m.Id == "place")?.Label ?? "") is { } door)
+        {
+            Click(door.GetGlobalRect().GetCenter());
+            await Until(() => Map.Window.Open is { Kind: "town" } ? Map.Button("Menu") : null, "The town did not open");
+            Click(Map.Button("Menu")!.GetGlobalRect().GetCenter());
+        }
+        else
+        {
+            Press(Key.Escape, true);
+            Press(Key.Escape, false);
+        }
         await Until(() => Map.Button("Save and leave"), "The menu did not open");
         await Picture();
         _left = Map.View;
@@ -86,7 +130,7 @@ public partial class WalkCheck : Node
         await Until(() => start.FindChoice("continue"), "The start screen does not offer to continue");
         for (var i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         await Picture();
-        GD.Print($"Left after {_left.Time:0.0} seconds");
+        GD.Print($"Left {(_left.Window is null ? "" : $"{_left.Window.Title} ")}after {_left.Time:0.0} seconds");
         Click(start.FindChoice("continue")!.GetGlobalRect().GetCenter());
     }
 
@@ -105,6 +149,7 @@ public partial class WalkCheck : Node
     {
         if (now.You != left.You || now.Task != left.Task || !now.Mages.SequenceEqual(left.Mages)) throw new InvalidOperationException($"{left.You} came back as {now.You}");
         if ((now.Time, now.Player.X, now.Player.Y) != (left.Time, left.Player.X, left.Player.Y)) throw new InvalidOperationException("Time or place changed while away");
+        if (now.Window?.Title != left.Window?.Title) throw new InvalidOperationException($"{left.Window?.Title ?? "The map"} came back as {now.Window?.Title ?? "the map"}");
     }
 
     /// <summary>Waits for time to pass on the map, since frames can come much faster than that.</summary>
@@ -161,6 +206,40 @@ public partial class WalkCheck : Node
             foreach (var side in Enum.GetValues<Side>()) if (at.FindValidFocusNeighbor(side) is { } beside) next.Enqueue(beside);
         }
         if (buttons.FirstOrDefault(b => !b.Button.Disabled && !found.Contains(b.Button)) is { Label: { } lost }) throw new InvalidOperationException($"The D-pad does not reach {lost} in {window.Title}");
+        await Menu(window);
+    }
+
+    /// <summary>The menu opens in a town too, with the mouse and the gamepad, and the town waits below it.</summary>
+    private async Task Menu(MapWindow window)
+    {
+        async Task Frames() { for (var i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+        void Must(bool right, string trouble) { if (!right) throw new InvalidOperationException($"{trouble} in {window.Title}"); }
+        bool Up() => Map.Button("Save and leave")?.IsVisibleInTree() == true;
+        var (focus, inn) = (GetViewport().GuiGetFocusOwner(), Map.Window.Find("inn") ?? Map.Window.Find("leave"));
+        Click(Map.Button("Menu")!.GetGlobalRect().GetCenter());
+        await Frames();
+        Must(Up(), "A click did not open the menu");
+        Must(Map.Button("Deck")?.IsVisibleInTree() != true || Map.Button("Deck")!.FocusMode == Control.FocusModeEnum.None, "The menu offers the deck");
+        await Picture();
+        Click(inn!.GetGlobalRect().GetCenter());
+        await Frames();
+        Must(Up() && Map.Window.Open == window, "A click went through the menu");
+        Click(Map.Button("Settings")!.GetGlobalRect().GetCenter());
+        await Frames();
+        await PadCheck.Press(this, JoyButton.B);
+        await Frames();
+        Must(Up() && Map.Window.Open == window, "Closing the settings closed more than that");
+        await PadCheck.Press(this, JoyButton.B);
+        await Frames();
+        Must(!Up() && Map.Window.Open == window && !Map.Choosing, "B did not just close the menu");
+        Must(GetViewport().GuiGetFocusOwner() == focus, "The menu lost the player's place");
+        await PadCheck.Press(this, JoyButton.Start);
+        await Frames();
+        Must(Up(), "Start did not open the menu");
+        Click(Map.Button("Carry on")!.GetGlobalRect().GetCenter());
+        await Frames();
+        Must(!Up() && Map.Window.Open == window, "Carry on did not just close the menu");
+        GD.Print($"The menu works in {window.Title}");
     }
 
     /// <summary>What to do in a window, best first. In each town that is one round through its card shop.</summary>
@@ -297,11 +376,15 @@ public partial class WalkCheck : Node
             if (far < 0.1) return;
             // The detour around a lake can need a few clicks, so aim straight at the goal once it is on screen.
             var part = Math.Min(1, 3.2 / far);
+            // Near the edge of the land, a button can lie over the goal.
+            while (part > 0.05 && Covered(Map.OnScreen(player.X + dx * part, player.Y + dy * part))) part *= 0.8;
             Click(Map.OnScreen(player.X + dx * part, player.Y + dy * part));
             await Seconds(0.7);
             if (tries % 8 == 2) await Picture();
         }
     }
+
+    private bool Covered(Vector2 at) => Map.FindChildren("*", nameof(Button), true, false).Cast<Button>().Any(b => b.IsVisibleInTree() && b.GetGlobalRect().Grow(6).HasPoint(at));
 
     /// <summary>Explores the dungeon by clicking, fights everybody in it, and takes the hoard, unless it loses.</summary>
     private async Task Dungeon()

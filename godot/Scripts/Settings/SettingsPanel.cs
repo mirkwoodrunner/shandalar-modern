@@ -24,7 +24,7 @@ public partial class SettingsPanel : CanvasLayer
         return panel;
     }
 
-    /// <summary>The row of one setting: screen, speed or art.</summary>
+    /// <summary>The row of one setting: screen, speed, sound, music or art.</summary>
     public Button Find(string id) => _all[id].Button;
     /// <summary>The button with this text, or none.</summary>
     public Button? Labelled(string text) => FindChildren("*", nameof(Button), true, false).Cast<Button>().FirstOrDefault(b => b.IsVisibleInTree() && b.Text == text);
@@ -43,6 +43,12 @@ public partial class SettingsPanel : CanvasLayer
         Row("screen", "Full screen", () => GameSettings.FullScreen ? "On" : "Off", () => GameSettings.FullScreen = !GameSettings.FullScreen);
         Row("speed", "Duel speed", () => GameSettings.DuelSpeeds[GameSettings.DuelSpeed].Name,
             () => GameSettings.DuelSpeed = (GameSettings.DuelSpeed + 1) % GameSettings.DuelSpeeds.Length);
+        Row("sound", "Sound", () => Sounds.Volumes[GameSettings.SoundVolume].Name, () =>
+        {
+            GameSettings.SoundVolume = (GameSettings.SoundVolume + 1) % Sounds.Volumes.Length;
+            Sounds.Play("hit"); // To hear how loud that is
+        });
+        Row("music", "Music", () => Sounds.Volumes[GameSettings.MusicVolume].Name, () => GameSettings.MusicVolume = (GameSettings.MusicVolume + 1) % Sounds.Volumes.Length);
         Row("art", "Card art", () => GameSettings.CardArt ? "On" : "Off, large text", () => GameSettings.CardArt = !GameSettings.CardArt);
 
         if (_way is { } way)

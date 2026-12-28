@@ -41,12 +41,21 @@ public partial class PadCheck : MouseCheck
         await Press(this, JoyButton.A);
         await Frames(3);
         Check(GameSettings.DuelSpeed == 1, "A did not change the duel speed");
+        var (sound, music) = (AudioServer.GetBusIndex("Sound"), AudioServer.GetBusIndex("Music"));
+        await FocusOn(this, Open()!.Find("sound"));
+        await Press(this, JoyButton.A);
+        await FocusOn(this, Open()!.Find("music"));
+        await Press(this, JoyButton.A);
+        await Press(this, JoyButton.A);
+        await Frames(3);
+        Check(GameSettings.SoundVolume == 3 && AudioServer.GetBusVolumeDb(sound) == 0 && !AudioServer.IsBusMute(sound), "A did not turn the sound up");
+        Check(GameSettings.MusicVolume == 0 && AudioServer.IsBusMute(music), "A did not turn the music off");
         await Press(this, JoyButton.DpadLeft);
         await Press(this, JoyButton.B);
         await Frames(3);
         Check(Open() is null, "B did not close the settings");
         Check(Input.Spot == spot, $"The gamepad played on behind the settings, from {spot} to {Input.Spot}");
-        GameSettings.DuelSpeed = 0;
+        (GameSettings.DuelSpeed, GameSettings.SoundVolume, GameSettings.MusicVolume) = (0, 2, 2);
     }
 
     private int _asked;

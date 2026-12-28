@@ -35,6 +35,21 @@ export function writeLicenses(build, godot) {
   }
   for (const file of named) copy(`${root}godot/Fonts/${file}`, 'Fonts', file);
 
+  // Every sound and piece of music has to be in its folder's list, and everybody in the lists has to be in the credits.
+  const credits = readFileSync(`${root}godot/Scripts/Title/CreditsPanel.cs`, 'utf8');
+  const artists = new Set();
+  for (const folder of ['Sounds', 'Music']) {
+    const list = readFileSync(`${root}godot/${folder}/SOURCES.md`, 'utf8');
+    for (const file of readdirSync(`${root}godot/${folder}`).filter(f => /\.(ogg|wav|mp3)$/.test(f))) {
+      if (!list.includes(`\`${file.replace(/(-\d+)?\.\w+$/, '')}\``)) throw new Error(`No source for the sound ${folder}/${file}.`);
+    }
+    for (const [, by] of list.matchAll(/\| ([^|(]+?)(?: \([^|]*\))? \| CC0 \|/g)) artists.add(by);
+    copy(`${root}godot/${folder}/SOURCES.md`, folder, 'SOURCES.txt');
+  }
+
+  if (artists.size === 0) throw new Error('No names in the lists of sounds.');
+  for (const artist of artists) if (!credits.includes(`"${artist}"`)) throw new Error(`${artist} is not in the credits.`);
+
   mkdirSync(`${out}/Godot`, { recursive: true });
   const text = resolve(`${out}/Godot/LICENSE.txt`);
   spawnSync(godot, ['--headless', '--path', `${root}godot`, '--script', `${root}scripts/godot-licenses.gd`, '--', text], { timeout: 60_000 });
@@ -55,7 +70,7 @@ export function writeLicenses(build, godot) {
     for (const file of files) copy(`${folder}/${file}`, names[0], textName(file));
   }
 
-  writeFileSync(`${out}/README.txt`, readme([...groups.values()].map(g => g.names)).replaceAll('\n', '\r\n'));
+  writeFileSync(`${out}/README.txt`, readme([...groups.values()].map(g => g.names), [...artists]).replaceAll('\n', '\r\n'));
   return readdirSync(out).length - 1;
 }
 
@@ -82,7 +97,7 @@ function licensesIn(folder) {
 /** One flat name for a file, which opens with a double click: licenses/V8/LICENSE.v8 becomes V8-LICENSE.v8.txt. No spaces: GitHub changes them in a release. */
 const textName = file => `${file.replace(/^licenses\//, '').replaceAll('/', '-')}${/\.(txt|md)$/i.test(file) ? '' : '.txt'}`;
 
-const readme = groups => `Shandalar Modern
+const readme = (groups, artists) => `Shandalar Modern
 ================
 
 An unofficial, free fan game. It is not made, approved or supported by Wizards of the Coast.
@@ -100,6 +115,7 @@ It is made with the parts below. Each folder has their licenses.
 
 - Godot
 - Fonts (Almendra, Cinzel and Crimson Text)
+- Sounds and Music (public domain, by ${artists.slice(0, -1).join(', ')} and ${artists.at(-1)})
 ${groups.map(names => `- ${names.join('\n  and ')}\n  (in "${names[0]}")`).join('\n')}
 
 Microsoft.ClearScript.V8.Native contains V8, the JavaScript engine by Google.

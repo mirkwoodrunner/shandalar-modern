@@ -71,6 +71,7 @@ public partial class Director : Node
                 case "control": await ChangeSides(e, i > 0 && Exchanged(e, events[i - 1]), i + 1 < events.Length && Exchanged(e, events[i + 1])); break;
                 case "attack":
                     Board.Attacking.UnionWith(e.Iids);
+                    Sounds.Play("attack");
                     foreach (var iid in e.Iids)
                     {
                         if (Board.Find(iid) is not { } attacker) continue;
@@ -83,6 +84,7 @@ public partial class Director : Node
                     break;
                 case "block":
                     foreach (var (blocker, attackers) in e.Blocks) Board.Blocks[blocker] = attackers;
+                    if (e.Blocks.Count > 0) Sounds.Play("block");
                     Board.Layout();
                     await Pause(0.4f);
                     break;
@@ -123,6 +125,7 @@ public partial class Director : Node
     private async Task Over(DuelView end)
     {
         var winner = end.Victor;
+        Sounds.StopMusic(0.7f);
         Ambience.Turn(null);
         if (winner is null) { await Pause(0.7f); return; }
         var loser = Players[winner == "p" ? "o" : "p"];
@@ -132,6 +135,7 @@ public partial class Director : Node
         loser.Strain(0.5f);
         await Pause(0.5f);
         loser.Break();
+        Sounds.Play("break");
         Effects.Explode(at, loser.Color);
         await Pause(1);
         var stake = Board.Cards.Where(c => c.Zone == Zone.Ante && c.Who != winner).ToList();
@@ -158,6 +162,7 @@ public partial class Director : Node
             if (Board.Find(iid) is not { Data: { } data } card) continue;
             card.SetFace(Board.Faces, data with { Tapped = tapped });
             if (tapped) _paying.Add(iid);
+            Sounds.Play(tapped ? "tap" : "untap");
         }
         Board.Layout();
     }
@@ -169,6 +174,7 @@ public partial class Director : Node
         if (e.From is "lib" or null) card.Place(Board.LibraryTop(e.Who!));
         Board.Layout();
         card.Fly(0.5f, 0.5f);
+        Sounds.Play("draw");
         await Pause(another ? 0.09f : 0.3f);
     }
 
@@ -180,7 +186,7 @@ public partial class Director : Node
         if (e.From is "lib") card.Place(Board.LibraryTop(e.Who!));
         Board.Put(card, Zone.Ante, e.Who);
         Board.Layout();
-        card.Fly(0.6f, 1.4f);
+        card.Fly(0.6f, 1.4f, landed: () => Sounds.Play("place"));
         await Pause(0.45f);
     }
 
@@ -190,7 +196,11 @@ public partial class Director : Node
         card.SetFace(Board.Faces, e.Card);
         Board.Put(card, Zone.Battlefield, e.Who);
         Board.Layout();
-        card.Fly(0.38f, 1.1f, landed: () => Effects.Slam(card.Home.Origin, 0.5f, LightOf(e.Card)));
+        card.Fly(0.38f, 1.1f, landed: () =>
+        {
+            Effects.Slam(card.Home.Origin, 0.5f, LightOf(e.Card));
+            Sounds.Play("place");
+        });
         await Pause(0.42f);
     }
 
@@ -200,7 +210,7 @@ public partial class Director : Node
         card.SetFace(Board.Faces, e.Card);
         Board.Put(card, Zone.Battlefield, e.Who);
         Board.Layout();
-        card.Fly(0.4f);
+        card.Fly(0.4f, landed: () => Sounds.Play("enter"));
         await Pause(0.4f);
     }
 
@@ -223,6 +233,7 @@ public partial class Director : Node
         Board.Put(card, Zone.Stack, item.Who);
         Board.Layout();
         card.Fly(item.Ability ? 0.2f : 0.34f, 0.25f);
+        Sounds.Play(item.Ability || item.Trigger is not null ? "ability" : $"cast_{(KindOf(item.Card) is { Length: > 0 } kind ? kind : "A")}");
 
         var delay = 0f;
         foreach (var iid in _paying)
@@ -296,6 +307,7 @@ public partial class Director : Node
             card.Fly(grand ? 0.46f : 0.38f, grand ? 2.4f : 1.2f, landed: () =>
             {
                 Effects.Slam(card.Home.Origin, Mathf.Max(1, data.Creature ? data.BasePower : 1), LightOf(data));
+                Sounds.Play(data.Id switch { "serra_angel" => "angel", "shivan_dragon" => "dragon", _ => grand ? "arrive" : "enter" });
                 var known = data.Creature && Effects.Arrive(card.Home.Origin, data);
                 if (!grand) return;
                 if (!known) Effects.Bloom(card.Home.Origin, KindOf(data), 2);
@@ -321,6 +333,7 @@ public partial class Director : Node
             case "armageddon": await Effects.Quake(7); break;
             case "hurricane" or "tranquility" or "time_walk":
                 Effects.Ring(new(0, 0.3f, -0.3f), LightOf(item.Card), 9, 0.7f);
+                Sounds.Play("spell");
                 await Pause(0.4f);
                 break;
             case "disintegrate": await Effects.Bolt(from, target, new("ff4a7a")); break;
@@ -329,6 +342,7 @@ public partial class Director : Node
             case "wrath_of_god": await Effects.Wrath(); break;
             case "balance": await Effects.Beam(new(0, 0.2f, -0.2f), Holy); break;
             default:
+                Sounds.Play("spell");
                 if (item.Targets.Length > 0) await Effects.Beam(target, LightOf(item.Card));
                 break;
         }
@@ -353,6 +367,7 @@ public partial class Director : Node
     {
         if (Board.Find(NodeId(item)) is not { } card) return;
         var blue = new Color("7fd0ff");
+        Sounds.Play("counter");
         Hud.Say("");
         Arrow.Visible = false;
         Effects.Unseal(card);
@@ -377,9 +392,11 @@ public partial class Director : Node
         if (first || second)
         {
             card.Fly(0.6f, first ? 1.1f : 1.8f);
+            Sounds.Play("draw");
             await Pause(first ? 0.1f : 0.65f);
             return;
         }
+        Sounds.Play("steal");
         card.Fly(0.75f, 1.8f, landed: () => Effects.Slam(card.Home.Origin, card.Data?.BasePower ?? 1, new("5aa8ff")));
         await Pause(0.85f);
     }
@@ -448,6 +465,7 @@ public partial class Director : Node
         var from = Board.Find(hit.Source)?.Centre;
         var kind = source is null ? "R" : KindOf(source);
         Effects.Impact(at, hit.Amount, Effects.LightOf(kind));
+        Sounds.Play(hit.Amount >= Big ? "hit_big" : "hit");
         if (hit.Combat && hit.Amount >= Big) Effects.Slash(at, from is { } start ? at - start : Vector3.Forward, Effects.LightOf(kind), hit.Amount);
         Effects.Number(at, $"-{hit.Amount}", new("ff5b3e"), 0.85f + Mathf.Min(hit.Amount, 10) * 0.05f);
         if (hit.Target is "p" or "o")
@@ -473,6 +491,7 @@ public partial class Director : Node
         if (e.Now > player.Life)
         {
             Effects.Flash(player.GlobalPosition, new("8dff8a"), 2.2f, 0.5f);
+            Sounds.Play("heal");
             Effects.Number(Spot(e.Who), $"+{e.Now - player.Life}", new("8dff8a"));
         }
         player.SetLife(e.Now);
@@ -488,9 +507,11 @@ public partial class Director : Node
             {
                 Board.Put(card, Zone.Hand, gone.Who);
                 card.Fly(0.5f, 1.4f);
+                Sounds.Play("draw");
                 continue;
             }
             dying = true;
+            Sounds.Play("die");
             var died = gone.To == "gy";
             Effects.Burst(card.Centre, died ? Fire : Holy, 26, 1.4f, 0.09f, 0.8f, 1.8f, 0, new(0.5f, 0.05f, 0.4f));
             if (died && card.Data is { Creature: true, BasePower: >= Big }) Effects.Wisp(card.Centre);
@@ -517,6 +538,7 @@ public partial class Director : Node
             Board.Put(card, Zone.Graveyard, e.Who);
             Board.Layout();
             card.Fly(0.45f, 1);
+            Sounds.Play("draw");
             await Pause(0.14f);
         }
         await Pause(0.25f);

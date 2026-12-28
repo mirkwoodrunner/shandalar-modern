@@ -47,6 +47,12 @@ public partial class Main : Node
     {
         Held.Sweep();
         if (_open is not null) return;
+        // The title screen looks over the sea.
+        if (_title.Visible)
+        {
+            Sounds.Surround("sea");
+            Sounds.Score(null);
+        }
         _title.Note = _stock?.Notice ?? "";
         if (_updates?.Offer is { } offer && _title.FindChoice("updates") is { } entry && entry.Text != offer) entry.Text = offer;
     }
@@ -62,6 +68,7 @@ public partial class Main : Node
         }
         GameSettings.Load();
         AddChild(new Pad());
+        AddChild(new Sounds());
         AddChild(_title);
         // The checks must never touch the player's own campaign.
         var walk = Argument("walk") is not null;
@@ -102,7 +109,7 @@ public partial class Main : Node
         var saved = exists ? _store!.Look() : null;
         _title.Open(saved?.Defeated ?? []);
         TitleChoice[] first = exists && trouble.Length == 0 ? [new("continue", "Continue", saved is null ? "" : Describe(saved))] : [];
-        _title.Ask(trouble, "", [.. first, new("walk", "New campaign", _records is { Best: > 0 and var best } ? $"Best score {best.ToString("N0", CultureInfo.InvariantCulture)}" : ""), new("ascent", "Ascent"), new("duel", "Duel"), new("settings", "Settings"), new("updates", "Updates"), new("quit", "Quit")], id =>
+        _title.Ask(trouble, "", [.. first, new("walk", "New campaign", _records is { Best: > 0 and var best } ? $"Best score {best.ToString("N0", CultureInfo.InvariantCulture)}" : ""), new("ascent", "Ascent"), new("duel", "Duel"), new("settings", "Settings"), new("updates", "Updates"), new("credits", "Credits"), new("quit", "Quit")], id =>
         {
             switch (id)
             {
@@ -110,6 +117,7 @@ public partial class Main : Node
                 case "ascent": AskAscent(); break;
                 case "duel": AskDuel(); break;
                 case "settings": Settings(); break;
+                case "credits": Over(closed => CreditsPanel.Open(this, closed)); break;
                 case "updates": _updates!.OpenPage(); break;
                 case "quit": GetTree().Quit(); break;
                 case "walk" when exists: _title.Ask("Start over?", "This ends the campaign you have saved.", [new("new", "Start over")], _ => NewJourney(false), Menu); break;
@@ -118,12 +126,16 @@ public partial class Main : Node
         });
     }
 
-    private void Settings()
+    private void Settings() => Over(closed => SettingsPanel.Open(this, closed));
+
+    /// <summary>Opens a page over the menu.</summary>
+    /// <param name="open">Gets what to do once the page has closed.</param>
+    private void Over(Action<Action> open)
     {
         _title.Locked = true;
-        // Its button would open the updates over the settings.
+        // Its button would open the updates over the page.
         _updates!.Hide();
-        SettingsPanel.Open(this, () => { _updates.Show(); _title.Locked = false; });
+        open(() => { _updates.Show(); _title.Locked = false; });
     }
 
     private static string Describe(SavedCampaign saved, bool climbs = false)

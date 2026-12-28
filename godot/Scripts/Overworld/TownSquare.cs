@@ -118,7 +118,7 @@ public partial class TownSquare : Node3D
             foreach (var x in new[] { -2.2f, 2.2f }) AddChild(new Figure { Who = Guards.GetValueOrDefault(mage, "Delenia's Guard"), Color = CardFaces.Tint(mage), Alive = true, Position = new(x, 0, 0.7f), Facing = new(-x * 0.2f, 1), Scale = Vector3.One * Tall });
         }
         AddChild(_light);
-        AddChild(_you = new() { Who = "You", Color = new("35508f"), Position = new(0, 0, 2.1f), Facing = new(0, -1), RotationDegrees = new(0, 180, 0), Scale = Vector3.One * Tall });
+        AddChild(_you = new() { Stepped = () => Sounds.Play("step_stone"), Who = "You", Color = new("35508f"), Position = new(0, 0, 2.1f), Facing = new(0, -1), RotationDegrees = new(0, 180, 0), Scale = Vector3.One * Tall });
     }
 
     /// <summary>What the town has put up for today: more stalls, or garlands from house to house.</summary>

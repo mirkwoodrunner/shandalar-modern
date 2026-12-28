@@ -128,7 +128,7 @@ public partial class MapScene : Node3D, IJourney
             AddChild(_land);
             _scenery.Build(_land, _map);
             AddChild(_scenery);
-            _you = new() { Who = "You", Color = new("35508f") };
+            _you = new() { Who = "You", Color = new("35508f"), Stepped = () => Sounds.Play(_cave is null ? TravelSounds.Step(View.Ground) : "step_cave") };
             AddChild(_you);
             _marker.Mesh = new TorusMesh { InnerRadius = 0.13f, OuterRadius = 0.17f, Material = new StandardMaterial3D { AlbedoColor = new("ffe3a0"), EmissionEnabled = true, Emission = new("ffcf6a"), EmissionEnergyMultiplier = 1.2f }.Kept() }.Kept();
             AddChild(_marker);
@@ -200,6 +200,8 @@ public partial class MapScene : Node3D, IJourney
             else if (owed > 0 && !_asking) Ask(() => _game!.PassAsync(owed, Steering()));
         }
         Draw();
+        Sounds.Surround(_square?.Town is { } town ? town.Held is null ? TravelSounds.Air(town.Land) : "night" : _cave is null ? TravelSounds.Air(View.Ground) : "cave");
+        Sounds.Score(Window.Open?.Kind is "castle" or "arzakon" ? "castle" : _square is { } square ? square.Town.Held is null ? "town" : "held" : _cave is null ? "map" : "dungeon");
         var ease = 1 - Mathf.Exp(-6 * (float)delta);
         _looking = _looking.Lerp(_you.Position, ease);
         if (!_stopped && Pad.Zoom is not 0 and var push) _zoomWanted = Mathf.Clamp(_zoomWanted * Mathf.Exp(-push * 1.4f * (float)delta), 7, 20);
@@ -248,6 +250,7 @@ public partial class MapScene : Node3D, IJourney
         for (var first = true; ; first = false)
         {
             if (_closing.IsCancellationRequested) return;
+            TravelSounds.Hear(View, view);
             if (view.Dungeon?.Id != _cave?.Id)
             {
                 await _hud.Change(() => Settle(view));
@@ -485,17 +488,21 @@ public partial class MapScene : Node3D, IJourney
 
     private void OpenMenu()
     {
-        if (_stopped) return;
+        // A town is a window too. Time stands still in there anyway.
+        var over = Window.Open is not null;
+        if (_hud.MenuOpen || _stopped && !over) return;
         _stopped = true;
-        _hud.OpenMenu(() => _stopped = false, closed => SettingsPanel.Open(this, closed), Leave);
+        _hud.OpenMenu(() => _stopped = over, closed => SettingsPanel.Open(this, closed), Leave);
     }
 
     /// <summary>Saves and goes. If saving fails, only the second try leaves without it.</summary>
     private async void Leave()
     {
-        while (_asking) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        // With a window open, the journey waits for its answer, which must not come any more.
+        var over = Window.Locked = Window.Open is not null;
+        while (_asking && !over) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         var known = _unsaved;
         if (await Save() || known) Left?.Invoke();
-        else _stopped = false;
+        else (_stopped, Window.Locked) = (over, false);
     }
 }
