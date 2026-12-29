@@ -3,7 +3,8 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-29)
-- **DuelCore.js is being split** -- card type checks, mana, upkeep, the questions to the player and the effect table are now in `src/engine/core/`. No behavior changes. The owner approved stages 1 to 3 of `docs/DUELCORE_SPLIT_PLAN.md`.
+- **DuelCore.js is being split** -- most of it is now in `src/engine/core/`, by job, and `DuelCore.js` went from 16,709 to 8,000 lines. The owner approved stages 1 to 4 of `docs/DUELCORE_SPLIT_PLAN.md`, and `layers.js`.
+- **Fixed a rare crash** -- a permanent with custom code (Rock Hydra) that resolved without reaching the battlefield stopped the duel.
 
 ## Completed (2026-12-28)
 - **Spectral Chaos has enemies and pictures** -- approved by the owner, with `cards.js`. 32 decks, Chaotic ones for every third dungeon guard, and card art that ships with the game, with RagingRiver's permission. Single duels offer the decks. SYSTEMS Section 8.5.

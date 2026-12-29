@@ -63,8 +63,8 @@ For rules verification during planning, see `docs/LVL5_MTG_JUDGE.md`.
 ### Hard Rules
 
 - `DuelCore.js`, with the files in `src/engine/core/`, is the **sole authority** for all GameState mutation.
-- Only `DuelCore.js` and the files in `core/` import from `core/`. Everything else imports from `DuelCore.js`,
-  because the files import each other, and a `core/` file that loads first crashes. A file in `core/` uses no name
+- Only `DuelCore.js`, the files in `core/` and `layers.js` import from `core/`. Everything else imports from
+  `DuelCore.js`, because the files import each other, and some `core/` files crash if they load first. A file in `core/` uses no name
   from `DuelCore.js` while it loads. See `docs/DUELCORE_SPLIT_PLAN.md`.
 - `AI.js` is **strictly read-only** — it produces `GameAction` objects only. It never mutates state.
 - UI components are **presentation-only** — no game logic.

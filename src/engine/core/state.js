@@ -1,6 +1,6 @@
 // src/engine/core/state.js
 // Changing and reading the state: damage, life, moving cards, death, tapping and discarding.
-// Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Everything outside core/ imports from DuelCore.js.
+// Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
 import { computeCharacteristics } from '../layers.js';
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isColorless, isCre, isLand, isLandOf, isLandOfKind, isLegendary, isWall } from './cardTypes.js';

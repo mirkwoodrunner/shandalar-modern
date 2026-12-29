@@ -1,6 +1,6 @@
 // src/engine/core/triggers.js
 // Triggered abilities: noticing what happened, and putting it on the stack.
-// Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Everything outside core/ imports from DuelCore.js.
+// Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
 import { everyone, hasKw, inferSourceType, isArt, isCre, isLand, isLandOf, isOfType } from './cardTypes.js';
 import { addCounters, addShackleCounters, changeControl, checkDeath, checkLegendRule, destroyLand, destroyPermanent, discardCard, dlog, drawD, getBF, hurt, hurtCreatures, hurtEveryone, isProtectedFromSource, loseLife, noteDestroyed, parted, recomputeTypeEffects, regenerateNow, willRegenerate, withoutAuraCard, zMove } from './state.js';

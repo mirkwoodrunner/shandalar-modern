@@ -1,7 +1,7 @@
 # Splitting DuelCore.js (proposal)
 
-Status: stages 1 to 3 are done (2026-12-29). The owner approved them, and moving code with a script for this
-work. Stages 4 and 5 are not approved.
+Status: stages 1 to 4 are done (2026-12-29). The owner approved them, moving code with a script for this work,
+and a change to `layers.js`. Stage 5 is not approved.
 Date: 2026-12-29. Measured on `claude/small-fixes-2026-12-28` at `a6f4d35`, which `origin/main` has since merged
 (`bd71335`).
 
@@ -58,9 +58,9 @@ src/engine/
 
 Rules:
 
-1. Only `DuelCore.js` and the files in `core/` import from `core/`. Everything else imports from `DuelCore.js`,
-   which re-exports what moves. This is required, not a preference: a `core/` file that loads before
-   `DuelCore.js` crashes.
+1. Only `DuelCore.js`, the files in `core/` and `layers.js` import from `core/`. Everything else imports from
+   `DuelCore.js`, which re-exports what moves. This is required, not a preference: some `core/` files crash if
+   they load before `DuelCore.js`.
 2. Files in `core/` import each other directly, not through `DuelCore.js`.
 3. No file in `core/` uses a name from `DuelCore.js` while loading. A name from another `core/` file is fine.
 4. A comment that names a source, such as a Card-Forge adaptation, moves with its code.
@@ -140,6 +140,19 @@ The Godot bundle follows imports, so it needs no change.
   from `DuelCore.js`, which may remove the problem for the type checks. That needs approval for `layers.js`.
 - A scan for undeclared names found one that predates the split: `pArr` in `DuelCore.js` is used outside the
   block that declares it. It isn't fixed.
+
+## Results of stage 4
+
+- New: `core/state.js` (1,889 lines), `core/triggers.js` (1,398), `core/combat.js` (442), `core/turn.js` (1,072)
+  and `core/lands.js` (47). `DuelCore.js` has 8,000 lines, mostly the effect switch and the action handler.
+- `layers.js` imports from `core/` and no longer from `DuelCore.js`. Now only `questions.js`, `triggers.js` and
+  `turn.js` crash if they load first. The list in the results of stage 3 is out of date.
+- One thing couldn't just move. `TRIGGER_RUNS` took in `SECOND_RUNS` while loading, from a file that imports
+  it back. `DuelCore.js` now joins the two tables, after every file in `core/` has loaded.
+- The `pArr` bug from stage 3 is fixed, with a test: a permanent with custom code that resolved without reaching
+  the battlefield crashed the duel.
+- To check a move: run `@babel/traverse` over the files for undeclared names, and load each engine module first
+  in its own process. Tests and the parity games alone miss both kinds of mistake.
 
 ## 7. Decisions for the owner
 

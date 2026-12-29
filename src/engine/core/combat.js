@@ -1,6 +1,6 @@
 // src/engine/core/combat.js
 // Combat: banding, blocking and dealing combat damage.
-// Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Everything outside core/ imports from DuelCore.js.
+// Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
 import { addCounters, boostOf, boosted, canBlockDuel, checkDeath, checkWinConditions, consumeCreatureDamageShields, destroyPermanent, dlog, dmgWithShield, getBF, getPow, getTou, hurt, isProtectedFromSource, isTraitor, noteHit, settled, spiritLinkGain } from './state.js';
 import { createPendingChoice, emitEvent, processTriggerQueue, triggerDamage } from './triggers.js';

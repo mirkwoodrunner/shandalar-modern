@@ -1,6 +1,6 @@
 // src/engine/core/lands.js
 // What mana a land makes. layers.js needs it too.
-// Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Everything outside core/ imports from DuelCore.js.
+// Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
 import { everyone, isLand, isLandOf } from './cardTypes.js';
 
