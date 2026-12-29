@@ -1,3 +1,6 @@
+/**
+ * @module-tag engine
+ */
 // tests/duel-regression.mjs
 // Regression tests for casting rules and stack enforcement.
 

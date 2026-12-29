@@ -36,7 +36,7 @@ public static class TravelSounds
         "encounter" or "fight" or "thief" or "arzakon" => "alarm",
         "castle" or "dungeon" => "gate",
         "ruin" or "stairs" => "stones",
-        "shop" or "sell" => "shop",
+        "shop" or "sell" or "trade" => "shop",
         "inn" or "guild" or "sage" => "door",
         "gems" or "market" => "stall",
         "reward" or "spoils" or "gift" => "cards",

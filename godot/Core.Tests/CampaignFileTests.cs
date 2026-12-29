@@ -51,7 +51,7 @@ public class CampaignFileTests
     {
         var file = new CampaignFile(_path);
         using var game = new OverworldGame(Generated.Bundle);
-        var start = await game.StartAsync(new(7, "G", Name: "Tala", Mode: "ascent", Ruleset: "MODERN", Level: 3));
+        var start = await game.StartAsync(new(7, "G", Name: "Tala", Mode: "ascent", Cards: "CLASSIC", Level: 3));
         Assert.That(start.View.Act!.Stops, Has.Length.GreaterThan(6));
         Assert.That(start.View.Window!.Kind, Is.EqualTo("gift"));
         // Whatever the wishes are for this seed, and whatever they ask on the way.
@@ -60,7 +60,8 @@ public class CampaignFileTests
         var foe = now.Act!.Stops.First(s => s.Open);
         Assert.That(foe.About, Does.EndWith(" life"));
         var met = await game.TravelAsync(foe.Id);
-        file.Write(await game.SaveAsync());
+        // As from when the rules were chosen without the cards.
+        file.Write((await game.SaveAsync()).Replace("\"cards\":\"CLASSIC\",\"ruleset\":\"CLASSIC\"", "\"ruleset\":\"MODERN\""));
         var saved = file.Look()!;
         Assert.That((saved.Name, saved.Color, saved.Level, saved.Ante), Is.EqualTo(("Tala", "G", 3, false)));
 

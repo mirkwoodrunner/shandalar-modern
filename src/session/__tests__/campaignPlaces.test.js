@@ -70,7 +70,7 @@ describe('@engine @overworld Campaign places', () => {
       visit(tile);
       run().you.gold = 1000;
       const { window } = choose('shop');
-      expect(window.cards).toHaveLength(tile.townData.stock.length);
+      expect(window.cards).toHaveLength(tile.townData.stock.length + 1); // And a basic land.
       const i = tile.townData.stock.findIndex(c => c.color !== specialtyOf(tile));
       const card = tile.townData.stock[i];
       expect(window.cards[i]).toMatchObject({ card: card.id, off: false, label: `${cardPrice(card)} gold` });
@@ -90,15 +90,22 @@ describe('@engine @overworld Campaign places', () => {
       expect(run().binder).toEqual(['lightning_bolt']);
     });
 
-    it('trades commons and uncommons up', () => {
+    it('trades commons and uncommons up, those the player picks', () => {
       visit(town());
       expect(choose('shop').window.choices.find(c => c.id === 'commons').off).toBe(true);
       const commons = poolFor(false).filter(c => c.rarity === 'C').slice(0, 4).map(c => c.id);
-      run().binder = [...commons];
+      run().binder = ['forest', ...commons];
       choose('commons');
-      expect(run().binder).toHaveLength(2);
-      expect(run().binder[0]).toBe(commons[3]);
-      expect(CARDS.get(run().binder[1]).rarity).toBe('U');
+      for (const id of [commons[0], commons[1], commons[2]]) choose(`in:${id}`);
+      choose(`out:${commons[1]}`);
+      expect(() => choose('trade')).toThrow('can be chosen');
+      const { window } = choose(`in:${commons[3]}`);
+      expect(window.cards.map(c => c.id)).not.toContain('in:forest');
+      expect(window.cards.find(c => c.id === `in:${commons[1]}`).off).toBe(true);
+      expect(choose('trade').window.kind).toBe('shop');
+      expect(run().binder).toHaveLength(3);
+      expect(run().binder.slice(0, 2)).toEqual(['forest', commons[1]]);
+      expect(CARDS.get(run().binder[2]).rarity).toBe('U');
     });
 
     it('heals for 3 gold a life, half as much again under a mage', () => {
@@ -126,7 +133,8 @@ describe('@engine @overworld Campaign places', () => {
       visit(tile);
       run().you.gold = 1e6;
       const { window } = choose('shop');
-      expect(window.cards.map(c => c.label)).toEqual([...own.map(c => `${Math.round(cardPrice(c) * 0.8)} gold`), `${cardPrice(other)} gold`]);
+      expect(window.cards.map(c => c.label)).toEqual([...own.map(c => `${Math.round(cardPrice(c) * 0.8)} gold`), `${cardPrice(other)} gold`, '8 gold']);
+      expect(CARDS.get(window.cards.at(-1).card).produces).toEqual([color]);
       expect(choose('buy0').you.gold).toBe(1e6 - Math.round(cardPrice(own[0]) * 0.8));
       choose('back');
       run().binder = [...own, other].map(c => c.id);
@@ -304,7 +312,7 @@ describe('@engine @overworld Campaign places', () => {
         expect(view.window.lines.join(' ')).toContain('market day');
         run().you.gold = 1000;
         const { cards } = choose('shop').window;
-        expect(cards).toHaveLength(tile.townData.stock.length + EVENT.cards);
+        expect(cards).toHaveLength(tile.townData.stock.length + EVENT.cards + 1 + (tile.townData.mixed ? 1 : 0));
         choose(cards.at(-1).id);
         expect(run().binder).toEqual([tile.townData.event.cards[1].id]);
         const again = JSON.parse(campaign.resume(campaign.save())).view.window.cards;

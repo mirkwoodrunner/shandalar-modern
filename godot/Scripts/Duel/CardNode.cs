@@ -66,6 +66,8 @@ public partial class CardNode : Node3D
     [Export] public Vector3 Nudge { get; set; }
     [Export] public float Burn { get => _burn; set { _burn = value; _material.SetShaderParameter("burn", value); } }
     [Export] public Color Flash { get => _flash; set { _flash = value; _material.SetShaderParameter("flash", value); } }
+    /// <summary>How far it is turned about its long axis, while it turns over.</summary>
+    [Export] public float Turned { get; set; }
     private float _burn;
     private Color _flash = new(1, 1, 1, 0);
 
@@ -138,7 +140,8 @@ public partial class CardNode : Node3D
         ShowStrength(data.Power, data.Toughness, data.Damage);
         // Each Aura shows beside the creature, so names that would not fit are left to those.
         var auras = data.Band is not null ? [] : data.Auras.Length > 1 ? [$"{data.Auras.Length} Auras"] : data.Auras;
-        _note.Text = string.Join(", ", auras
+        // The side of the river decides who can block whom, so it stands alone and is easy to compare.
+        _note.Text = data.River is { } side ? $"{(side == "left" ? "Left" : "Right")} side" : string.Join(", ", auras
             .Concat(data.Regenerating ? ["Regenerating"] : Array.Empty<string>())
             .Concat(data.Hidden is null ? [] : new[] { data.Hidden.Name })
             .Concat(data.Band is null ? [] : new[] { "Banded" }));
@@ -186,6 +189,15 @@ public partial class CardNode : Node3D
         _gleam?.Kill();
         _gleam = CreateTween();
         _gleam.TweenProperty(_material, "shader_parameter/gleam", 1f, 0.7).From(0f);
+    }
+
+    /// <summary>A card with two sides turns over where it lies. Its new side shows once it stands on edge.</summary>
+    public void TurnOver(CardFaces faces, CardView data)
+    {
+        var tween = CreateTween();
+        tween.TweenProperty(this, nameof(Turned), Mathf.Pi / 2, 0.2).From(0f).SetEase(Tween.EaseType.In).SetTrans(Tween.TransitionType.Sine);
+        tween.TweenCallback(Callable.From(() => SetFace(faces, data)));
+        tween.TweenProperty(this, nameof(Turned), 0f, 0.22).From(-Mathf.Pi / 2).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Sine);
     }
 
     /// <summary>A short, sharp bounce for anything that changes a number.</summary>
@@ -236,6 +248,12 @@ public partial class CardNode : Node3D
         var offset = Basis.Inverse() * (Nudge + hover);
         // Lunges must be exact. Only the hover is eased.
         _pivot.Position = Nudge == Vector3.Zero ? _pivot.Position.Lerp(offset, 1 - Mathf.Exp(-dt * 10)) : offset;
+        if (Turned != 0)
+        {
+            // Up as far as its edge needs, or it would cut into the table.
+            _pivot.Basis = new Basis(Vector3.Up, Turned);
+            _pivot.Position = offset + Vector3.Back * Mathf.Abs(Mathf.Sin(Turned)) * _quad.Size.X / 2;
+        }
 
         _glowNow = Mathf.MoveToward(_glowNow, _glowWanted, dt * 6);
         _glow.SetShaderParameter("strength", _glowNow);

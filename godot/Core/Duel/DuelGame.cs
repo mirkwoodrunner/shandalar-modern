@@ -47,7 +47,7 @@ public sealed record SandboxStep(MapWindow? Window, SandboxDuel? Duel);
 public sealed record SandboxDuel(string PlayerArchetype, string Opponent, bool Ante, string[]? Hand = null);
 
 /// <param name="Color">The deck's colors as letters from WUBRG. Empty for artifacts.</param>
-public sealed record DeckInfo(string Id, string Name, string Color);
+public sealed record DeckInfo(string Id, string Name, string Color, string? Set = null);
 
 /// <param name="Log">What has happened since the last step, in words.</param>
 public sealed record DuelStep(DuelEvent[] Events, DuelView View, Waiting? Waiting, LogLine[] Log);
@@ -76,8 +76,8 @@ public sealed record Waiting
     public BandGroup[] Groups { get; init; } = [];
     /// <summary>Each creature that can block, with the attackers it can block.</summary>
     public Dictionary<string, string[]> Blocks { get; init; } = [];
-    /// <summary>Which of them can block two attackers.</summary>
-    public string[] Twice { get; init; } = [];
+    /// <summary>How many attackers each of them can block, for those that can block more than one.</summary>
+    public Dictionary<string, int> Several { get; init; } = [];
     /// <summary>For damage: the creature that deals it, how much, and who can take some.</summary>
     public string Source { get; init; } = "";
     public int Damage { get; init; }
@@ -136,7 +136,7 @@ public sealed record PlayerAction(string Type)
     public string? Target { get; init; }
     public int? X { get; init; }
     public string[]? Iids { get; init; }
-    /// <summary>What each blocker blocks: one attacker, or two for those in <see cref="Waiting.Twice"/>.</summary>
+    /// <summary>What each blocker blocks: one attacker, or more for those in <see cref="Waiting.Several"/>.</summary>
     public Dictionary<string, string[]>? Blocks { get; init; }
     /// <summary>How much damage each creature takes, and the opponent. All of it has to be divided.</summary>
     public Dictionary<string, int>? Shares { get; init; }
@@ -194,6 +194,8 @@ public sealed record CardView
     public int BaseToughness { get; init; }
     /// <summary>As printed, such as 2/2 or */*.</summary>
     public string Strength { get; init; } = "";
+    /// <summary>In the graveyard, but the player can still use it there, so it lies beside their hand.</summary>
+    public bool BesideHand { get; init; }
     // Set only for cards on the battlefield.
     public string? Controller { get; init; }
     public bool Tapped { get; init; }
@@ -204,8 +206,12 @@ public sealed record CardView
     public string[] Blocking { get; init; } = [];
     /// <summary>What a face-down creature of the player's really is.</summary>
     public CardView? Hidden { get; init; }
+    /// <summary>The side of a two-sided card that doesn't show now.</summary>
+    public CardView? Other { get; init; }
     /// <summary>Shared by the attackers of one band.</summary>
     public string? Band { get; init; }
+    /// <summary>Its side of a Raging River, left or right, until the fight is over.</summary>
+    public string? River { get; init; }
     /// <summary>What this Aura enchants.</summary>
     public string? AttachedTo { get; init; }
     public string[] Keywords { get; init; } = [];

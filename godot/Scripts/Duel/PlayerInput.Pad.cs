@@ -127,7 +127,7 @@ public partial class PlayerInput
     }
 
     /// <summary>Whether the large picture of a card would cover the card itself. A mouse can just move on, but the gamepad always points at something.</summary>
-    private bool OnTheLeft(CardNode card) => Pad.InUse && card.Corners.Min(c => Board.Camera.UnprojectPosition(c).X) < GetViewport().GetVisibleRect().Size.X * 0.27f;
+    private bool OnTheLeft(CardNode card, bool pair) => (Pad.InUse || card.Zone == Zone.Hand) && card.Corners.Min(c => Board.Camera.UnprojectPosition(c).X) < GetViewport().GetVisibleRect().Size.X * (pair ? 0.45f : 0.27f);
 
     private void ShowSpot()
     {
@@ -137,7 +137,7 @@ public partial class PlayerInput
         if (here is null) { Hud.Hint(); return; }
         var use = !Useful(here) ? _aiming is null && _blocker is null && Board.Find(here) is { Zone: Zone.Graveyard } ? "Look through" : "" : _aiming is not null ? "Target" : _ask.Kind switch
         {
-            "main" or "reply" => Board.Find(here)!.Zone == Zone.Hand ? "Play" : "Use",
+            "main" or "reply" => Board.Find(here) is { Zone: Zone.Hand, Data.BesideHand: false } ? "Play" : "Use",
             "block" when _blocker is null => "Block with this",
             "block" => "Block this",
             _ => _picked.Contains(here) ? "Put back" : "Pick",

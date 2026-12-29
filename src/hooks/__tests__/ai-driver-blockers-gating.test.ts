@@ -1,3 +1,6 @@
+/**
+ * @module-tag engine
+ */
 // src/hooks/__tests__/ai-driver-blockers-gating.test.ts
 //
 // Defense-in-depth unit tests for AI decision behaviour during COMBAT_BLOCKERS

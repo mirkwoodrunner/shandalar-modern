@@ -10,9 +10,6 @@
 // See docs/ENGINE_CONTRACT_SPEC.md S7.7 and docs/MECHANICS_INDEX.md.
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { duelReducer, discardCard, DISCARD_REPLACEMENTS, makeCardInstance } from '../../src/engine/DuelCore.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { makeState, makeCreature, makeSpell } from '../../src/engine/__tests__/_factory.js';
@@ -432,19 +429,5 @@ describe('@engine-batch-stubs-3 Scenario: discard centralization Phase 1', () =>
 
     const s2 = duelReducer(s1, { type: 'RESOLVE_STACK' });
     expect(s2.p.hand.map(c => c.iid)).toEqual(['drawn']);
-  });
-
-  // --- Tripwire meta (1) -----------------------------------------------
-
-  it('DISC-24: meta -- exactly one remaining direct hand-to-gy mutation line in DuelCore.js (discardCard\'s own)', () => {
-    const here = path.dirname(fileURLToPath(import.meta.url));
-    const src = fs.readFileSync(path.join(here, '../../src/engine/DuelCore.js'), 'utf8');
-    const lines = src.split('\n');
-    const matches = [];
-    lines.forEach((line, idx) => {
-      if (/hand.*gy: \[\.\.\.|gy: \[\.\.\..*hand/.test(line)) matches.push({ line: idx + 1, text: line.trim() });
-    });
-    expect(matches.length).toBe(1);
-    expect(matches[0].text).toContain('state[who].hand.filter');
   });
 });

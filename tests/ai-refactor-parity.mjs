@@ -1,3 +1,6 @@
+/**
+ * @module-tag engine
+ */
 // tests/ai-refactor-parity.mjs
 // Behavioral parity snapshot for Tier 4 refactor.
 //
@@ -101,7 +104,7 @@ function makeFixedState() {
   const grizzlyBears = makeCard({
     iid: 'cre-1', id: 'grizzly_bears', name: 'Grizzly Bears', type: 'Creature',
     subtype: 'Bear', color: 'G', cmc: 2, cost: '1G', effect: null, produces: null,
-    pow: 2, tou: 2,
+    power: 2, toughness: 2,
   });
 
   const lightningBolt = makeCard({
@@ -112,7 +115,7 @@ function makeFixedState() {
   const pBear = makeCard({
     iid: 'p-cre-1', id: 'grizzly_bears', name: 'Grizzly Bears', type: 'Creature',
     subtype: 'Bear', color: 'G', cmc: 2, cost: '1G', effect: null,
-    pow: 2, tou: 2, controller: 'p', produces: null,
+    power: 2, toughness: 2, controller: 'p', produces: null,
   });
 
   const p = { ...makePlayerState([], [pBear]), life: 12 };
@@ -175,12 +178,12 @@ describe('Tier 4 parity: aiDecide determinism', () => {
     });
     const smallBear = makeCard({
       iid: 'p-cre-small', id: 'grizzly_bears', name: 'Grizzly Bears', type: 'Creature',
-      color: 'G', cmc: 2, pow: 2, tou: 2, cost: '1G', effect: null,
+      color: 'G', cmc: 2, power: 2, toughness: 2, cost: '1G', effect: null,
       controller: 'p', produces: null,
     });
     const bigTrample = makeCard({
       iid: 'p-cre-big', id: 'craw_wurm', name: 'Craw Wurm', type: 'Creature',
-      color: 'G', cmc: 6, pow: 6, tou: 4, cost: '4GG', effect: null,
+      color: 'G', cmc: 6, power: 6, toughness: 4, cost: '4GG', effect: null,
       keywords: ['TRAMPLE'], controller: 'p', produces: null,
     });
 

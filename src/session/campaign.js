@@ -20,16 +20,19 @@
 
 import { COLORS, MAGE_NAMES, dungeonRule } from '../engine/MapGenerator.js';
 import { ARCHETYPES, POWERED_NINE_IDS } from '../data/cards.js';
+import { CARD_SETS } from '../data/cardSets.js';
+import { deckIn } from '../data/decksSpectralChaos.js';
 import DIFFICULTIES from '../data/difficulties.js';
 import { createOverworld } from './overworld.js';
 import { CARDS, poolFor } from './cardPool.js';
 import { createDungeon } from './dungeon.js';
 import { RELICS, createPlaces } from './campaignPlaces.js';
 import { FOOD, createThreats } from './campaignThreats.js';
+import { LAND_CHANCE, mixedLands } from './lands.js';
 import { readSave, writeSave } from './campaignSave.js';
 import { stakesOf } from './duelHost.js';
 import { tileAt } from './walking.js';
-import { RULE_CHOICES } from './rules.js';
+import { effectOf } from './rules.js';
 import { createSeededRandom } from './seededRandom.js';
 import { startingDeck } from './startingDeck.js';
 
@@ -45,8 +48,8 @@ const FLAVOR = {
   bomb: 'Commands overwhelming magical force.',
 };
 
-/** What the player can change about the campaign at any time. A save from before a rule could be changed gets these. */
-const RULES = { ruleset: 'CLASSIC', food: true };
+/** What a save from before any of this could be chosen gets. */
+const USUAL = { name: '', cards: 'CLASSIC', ruleset: 'CLASSIC', food: true };
 
 /** How many entries the chronicle keeps. */
 const CHRONICLE = 200;
@@ -89,7 +92,7 @@ export function createCampaign() {
   const changed = tile => run.found.push(world.placeOn(tile));
 
   /** Every card this campaign can hand out. */
-  const pool = () => poolFor(run.ante);
+  const pool = () => poolFor(run.ante, run.cards);
   const ofRarity = rarity => pool().filter(c => c.rarity === rarity);
   const collect = (card, how) => {
     run.binder.push(card.id);
@@ -184,9 +187,11 @@ export function createCampaign() {
    * around it. flee: the name and arguments of what buying them off does, or [] if that is nothing.
    */
   function challenge(foe, outcome, flee = null) {
-    const { deck, tier } = foe;
+    const { tier } = foe;
+    const deck = deckIn(run.cards, foe.deck);
     const met = {
       ...foe,
+      deck,
       life: foe.life ?? campaign.life(tier),
       price: flee ? Math.max(5, tier * 15 + roll(10)) : 0,
       flavor: foe.flavor ?? FLAVOR[ARCHETYPES[deck].strategy] ?? 'A dangerous adversary.',
@@ -275,7 +280,11 @@ export function createCampaign() {
     const amulet = color === 'R';
     if (amulet) run.you.redAmulets++;
     say(`Victory. You find ${gold} gold${amulet ? ' and a red amulet' : ''}.`, 'good');
-    show('reward', pick(pool().filter(c => c.color === color)), campaign.clue());
+    const card = pick(pool().filter(c => c.color === color));
+    // Now and then a land for two colors. Drawn on the side, so that the rest of the journey stays as its seed has it.
+    const aside = createSeededRandom(run.random.state() ^ 0x1f83d9ab);
+    const lands = mixedLands(run.cards, color);
+    show('reward', aside() < LAND_CHANCE.reward && lands.length ? lands[Math.floor(aside() * lands.length)] : card, campaign.clue());
     threats.newcomer();
   }
 
@@ -315,21 +324,19 @@ export function createCampaign() {
     choices: [{ id: 'leave', label: 'Done', tone: 'leave', do: close }],
   });
 
-  /** What the web game has above its map: ante, food and the ruleset. Each holds from the next step or duel on. */
+  /** The cards and rules of this campaign, and what can be changed on the way: ante and food, from the next step or duel on. */
   const rules = () => {
-    const now = RULE_CHOICES.find(r => r.id === run.ruleset);
     const turn = (what, on, off) => ({
       id: what, label: `${run[what] ? 'Stop' : 'Start'} ${on}`, do() { run[what] = !run[what]; note(run[what] ? `You start ${on}.` : off); },
     });
     return {
       kind: 'rules', title: 'Rules',
       lines: [
-        `${now.name}. ${now.effect}`,
+        `You play with the ${CARD_SETS[run.cards].name} cards. ${effectOf(run.ruleset)}`,
         run.ante ? 'You play for ante. Each side stakes a card, and the winner keeps both.' : 'Nothing is at stake in duels.',
         run.food ? `Food costs ${FOOD.gold} gold every ${FOOD.seconds} seconds of walking.` : 'Walking costs nothing.',
       ],
       choices: [
-        ...RULE_CHOICES.map(({ id, name }) => ({ id, label: name, off: id === run.ruleset, do() { run.ruleset = id; note(`Duels follow new rules: ${name}.`); } })),
         turn('ante', 'playing for ante', 'You stop playing for ante.'),
         turn('food', 'paying for food', 'You stop paying for food.'),
         { id: 'leave', label: 'Done', tone: 'leave', do: close },
@@ -374,15 +381,15 @@ export function createCampaign() {
     world,
 
     /**
-     * Starts a journey: { seed, name, color, difficulty, ante, relics, best }. relics are ids from earlier campaigns,
+     * Starts a journey: { seed, name, color, difficulty, ante, relics, best, cards }. relics are ids from earlier campaigns,
      * and best is the best score so far. A player without a name is "you". Returns the map and the first view.
      */
     start(setupJson) {
-      const { seed, name = '', color = 'R', difficulty = 'APPRENTICE', ante = false, relics = [], best = 0 } = JSON.parse(setupJson);
-      if (!START_GOLD[color] || !DIFFICULTIES[difficulty]) throw new Error(`Unknown start: ${color}, ${difficulty}`);
+      const { seed, name = '', color = 'R', difficulty = 'APPRENTICE', ante = false, relics = [], best = 0, cards = 'CLASSIC' } = JSON.parse(setupJson);
+      if (!START_GOLD[color] || !DIFFICULTIES[difficulty] || !CARD_SETS[cards]) throw new Error(`Unknown start: ${color}, ${difficulty}, ${cards}`);
       const life = DIFFICULTIES[difficulty].startingLife;
       run = {
-        random: createSeededRandom(seed ^ 0x1b873593), name: name.trim(), difficulty, ante: ante === true, ...RULES,
+        random: createSeededRandom(seed ^ 0x1b873593), name: name.trim(), difficulty, ante: ante === true, cards, ruleset: CARD_SETS[cards].ruleset, food: true,
         you: { color, life, maxLife: life, gold: START_GOLD[color], gems: 0, redAmulets: 0 },
         deck: [], binder: [], magics: [], relics: [], quest: null, delivery: null,
         defeated: [], saved: 0, cleared: 0, seized: 0, best, chronicle: [], links: { W: 0, U: 0, B: 0, R: 0, G: 0 },
@@ -395,7 +402,7 @@ export function createCampaign() {
       const known = Object.keys(RELICS).filter(id => relics.includes(id));
       known.forEach(places.take);
       if (known.length) note(`You bring ${known.map(id => RELICS[id].name).join(', ')}.`);
-      run.deck = startingDeck({ color, difficulty, seed, ante: run.ante, random: run.random });
+      run.deck = startingDeck({ color, difficulty, seed, ante: run.ante, random: run.random, cards });
       return journey();
     },
 
@@ -413,8 +420,8 @@ export function createCampaign() {
       run.below ??= 0;
       // Nor were those from before ante played for it.
       run.ante ??= false;
-      // Nor was there a name or another rule to choose.
-      for (const [key, usual] of Object.entries({ name: '', ...RULES })) run[key] ??= usual;
+      // Nor was there a name, a card set or a rule to choose. A ruleset picked on the way, as was once possible, stays.
+      for (const [key, usual] of Object.entries(USUAL)) run[key] ??= usual;
       // Nor did they count this. The towns the mages hold now are the least it can be.
       run.seized ??= Object.values(run.links).reduce((sum, n) => sum + n, 0);
       run.chronicle ??= [];

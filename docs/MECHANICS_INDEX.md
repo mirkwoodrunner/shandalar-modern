@@ -10,6 +10,137 @@ Ban list (33 cards) stored as `legal:false` entries. See `docs/CURRENT_SPRINT.md
 
 ---
 
+## Spectral Chaos, first 418 cards (2026-12-28)
+
+Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tests/scenarios/spectral-chaos.test.js`,
+`src/session/__tests__/spectralChaos.test.js`.
+
+| Mechanic | Where |
+|---|---|
+| Chaotic, landhome, chaotic landwalk, one of each | `isChaotic`, `isLandOfKind`, `isOneTooMany`, `attackBan`, `canBlockDuel` in `DuelCore.js` |
+| Homesickness | `walksToHomes`, `landhomes`, `homesick` in `layers.js`, `homeMissing`, `homesGained` in `DuelCore.js` |
+| Protection from colorless | `isProtectedFromSource`, `canBlockDuel`, `DECLARE_BLOCKER` in `DuelCore.js` |
+| Acolytes, Latonian Cleric | `grantProtection`, `grantBandingBlue` in `DuelCore.js`, `protectFrom` in `aiCards.js`, `bandLeader` in `AI.js` |
+| Bad Karma, Injury | `whenUntapped` in `DuelCore.js` |
+| Wall of Life, Shiva | `gainsLifeWhenHurt` in `noteHit`, `cantBlockColor` in `canBlockDuel` |
+| Purification, Animate Walls | `collectEffects` in `layers.js` |
+| Damping Fields | `chooseDamageShieldSource` for `payLife1` |
+| Flash | `isQuick` in `DuelCore.js`, `spellMoments` in `cardSupport.js` |
+| Helms | `RESOLVE_STACK` in `DuelCore.js` |
+| Life at 0 or less | `survivesZero`, `outOfLife` in `DuelCore.js` |
+| New effects | `chaosCurse`, `destroyChaotic`, `setOwnPT`, `pumpHost` in `DuelCore.js` |
+| Reflection | `reflected`, `storeShield` in `DuelCore.js`; `withoutSpent` drops the used ones |
+| Sanctuary | `takesNoDamage`, `canBlockDuel`, `moveSanctuary` in `DuelCore.js` |
+| Page's Ward | `wardUpkeep`, `wardColor` in `DuelCore.js` |
+| Page's Lace | `colorLace` with `toColor` |
+| Stream of Healing | `fixedXOf`, `hardenAll` in `DuelCore.js`, `withX` in `AI.js` |
+| Arizona Phoenix | `exileCreature` in `CAST_SPELL`, `sizeFrom` in `RESOLVE_STACK` |
+| Cleric of Sameze, Medical Training | `hardenGreen`, `hardenSelf`, `preventDamageX`; the ability is lent with `layerDef.addAbility` |
+| Hyperion | `swapPowers`, `inCombat` in `DuelCore.js`, `combatScore` in `aiCards.js` |
+| Oasis | `makesInstead` in `landColors` and `manaPerTap` |
+| X for one of several abilities | `activate` in `duelFlow.js` asks for it once the ability is chosen |
+| Chaotic as a supertype | `isInst` and `isSort` in `DuelCore.js` look for the word, as the other kinds do |
+| Mental Agility | `gloomTax`, `drawOnEnter` in `DuelCore.js` |
+| Dolphin King | `dolphinHelp` in `DuelCore.js`, used by `AI.js` and `session/mana.js` too |
+| Ravenous Shark, Mist | `whenBlocksAreFinal` in `DuelCore.js` |
+| Blue Whale | `whenCombatEnds`, `swallow`, `heldBy` in `whenPermanentLeaves` |
+| Sultanic Ardor | `whenPermanentEnters`, `ardor` in `DuelCore.js` |
+| Great Flood | `greatFlood`, `floats` in `DuelCore.js` |
+| Updraft, Magpie | `collectEffects` in `layers.js` |
+| Other blue cards | `damage2Flying`, `twiddleLandOrArtifact`, `grantFlyingWhite`, `grantForestwalkBlack`, `psychicRipple`, `daydream`, `sayersInfluence`, `massUnsummon`, `massTwiddle` in `DuelCore.js` |
+| Two-sided cards | `transform` in `DuelCore.js`, `otherSide` in `duelView.js`, `CardNode.TurnOver`, `Hud.Preview` |
+| Cumulative upkeep | `cumulative_U` in the upkeep, `toll` for Illusion |
+| Illusions of Grandeur | `swingsLife` in `whenPermanentEnters` and `whenPermanentLeaves` |
+| Copy Enchantment | `copiedEnchantment`, `hostsFor`, `playedAnew` in `DuelCore.js` |
+| Imprison | `heldAway`, `ransomUpkeep`, `ransom` in `DuelCore.js` |
+| Color Hack | `hackPlaces`, `hackChoices`, `hackWord` in `DuelCore.js`, `prepareSpell` in `duelFlow.js`, `bestHack` in `aiCards.js` |
+| Urza's Spectral Shift | `spectralShift`, `shift` in `DuelCore.js`, `planBoost` in `aiCards.js` |
+| Magic Marker | `magicMarker` in `DuelCore.js`, `prepareSpell` in `duelFlow.js`, `bestMark` in `aiCards.js` |
+| Shadow | `raiseShadows` in `DuelCore.js` |
+| Black Widow | `consumeCreatureDamageShields` in `DuelCore.js` |
+| Floating Skull, Lesser Black Demon, White Doom | `skull`, `demonToll`, `whiteDoom` in `DuelCore.js`, their answers in `aiCards.js` |
+| Vile Incantation, Soul Sucker | `ABILITY_PRICES`, `abilityManaWith` in `DuelCore.js`, `costWith` in `cardSupport.js` and `duelFlow.js` |
+| Cremation | `fuelIn` in `DuelCore.js`, `planBoost` in `aiCards.js` |
+| Hand of Anubis | `zMove` in `DuelCore.js` |
+| Waterfall | `mod.makes` in `manaPerTap` and `makesNoMana` |
+| Deadly Inflation | `gloomTax` in `DuelCore.js` |
+| Vampire Bat, Medusa | `whenCombatEnds`, `whenBlocksAreFinal` in `DuelCore.js` |
+| Groaning Demon, Lunacy, Starvation | `collectEffects` in `layers.js` |
+| Slimeballs, Pteryx, Lunacy | `slimeUpkeep`, `shrinkUpkeep`, `shockUpkeep` in `DuelCore.js` |
+| Martyr, Wall of Death | `takeTheBlow`, `spite`, `spiteOf`, `applyCreatureDamageShields` in `DuelCore.js` |
+| Avenger | `avenge`, `noteDestroyed`, `noteKillers`, `hasKilled` in `DuelCore.js` |
+| Ophion | `ophionMark` in `zMove`, `ophion_zombie` in `tokens.js`, `whenCreatureDies` |
+| Blight (red) | `kudzuSpread`, `kudzuHosts` with `spreadsTo` in `DuelCore.js` |
+| Bog Orcs | `swampUntilUpkeep` in `DuelCore.js`, `swampFor` in `layers.js` |
+| Incessant Tomtoms, Dead Orc Swordsman, Gahchgah One-Eye | `gloomTax` in `DuelCore.js`, `lordItself` in `layers.js` |
+| Fireblast, Prismatic Blast, Shock Wave | `xLimitsOf`, `xSymbols` in `DuelCore.js`, `withX` in `AI.js`, `spellWithX`, `mostXFor` in `duelFlow.js` |
+| Plasma Balls, Grenade, Orcish Flamethrower | `burnEach`, `burnsOf`, `allAtOnce` in `DuelCore.js`, `burnPlan`, `bestWay` in `aiCards.js`, `prepareSpell` in `duelFlow.js` |
+| Energy Boost | `energyBoost`, `boosted` in `DuelCore.js` |
+| Keldon Walker | `walkOfTapped`, `ABILITY_PRICES.untappedBasic`, `canBlockDuel` in `DuelCore.js` |
+| Mana Beetle | `graveMana` in `DuelCore.js`, `planBoost` in `aiCards.js`, `besideHand` in `duelView.js` and `Board.cs` |
+| Starburst | `burstOf`, `applyCreatureDamageShields` in `DuelCore.js` |
+| Pax Oliphant | `attackPrice`, `paidToAttack`, `canPayToAttack` in `DuelCore.js`, `staysHome` in `AI.js` |
+| Spectral Growth, Atlas | `makesAny` in `landColors`, `landDrops` in `DuelCore.js` |
+| El Timtor's Charm | `pumpHostBy` in `DuelCore.js`, `planPump` in `AI.js` |
+| King of the Jungle, Highland Eagle, Elvish Aura, Hanging Vines | `lordExcept`, `ownMountains`, `ownPlains`, `ifFlying` in `layers.js` |
+| Old Man Willow, Tinkerer | `willow`, `tinkerer` in `QUESTIONS` and `SECOND_ANSWERS` in `DuelCore.js` |
+| Craw Chameleon, Worshipper of the Holy Flame | `recolorSelf`, `swapWhiteRed`, `landColors` in `DuelCore.js` |
+| Fizzle, Drought, Forbidden Lore | `fizzle`, `parch`, `lore` in `QUESTIONS` and `SECOND_ANSWERS` in `DuelCore.js`, `lends` in `layers.js` |
+| Lemming | `lemmingsJoin` in `DuelCore.js`, `planAttack`, `planBlock` in `AI.js` |
+| Frumious Bandersnatch | `deathBurst` in `whenCreatureDies` in `DuelCore.js`, `foreseeFight` in `AI.js` |
+| Alter Land | `alterLand` in `DuelCore.js`, `alterPlan` in `aiCards.js`, `prepareSpell` in `duelFlow.js` |
+| Lifebringer | `doubleLifeGain`, `hurt` in `DuelCore.js` |
+| Mystic Spirit, Ice Fiend, Life Leech, Werewolf, Blood Purist | `GROWS`, `CDA_EVALUATORS` in `layers.js` |
+| Moorish General | `bandsWithPlains` in `layers.js` |
+| Banshees, Meemies, Fidget | `burnEverybody`, `meemiesUpkeep`, `fidgetUpkeep` in `DuelCore.js` |
+| Mildeworm, Ice Maiden | `willow` in `QUESTIONS` in `DuelCore.js`, `ANSWERS` in `aiCards.js` |
+| Antimanas | `antimana` in `DuelCore.js`, `planBoost` in `aiCards.js` |
+| Convert Creature, Hyperactivity | `tapsHost`, `untapHostHurt` in `DuelCore.js` |
+| Solar Flare, Frenzy | `solarFlare`, `moreHandSize`, `allAttack` in `DuelCore.js` |
+| Resonance, Hellfire & Damnation, Temporal Loop, Total Recall, Lifegeyser | `resonance`, `destroyEverything`, `returnEverything`, `totalRecall`, `lifegeyser` in `DuelCore.js` |
+| Natural Defenses, Rampage, Grim Reaper | `naturalDefenses`, `rampageAttackers`, `destroyCreature` in `DuelCore.js` |
+| Sheherazad | `startSubgame` in `DuelCore.js` |
+| Abilities with a time | `TIMES`, `isTimeFor` in `DuelCore.js` |
+| Shylock's Mazer, Mana Magnet, Scroll of Papyrus, Orcish Canal | `makeMana`, `manaMade` in `DuelCore.js`, `planBoost` in `aiCards.js` |
+| Dale, Moor | `manaPerTap`, `isOneTooMany` in `DuelCore.js`, `landYields` in `mana.js`, `planTaps` in `AI.js` |
+| Terramorph, Unstable Terrain | `terramorph`, `seismicUpkeep` in `DuelCore.js`, 14f in `layers.js` |
+| Crystal Sceptre and its like, Soul Gate, Lifegiver, Holy Grail | `lifePerSpell`, `lifePerDeath`, `lifeWhenGone`, `grail` in `DuelCore.js` |
+| Sequential, Viscous Blob, Felice of Many Colors, Gymnasium, The Hill | `takeForm`, `boostSelf`, `trampleSelf`, `trainPayer`, `createAnt`, `growAnt` in `DuelCore.js` |
+| Village in the Clouds, Ethereal Shifter | `takesNoDamage`, `canBlockDuel`, `hurtCreature` in `DuelCore.js` |
+| Perimeterradactyl, Segalasaurus, Jaccartel | `chooseSize` in `DuelCore.js`, `CDA_EVALUATORS` in `layers.js` |
+| The Rings, Annihilator Orb, Time Bomb, Jayellem Tome, Symbols, Staff of Odin | `bounceOwn`, `returnTwo`, `annihilate`, `timeBomb`, `everyoneDraws`, `preventTwo`, `pingFoe`, `drawGame` in `DuelCore.js` |
+| Three-Headed Cyclops | `mostBlocks`, a list in `alsoBlocks`, in `DuelCore.js`; `several` in the block question (`duelFlow.js`, `PlayerInput.cs`) |
+| Madness, Pettey's Hex, Acid Rain, Ion Storm | `isMad`, `whenUntapped`, `dryAcidRain`, `softened` in `DuelCore.js` |
+| Shield Bearer, Greater Demon | `guardOne`, `greatToll` in `DuelCore.js`, 11a in `layers.js` |
+| Arsonist, Water Lilies, Poltergeist, Gremlin, Elvish Ranger, Great Bearded Hulker, Thief of Baghdad | `burnForest`, `copySelf`, `possess`, `jamArtifact`, `counterUnlessPaidAgain`, `destroyAnything`, `pilfer` in `DuelCore.js` |
+| Mass Resurrection, Afterlife | `massResurrection`, `afterlife` in `DuelCore.js` |
+| Color Blindness, the Stones, Mana Inversion, Mana Explosion | `isColorBlind`, `payersOf`, `withStones`, `invertedColors`, `explosionOf` in `DuelCore.js`; `planTaps` in `AI.js`; `mana.js` |
+| Punishment, Manaddiction, Equilibrium | `punishmentUpkeep`, `manaddictionUpkeep`, `fillHand`, `maxHandSize` in `DuelCore.js` |
+| Shift, Simplicity, Stream of Consciousness, Animate Lands | `RESHAPERS`, step 18 in `layers.js`; `betterWith` in `aiCards.js` |
+| Multichannel, Swarm, Army Ants | `USE_CHANNEL`, `multikicker` in `DuelCore.js`; `lifeMana` in `aiCards.js`; the questions in `duelFlow.js` |
+| SIFT, Undo, Dawn of the Dead, Healing Potion, Copy Chaos, Kaleidescope Beast | `sift`, `undo`, `dawnOfTheDead`, `healingPotion`, `copyChaos`, `usedAs` in `DuelCore.js` |
+| Paxin's Equipment | `equip`, `gearOf`, `liftAndDoom` in `DuelCore.js`; step 11a in `layers.js`; `FITS` in `aiCards.js` |
+| Entropy's Little Helper, Population Control, Psychic Storm | `TRIBUTES`, `offered` in `DuelCore.js`; `tribute` in `aiCards.js` |
+| Empathy, Chain Reaction, Soulitude | `onAnyDeath` in `whenCreatureDies` in `DuelCore.js` |
+| Virus, Spitting Cobra, Python, Ruin, Bricklayer | `infected`, `cured`, `sleepsBy`, `isPrey`, `ruinsOver`, `strangleUpkeep` in `DuelCore.js` |
+| Lucky Number, Weakstone | `sleepers`, `wake` in `DuelCore.js`; `luckOf` in `aiCards.js` |
+| Lightning Rod, Voodoo Doll, Distracting Imp | `drawnToRod`, `hexesIid` in `noteHit`, `backInUpkeepOf` in `DuelCore.js` |
+| Landfall, Antiredundancy Coil, Hot Potato, Unruly Summons | `landfallAim`, `redundant`, `potato`, `summons` in `DuelCore.js`; `landfallPlan` in `aiCards.js` |
+| Brainwash, Graveyard Waltz, Unnatural Selection | `lentCards`, `playedFromExile`, `freeCast`, `waltz` in `DuelCore.js`; `freeCastPlan` in `aiCards.js` |
+| High Treason, Battle Swap, Defensive Maneuvers, Instigator | `isTraitor`, `tradeBlockers`, `forcedBlocks`, `incited` in `DuelCore.js` |
+| Mirror, Manipulation, El Timtor's Tiny Staff | `mirrored`, `staffed` in `DuelCore.js`; `rearranged` in `aiCards.js` |
+| Pipe, Semaphore, Mind Twister, Efficiency, Moonstone, Discovered Country | `retargets`, `signaled`, `wastedOn`, `moonGift`, `foesOnly` in `DuelCore.js`; `pipePlan` in `aiCards.js` |
+| Half mana | `makesHalf`, `withHalf`, `halfPairs`, `burnMana` in `DuelCore.js`; `sourcesOf` in `src/session/mana.js` |
+| Changeling, Mimic, Polymorph | `COPIERS`, `reformAs`, `polymorphed` in `DuelCore.js`; `polymorphPlan` in `aiCards.js` |
+| Fusion, Stunt Double | `meldedOf`, `parted`, `doubled`, `neverBack` in `DuelCore.js`; `fusionPlan`, `standInPlan` in `aiCards.js` |
+| Enqueue, Elric's Oath, Spectral Chaos | `waitsInLine`, `oathPrice`, `tradedPlaces` in `DuelCore.js` |
+| Other green cards | `tempest`, `regenerateRed`, `onlyWallsBlock`, `tapOrUntap`, `hardenAtACost` in `DuelCore.js` |
+| Other red cards | `twoMana`, `pumpPower2`, `grantFirstStrikeBlack`, `fireGreen`, `groundAndBurn`, `spontaneousCombustion`, `prometheus`, `demonToll`, `fixedXOf`, `whenCombatEnds` (Killer Bee) in `DuelCore.js` |
+| Other black cards | `deathshriek`, `satansReward`, `pumpAllBlack`, `eelCounter`, `flySelf`, `grantTrampleBlue`, `grantPlainswalkRed` in `DuelCore.js` |
+| What the AI knows | `aiCards.js`, by effect or card id |
+
+---
+
 ## Overview
 
 This document maps every gameplay mechanic in Shandalar to:
@@ -1660,6 +1791,12 @@ src/ui/duel/TransmutePayModal.tsx: mana payment UI
 ---
 
 ## Bug Fix Log
+
+### Fix: a spell that killed both players counted as a loss for one of them (BOTH-DIE-1)
+
+- `DuelCore.js` dealt the damage of Earthquake, Hurricane, Psionic Blast and others to one player after the other, and the
+  duel ended with the first one. `resolveEff` now compares before and after with `allAtOnce`: if one spell or ability took
+  both players to 0, the duel is a draw (CR 104.4a). Test: `tests/scenarios/both-players-die.test.js`.
 
 ### Fix: the Godot version crashed now and then in play and when closing (GODOT-FINALIZER-1)
 
@@ -4251,7 +4388,7 @@ Implementation notes:
 1. **SYSTEMS.md truth:** Section 9 defines pile membership as a card field and block restriction logic
 2. **Trigger mechanism:** `ON_ATTACKS_DECLARED` event fires when attackers are declared; the effect pops a `pendingRiverDivide` suspension
 3. **Two-step UI:** First, defender divides non-flying creatures (RIVER_DIVIDE action). Second, attacker chooses which piles their creatures attack (RIVER_SIDES action, if attacker is player; AI chooses if attacker is opponent)
-4. **AI behavior:** `chooseRiverDivide()` splits creatures by evaluation value for conservative profiles; `chooseRiverSides()` spreads attackers evenly, pushing flyers to one side for aggressive profiles
+4. **AI behavior:** `chooseRiverDivide()` halves the untapped creatures, the stronger half on one side, and leaves lands and tapped creatures out of the count; `chooseRiverSides()` tries every way to split up to 8 attackers (the weakest of a larger attack take the emptier side), supposes that the player blocks well with their untapped creatures, and takes a way that kills, or else the one that costs it the least
 
 **State shape:**
 - `state.pendingRiverDivide: { defender: 'p'|'o', nonFlyerIids: string[], attackingPlayer: 'p'|'o' }` — suspension during first phase
@@ -4278,7 +4415,7 @@ Implementation notes:
 **Bug fix note (2026-07-XX):** the divide-panel guard originally checked `defender === 'o'`, which showed the panel during the AI's own auto-resolve window and never showed it when the human was actually the defender, deadlocking `ADVANCE_PHASE` whenever the AI attacked with Raging River. Corrected to `defender === 'p'`. Two additional engine bugs were found and fixed in the same pass: (1) the `ON_ATTACKS_DECLARED` trigger emission in `DuelCore.js` was missing the `activePlayer` payload key that Raging River's `scope:'controller'` trigger filter checks, so the trigger never fired in real gameplay at all, for either player; (2) `chooseRiverSides()` in `AI.js` read `state.p.bf` instead of `state.o.bf`, so whenever the AI was the Raging River attacker, its own `RIVER_SIDES` dispatch was always rejected as invalid, deadlocking `pendingRiverSides` indefinitely.
 
 **Tests:**
-- Vitest: `tests/scenarios/raging-river.test.js` (RR-01 through RR-20, 20 cases total)
+- Vitest: `tests/scenarios/raging-river.test.js` (RR-01 through RR-21)
   - RR-01: trigger populates pendingRiverDivide
   - RR-03: RIVER_DIVIDE stamps piles and opens pendingRiverSides
   - RR-06: RIVER_SIDES stamps sides and sets latch
@@ -7394,6 +7531,8 @@ for the web's AI loop. `AI.sim.test.js` now resolves what the AI activates, as b
 
 ## TWO-BLOCKS-1: Two-Headed Giant of Foriys blocks two creatures (2026-12-25)
 
+Since Three-Headed Cyclops (2026-12-28), `alsoBlocks` holds a list, `mostBlocks` replaces `canBlockTwo`, and the block question has `several` in place of `twice`.
+
 - **`DuelCore.js`:** `alsoBlocks` holds the second attacker of a blocker, beside `blockers` (`docs/SYSTEMS.md` Section 5.2). New exports: `canBlockTwo`, which reads the card's text, `blocksOf`
   and `allBlocks`. `DECLARE_BLOCKER`, `getBlockerRecipients`, `isBlocked`, rampage, Giant Badger and the like, Abu Ja'far, Sewers of Estark and Feint count both blocks.
 - **Damage of a blocker with several attackers:** its controller chooses the order, as with Blaze of Glory. What was left over was lost. The last one takes it now.
@@ -7557,3 +7696,49 @@ What they do is in `docs/SYSTEMS.md`, Section 9.5.
   Standing Stones turns it into another color (`planBoost` in `aiCards.js`), which Mana Surge had made common.
 - **Removed:** the old Silence, which stopped priority windows and all upkeep triggers. No duel ever had it.
 - **Tests:** `src/session/__tests__/dungeonRules.test.js`, and `PW-05` in `phase6.test.js`.
+
+---
+
+## Card Sets -- 2026-12-28 (CARD-SETS-1)
+
+Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`, Section 8.4.
+
+| What | Where |
+|---|---|
+| The sets, and the cards in none of them | `CARD_SETS`, `LATER` in `src/data/cardSets.js` |
+| What a journey hands out | `poolFor(ante, cards)` in `cardPool.js`; `startingDeck.js` |
+| The set of a journey | `run.cards` in `campaign.js` and `ascent.js`, from `cards` in the setup |
+| The question at the start | `SET_CHOICES` in `rules.js`, through `start.json` to `NewJourney` in `Main.cs` |
+
+- **Tests:** `src/session/__tests__/cardSets.test.js` compares Classic with `scryfall/Shandalar Cardpool.txt`.
+
+---
+
+## Lands to collect -- 2026-12-28 (LANDS-1)
+
+`docs/SYSTEMS.md`, Sections 34.6 and 35.3.
+
+| What | Where |
+|---|---|
+| Which lands there are, and the chances | `mixedLands`, `basicOf`, `LAND_CHANCE` in `src/session/lands.js` |
+| Lands in shops | `look`, `landIn`, `shelf` in `campaignPlaces.js` |
+| Lands as rewards | `road` in `campaign.js` |
+| Balance lands in the Ascent | `balanced`, `balanceChoice` in `lands.js`; `deck` in `ascent.js` |
+
+- **Tests:** `src/session/__tests__/lands.test.js`.
+
+---
+
+## Spectral Chaos enemies and pictures -- 2026-12-28 (SC-WORLD-1)
+
+`docs/SYSTEMS.md`, Section 8.5.
+
+| What | Where |
+|---|---|
+| The decks, and who plays which | `decksSpectralChaos.js`: `DECKS`, `deckIn`, `CHAOTIC` |
+| On the map, in the Ascent, in dungeons | `challenge` in `campaign.js`; `land` in `ascent.js`; `chaotic` in `dungeon.js` |
+| Picking cards for a card shop trade | `trade`, `TRADES` in `campaignPlaces.js` |
+| Card art that ships | `scripts/chaos-art.py`, `godot-export.mjs`, `CardArt.cs`; credits in `CreditsPanel.cs` |
+| Decks for a single duel | `deckList` in `duelView.js`; `DuelScene.cs` |
+
+- **Tests:** `src/session/__tests__/cardSets.test.js`, `campaignPlaces.test.js`.

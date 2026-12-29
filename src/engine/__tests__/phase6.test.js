@@ -860,20 +860,6 @@ describe('@engine-phases-priority-1 Priority Window', () => {
     expect(result.p.life).toBe(17);
   });
 
-  it('PW-07: AI passes immediately if no instants → window closes', () => {
-    // Player already passed. AI passes too → window should close.
-    const state = buildTestState({
-      phase: PHASE.MAIN_1,
-      priorityWindow: true,
-      priorityPasser: 'p',
-    });
-
-    const result = duelReducer(state, { type: 'PASS_PRIORITY', who: 'o' });
-
-    expect(result.priorityWindow).toBe(false);
-    expect(result.priorityPasser).toBeNull();
-  });
-
   it('PW-08: priority window state does not persist across turns', () => {
     // After both players pass the window is closed; any subsequent turn start
     // begins with priorityWindow false. We verify via the CLEANUP→UNTAP

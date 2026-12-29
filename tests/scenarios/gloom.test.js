@@ -8,12 +8,10 @@
 // string -- safe against parseMana's digit-run accumulation and the
 // activated-ability cost-stripping regex chain. See docs/ENGINE_CONTRACT_SPEC.md.
 
-import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { duelReducer, applyCostTax, canPay } from '../../src/engine/DuelCore.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { makeState, makeCreature, makeLand, makeSpell } from '../../src/engine/__tests__/_factory.js';
-import { getManaShortfall, getMaxAffordableX } from '../../src/hooks/useDuelController';
 
 function withMana(state, who, mana) {
   return { ...state, [who]: { ...state[who], mana: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0, ...mana } } };
@@ -216,20 +214,8 @@ describe('@engine-card-scenarios-5 Scenario: Gloom -- activated-ability integrat
 
 // ─── Client-side / shortfall (GLOOM-19 .. GLOOM-21) ────────────────────────────
 
-describe('@engine-card-scenarios-5 Scenario: Gloom -- client-side shortfall and X-affordability', () => {
-  it('GLOOM-19: getManaShortfall, given a tax-adjusted cost string for a white spell, correctly reports the increased needed.generic amount', () => {
-    const state = makeState({ pBf: [], oBf: [makeGloom('gloom-1', { controller: 'o' })] });
-    const whiteSpellCard = { color: 'W', cost: '1W' };
-    const taxedCost = applyCostTax(whiteSpellCard.cost, whiteSpellCard, state);
-
-    const pool = { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 };
-    const result = getManaShortfall(pool, taxedCost, 0);
-    expect(result).not.toBeNull();
-    expect(result.needed.W).toBe(1);
-    expect(result.needed.generic).toBe(4); // printed generic 1 + tax 3
-  });
-
-  it('GLOOM-20: the client-side spell-cast canPay gating (useDuelController.ts:1247, the instant-cast shortcut / mana-mode fallback decision) evaluates against the taxed cost -- no @testing-library/react hook-rendering harness exists in this repo (confirmed during scoping), so this exercises the identical canPay(pool, applyCostTax(cost, card, state), xSpend) expression the hook evaluates at that call site', () => {
+describe('@engine-card-scenarios-5 Scenario: Gloom -- paying the taxed cost', () => {
+  it('GLOOM-20: canPay looks at the taxed cost', () => {
     const state = makeState({ pBf: [], oBf: [makeGloom('gloom-1', { controller: 'o' })] });
     const card = { color: 'W', cost: '1W' };
 
@@ -238,29 +224,5 @@ describe('@engine-card-scenarios-5 Scenario: Gloom -- client-side shortfall and 
 
     const fullPool = { W: 1, U: 0, B: 0, R: 0, G: 0, C: 4 }; // taxed-cost-sufficient
     expect(canPay(fullPool, applyCostTax(card.cost, card, state), 0)).toBe(true);
-  });
-
-  it('GLOOM-21: getMaxAffordableX -- a real call site exists at useDuelController.ts:1190 (not dead code); the tax reduces affordable X by exactly 3 for a white X-spell', () => {
-    const state = makeState({ pBf: [], oBf: [makeGloom('gloom-1', { controller: 'o' })] });
-    const card = { color: 'W', cost: 'XW' };
-    const pool = { W: 1, U: 0, B: 0, R: 0, G: 0, C: 5 };
-
-    const untaxedMax = getMaxAffordableX(pool, card.cost);
-    const taxedMax = getMaxAffordableX(pool, applyCostTax(card.cost, card, state));
-    expect(untaxedMax).toBe(5);
-    expect(taxedMax).toBe(2);
-  });
-});
-
-// ─── Meta (GLOOM-22) ────────────────────────────────────────────────────────────
-
-describe('@engine-card-scenarios-5 Scenario: Gloom -- stub count meta test', () => {
-  // 2026-09-18: was `toHaveLength(2)` (Animate Artifact, Tawnos's Coffin). Both
-  // have since been implemented and the lowercase effect:"stub" bucket is now
-  // empty. Same stricter forward invariant as animate-artifact AA-23.
-  it('GLOOM-22: the lowercase effect:"stub" bucket in cards.js is empty -- Gloom no longer appears in it', () => {
-    const src = readFileSync(new URL('../../src/data/cards.js', import.meta.url), 'utf8');
-    const matches = src.match(/effect:"stub"/g) || [];
-    expect(matches).toHaveLength(0);
   });
 });

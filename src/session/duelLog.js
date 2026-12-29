@@ -86,6 +86,7 @@ export function duelLog(events, cards, over = null) {
         else add(e.target in PLAYER ? e.target : owner(e.target), `${e.target === 'p' ? 'you take' : `${thing(e.target)} takes`} ${e.amount} damage`);
         break;
       case 'life': add(e.who, `${e.who === 'p' ? 'you go' : 'your opponent goes'} from ${e.was} to ${e.now} life`); break;
+      case 'transform': add(e.card.controller, `${e.card.other.name} becomes ${e.card.name}`); break;
       case 'control': add(e.who, `${does(e.who, 'take')} control of ${name(e.iid)}`); break;
       case 'leave':
         for (const { iid, who, to } of e.left) {

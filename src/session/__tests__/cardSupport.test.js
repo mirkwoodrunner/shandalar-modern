@@ -5,17 +5,17 @@
 // stops for them, and that every card it accepts can really be played.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CARD_DB } from '../../data/cards.js';
+import { ALL_CARDS } from '../../data/cards.js';
 import { unsupportedCards } from '../cardSupport.js';
 import { createDuelFlow } from '../duelFlow.js';
 import { createDuelHost } from '../duelHost.js';
-import { deckFaces } from '../duelView.js';
+import { deckFaces, duelView } from '../duelView.js';
 
 let host;
 let flow;
 let made;
 
-const byId = id => CARD_DB.find(c => c.id === id);
+const byId = id => ALL_CARDS.find(c => c.id === id);
 /** A real card. Its iid is its id, with a number from the second copy on. */
 function card(id, controller = 'p', over = {}) {
   made[id] = (made[id] ?? 0) + 1;
@@ -71,8 +71,8 @@ afterEach(() => host.end());
 
 describe('@engine Card support', () => {
   it('refuses only ante cards, and none with ante', () => {
-    const refused = ante => CARD_DB.filter(c => unsupportedCards([c], ante).length).map(c => c.id);
-    expect(refused(false)).toEqual(CARD_DB.filter(c => c.anteOnly).map(c => c.id));
+    const refused = ante => ALL_CARDS.filter(c => unsupportedCards([c], ante).length).map(c => c.id);
+    expect(refused(false)).toEqual(ALL_CARDS.filter(c => c.anteOnly).map(c => c.id));
     expect(refused(true)).toEqual([]);
   });
 
@@ -269,6 +269,14 @@ describe('@engine Card support', () => {
       expect(now().pendingRiverSides).toBeNull();
     });
 
+    it('makes the AI guard both sides of the Raging River, whatever else it has', () => {
+      toAttack({ p: { bf: ['raging_river', 'hill_giant'] }, o: { bf: ['wall_of_stone', 'pearled_unicorn', 'grizzly_bears', 'savannah_lions', ...lands('plains', 5)] } });
+      act({ type: 'attack', iids: ['hill_giant'] });
+      untilAsked();
+      const piles = ['wall_of_stone', 'pearled_unicorn', 'grizzly_bears', 'savannah_lions'].map(iid => inPlay(iid).riverPile);
+      expect([piles.filter(p => p === 'left').length, piles.filter(p => p === 'right').length]).toEqual([2, 2]);
+    });
+
     describe('when the AI attacks across its Raging River', () => {
       const cross = (mine, theirs = ['hill_giant', 'grizzly_bears']) => {
         start({ p: { bf: mine }, o: { bf: ['raging_river', ...theirs] } });
@@ -289,7 +297,9 @@ describe('@engine Card support', () => {
         expect([now().pendingRiverDivide, now().pendingRiverSides]).toEqual([null, null]);
         // Each of them only blocks on its side, and the Angel flies.
         const at = side => ['hill_giant', 'grizzly_bears'].filter(iid => inPlay(iid).riverSide === side);
-        expect([at('left').length, at('right').length]).toEqual([1, 1]);
+        const shown = iid => duelView(now()).battlefield.find(c => c.iid === iid).river;
+        for (const side of ['left', 'right']) for (const iid of at(side)) expect(shown(iid)).toBe(side);
+        expect(['wall_of_stone', 'pearled_unicorn', 'serra_angel', 'forest'].map(shown)).toEqual(['left', 'right', null, null]);
         expect(blocking.blocks).toEqual({ wall_of_stone: at('left'), pearled_unicorn: at('right'), serra_angel: expect.arrayContaining([...at('left'), ...at('right')]) });
       });
 
@@ -707,6 +717,15 @@ describe('@engine Card support', () => {
       expect([picks.title, labels(picks)]).toEqual(['Demonic Hordes: which land does your opponent lose?', ['Swamp', 'Forest']]);
       choose('swamp');
       expect(now().o.gy.map(c => c.id)).toContain('swamp');
+    });
+
+    it('Clone may copy a creature with a Blue Ward, but Unsummon can\'t aim at it', () => {
+      const angel = card('serra_angel', 'o', { enchantments: [{ iid: 'ward', name: 'Blue Ward', mod: { protection: ['U'] }, controller: 'o' }] });
+      const asked = start({ p: { bf: lands('island', 5), hand: ['clone', 'unsummon'] }, o: { bf: [angel, 'grizzly_bears'] } });
+      expect(offer(asked, 'clone').targets).toContain('serra_angel');
+      expect(offer(asked, 'unsummon').targets).toEqual(['grizzly_bears']);
+      play('clone', { target: 'serra_angel' });
+      expect(inPlay('clone').name).toBe('Serra Angel');
     });
 
     it('Gem Bazaar: pays with the color it shows, then draws another', () => {
@@ -1277,7 +1296,7 @@ describe('@engine Card support', () => {
     const complaints = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const colors = ['plains', 'island', 'swamp', 'mountain', 'forest'];
     const failed = [];
-    for (const { id, type } of CARD_DB.filter(c => !unsupportedCards([c]).length)) {
+    for (const { id, type } of ALL_CARDS.filter(c => !unsupportedCards([c]).length)) {
       made = {};
       const spell = /Instant|Sorcery|Enchantment/.test(type);
       try {

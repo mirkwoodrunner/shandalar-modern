@@ -68,6 +68,14 @@ public partial class Director : Node
                 case "cast": await Cast(e.Item!); break;
                 case "resolve": await Resolve(e); break;
                 case "countered": await Countered(e.Item!); break;
+                case "transform":
+                    if (Board.Find(e.Iid) is { } turning)
+                    {
+                        Sounds.Play("draw");
+                        turning.TurnOver(Board.Faces, e.Card!);
+                        await Pause(0.45f);
+                    }
+                    break;
                 case "control": await ChangeSides(e, i > 0 && Exchanged(e, events[i - 1]), i + 1 < events.Length && Exchanged(e, events[i + 1])); break;
                 case "attack":
                     Board.Attacking.UnionWith(e.Iids);

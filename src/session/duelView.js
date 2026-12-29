@@ -7,9 +7,9 @@
 // iid in every zone, which is what makes the comparison reliable.
 
 import { computeCharacteristics } from '../engine/layers.js';
-import { blocksOf, hasKw, isCre, isLand, isRevealed, topIsRevealed } from '../engine/DuelCore.js';
+import { blocksOf, hasKw, homesGained, getBF, isCre, isLand, isRevealed, lentCards, topIsRevealed } from '../engine/DuelCore.js';
 import { dungeonRule } from '../engine/MapGenerator.js';
-import { ARCHETYPES, CARD_DB } from '../data/cards.js';
+import { ALL_CARDS, ARCHETYPES, getCardById } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
 import { TOKEN_DB } from '../data/tokens.js';
 import { hostOf, stakeOf } from './cardSupport.js';
@@ -23,10 +23,11 @@ const MAKES_TOKEN = {
   the_hive: 'wasp', serpent_generator: 'snake_poison', boris_devilboon: 'minor_demon', rukh_egg: 'bird_rukh',
   tetravus: 'tetravite', hazezon_tamar: 'sand_warrior', bottle_of_suleiman: 'djinn_suleiman', necropolis_of_azar: 'spawn_of_azar',
   whimsy: ['wasp', 'djinn_suleiman'], master_of_the_hunt: 'wolves_of_the_hunt', illusionary_mask: 'face_down',
+  ophion: 'ophion_zombie',
 };
 
 /** What the printed text can't say about a permanent: how its luck turned out, and which counters it has. */
-function notesOn(card) {
+function notesOn(card, state) {
   const color = c => COLOR_NAMES[c] ?? 'colorless';
   const given = card.lordAbilityGiven ?? (card.activated?.fromLord && card.activated);
   // Counters that change strength show there already.
@@ -34,8 +35,16 @@ function notesOn(card) {
   return [
     card.randomMana && !card.landTypeOverride && `(Next: ${color(card.produces?.[0])} mana.)`,
     card.randomProtection && card.protection && `(Protection from ${color(card.protection[0])}.)`,
+    ...(isCre(card) ? homesGained(card, state).map(kind => `(${kind}home instead of ${kind.toLowerCase()}walk.)`) : []),
     card.huntsRandomType && `(Chosen type: ${card.chosenType ?? 'none'}.)`,
+    card.swampFor?.length > 0 && '(Bog Orcs: a Swamp for now.)',
+    card.ophionMark && '(Ophion: the next time it would die, a 2/2 Zombie takes its place.)',
+    card.standsInFor && '(Stunt Double: sacrificed at the end of the turn, and the creature it stands in for returns.)',
+    card.signals && `(${card.signals.map(iid => getBF(state, iid)?.name).filter(Boolean).join(' and ')} are destroyed if both are tapped.)`,
+    card.quieted && "(El Timtor's Tiny Staff: it gives +1/+1 and nothing else.)",
     given && `(${given.description}.)`,
+    card.hexesIid && `(It hurts ${{ p: 'you', o: 'the opponent' }[card.hexesIid] ?? getBF(state, card.hexesIid)?.name}.)`,
+    card.sleepers === 'number' && `(X is ${card.chosenNumber ?? 0}.)`,
     ...counters.map(([kind, n]) => `(${kind[0]}${kind.slice(1).toLowerCase()} counters: ${n}.)`),
   ].filter(Boolean);
 }
@@ -43,17 +52,25 @@ function notesOn(card) {
 /** A printed * counts as 0 until the engine works it out. */
 const numeric = strength => (Number.isFinite(strength) ? strength : 0);
 
-function cardView(card, state, onBattlefield = false) {
+/** The side of a two-sided card that doesn't show now, or null. A copy of one has a single side. */
+function otherSide(card) {
+  if (card.ownCard) return null;
+  const face = card.faceId ? getCardById(card.id) : card.back && { ...card, ...card.back, back: undefined };
+  return face ? { ...face, iid: card.iid } : null;
+}
+
+function cardView(card, state, onBattlefield = false, sides = true) {
   const creature = isCre(card);
   const live = onBattlefield && creature ? computeCharacteristics(card, state) : null;
   const view = {
     iid: card.iid,
-    id: card.id ?? card.tokenId,
+    id: card.faceId ?? card.id ?? card.tokenId,
     name: card.name,
     type: card.type,
     subtype: card.subtype ?? '',
     color: card.color ?? '',
-    cost: card.cost ?? '',
+    // Nothing is printed on the back.
+    cost: card.faceId ? '' : card.cost ?? '',
     text: card.text ?? '',
     land: isLand(card),
     creature,
@@ -63,12 +80,14 @@ function cardView(card, state, onBattlefield = false) {
     baseToughness: numeric(card.toughness),
     strength: creature ? `${card.power ?? 0}/${card.toughness ?? 0}` : '',
   };
+  const other = sides && otherSide(card);
+  if (other) view.other = cardView(other, null, false, false);
   if (!onBattlefield) return view;
   // The engine keeps its attacker list until the turn ends. The fight is over sooner.
   const fighting = state.phase.startsWith('COMBAT') && state.phase !== 'COMBAT_END';
   return {
     ...view,
-    text: [view.text, ...notesOn(card)].filter(Boolean).join('\n'),
+    text: [view.text, ...notesOn(card, state)].filter(Boolean).join('\n'),
     controller: card.controller,
     tapped: Boolean(card.tapped),
     sick: creature && Boolean(card.summoningSick) && !hasKw(card, KEYWORDS.HASTE.id, state),
@@ -78,7 +97,9 @@ function cardView(card, state, onBattlefield = false) {
     attacking: fighting && state.attackers.includes(card.iid),
     blocking: fighting && card.blocking ? blocksOf(state, card.iid) : [],
     band: fighting && state.attackers.includes(card.iid) ? (card.bandId ?? null) : null,
-    attachedTo: hostOf(card, state)?.iid ?? null,
+    // The side of a Raging River: of an attacker the one it took, and of a creature that could block the one it guards.
+    river: (creature && (card.riverSide ?? card.riverPile)) || null,
+    attachedTo: hostOf(card, state)?.iid ?? card.equipsIid ?? null,
     keywords: creature ? KEYWORD_IDS.filter(id => hasKw(card, id, state)) : [],
     auras: (card.enchantments ?? []).map(e => e.name).filter(Boolean),
   };
@@ -93,7 +114,7 @@ const TRIGGER_WORDS = {
   ON_COMBAT_BEGIN: /combat/, ON_COMBAT_END: /end of combat/, ON_ATTACKS_DECLARED: /attack/,
   ON_CREATURE_DIES: /dies|graveyard/, ON_PERMANENT_LEAVES_BF: /graveyard|leaves/,
   ON_DAMAGE_DEALT: /deals? damage/, ON_PLAYER_DAMAGED: /dealt damage|deals? damage/,
-  ON_SPELL_CAST: /casts?/, ON_TAP: /tapped|taps/, ON_ABILITY_ACTIVATED_NO_TAP: /activate/,
+  ON_SPELL_CAST: /casts?/, ON_SPELL_RESOLVED: /spell .*resolves/, ON_TAP: /tapped|taps/, ON_ABILITY_ACTIVATED_NO_TAP: /activate/,
 };
 
 /** What a trigger on the stack does: the part of the card's text that set it off. */
@@ -122,13 +143,15 @@ const stackView = (item, state) => ({
 export function deckFaces(keys) {
   const ids = new Set(keys.flatMap(key => ARCHETYPES[key]?.deck ?? key));
   const tokens = new Set([...ids].flatMap(id => MAKES_TOKEN[id] ?? []));
-  return [...CARD_DB.filter(c => ids.has(c.id)), ...TOKEN_DB.filter(t => tokens.has(t.tokenId)).map(t => ({ ...t, id: t.tokenId }))]
-    .map(c => cardView({ ...c, iid: c.id }, null));
+  const cards = ALL_CARDS.filter(c => ids.has(c.id));
+  return [...cards, ...cards.map(otherSide).filter(Boolean), ...TOKEN_DB.filter(t => tokens.has(t.tokenId)).map(t => ({ ...t, id: t.tokenId }))]
+    .map(c => cardView({ ...c, iid: c.faceId ?? c.id }, null, false, !c.faceId));
 }
 
 /** Every deck the host can offer, for a player to pick from. */
 export function deckList() {
-  return Object.entries(ARCHETYPES).map(([id, a]) => ({ id, name: a.name, color: a.color }));
+  // set: a deck with other cards than those of Classic. The host says whether the player may pick it.
+  return Object.entries(ARCHETYPES).map(([id, a]) => ({ id, name: a.name, color: a.color, set: a.set }));
 }
 
 /** Everything the player may see. The opponent's hand is card backs, except for those `shown` to both players. */
@@ -146,14 +169,17 @@ export function duelView(state) {
     // Or 'draw'.
     winner: state.over ? state.over.winner ?? 'draw' : null,
     // What a castle or a dungeon does to the duel.
-    rule: state.outerGame ? { name: 'A game within the game', text: "Shahrazad: whoever doesn't win it loses half their life in the other one." }
+    rule: state.outerGame ? { name: 'A game within the game', text: `${state.outerGame.subgameOf ?? 'Shahrazad'}: whoever doesn't win it loses half their life in the other one.` }
       : rule && { name: rule.name, text: rule.desc },
     you: {
       life: state.p.life,
       library: state.p.lib.length,
       mana: Object.entries(state.p.mana).map(([color, n]) => color.repeat(n)).join(''),
       hand: state.p.hand.map(c => cardView(c, state)),
-      graveyard: state.p.gy.map(c => cardView(c, state)),
+      // Mana Beetle can be used from there, so it lies beside the hand.
+      // So can what Brainwash or Graveyard Waltz lets the player play from exile.
+      graveyard: [...state.p.gy.map(c => (c.graveMana ? { ...cardView(c, state), text: `${c.text}\n(It is in your graveyard.)`, besideHand: true } : cardView(c, state))),
+        ...lentCards(state, 'p').map(c => ({ ...cardView({ ...c, controller: 'p' }, state), text: `${c.text ?? ''}\n(It is in exile, and you can play it.)`, besideHand: true }))],
       top: top('p'),
     },
     opponent: {
@@ -313,6 +339,13 @@ export function duelEvents(prev, next) {
   const newBlocks = Object.keys(next.blockers).map(iid => [iid, blocksOf(next, iid)]).filter(([iid, at]) => at.some(a => !blocksOf(prev, iid).includes(a)));
   if (newBlocks.length) events.push({ type: 'block', blocks: Object.fromEntries(newBlocks) });
 
+  // A card with two sides turned over.
+  for (const [iid, at] of after) {
+    const was = before.get(iid);
+    // A copy that turns into a copy of something else has no other side.
+    if (at.zone === 'bf' && was?.zone === 'bf' && at.card.faceId !== was.card.faceId && !at.card.ownCard) events.push({ type: 'transform', iid, card: show(iid) });
+  }
+
   // A stolen permanent stays in play but changes sides.
   for (const [iid, at] of after) {
     const was = before.get(iid);
@@ -337,7 +370,7 @@ export function duelEvents(prev, next) {
   }
 
   for (const m of moved.filter(x => x.zone === 'bf' && x.iid !== resolving?.card.iid)) {
-    events.push({ type: m.card.type === 'Land' && m.from === 'hand' ? 'land' : 'enter', who: m.who, card: show(m.iid), from: m.from });
+    events.push({ type: isLand(m.card) && m.from === 'hand' ? 'land' : 'enter', who: m.who, card: show(m.iid), from: m.from });
   }
   const discarded = moved.filter(m => m.from === 'hand' && (m.zone === 'gy' || m.zone === 'exile'));
   if (discarded.length) events.push({ type: 'discard', who: discarded[0].who, cards: discarded.map(m => show(m.iid)) });

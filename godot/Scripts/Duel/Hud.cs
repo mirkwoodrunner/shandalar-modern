@@ -20,6 +20,8 @@ public partial class Hud : CanvasLayer
     private readonly Button _main = Action(26, new("a4481f"));
     private readonly Button _second = Action(19, new("3a3440"));
     private readonly TextureRect _preview = new() { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = Control.MouseFilterEnum.Ignore };
+    /// <summary>The other side of a two-sided card, next to the preview and fading with it.</summary>
+    private readonly TextureRect _otherSide = new() { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly ColorRect _curtain = new() { Color = new("0b090d") };
     private readonly ColorRect _hurt = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly PanelContainer _picker = new();
@@ -87,6 +89,10 @@ public partial class Hud : CanvasLayer
     public IEnumerable<Button> Actions => [_main, _second];
     /// <summary>How much of the right side of the screen those buttons take. The hand stays out of it.</summary>
     public const float ActionsWide = 268;
+    /// <summary>How wide a button of a choice can get before its text wraps.</summary>
+    private const float LongestLine = 700;
+    /// <summary>How far the rule of a dungeon reaches from the left edge.</summary>
+    public const float RuleWide = 300;
     public bool Choosing => _choices.Visible;
     /// <summary>The card under the mouse in a list of cards.</summary>
     public Texture2D? Pointed { get; private set; }
@@ -109,6 +115,7 @@ public partial class Hud : CanvasLayer
         _vignette.Shader.Kept();
         Pin(root, _hurt, 0, 0, 1, 1, 0, 0, 0, 0);
         Pin(root, _preview, 0, 0.5f, 0, 0.5f, 18, -236, 318, 184);
+        Pin(_preview, _otherSide, 0, 0, 0, 1, 312, 0, 612, 0);
         Pin(root, Cursor, 0, 0, 1, 1, 0, 0, 0, 0);
         Pin(root, Damage, 0, 0, 1, 1, 0, 0, 0, 0);
         Pin(root, _settings, 0, 0, 0, 0, 24, 18, 128, 54);
@@ -122,7 +129,7 @@ public partial class Hud : CanvasLayer
         PadBadge.On(_log, JoyButton.Back);
         Pin(root, _hints, 0, 0, 0, 0, 240, 22, 700, 48);
         Pin(root, _rule, 0, 0, 0, 0, 28, 62, 400, 86);
-        Pin(root, _ruleText, 0, 0, 0, 0, 28, 86, 300, 86);
+        Pin(root, _ruleText, 0, 0, 0, 0, 28, 86, RuleWide, 86);
         _rule.Modulate = new("ffd98a");
         _ruleText.AddThemeFontOverride("font", CardFaces.Body);
         _ruleText.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -293,6 +300,7 @@ public partial class Hud : CanvasLayer
         EndChoice();
         _question.Text = question;
         var cards = choices.Any(c => c.Face is not null);
+        var buttonSize = new Vector2(300, 58);
         foreach (var choice in choices)
         {
             var button = Action(cards ? 19 : 21, choice.Color is { } color ? ColorTabs.Shade(color) : new("3a3440"));
@@ -313,12 +321,21 @@ public partial class Hud : CanvasLayer
             }
             button.Pressed += () => { if (_looking) return; EndChoice(); picked(choice.Id); };
             _options.AddChild(button);
+            if (cards) continue;
+            if (button.GetCombinedMinimumSize().X > LongestLine)
+            {
+                // Several long names, as at a Raging River, take more than one line.
+                button.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                var lines = button.GetThemeFont("font").GetMultilineStringSize(choice.Label, HorizontalAlignment.Center, LongestLine - 40, button.GetThemeFontSize("font_size"));
+                button.CustomMinimumSize = new(LongestLine, Math.Max(58, lines.Y + 24));
+            }
+            buttonSize = buttonSize.Max(button.GetCombinedMinimumSize());
         }
         (_never.Visible, _never.Text, _onNever) = (cancel is not null, cancel?.Text ?? "", cancel?.Do);
         PadBadge.On(_never, _never.Text == "Quit" ? null : JoyButton.B);
 
-        // Wide enough for four cards or three buttons, and clear of the big preview on the left.
-        var (columns, wide, tall) = cards ? (4, 182, 266) : (Math.Clamp(choices.Count, 1, 3), 314, 72);
+        // Wide enough for four cards or three short buttons, and clear of the big preview on the left.
+        var (columns, wide, tall) = cards ? (4, 182, 266) : (Math.Clamp(choices.Count, 1, buttonSize.X > 450 ? 1 : buttonSize.X > 300 ? 2 : 3), buttonSize.X + 14, buttonSize.Y + 14);
         var count = tab is null ? choices.Count : ColorTabs.Most(choices.Select(c => c.Color));
         var rows = Math.Min((count + columns - 1) / columns, cards ? 2 : 6);
         _tabs.Open(tab);
@@ -492,15 +509,23 @@ public partial class Hud : CanvasLayer
     };
 
     /// <param name="right">On the right side of the screen, for a card that it would cover on the left.</param>
-    public void Preview(Texture2D? face, bool right = false)
+    /// <param name="other">The other side of the card, if it has one.</param>
+    public void Preview(Texture2D? face, bool right = false, Texture2D? other = null)
     {
         if (face is not null)
         {
             _preview.Texture = face;
+            _otherSide.Texture = other;
             _preview.AnchorLeft = _preview.AnchorRight = right ? 1 : 0;
-            (_preview.OffsetLeft, _preview.OffsetRight) = right ? (-318, -18) : (18, 318);
+            // Two sides are smaller, or they would reach the middle of the table.
+            var (width, height) = other is null ? (300, 420) : (260, 364);
+            var both = other is null ? width : width * 2 + 8;
+            _preview.OffsetLeft = right ? -18 - both : 18;
+            _preview.OffsetRight = _preview.OffsetLeft + width;
             // Higher up there, to stay clear of the buttons.
-            (_preview.OffsetTop, _preview.OffsetBottom) = right ? (-326, 94) : (-236, 184);
+            _preview.OffsetTop = right ? -326 : -236;
+            _preview.OffsetBottom = _preview.OffsetTop + height;
+            (_otherSide.OffsetLeft, _otherSide.OffsetRight) = (width + 8, width * 2 + 8);
         }
         _preview.Modulate = _preview.Modulate with { A = Mathf.MoveToward(_preview.Modulate.A, face is null ? 0 : 1, (float)GetProcessDeltaTime() * 9) };
     }

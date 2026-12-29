@@ -188,7 +188,7 @@ describe('@engine-ai-1 AI banding heuristics (CR 702.22, phase 2)', () => {
       const giant = makeCreature('giant', { controller: 'o', keywords: [], power, toughness: 9, blocking: 'a0' });
       const attackers = sizes.map(([pow, toughness], i) => makeCreature(`a${i}`, { controller: 'p', keywords: [], power: pow, toughness, attacking: true }));
       const s = { ...makeState({ phase: PHASE.COMBAT_AFTER_BLOCKERS, active: 'p', pBf: attackers, oBf: [giant] }),
-        attackers: attackers.map(c => c.iid), blockers: { giant: 'a0' }, alsoBlocks: { giant: 'a1' } };
+        attackers: attackers.map(c => c.iid), blockers: { giant: 'a0' }, alsoBlocks: { giant: ['a1'] } };
       const asked = duelReducer(s, { type: 'ADVANCE_PHASE' });
       return chooseBandingDamageOrder(asked.pendingChoice, asked);
     };

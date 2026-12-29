@@ -13,7 +13,8 @@ using Godot;
 namespace ShandalarModern;
 
 /// <summary>
-/// Card art from Scryfall, saved on this computer after the first download. No art ships with the game.
+/// Card art from Scryfall, saved on this computer after the first download. The only art that ships with the game is that of
+/// Spectral Chaos, which Scryfall doesn't have (godot/ChaosArt/SOURCES.md). Its cards name no artist.
 /// Art/art.json says which picture belongs to a card (scripts/godot-art.mjs), and pictures can be fetched
 /// several at a time. Only a card that isn't in there has to be searched for, which Scryfall wants done slowly.
 /// Scryfall asks for the artist to be named wherever cropped art is shown, so that is kept with it.
@@ -50,15 +51,25 @@ public static class CardArt
 
     // The artist is saved last, so it says that the picture is complete. Looked up once, as the disk is slow to ask.
     private static readonly ConcurrentDictionary<string, bool> Files = new(DirAccess.GetFilesAt(Folder).Where(f => f.EndsWith(".txt")).Select(f => KeyValuePair.Create(f[..^4], true)));
-    public static bool Saved(string id) => Files.ContainsKey(id);
+    public static bool Saved(string id) => Files.ContainsKey(id) || Shipped.ContainsKey(id);
+
+    // Beside the game and not in its pack, like the music, or every update would download it again.
+    private static readonly string Beside = OS.HasFeature("editor") ? ProjectSettings.GlobalizePath("res://ChaosArt")
+        : System.IO.Path.Combine(System.IO.Path.GetDirectoryName(OS.GetExecutablePath())!, "art");
+    private static readonly Dictionary<string, string> Shipped = System.IO.Directory.Exists(Beside)
+        ? System.IO.Directory.GetFiles(Beside, "*.jpg").ToDictionary(f => System.IO.Path.GetFileNameWithoutExtension(f)) : [];
+    /// <summary>The art of Spectral Chaos is here. A build from the source alone has none.</summary>
+    public static bool HasShipped => Shipped.Count > 0;
 
     /// <summary>The saved picture, or null. Works on any thread.</summary>
     public static Picture? Read(string id)
     {
         if (!Saved(id)) return null;
         var image = new Image();
-        if (image.LoadJpgFromBuffer(FileAccess.GetFileAsBytes($"{Folder}/{id}.jpg")) == Error.Ok) return new(image, FileAccess.GetFileAsString($"{Folder}/{id}.txt"));
+        var shipped = Shipped.GetValueOrDefault(id);
+        if (image.LoadJpgFromBuffer(FileAccess.GetFileAsBytes(shipped ?? $"{Folder}/{id}.jpg")) == Error.Ok) return new(image, shipped is null ? FileAccess.GetFileAsString($"{Folder}/{id}.txt") : "");
         image.Dispose();
+        if (shipped is not null) return null;
         DirAccess.RemoveAbsolute($"{Folder}/{id}.txt");
         Files.TryRemove(id, out _);
         return null;
@@ -67,8 +78,10 @@ public static class CardArt
     /// <summary>Fetches a card's art, unless it is here or on its way already. True once it is here. Call it on the main thread.</summary>
     public static Task<bool> FetchAsync(string id, string name)
     {
-        if (!GameSettings.CardArt || DisplayServer.GetName() == "headless" || (Known.TryGetValue(id, out var known) && known is null)) return Task.FromResult(false);
+        if (!GameSettings.CardArt || DisplayServer.GetName() == "headless") return Task.FromResult(false);
         if (Saved(id)) return Task.FromResult(true);
+        // Scryfall may have another card of this name, but not this one.
+        if (Known.TryGetValue(id, out var known) && known is null) return Task.FromResult(false);
         if (Asked.TryGetValue(id, out var coming)) return coming;
         var fetched = Task.Run(() => GetAsync(id, name));
         Asked[id] = fetched;
@@ -127,6 +140,7 @@ public static class CardArt
             // Not in the list, or Scryfall has moved it since.
             if (bytes is null && name.Length > 0 && await SearchAsync(name) is { } found) (art, bytes) = (found, await PictureAsync(found.Url));
             if (bytes is null) return false;
+            // The artist is saved last (see Files).
             Save($"{Folder}/{id}.jpg", bytes);
             Save($"{Folder}/{id}.txt", art.Artist.ToUtf8Buffer());
             Files[id] = true;

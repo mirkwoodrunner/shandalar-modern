@@ -8,7 +8,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { canBlockDuel, duelReducer, getPow, getTou, hasKw, recomputeTypeEffects } from '../../src/engine/DuelCore.js';
-import { CARD_DB, getCardById } from '../../src/data/cards.js';
+import { ALL_CARDS, getCardById } from '../../src/data/cards.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { makeState } from '../../src/engine/__tests__/_factory.js';
 
@@ -43,7 +43,7 @@ describe('@engine Scenario: Kird Ape', () => {
 describe('@engine Scenario: a copy has everything that is printed on the card', () => {
   // Everything but the color. Creatures with a printed toughness of 0 or * are left out, because most of them
   // would die at once on this board.
-  const creatures = CARD_DB.filter(c => c.type.includes('Creature') && typeof c.toughness === 'number' && c.toughness > 0 && c.id !== VESUVAN);
+  const creatures = ALL_CARDS.filter(c => c.type.includes('Creature') && typeof c.toughness === 'number' && c.toughness > 0 && c.id !== VESUVAN);
   it(`for each of ${creatures.length} creatures`, () => {
     const missing = creatures.flatMap(({ id }) => {
       // The second Swamp is for the copy of Mold Demon.
@@ -55,6 +55,16 @@ describe('@engine Scenario: a copy has everything that is printed on the card', 
       return Object.keys(printed).filter(key => JSON.stringify(copy[key]) !== JSON.stringify(printed[key])).map(key => `${id}: ${key}`);
     });
     expect(missing).toEqual([]);
+  });
+
+  it.each([VESUVAN, 'clone'])('%s copies a creature with protection from blue, which it doesn\'t target', id => {
+    const s = cast(board([], [real('hill_giant', 'o', { protection: ['blue'] })]), id, 'hill_giant');
+    expect(mine(s, id)?.name).toBe('Hill Giant');
+  });
+
+  it('a blue spell that targets still can\'t aim at one', () => {
+    const s = cast(board([], [real('hill_giant', 'o', { protection: ['blue'] })]), 'unsummon', 'hill_giant');
+    expect(s.o.bf.map(c => c.id)).toEqual(['hill_giant']);
   });
 
   it('protection: a black creature can\'t block a copy of White Knight, and Terror can\'t destroy it', () => {

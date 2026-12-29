@@ -1,5 +1,6 @@
 // scripts/godot-export.mjs
 // Exports the Godot game:  npm run godot:export -- deck|windows
+// The art of Spectral Chaos has to be in godot/ChaosArt (see its SOURCES.md).
 // Needs Node, the .NET 10 SDK, Godot 4.7.2 mono and its export templates.
 // GODOT must hold the path of the Godot binary (on Windows, the _console.exe).
 
@@ -22,6 +23,8 @@ if (!target) fail('Usage: npm run godot:export -- deck|windows');
 if (!godot || !existsSync(godot)) fail('Set GODOT to the path of the Godot 4.7.2 mono binary.');
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+const art = readdirSync(`${root}godot/ChaosArt`).filter(f => f.endsWith('.jpg'));
+if (art.length === 0) fail('There is no card art in godot/ChaosArt. See its SOURCES.md.');
 const out = `${root}godot/build/${name}`;
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
@@ -47,6 +50,8 @@ child.on('close', () => {
   // The music lies beside the pack, or every update would download it again.
   mkdirSync(`${out}/music`);
   for (const file of readdirSync(`${root}godot/Music`).filter(f => f.endsWith('.ogg'))) copyFileSync(`${root}godot/Music/${file}`, `${out}/music/${file}`);
+  mkdirSync(`${out}/art`);
+  for (const file of art) copyFileSync(`${root}godot/ChaosArt/${file}`, `${out}/art/${file}`);
   try { writeLicenses(out, godot); } catch (error) { fail(`The licenses are missing: ${error.message}`); }
   console.log(`Exported to godot/build/${name}/${target.binary}`);
 });

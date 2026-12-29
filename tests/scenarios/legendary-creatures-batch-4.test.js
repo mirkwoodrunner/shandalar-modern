@@ -13,8 +13,7 @@
 // CDA_EVALUATORS, same shape as swampCount/forestCount. Tetsuo Umezawa reuses
 // Bartel Runeaxe's cantBeTargetOfAuraSpells flag directly and adds a new
 // destroyTappedOrBlocking case (same shape as destroyTapped/destroyEnchantedCreature,
-// predicate widened to tapped OR blocking), registered in both
-// CREATURE_ONLY_TARGET_EFFECTS and ACTIVATE_TARGET_EFFECTS in useDuelController.ts.
+// predicate widened to tapped OR blocking).
 //
 // Styled after tests/scenarios/legendary-creatures-batch-3.test.js and
 // tests/scenarios/legendary-creatures-cleanup.test.js: real CARD_DB-backed
@@ -24,7 +23,6 @@ import { describe, it, expect } from 'vitest';
 import { duelReducer, makeCardInstance, checkLegendRule, getPow, getTou } from '../../src/engine/DuelCore.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { makeState, makeCreature, makeSpell, makeLand } from '../../src/engine/__tests__/_factory.js';
-import { CREATURE_ONLY_TARGET_EFFECTS, ACTIVATE_TARGET_EFFECTS } from '../../src/hooks/useDuelController';
 
 function makeReadyInstance(id, controller, overrides = {}) {
   const inst = makeCardInstance(id, controller);
@@ -222,12 +220,5 @@ describe('@engine Scenario: legendary-creatures-batch-4 -- card data and registr
     expect(tetsuo.power).toBe(3);
     expect(tetsuo.toughness).toBe(3);
     expect(tetsuo.cantBeTargetOfAuraSpells).toBe(true);
-  });
-
-  it('destroyTappedOrBlocking and preventCombatDamageDealtTarget are registered in BOTH CREATURE_ONLY_TARGET_EFFECTS and ACTIVATE_TARGET_EFFECTS (the exact split-registration gap flagged from a prior batch)', () => {
-    expect(CREATURE_ONLY_TARGET_EFFECTS.has('destroyTappedOrBlocking')).toBe(true);
-    expect(ACTIVATE_TARGET_EFFECTS.has('destroyTappedOrBlocking')).toBe(true);
-    expect(CREATURE_ONLY_TARGET_EFFECTS.has('preventCombatDamageDealtTarget')).toBe(true);
-    expect(ACTIVATE_TARGET_EFFECTS.has('preventCombatDamageDealtTarget')).toBe(true);
   });
 });

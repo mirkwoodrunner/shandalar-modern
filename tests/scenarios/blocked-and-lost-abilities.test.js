@@ -120,6 +120,12 @@ describe('@engine Scenario: Consecrate Land', () => {
     expect(ids(s.p.gy).sort()).toEqual(['psychic_venom', 'wild_growth']);
     expect(find(s, 'forest').enchantments.map(e => e.name)).toEqual(['Consecrate Land']);
   });
+
+  it('its land can\'t be destroyed, not even by Armageddon', () => {
+    const s = cast(board(['forest', 'swamp']), 'consecrate_land', 'forest');
+    expect(ids(cast(s, 'stone_rain', 'forest').p.bf)).toContain('forest');
+    expect(ids(cast(s, 'armageddon').p.bf).sort()).toEqual(['consecrate_land', 'forest']);
+  });
 });
 
 describe('@engine Scenario: abilities taken away until end of turn', () => {

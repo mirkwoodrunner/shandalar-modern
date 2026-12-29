@@ -3,6 +3,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { duelReducer, canBlockDuel } from '../../src/engine/DuelCore.js';
+import { chooseRiverSides } from '../../src/engine/AI.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { makeState, makeCreature } from '../../src/engine/__tests__/_factory.js';
 
@@ -85,5 +86,38 @@ describe('@engine-card-scenarios-7 Raging River', () => {
     expect(s1.phase).toBe(PHASE.COMBAT_END);
     expect(s1.p.bf[0].riverSide).toBeUndefined();
     expect(s1.o.bf[0].riverPile).toBeUndefined();
+  });
+
+  describe('the sides the AI picks for its attackers', () => {
+    const guard = (iid, power, toughness, pile, more = {}) => makeCreature(iid, { controller: 'p', power, toughness, riverPile: pile, ...more });
+    const sides = (attackers, defenders, life = 20) => {
+      const state = makeState({ active: 'o', phase: PHASE.COMBAT_ATTACKERS });
+      state.o.bf = attackers.map(([iid, power, toughness]) => makeCreature(iid, { controller: 'o', power, toughness }));
+      state.p.bf = defenders;
+      state.p.life = life;
+      return chooseRiverSides(attackers.map(([iid]) => iid), state);
+    };
+
+    it('RR-18: keep away from the blocker that would kill them', () => {
+      expect(sides([['a1', 3, 3], ['a2', 2, 2]], [guard('b1', 5, 5, 'left'), guard('b2', 0, 1, 'right')])).toEqual({ a1: 'right', a2: 'right' });
+      expect(sides([['a1', 3, 3], ['a2', 2, 2]], [guard('b1', 0, 1, 'left'), guard('b2', 5, 5, 'right')])).toEqual({ a1: 'left', a2: 'left' });
+    });
+
+    it('RR-19: go together when one blocker cannot stop a deadly attack', () => {
+      const chosen = sides([['a1', 3, 3], ['a2', 3, 3]], [guard('b1', 1, 1, 'left'), guard('b2', 4, 4, 'right')], 3);
+      expect(chosen.a1).toBe(chosen.a2);
+    });
+
+    it('RR-20: a tapped blocker guards nothing', () => {
+      expect(sides([['a1', 2, 2]], [guard('b1', 5, 5, 'left', { tapped: true }), guard('b2', 3, 3, 'right')])).toEqual({ a1: 'left' });
+    });
+
+    it('RR-21: every attacker gets a side, however many there are', () => {
+      const many = Array.from({ length: 12 }, (_, i) => [`a${i}`, 1 + (i % 3), 2]);
+      const chosen = sides(many, [guard('b1', 3, 3, 'left'), guard('b2', 3, 3, 'left')]);
+      expect(Object.keys(chosen).sort()).toEqual(many.map(([iid]) => iid).sort());
+      expect(new Set(Object.values(chosen))).toEqual(new Set(['right']));
+      expect(sides([], [])).toEqual({});
+    });
   });
 });

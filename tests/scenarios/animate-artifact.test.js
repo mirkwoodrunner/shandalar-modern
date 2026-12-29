@@ -9,19 +9,10 @@
 // docs/ENGINE_CONTRACT_SPEC.md and docs/MECHANICS_INDEX.md.
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import {
-  duelReducer, zMove, recomputeTypeEffects, checkDeath, isCre, isArt,
-  getPow, getTou,
-} from '../../src/engine/DuelCore.js';
+import { duelReducer, recomputeTypeEffects, checkDeath, isCre, isArt, getPow, getTou } from '../../src/engine/DuelCore.js';
 import { computeCharacteristics, CDA_EVALUATORS } from '../../src/engine/layers.js';
 import { makeState, makeCreature } from '../../src/engine/__tests__/_factory.js';
 import { getCardById } from '../../src/data/cards.js';
-import {
-  EXPLICIT_TARGET_EFFECTS, isArtifactOnlyTarget, isCreatureOnlyTarget, isLandOnlyTarget,
-  needsAnyTarget, getEffectiveAbilityEffect,
-} from '../../src/hooks/useDuelController';
 
 function makeArtifact(iid, overrides = {}) {
   return {
@@ -66,7 +57,6 @@ function castAndResolve(state, who, iid, tgt) {
 const FULL_MANA = { W: 0, U: 1, B: 0, R: 0, G: 0, C: 3 };
 
 describe('@engine-card-scenarios-3 Scenario: Animate Artifact', () => {
-
   it("AA-01: attaches via the embedded path -- lands in the target's enchantments[] array, not tracked via enchantedArtifactIid", () => {
     const art = makeArtifact('art-1');
     const aa = makeAnimateArtifactInHand('aa-1');
@@ -279,59 +269,6 @@ describe('@engine-card-scenarios-3 Scenario: Animate Artifact', () => {
     expect(ch.types).toContain('TestMarkerB');
   });
 
-  it('AA-15: casting Animate Artifact opens castFlow with requiresTarget=true (EXPLICIT_TARGET_EFFECTS membership)', () => {
-    expect(EXPLICIT_TARGET_EFFECTS.has('enchantArtifact')).toBe(true);
-    const animateArtifactCard = getCardById('animate_artifact');
-    expect(needsAnyTarget(animateArtifactCard)).toBe(true);
-  });
-
-  it('AA-16: isArtifactOnlyTarget rejects a non-artifact click for enchantArtifact, and does not fire for enchantCreature/enchantLand', () => {
-    const animateArtifactCard = getCardById('animate_artifact');
-    expect(isArtifactOnlyTarget(animateArtifactCard, null)).toBe(true);
-    // Regression: unrelated Aura effects must not be caught by the new set.
-    expect(isArtifactOnlyTarget(getCardById('flight'), null)).toBe(false);
-    expect(isArtifactOnlyTarget(getCardById('wild_growth'), null)).toBe(false);
-  });
-
-  it('AA-17: a legal artifact target is accepted (isArtifactOnlyTarget composes correctly with isArt)', () => {
-    const animateArtifactCard = getCardById('animate_artifact');
-    const art = makeArtifact('art-1');
-    const bear = makeCreature('bear-1');
-    // Simulates the exact guard line used in DuelScreen.tsx/DuelScreenMobile.tsx:
-    // `if (isArtifactOnlyTarget(castingCard, abilityId) && !isArt(card)) return;`
-    const rejectsArt = isArtifactOnlyTarget(animateArtifactCard, null) && !isArt(art);
-    const rejectsBear = isArtifactOnlyTarget(animateArtifactCard, null) && !isArt(bear);
-    expect(rejectsArt).toBe(false);
-    expect(rejectsBear).toBe(true);
-  });
-
-  it('AA-18: Living Artifact/Artifact Possession/Relic Bind now open a targeting step and only accept artifact targets (side-benefit fix)', () => {
-    for (const id of ['living_artifact', 'artifact_possession', 'relic_bind']) {
-      const card = getCardById(id);
-      expect(needsAnyTarget(card)).toBe(true);
-      expect(isArtifactOnlyTarget(card, null)).toBe(true);
-    }
-  });
-
-  it('AA-19: isArtifactOnlyTarget does not affect enchantCreature/enchantLand click-routing (regression)', () => {
-    expect(isArtifactOnlyTarget(getCardById('flight'), null)).toBe(false);
-    expect(isArtifactOnlyTarget(getCardById('wild_growth'), null)).toBe(false);
-    // And conversely, enchantArtifact must never be caught by the OTHER two guards.
-    const animateArtifactCard = getCardById('animate_artifact');
-    expect(isCreatureOnlyTarget(animateArtifactCard, null)).toBe(false);
-    expect(isLandOnlyTarget(animateArtifactCard, null)).toBe(false);
-  });
-
-  it("AA-20: Relic Bind's card-data requiresTarget:'opponentArtifact' field does not collide with the CastFlowState.requiresTarget boolean", () => {
-    const relicBind = getCardById('relic_bind');
-    // The card-data field is a separate, string-typed mechanism enforced by a
-    // dedicated CAST_SPELL gate (DuelCore.js) -- getEffectiveAbilityEffect must
-    // still resolve the real targeting effect name unaffected by its presence.
-    expect(relicBind.requiresTarget).toBe('opponentArtifact');
-    expect(getEffectiveAbilityEffect(relicBind, null)).toBe('enchantArtifact');
-    expect(needsAnyTarget(relicBind)).toBe(true);
-  });
-
   it('AA-21: the resolve-time isArt(tgtC) fizzle check is reachable as defense-in-depth for the Kudzu-style path too', () => {
     const bear = makeCreature('bear-1', { controller: 'o' });
     const la = { iid: 'la-1', ...getCardById('living_artifact') };
@@ -352,19 +289,6 @@ describe('@engine-card-scenarios-3 Scenario: Animate Artifact', () => {
     expect(() => castAndResolve(state, 'p', 'aa-1', null)).not.toThrow();
     const s = castAndResolve(state, 'p', 'aa-1', null);
     expect(s.log.some(e => (e.text ?? '').includes('Animate Artifact enchants'))).toBe(false);
-  });
-
-  // 2026-09-18: was `toBe(1)` ("Tawnos's Coffin only"). The lowercase
-  // effect:"stub" bucket -- the untriaged bucket, distinct from the uppercase
-  // effect:"STUB" implemented-later bucket -- has since been fully drained, so
-  // the count is 0. Expecting 0 is the stricter forward invariant and is what
-  // this tripwire is actually for: a new lowercase "stub" means an untriaged
-  // card slipped into cards.js.
-  it('AA-23: the untriaged lowercase stub bucket is empty', () => {
-    const cardsPath = fileURLToPath(new URL('../../src/data/cards.js', import.meta.url));
-    const src = readFileSync(cardsPath, 'utf8');
-    const stubCount = (src.match(/effect:"stub"/g) || []).length;
-    expect(stubCount).toBe(0);
   });
 
   it('AA-24: Animate Artifact reuses manaValueCDA unchanged -- no new CDA evaluator was added', () => {
@@ -399,5 +323,4 @@ describe('@engine-card-scenarios-3 Scenario: Animate Artifact', () => {
     expect(hostPerm?.name).toBe('Living Artifact');
     expect(s.log.some(e => (e.text ?? '').includes('Guardian Beast prevents'))).toBe(false);
   });
-
 });

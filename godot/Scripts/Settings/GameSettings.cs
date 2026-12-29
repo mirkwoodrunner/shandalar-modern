@@ -21,7 +21,7 @@ public static class GameSettings
     private static string? _file;
     private static bool _fullScreen, _checkUpdates = true, _cardArt = true;
     private static int _duelSpeed, _soundVolume = 2, _musicVolume = 2;
-    private static string _duelRules = "", _playerName = "";
+    private static string _playerName = "";
 
     /// <summary>Reads the file and takes over what it says. Call it once, before anything else is shown.</summary>
     public static void Load()
@@ -36,7 +36,6 @@ public static class GameSettings
         _duelSpeed = Mathf.Clamp(file.GetValue("duel", "speed", 0).AsInt32(), 0, DuelSpeeds.Length - 1);
         _soundVolume = Mathf.Clamp(file.GetValue("volume", "sound", 2).AsInt32(), 0, Sounds.Volumes.Length - 1);
         _musicVolume = Mathf.Clamp(file.GetValue("volume", "music", 2).AsInt32(), 0, Sounds.Volumes.Length - 1);
-        _duelRules = file.GetValue("duel", "rules", "").AsString();
         _playerName = file.GetValue("player", "name", "").AsString();
         if (_fullScreen) ShowFullScreen();
     }
@@ -79,13 +78,6 @@ public static class GameSettings
             Save("volume", "music", _musicVolume = value);
             Sounds.Tune();
         }
-    }
-
-    /// <summary>The id of the ruleset for duels outside a campaign. Empty until the player picks one.</summary>
-    public static string DuelRules
-    {
-        get => _duelRules;
-        set => Save("duel", "rules", _duelRules = value);
     }
 
     /// <summary>What the player last called themselves, to start with in the next campaign.</summary>

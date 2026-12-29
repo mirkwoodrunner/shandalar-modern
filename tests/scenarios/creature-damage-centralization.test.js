@@ -9,13 +9,11 @@
 // (5 non-combat + 4 combat), and the two cards this phase unblocks.
 // See docs/ENGINE_CONTRACT_SPEC.md -- Creature Damage Shields.
 
-import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
 import {
   duelReducer, resolveEff, hurtCreature, consumeCreatureDamageShields,
 } from '../../src/engine/DuelCore.js';
 import { PHASE } from '../../src/engine/phases.js';
-import { isCreatureOnlyTarget } from '../../src/hooks/useDuelController';
 import {
   makeState, makeCreature, makeLand, makeStackItem,
 } from '../../src/engine/__tests__/_factory.js';
@@ -24,7 +22,7 @@ function withShields(base, creatureDamageShields) {
   return { ...base, turnState: { ...base.turnState, creatureDamageShields } };
 }
 
-// ─── Infrastructure (CDMG-01 .. CDMG-12) ─────────────────────────────────────
+// ─── Infrastructure (CDMG-01 .. CDMG-11) ─────────────────────────────────────
 
 describe('@engine-combat-2 Scenario: hurtCreature -- basic behavior', () => {
   it('CDMG-01: applies full damage and runs checkDeath when no shields are present', () => {
@@ -143,34 +141,6 @@ describe('@engine-combat-2 Scenario: consumeCreatureDamageShields -- unit-level 
     const { state: s1, remainingAmt } = consumeCreatureDamageShields(state, 'nonexistent', 5, { sourceIid: 'src-1' });
     expect(remainingAmt).toBe(5);
     expect(s1).toBe(state);
-  });
-});
-
-describe('@engine-combat-2 Scenario: creature damage centralization -- migration tripwire', () => {
-  // 2026-09-18: this used to assert a flat total of 3 (2 inside dmgWithShield,
-  // 1 inside hurt()'s redirect). The total is now 4 because Whippoorwill's
-  // `cantPreventOrRedirectDamage` early return added a third site INSIDE
-  // dmgWithShield -- the very function this migration centralized on, so it is
-  // not a migration violation. A bare total makes every legitimate addition
-  // inside dmgWithShield look like a regression, and worse, lets a real
-  // un-centralized site elsewhere hide behind a count bump. Scope the assertion
-  // instead: dmgWithShield may hold any number, everywhere else may hold
-  // exactly the one excluded hurt() redirect.
-  it('CDMG-12: the only raw `damage: c.damage + N` site outside dmgWithShield is hurt()\'s untouched player-to-creature redirect (explicitly excluded from migration per spec)', () => {
-    const src = readFileSync(new URL('../../src/engine/DuelCore.js', import.meta.url), 'utf8');
-    const RE = /damage: c\.damage ?\+/g;
-
-    const fnStart = src.indexOf('function dmgWithShield(');
-    expect(fnStart).toBeGreaterThan(-1);
-    const fnEnd = src.indexOf('\n}', fnStart);
-    expect(fnEnd).toBeGreaterThan(fnStart);
-    const dmgWithShieldBody = src.slice(fnStart, fnEnd);
-    const outsideDmgWithShield = src.slice(0, fnStart) + src.slice(fnEnd);
-
-    // Sanity: the centralized helper is still the main home for these writes.
-    expect(dmgWithShieldBody.match(RE) || []).not.toHaveLength(0);
-    // The actual tripwire.
-    expect(outsideDmgWithShield.match(RE) || []).toHaveLength(1);
   });
 });
 
@@ -461,24 +431,6 @@ describe('@engine-combat-2 Scenario: Jade Monolith', () => {
     const s1 = hurtCreature(state, 'tc-1', 4, 'Threat', { sourceIid: 'threat-1', sourceType: 'creature' });
     expect(s1.o.bf.find(c => c.iid === 'tc-1').damage).toBe(0);
     expect(s1.p.life).toBe(16);
-  });
-
-  it('CARD-03: isCreatureOnlyTarget flags Jade Monolith\'s activated-ability effect so the click-routing guard rejects non-creature clicks', () => {
-    // Mirrors the exact shape DuelScreen.tsx/DuelScreenMobile.tsx read off the
-    // battlefield permanent during an 'ability'-kind castFlow (card.activated.effect,
-    // not card.effect -- Jade Monolith has no top-level effect of its own).
-    const jm = makeJadeMonolith('jm-1');
-    const land = makeLand('land-1');
-    const creature = makeCreature('cre-1');
-    expect(isCreatureOnlyTarget(jm)).toBe(true);
-    // The guard used at both screens' click handlers is:
-    //   isCreatureOnlyTarget(castingCard) && !isCre(card)
-    // A land click must be rejected (illegal); a creature click must be allowed.
-    expect(isCreatureOnlyTarget(jm) && land.type !== 'Creature').toBe(true); // land click: illegal, no-op
-    expect(isCreatureOnlyTarget(jm) && creature.type !== 'Creature').toBe(false); // creature click: legal
-    // A card with no matching effect must never trigger the restriction.
-    const unrelated = { id: 'grizzly_bears', activated: { cost: '1', effect: 'pumpCreature' } };
-    expect(isCreatureOnlyTarget(unrelated)).toBe(false);
   });
 
   it('CARD-04: resolve-time defense-in-depth rejects a non-creature target dispatched directly, bypassing the UI', () => {

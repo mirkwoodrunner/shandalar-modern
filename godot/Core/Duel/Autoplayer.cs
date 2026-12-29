@@ -14,7 +14,7 @@ public static class Autoplayer
     private static readonly HashSet<string> Helpful = ["holy_strength", "holy_armor", "blessing", "firebreathing", "giant_growth", "berserk", "ancestral_recall"];
     /// <summary>Abilities worth using on sight. Each taps its card, so none can go on forever.</summary>
     private static readonly HashSet<string> UseOnSight =
-        ["prodigal_sorcerer", "rod_of_ruin", "royal_assassin", "icy_manipulator", "jayemdae_tome", "disrupting_scepter", "clockwork_beast", "illusionary_mask", "chaos_orb", "master_of_the_hunt"];
+        ["prodigal_sorcerer", "rod_of_ruin", "royal_assassin", "icy_manipulator", "jayemdae_tome", "disrupting_scepter", "clockwork_beast", "illusionary_mask", "chaos_orb", "master_of_the_hunt", "tadpole", "giant_frog"];
 
     public static PlayerAction Choose(DuelStep step)
     {
@@ -126,7 +126,7 @@ public static class Autoplayer
             var mine = Find(view, blocker)!;
             var good = attackers.Where(a => !chosen.Values.Any(c => c.Contains(a))).Select(a => Find(view, a)!)
                 .Where(a => mine.Power >= a.Toughness - a.Damage || mine.Toughness > a.Power || view.You.Life <= 8);
-            string[] blocked = [.. good.Take(ask.Twice.Contains(blocker) ? 2 : 1).Select(a => a.Iid)];
+            string[] blocked = [.. good.Take(ask.Several.GetValueOrDefault(blocker, 1)).Select(a => a.Iid)];
             if (blocked.Length > 0) chosen[blocker] = blocked;
         }
         return chosen;

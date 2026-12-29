@@ -257,9 +257,9 @@ Combat is resolved entirely by DuelCore:
 - An attacker that was blocked stays blocked, also when its blockers have left combat (`isBlocked`, CR 509.1h). Without
   trample it then deals no damage. A creature that Ydwen Efreet doesn't block after all is unblocked
 - A creature that regenerates leaves combat (CR 701.19)
-- A creature blocks one attacker. One that "can block an additional creature" can block two (`canBlockTwo`): declaring a
-  second attacker adds it, a third takes the second one's place, and declaring the same one again takes it back.
-  `state.blockers` has the first and `state.alsoBlocks` the second. `blocksOf` and `allBlocks` read both. Its controller
+- A creature blocks one attacker. One that "can block an additional creature" can block two, and Three-Headed Cyclops
+  three (`mostBlocks`): declaring another one adds it, declaring the same one again takes it back, and one too many
+  replaces the last. `state.blockers` has the first and `state.alsoBlocks` a list of the others. `blocksOf` and `allBlocks` read both. Its controller
   divides its damage among them (CR 510.1d, Section 5.4)
 - Unblocked attackers deal damage directly to player
 - The controller of an attacker with several blockers, or with trample, divides its damage (Section 5.4). The usual
@@ -695,6 +695,320 @@ rulesets may modify:
 
 - rulesets do NOT directly mutate GameState
 - rulesets are read-only configuration layers for DuelCore
+
+---
+
+## 8.4 Card sets
+
+- A journey (Sections 34 and 35) starts with a card set, and it brings its ruleset. Both stay the same until the journey ends.
+  `src/data/cardSets.js`. There is one so far, Classic: the 901 cards of the original game and its expansions, by the
+  Classic ruleset. The start asks only once there are several.
+- Shops, rewards, starting decks, the themes of the Ascent, the sandbox and the enemies' decks have only cards of the set.
+- `CARD_DB` has 7 cards that belong to no set yet. Journeys from before card sets keep those they own, and the ruleset
+  the player had chosen. What a town had in stock stays there too.
+- A set can be `hidden` while it isn't finished. Nobody gets to choose it for a journey then. Section 8.5 has one exception.
+
+## 8.5 Spectral Chaos
+
+The set that was never released. 418 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
+in Classic. It is hidden (Section 8.4) until it has starting decks, themes and prizes too. Its cards aren't in `CARD_DB`, because the web version
+deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
+with a different one in Classic or Premodern has an id that ends in `_spectral`.
+
+Its enemies (`src/data/decksSpectralChaos.js`, `docs/SPECTRAL_CHAOS_WORLD_PLAN.md`):
+
+- 32 decks, each with the key of the Classic deck of the same enemy, after `SC_`. 60 cards, or 40 for a mage. `deckIn` gives
+  the deck for a journey. Who has no deck of their own, such as a guest at an inn, plays that of somebody else.
+- Every third guard of a dungeon plays one of 5 Chaotic decks, in two colors that are enemies. Machines don't.
+
+A single duel offers these decks too, marked "(Chaos)", in a game that has the set's art. Without it they
+aren't offered, because the set is still hidden.
+
+The art of these cards ships with every release, with RagingRiver's permission, and is not in the repository
+(`godot/ChaosArt/SOURCES.md`). These cards name no artist. Basic lands, and the other cards that Classic has too, keep
+their Classic art.
+
+Rules that only this set has:
+
+- **Chaotic** is a supertype, like Legendary. Any kind of card can have it ("Chaotic Sorcery"), and it stays what it is
+  otherwise. It does nothing by itself, but other cards ask for it.
+- **Landhome** ("Foresthome", `landhome`): the creature can't attack unless the defending player controls such a land.
+  When its controller controls none, it is sacrificed. "Chaotic" stands for any chaotic land.
+  SIMPLIFICATION: the second half is checked once each turn, in its controller's end step, as for Island Fish Jasconius.
+- **Chaotic landwalk** (`landwalkChaotic`): can't be blocked while the defending player controls a chaotic land.
+- **One of each** (`onlyOne`: Promontory, Mesa, Fen, Bog, Coral Reef): can't be played while you control one of that name.
+- **Helm of Disorder and Helm of Order** (`onChaoticSpell`) trigger once a chaotic spell has resolved. A countered one,
+  or one whose targets are all gone, doesn't count.
+- **Order** (`taxesChaotic`): an opponent's chaotic spells cost {3} more.
+- **Arbez** (`swapsWhiteAndBlack`): SIMPLIFICATION: a land that makes white or black mana makes the other one as well.
+  Mana from anything else keeps its color.
+- **Flash** (Rapid Flight): the spell can be cast whenever an instant could be.
+- **Vicarious Entity** (`survivesZeroLife`): its controller doesn't lose for having 0 or less life. If it leaves by then,
+  they lose at once.
+- **Homesickness** turns every landwalk of every creature into the landhome of the same land, in layer 6 and in timestamp
+  order. `computeCharacteristics` returns the result as `landhomes`. SIMPLIFICATION: a landwalk that lasts until end of
+  turn has no timestamp in this engine, so Homesickness changes it too, even if it came later.
+- **Protection from colorless** (Telmarian Acolyte, Colorless Ward) works like protection from a color, against whatever
+  has no color. That includes most artifacts, and lands.
+- **Bad Karma** triggers for each Swamp that is untapped after an action and was tapped before it, whatever untapped it.
+  Taking back a tap for mana doesn't count.
+- **Purification** makes everything but lands and artifacts white, in layer 5 and in timestamp order.
+- **Damping Fields** are Circles of Protection that cost 1 life instead of mana.
+- **Indestructible lands** (Blessed Land, and Consecrate Land of Classic): `destroyLand` doesn't destroy them, whatever
+  asks for it.
+- **Page's Lace**: its caster picks one of the five colors while casting it (`toColor`).
+- **Page's Ward** asks for a color when it enters and at the beginning of each of its controller's upkeeps. The creature
+  has protection from the last one, and the Ward stays on.
+- **Stream of Healing** (`xIsYourCreatures`, `fixedXOf`): X is the number of creatures its caster controls, and can be 0.
+  They pay for it, and can't choose another X.
+- **Arizona Phoenix** is cast by exiling a creature card from your graveyard, whose power sets its base size. If that power
+  isn't a printed number, it is 3/3. A Phoenix that enters without being cast is 0/0, so it dies.
+- **Cleric of Sameze and Medical Training** lend a creature an ability. SIMPLIFICATION: next to its own abilities, a
+  creature can have only one lent ability at a time. X of Medical Training is at least 1 and is paid with green mana only.
+- **Oasis** (`makesInstead`): the land makes exactly {G}{W}. Mana Flare and the like still add theirs.
+- **Hyperion** swaps the powers that two attacking or blocking creatures have as the ability resolves. Later changes count
+  on top. If either one is no longer a legal target, nothing happens.
+- **Reflection** (`turnState.reflections`): all damage that the chosen source deals the next time, to anyone, is dealt to
+  the source if it is a creature, or else to its controller. Damage to several targets at once is all sent back.
+- **Sanctuary** (`takesNoDamage`): its creature is dealt no damage and can't attack or block. In each of their upkeeps, its
+  controller may move it to another creature that it can target.
+- **Mental Agility** costs {U} more for each Mental Agility on the battlefield, no matter whose.
+- **Dolphin King** (`dolphinHelp`): another dolphin of its controller's that is tapped for mana gives {C} more.
+- **Sultanic Ardor** looks at a creature's size right after it enters. Each player draws at most one card a turn from it.
+- **Great Flood** spares creatures that fly, or have islandwalk or islandhome (`floats`). After that all lands of both
+  players make {U} instead of their own mana for the turn, as with Deep Water.
+- **Blue Whale** exiles what it fought at the end of combat. The creatures come back as soon as it leaves the
+  battlefield. If it has left before the end of combat, it exiles nothing.
+- **Updraft** gives every creature flying, in layer 6 and in timestamp order.
+- **Two-sided cards** (`back`, effect `transform`: Tadpole // Giant Frog). Transforming swaps name, types, size and
+  abilities for those of the other side. The card stays where it is, with its counters, damage, Auras and effects, and it
+  stays tapped. There is no way back. In every other zone it is its front side (`faceId` tells that the back shows). A
+  copy of a side is that side for good, and can't transform.
+- **Illusions of Grandeur** (`cumulative_U`, `swingsLife`): it gets an age counter at each of its controller's upkeeps, and
+  they pay {U} for each one or sacrifice it. They gain 20 life when it enters, and lose 20 when it leaves for any reason.
+- **Illusion** (`mod.toll`): the enchanted creature gets the age counters. Its controller pays {1} or 1 life for each one,
+  in any mix, or sacrifices the creature.
+- **Copy Enchantment** enters as a copy of an enchantment, or as itself. As a copy of an Aura, its controller picks what
+  it enchants, without targeting. If nothing fits, it goes to the graveyard. Choices such as a color are made anew.
+- **Imprison** exiles a creature until it leaves (`heldBy`). At each of its controller's upkeeps they may pay {2}, and if
+  they don't, the other player may. If nobody does, it is sacrificed. SIMPLIFICATION: its target is chosen while casting.
+- **Color Hack** changes one word or symbol of a spell or permanent for good (`hackPlaces`, `hackWord`): a landwalk or
+  landhome, a protection, a color that the card looks for, the mana it makes, a basic land type, or one symbol in the cost
+  of an ability. The mana cost and the card's own color never change. SIMPLIFICATION: only those places count, so it
+  finds nothing in most instants and sorceries.
+- **Urza's Spectral Shift**: its caster picks a color, or colorless, for each of the X mana as it resolves.
+- **Magic Marker**: its caster picks the permanent, and then to remove 1 or 2 of its counters or to add 1 or 2 of a kind
+  that it has.
+- **Shadow** comes back from the graveyard once two creature cards with other names lie above it. What went there later is
+  above. It doesn't trigger again while that ability waits.
+- **Black Widow** (`damageAsCounters`): damage that isn't prevented becomes -1/-1 counters. It isn't dealt, so nothing that
+  asks for damage dealt triggers.
+- **Vile Incantation** (`xIsToughness`): X is the toughness of the creature that is sacrificed, and part of the cost.
+- **Cremation**: {U} for each point of the exiled card's printed toughness, or {U}{U}{U} if that is X or \*.
+- **Deathshriek** (`xIsTheirCreatures`): X is the number of creatures that its caster doesn't control as they cast it.
+- **Hand of Anubis**: the creature goes to its owner's hand instead of dying, this turn. A sacrifice counts too.
+- **Injury** (`mod.injures`): a -1/-1 counter each time the creature untaps, for any reason. It taps when Injury enters.
+- **Waterfall** (`makes`): the land makes {U}{U}, and nothing else.
+- **Deadly Inflation**: {G}{G} more for each {G} in the cost of an opponent's spell.
+- **Floating Skull**: its controller may add {U} for each point of damage dealt to it.
+- **Lunacy**: a shock counter at each of its controller's upkeeps, and none again at the fourth. Black creatures get -1/-1,
+  +1/+1, +3/+2 or +1/+1 with 0 to 3 counters.
+- **White Doom**: at each player's upkeep they lose 1 life for each white permanent they control. Then they may sacrifice
+  nontoken permanents, one after the other, for 1 life each.
+- **Medusa**: whoever blocks her or is blocked by her has defender from then on.
+- **Goblin Foresters** (`twoMana`): the Forest is sacrificed as the ability is used, and the player picks two mana, each black or
+  red. It is a mana ability, so it doesn't use the stack.
+- **Bog Orcs** (`swampFor`): the land is a Swamp and nothing else until the upkeep of whoever used the ability begins.
+- **Air Turbulence**: it can only enter on a creature that flies. SIMPLIFICATION: it stays on, although the creature doesn't
+  fly any more.
+- **Blight** (red, `spreadsAlike`): it destroys the land when that becomes tapped. Then it goes on to a land of the same
+  player that shares a basic land type with that one, and that player picks which. Without one it goes to the graveyard.
+- **Incessant Tomtoms**: white spells cost its controller's opponents {1}{W} more, and their white creatures get -1/-1.
+- **Lesser Red Demon** (`eatsLands`): the rule of Lesser Black Demon, with a land.
+- **Stream of Destruction** (`xIsArtifacts`): X can't be chosen. It is the number of artifacts on the battlefield as it is cast.
+- **Prometheus**: only its controller sees the card.
+- **"All" creatures** (`lordItself`): Dead Orc Swordsman and Gahchgah One-Eye count themselves.
+- **Martyr**: its controller picks another creature of theirs and a source. The next damage from that source to that
+  creature this turn is dealt to Martyr instead, all of it, if Martyr is still there.
+- **Wall of Death** (`spiteOf`): its controller picks another target. The next time the Wall would be dealt damage this turn,
+  it is dealt 1 less and deals 1 damage to that target. The ability can't be used again before that.
+- **Avenger**: 2 damage to a creature that killed another one this turn, or to a player who controlled what did
+  (`turnState.killers`). To kill is to destroy the creature, or to have dealt damage to it before it died that turn. The
+  source's controller at that time counts. SIMPLIFICATION: its two abilities are one, and the target decides.
+- **Ophion** (`ophionMark`): the marked creature is exiled the next time it would die, on any turn, and its controller gets a
+  2/2 black Zombie. When that Zombie dies, the card goes to its owner's graveyard. If the Zombie leaves in any other way,
+  the card stays in exile. SIMPLIFICATION: Hand of Anubis and exile effects of that turn come first.
+- **What can pay for X** (`xLimits`, `xSymbols`): only red and green mana for Fireblast, at most two of each color and two
+  colorless for Prismatic Blast, and one of each for Shock Wave. The rest of the cost doesn't count toward that. No higher X is
+  offered than that mana allows, and the game picks which mana goes where.
+- **Fireblast** (`burnsForGood`): the creature can't be regenerated this turn.
+- **Several targets with their own damage** (`burnEach`): Grenade (3, 1 and 1), Orcish Flamethrower (X and X, and X+2 to its
+  caster) and Plasma Balls. The targets have to be different creatures or players, and there have to be enough of them. If one
+  is gone by then, the others are still hit. All of it is dealt at once.
+- **Plasma Balls** (`ways`): its caster picks whether to pay a kicker, and which one, as they cast it. Only one can be paid.
+- **Both players die from one spell or ability** (`allAtOnce`): the duel is a draw, whoever cast it (CR 104.4a). This goes for
+  every card of every set, such as Earthquake, Hurricane and Psionic Blast.
+- **Energy Boost** (`turnState.boosts`): the next time that the red creature or red spell deals damage this turn, everyone it
+  hits then takes X more. X is the number of red creatures that the caster controls as Energy Boost resolves.
+- **Keldon Walker** (`untappedBasic`, `walkOfTapped`): tapping the land makes no mana. The Walker has the landwalk of every
+  basic land type of that land until end of turn. It can block a creature in spite of a landwalk (`blocksLandwalkers`).
+- **Mana Beetle** (`graveMana`): a mana ability in its owner's graveyard. It shows next to their hand there, and doesn't count
+  toward the hand size.
+- **Starburst** (`damageShieldMode: "burst"`): the next damage from a noncreature source to the creature is prevented, and
+  each creature is dealt half of it, rounded down, the saved one too.
+- **Pax Oliphant** (`attackPrice`): the mana is paid as it is declared as an attacker, from the pool or else by tapping the land
+  that makes the fewest colors. It can't be declared without that mana, and nothing forces it to attack.
+- **Spectral Growth** (`mod.makesAny`): the land taps for one mana of any color, or for what it made before.
+- **Atlas** (`extraLand`, `landDrops`): one more land each turn for each Atlas.
+- **El Timtor's Charm** (`pumpHostBy`): whoever controls the Aura uses it, on whatever creature it enchants. If the Aura is gone
+  by then, the creature that it enchanted is still affected.
+- **High Quickling** (`onlyWallsBlock`): only Walls can block that creature this turn.
+- **Tempest**: the Auras are destroyed first, so a creature that only flew because of one isn't hit.
+- **Hanging Vines**: looks at who flies after everything that gives or takes flying.
+- **Tinkerer** (`drawsOnArtifact`) and **Old Man Willow**: their controller is asked whether to pay.
+- **Lifestealer** (`hardenAtACost`): needs another creature of its controller as a target.
+- **Craw Chameleon** (`recolorSelf`): one ability for each color, paid with one mana of it. The color lasts until end of turn.
+- **Fizzle** (`destroyThenSacrifice`): its caster picks what to sacrifice once the targets are destroyed. X is the number of
+  targets chosen, also if some of them are gone by then. If all of them are, nothing happens.
+- **Worshipper of the Holy Flame** (`swapsWhiteAndRed`): until end of turn, lands of its controller that make white mana can make
+  red, and the other way round, as with Arbez. SIMPLIFICATION: mana in the pool, and from anything but a land, doesn't change.
+- **Lemming** (`joinsFights`): if its controller declares any attacker or blocker, the Lemming is added when the declaration is
+  final, if it could be declared. It never pays for an attack. It blocks the weakest attacker that it can.
+- **Forbidden Lore** (`mod.lends`): the land has the ability for whoever controls the land. They pick the boost as it resolves.
+  What takes away the land's own abilities, such as Blood Moon, doesn't take this one.
+- **Drought** (`parched`): the caster picks up to X Islands as it enters. They don't untap in an untap step, also once Drought
+  is gone. SIMPLIFICATION: if something else untaps one, the effect is over for that land.
+- **Frumious Bandersnatch** (`deathBurst`): goes by the damage and the blocks of the whole turn, not only of the last fight.
+- **Alter Land** (`alterLand`): changes the type and its mana for as long as the land stays on the battlefield. The name stays.
+- **Lifebringer** (`turnState.lifeDoubled`): each use of its ability doubles every life gain of its controller until end of turn.
+- **Creatures that count** (`grows`): Mystic Spirit gets +1/+1 for each enchantment on the battlefield, Ice Fiend for each other
+  creature of its controller, and Life Leech by its controller's life. The boost applies with the others that aren't counters.
+- **Lords of a color** such as Frost Fiend and Harpy (`lordItself`): their change applies to every creature of the color, on both
+  sides, and to themselves if they have the color.
+- **Banshees** (`lastWail`) and **Meemies** (`meemiesUpkeep`): the damage hits every creature and both players at once.
+- **Mildeworm** and **Ice Maiden** (`growsFor`): their controller may pay once in each of their upkeeps, as for Old Man Willow.
+- **Fidget** (`beganTurnUntapped`): what counts is whether it was untapped before the untap step.
+- **The Antimanas** (`manaFor`): they count the caster's tapped lands by land type, so a dual land can count for both colors.
+  Like any instant they use the stack, so the opponent can respond.
+- **Convert Creature** (`tapsHost`): taps the creature as it takes control. Without the {G} in the upkeep it is sacrificed.
+- **Solar Flare** (`moreHandSize`): both players can keep three more cards for as long as it is on the battlefield.
+- **Frenzy** (`allAttack`): as attackers are declared, every creature of the active player that can attack has to. A creature
+  that needs a land to attack, and has none, stays home.
+- **Hellfire & Damnation** and **Temporal Loop**: mana that they empty from the pools doesn't burn. With Temporal Loop, Auras go
+  back to the hand too, and a creature that somebody took goes to its owner.
+- **Total Recall**: the spell itself goes to the graveyard afterwards.
+- **Sheherazad** (`youGoFirst`): the same game within the game as Shahrazad, but its caster always goes first.
+- **Abilities with a time** (`only`): only in one's own turn, only in the opponent's turn, or never during combat. Lunar Ring,
+  Mana Magnet, Ring of Unsummoning and Ring of Undoing have one.
+- **Shylock's Mazer, Mana Magnet, Scroll of Papyrus and Orcish Canal** (`makes`) make mana in larger amounts. The player is
+  asked for the colors, and paying for a spell doesn't use them up by itself. Mana Magnet (`noBurn`) keeps its controller's
+  unspent mana from burning.
+- **Dale and Moor** (`mixes`, `noLandPlays`): one tap makes two mana, of one color or of two. Nobody can play a land while they
+  control one.
+- **Terramorph** (`startsAs`, `isNow`) and **Unstable Terrain** (`seismic`): in the upkeep the first becomes the type of
+  another basic land of its controller, and the second goes on to the next type: Island, Mountain, Plains, Swamp, Forest.
+- **Crystal Sceptre and its like** (`lifePerSpell`), **Soul Gate**, **Lifegiver**: the life comes from a triggered ability, for
+  spells of both players. Lifegiver also gives it each time that it regenerates.
+- **Holy Grail** (`grail`): the 20 life only come if the card goes from the battlefield to its owner's graveyard, and only if that
+  is the player who controlled it.
+- **Sequential** (`form`): the last form stays until it takes another. +1/+1 counters and boosts count on top.
+- **Village in the Clouds** (`unharmed`, `blocksOnlyFlyers`) and **Ethereal Shifter** (`onlyCombatHurts`).
+- **Perimeterradactyl** (`sizes`): in each of its controller's upkeeps the game asks for a number from 0 to 10.
+- **Ring of Undoing**: a permanent that the opponent has taken can go back to its owner's hand too.
+- **Mystical Runes** (`moreHandSize`): both players keep two cards fewer, but never fewer than none.
+- **Three-Headed Cyclops** (`blocksMore`) can block three creatures, see Section 5.2.
+- **Madness**: its creature attacks each turn if it can, and none of its abilities with {T} work, those for mana included.
+- **Shield Bearer** asks as it enters and in each of its controller's upkeeps. The choice can be any creature that it can target.
+- **Elvish Ranger**: the price is the whole mana cost with its colors. X counts as what was chosen for it.
+- **Greater Demon** asks for the land first and then for the creature. Without both, or if either is refused, it deals 11 damage.
+- **Ion Storm** (`softensDamage`) prevents 1 damage of each source separately, also in combat.
+- **Acid Rain** (`sacrificeIfNoCreatures`) is sacrificed as soon as there are no creatures, not only at the end of the turn.
+- **Thief of Baghdad** keeps the artifact if it leaves. It stays tapped as long as its controller controls one that it took.
+- **Poltergeist**: the artifact is destroyed at the end step even if it is no creature any more, and can't be regenerated.
+- **Color Blindness**: both players can pay blue, red and green costs with any of the three. Lands and the mana pool look as
+  before, and the game takes the color that is asked for first.
+- **The five Stones** (`cheapens`): a spell of the color costs {1} less, for both players. If its cost has no generic mana, it
+  costs one mana of that color less.
+- **Mana Inversion** and **Mana Explosion**: they go by the basic lands. With the first, a basic land makes one of its two new
+  colors, and every other land {C}. With the second, a basic land gives two more mana until end of turn.
+- **SIFT** (`xIsDearest`): X is fixed as it is cast. The artifacts are looked for again as it resolves.
+- **Punishment** and **Manaddiction**: only the difference in life counts. Manaddiction goes by the basic lands that were tapped
+  before the untap step.
+- **Equilibrium**: it comes after the normal draw, and counts a maximum hand size of at most 10.
+- **Multichannel**: works like Channel, for any color. The first mana of the turn is free, and each after that costs 2 life.
+  It can't take the last life.
+- **Undo**: if the spell can't be countered, Undo goes to the graveyard.
+- **Dawn of the Dead**: its creatures are black 2/2 Zombies without a mana cost until they leave the battlefield.
+- **Healing Potion**: the caster picks the target of each of the 3 damage. SIMPLIFICATION: they pick as it resolves. The AI
+  gives all three to one creature.
+- **Copy Chaos**: works like Copy Enchantment, for any chaotic permanent, and the copy is an enchantment as well.
+- **Multikicker** (`multikicker`: Swarm, Army Ants): the player says how often they pay it as they cast the spell.
+- **Kaleidescope Beast** (`countsAlone`): each of its five abilities works once a turn. SIMPLIFICATION: mana from any land pays
+  for them.
+- **Shift, Simplicity, Stream of Consciousness and Animate Lands** change the battlefield for both players. Shift comes after
+  everything else that sets or adds to power and toughness, and two of them cancel out. Simplicity takes away abilities, colors
+  and what the creatures' own abilities did for others. Counters and boosts still count. Where two of them set the size of the
+  same creature, Simplicity wins.
+- **Equipment** (`equip`, `equipsIid`): the six pieces of Paxin's have no equip cost. The player may attach one as it enters
+  and in each of their upkeeps, to a creature of theirs that is no Wall. It stays on a creature that changes sides. Those marked
+  `fragile` are destroyed when their creature dies.
+- **Sacrifices by both players** (`TRIBUTES`): the player whose turn it is picks everything first, then the other one, and all
+  of it goes at once. Nobody is asked if they have no choice.
+- **Triggers for every death** (`onAnyDeath`: Empathy, Chain Reaction, Soulitude): the player of the dead creature decides.
+  Chain Reaction uses the toughness that it had, and has to hit something if it can.
+- **Virus** (`mod.virus`, counter VIRUS): -2/-2, and a creature has at most one counter. Blocks spread it. The counters go
+  when the last Virus does.
+- **Paralyzation counters** (Spitting Cobra): they work like Paralyze. The controller is asked for {4} once in each upkeep.
+- **Lucky Number and Weakstone** (`sleepers`): in the upkeep the player is asked for each tapped creature that didn't untap.
+  Weakstone's price is that creature's power. SIMPLIFICATION: Lucky Number's ability works only as that question.
+- **Python** (`strangles`): SIMPLIFICATION: a Python only holds and squeezes what it blocked itself.
+- **Brick counters** (Bricklayer): an attacker removes as many as its power, once per combat, and deals no combat damage.
+- **Ruin**: its counters count only while a Ruin is on the battlefield. With two of them, each prevents 1.
+- **Lightning Rod**: the source is a permanent or a spell on the stack. SIMPLIFICATION: if the source damages several at once,
+  the Rod takes what the first of them would get.
+- **Distracting Imp**: the card comes back even if the Imp has gone. A token doesn't.
+- **Voodoo Doll**: the target is chosen as it enters, and lasts until the Doll or that creature leaves.
+- **Antiredundancy Coil**: goes by the name. The player isn't asked about the copy of each that has the most to lose.
+- **Hot Potato** and **Unruly Summons** work as they are printed. The creature that a player gets is theirs from then on only
+  as long as it stays on the battlefield, and goes to its owner's graveyard.
+- **Playing a card from exile** (`playBy`, `lentCards`): Brainwash and Graveyard Waltz let a player play a card that lies in
+  exile, for its cost and at the times it could be played from the hand. Graveyard Waltz ends with the turn, and its card is
+  exiled again afterwards. A card still goes to its owner's graveyard.
+- **High Treason** (`turnState.traitors`): the attacker's own controller may name one creature that doesn't attack to block
+  it. If nobody does, it damages them. The other player can't block it and takes nothing from it.
+- **Battle Swap**: a blocker leaves combat or blocks another attacker that it can block, and two attackers trade blockers.
+  An attacker that was blocked stays blocked.
+- **Defensive Maneuvers** (`noEvasion`, `mustBlock`): flying and the like stop nobody from blocking this turn. The chosen
+  creatures are assigned to an attacker if the defender leaves them out.
+- **Mirror**: moves Auras once blocks are final. The defender chooses, and only among hosts that the Aura can enchant.
+- **Pipe** (`retargets`): SIMPLIFICATION: it changes one target. The duel screen offers those that the spell could have had.
+- **Semaphore**: what is tapped to pay for it can't be chosen, since both have to be untapped once the mana is paid.
+- **El Timtor's Tiny Staff** (`quiet`): the Auras on creatures give +1/+1 and nothing else while it is on the battlefield.
+- **Moonstone** (`moonGift`): an artifact's ability that already costs less than {1} gives its controller {C}.
+  SIMPLIFICATION: {X} isn't made cheaper.
+- **Efficiency** (`wastedOn`): the damage beyond what killed a creature goes to its source, or to the player who cast it.
+- **Unnatural Selection** (`free`): the spell costs nothing but the X that the player chooses. Targets are chosen first, so a
+  spell without one goes to the graveyard.
+- **Half mana** (`halfMana`, Undiscovered Country and Mox Diamond): `side.half` is the color of the half that floats. The next
+  half makes one mana of that color, or {C} if its color is another one. A half that is left over burns for 1 where unused
+  mana burns. A tap for half a mana can't be undone. The AI and the automatic payment tap them in pairs (`halfPairs`).
+- **Changeling** and **Mimic** (`COPIERS`): they copy as Clone does, and ask again in each upkeep. Changeling stays green and
+  blue, keeps what Auras gave its model, and is sacrificed if no creature of another type can be targeted. Mimic is a blue 2/4
+  creature besides whatever it copies.
+- **Polymorph**: a copy for as long as the permanent stays. Counters stay on it, and Auras stay if they could go there. If it
+  becomes an Aura, the caster chooses where it goes. In any other zone it is its own card again.
+- **Fusion** (`meldedOf`, `fusedWith`): the second creature leaves the battlefield without leaving triggers, and the first one
+  has all of both. Its second main ability is `secondAbility`, used with `abilityId: 'second'`. Without Fusion they come apart:
+  Auras, damage and later counters stay on the first one. If the creature itself leaves, both cards go where it goes.
+- **Stunt Double** (`standsInFor`): the creature from the hand takes over attack, block and spells aimed at the first one, if it
+  is able to. At the end step it is sacrificed and the first one returns untapped. If it is gone before that, the first one and its
+  Auras go to the graveyard.
+- **Enqueue** (`waitsInLine`): each player orders their cards other than lands and instants once, the active player first. Only
+  the first of them can be cast. New cards go to the end, and hands are open.
+- **Elric's Oath** (`paysInPermanents`): life goes to 0, that many cards are drawn, and each damage costs one permanent that isn't
+  a token. A player who has too few loses. There is no life gain, no hand limit, and no loss for having no life.
+- **Spectral Chaos** (`tradedPlaces`): everything in the duel changes sides, except what belongs to the people: the stakes, the
+  bonuses from the map and the castle or dungeon rule. Then the turn ends, and the next one is the caster's.
 
 ---
 
@@ -2068,32 +2382,12 @@ Both the `__tests__` files and `tests/scenarios/` files import factories from th
 
 ---
 
-## 31.3 E2E Testing Infrastructure
+## 31.3 Web sandbox
 
-Playwright config lives at `playwright.config.js`. All E2E tests now live in `tests/e2e/`. The `e2e/` directory was consolidated into `tests/e2e/` on 2026-06-24; the prior "new/legacy" framing (e2e/ = new, tests/e2e/ = legacy) is superseded and no longer applies.
-
-Sandbox mode (`?duel=sandbox`) is the required entry point for all e2e tests.
-It loads `public/sandbox-decklist.txt` at runtime and is completely inert in
-normal builds -- no URL param, no sandbox behaviour.
-
-<!-- corrected: default aiSpeed is 400ms from useTweaks.ts readAiSpeedParam(), not 800ms (800ms is useDuelController's hook parameter default when caller omits the argument) -->
-The `?aiSpeed=<ms>` param overrides the initial value of `tweaks.aiSpeed`
-(defined in `useTweaks.ts`). When the param is absent, `readAiSpeedParam()` returns **400 ms** (not 800 ms; 800 ms is the `useDuelController` hook-parameter default used only when the caller does not pass `tweaks.aiSpeed`). Set to 0 in all e2e tests to eliminate AI timing
-non-determinism.
-
-<!-- corrected: only tests/e2e/sandbox.spec.ts was previously documented; additional spec files exist -->
-### E2E Spec Inventory
-
-| File | Description |
-|------|-------------|
-| `tests/e2e/sandbox.spec.ts` | Core sandbox smoke tests |
-| `tests/e2e/duel-controller.spec.ts` | `useDuelController` integration scenarios |
-| `tests/e2e/enchanted-slot.spec.ts` | Enchanted-slot rendering and interaction |
-| `tests/e2e/mobile-targeting.spec.ts` | Mobile explicit-target flow |
-| `tests/e2e/ai-mana-tracking.spec.js` | AI virtual mana tracking across multi-spell turns |
-| `tests/e2e/difficulty.spec.js` | Difficulty system (life totals, deck generation) |
-| `tests/e2e/instant-cast-priority-window.spec.js` | Instant-speed cast priority window |
-| `tests/e2e/undo-mana-taps-all-phases.spec.js` | Mana tap undo across all eligible phases |
+The Playwright specs of the web version were removed on 2026-12-28, as were the tests of Learn Mode. The sandbox they
+used is still there. `?duel=sandbox` loads `public/sandbox-decklist.txt` at runtime and is completely inert in
+normal builds -- no URL param, no sandbox behaviour. The `?aiSpeed=<ms>` param overrides the initial value of
+`tweaks.aiSpeed` (`readAiSpeedParam()` in `useTweaks.ts`, 400 ms without it).
 
 `window.__duelDispatch` and `window.__duelState` are exposed only when
 `config.sandbox === true`. They are cleaned up on unmount.
@@ -2961,7 +3255,6 @@ button.
 | `src/ui/Mobile/DuelScreenMobile.tsx` | Same wiring; removed local `targetingFor`/`pendingTarget` state |
 | `src/data/cards.js` | Added `optionalTarget: true` to Twiddle |
 | `src/hooks/__tests__/useDuelController.castFlow.test.ts` | Vitest unit tests CAST-FLOW-01 through CAST-FLOW-08 |
-| `tests/e2e/duel-controller.spec.ts` | Playwright e2e tests E2E-CAST-01 through E2E-CAST-08 |
 
 ---
 
@@ -3719,9 +4012,9 @@ on past 20 minutes (12 lands).
   mage, 10 for each dungeon cleared, 5 for each town saved, 2 for each card owned, 100 more for each of the Power Nine
   (`POWERED_NINE_IDS`), and 25 less for each time a mage took a town. It is never below 0. The best score is kept.
 - The player gives a name when they set out. Without one they are the mage of their color, such as The Green Mage.
-- Under Rules in the menu, the player can change three things at any time on the road: whether duels are for ante, whether
-  they eat, and which of the three rulesets (Section 1) the next duels are played by. A new campaign starts with food and
-  the Classic rules. The page describes only differences that `DuelCore.js` really makes. For now, Contemporary plays like Modern.
+- Under Rules in the menu, the player can change two things at any time on the road: whether duels are for ante, and whether
+  they eat. A new campaign starts with food. The page also names the card set (Section 8.4) and what its ruleset does, and
+  describes only what `DuelCore.js` really does.
 - The chronicle keeps the last 200 things the player was told, and each duel they went into, with the time on the road
   and in dungeons. It can be read anywhere, also in a dungeon.
 
@@ -3739,6 +4032,15 @@ These points differ or were open. The inn, specialties and town events exist onl
   theirs when they are opened. A duel that breaks down leaves bet and guest as they were.
 - Specialty (`SPECIAL`). A shop sells cards of one color, that of its land, for 20% less, and pays 20% more for them. Cards
   of several colors, artifacts and lands have the usual price.
+- Lands (`src/session/lands.js`, the owner's decision, 2026-12-28). Lands are cards to collect like any other.
+  - Every card shop sells the basic land of the land it lies in, for 8 gold, any number of times. A shop held by the mage of
+    that color doesn't.
+  - When the player comes to a town, there is a 1 in 3 chance that its shop has a land for two colors as well, one of them
+    the town's. It stays as long as a town event would, 120 seconds, and the town says so. A town under a mage has none.
+  - One in ten rewards after a duel on the map is such a land, with the color of the enemy.
+  - They are the lands of the card set that make exactly two colors, and City of Brass. Classic has 11, Spectral Chaos 5.
+  - Trading commons or uncommons up never takes a land.
+  - The deck page counts the cards and lands of each color.
 - Town events (`EVENT`). On arrival there is a 20% chance for one, all equally likely. Then the town stays as it is for
   120 seconds, whether something happened or not. A town under a mage has none.
   - Market day: the card shop has two extra cards.
@@ -3858,7 +4160,7 @@ in `src/session/ascent.js`. The numbers are in `src/session/ascentLevels.js`, fi
 - A lost duel leaves half the maximum life, rounded up, and leads back to the stop before. The third defeat ends the run.
 - Opponents have the life they have in a campaign for apprentices, times 0.5, 0.6, 0.7, 0.8 and 0.9 in the five acts. Mages count as if one more
   had been beaten in each act. Each castle's rule (Section 19) applies.
-- There is no ante, food, Arzakon or clock. Duels follow the rules chosen on the Duel page.
+- There is no ante, food, Arzakon or clock. Duels follow the rules of the card set (Section 8.4).
 - A duel that breaks down counts for nothing and leads back to the stop before.
 - Score: 500 for completing it, 100 for each mage, 25 for each lair, 10 for each other duel, 5 for each relic, 200 for
   Arzakon. Each ascension level adds 5% of the sum.
@@ -3890,6 +4192,9 @@ in `src/session/ascent.js`. The numbers are in `src/session/ascentLevels.js`, fi
   only turns up in the player's color. Four in five are cards that opponents have in their own decks. This is what holds for
   the 55% of cards that don't come from a theme (Section 35.6).
 - A choice is one of three cards, or none. If lands fall below 40% of the deck, a basic land comes with the new card.
+- **"Balance lands"** on the deck page is free, at any time between stops. It sets the basic lands to 40% of the deck and splits
+  them by the colored mana in the costs of the cards. A color that is needed gets at least one if there is room, and a land
+  for two colors counts for both. The land of ascension level 10 stays.
 
 ## 35.4 Relics and scrolls
 

@@ -5,7 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { makeState } from '../../src/engine/__tests__/_factory.js';
-import { allBlocks, blocksOf, canBlockTwo, duelReducer, isBlocked, recomputeTypeEffects } from '../../src/engine/DuelCore.js';
+import { allBlocks, blocksOf, duelReducer, isBlocked, mostBlocks, recomputeTypeEffects } from '../../src/engine/DuelCore.js';
 import { aiDecide } from '../../src/engine/AI.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { getCardById } from '../../src/data/cards.js';
@@ -79,7 +79,7 @@ describe('@engine Scenario: Two-Headed Giant of Foriys', () => {
   it("any other creature, and a Giant without its abilities, blocks one", () => {
     const s = block(attackOn('p', ['gray_ogre', 'grizzly_bears'], ['craw_wurm']), ['craw_wurm', 'gray_ogre'], ['craw_wurm', 'grizzly_bears']);
     expect(blocksOf(s, 'craw_wurm')).toEqual(['grizzly_bears']);
-    expect([canBlockTwo(getCardById(GIANT)), canBlockTwo({ ...getCardById(GIANT), abilitiesLost: true })]).toEqual([true, false]);
+    expect([mostBlocks(getCardById(GIANT)), mostBlocks({ ...getCardById(GIANT), abilitiesLost: true })]).toEqual([2, 1]);
   });
 
   it('both stay blocked when it is gone', () => {

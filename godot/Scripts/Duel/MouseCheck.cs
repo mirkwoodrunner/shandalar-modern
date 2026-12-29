@@ -61,7 +61,7 @@ public partial class MouseCheck : Node
     /// <summary>Moves along the hand from left to right and back, once for each size. Every card has to rise in its turn.</summary>
     private async Task Sweep()
     {
-        var hand = Board.Cards.Where(c => c is { Zone: Zone.Hand, Who: "p" }).OrderBy(c => c.Order).ToList();
+        var hand = Board.MyHand();
         if (hand.Count < 2 || !_swept.Add(hand.Count)) return;
         var screen = GetViewport().GetVisibleRect().Size;
         foreach (var back in new[] { false, true })

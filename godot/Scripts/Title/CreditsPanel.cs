@@ -4,7 +4,7 @@ using Godot;
 namespace ShandalarModern;
 
 /// <summary>
-/// Who made the sounds and the music, as a page over the title screen that rolls by. The export stops if somebody from the lists in
+/// Who made the sounds, the music and Spectral Chaos, as a page over the title screen that rolls by. The export stops if somebody from the lists in
 /// godot/Sounds/SOURCES.md and godot/Music/SOURCES.md is missing here.
 /// </summary>
 public partial class CreditsPanel : CanvasLayer
@@ -112,6 +112,13 @@ public partial class CreditsPanel : CanvasLayer
         var thanks = Text("They gave their work to the public domain on OpenGameArt.org. Thank you!", 20);
         thanks.AddThemeFontOverride("font", CardFaces.Body);
         _names.AddChild(thanks);
+        var set = Text("Spectral Chaos", 24);
+        set.Modulate = new("ffd98a");
+        _names.AddChild(set);
+        var by = Text("Designed by Barry Reich. Reconstructed, and the look of its cards made, by RagingRiver, with whose permission its pictures are here.", 20);
+        by.AddThemeFontOverride("font", CardFaces.Body);
+        by.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _names.AddChild(by);
         Back = Hud.Action(20, new("3a3440"));
         (Back.Text, Back.FocusMode, Back.SizeFlagsHorizontal, Back.CustomMinimumSize) = ("Back", Control.FocusModeEnum.All, Control.SizeFlags.ShrinkCenter, new(210, 54));
         Back.Pressed += Close;

@@ -268,11 +268,10 @@ describe('@overworld What the player can change on the way', () => {
   it('plays the next duel by the new rules', () => {
     begin();
     rules('ante');
-    rules('MODERN');
     const met = meet();
     expect(met.window.kind).toBe('encounter');
     expect(met.window.cards.length).toBe(2);
-    expect(read(campaign.choose('fight')).duel).toMatchObject({ ruleset: 'MODERN', ante: true });
+    expect(read(campaign.choose('fight')).duel).toMatchObject({ ruleset: 'CLASSIC', ante: true });
   });
 
   it('says who a duel is against, for the figure on the table', () => {
@@ -304,25 +303,42 @@ describe('@overworld What the player can change on the way', () => {
     expect(shown()).toContain('contract_from_below');
     campaign.current().page = null;
     rules('ante');
-    expect(shown()).toEqual(['serra_angel']);
+    expect(shown()).toEqual(['serra_angel', 'forest']);
+  });
+
+  it('keeps the rules and the cards of an old campaign that played by other rules', () => {
+    begin();
+    const old = JSON.parse(campaign.save());
+    delete old.state.run.cards;
+    old.state.run.ruleset = 'MODERN';
+    old.state.run.deck.push('lava_axe');
+    old.state.run.binder.push('phantom_warrior');
+    campaign = createCampaign();
+    campaign.resume(JSON.stringify(old));
+    expect(read(campaign.open('rules')).window.lines[0]).toBe('You play with the Classic cards. Unspent mana is just lost. Each mulligan costs a card. 10 poison counters lose the duel.');
+    campaign.choose('leave');
+    meet();
+    const { duel } = read(campaign.choose('fight'));
+    expect(duel.ruleset).toBe('MODERN');
+    expect(duel.playerDeck).toContain('lava_axe');
+    expect(campaign.current().binder).toContain('phantom_warrior');
   });
 
   it('goes on with a save from before any of this', () => {
     begin();
     const old = JSON.parse(campaign.save());
-    for (const key of ['name', 'food', 'ruleset']) delete old.state.run[key];
+    for (const key of ['name', 'food', 'cards', 'ruleset']) delete old.state.run[key];
     const { view } = read(campaign.resume(JSON.stringify(old)));
     expect(view.you.name).toBe('');
-    expect(campaign.current()).toMatchObject({ food: true, ruleset: 'CLASSIC' });
-    expect(read(campaign.open('rules')).window.choices.find(c => c.off).id).toBe('CLASSIC');
+    expect(campaign.current()).toMatchObject({ food: true, cards: 'CLASSIC', ruleset: 'CLASSIC' });
   });
 
   it('keeps every change in the save', () => {
     begin({ name: 'Tala' });
-    ['food', 'ante', 'CONTEMPORARY'].forEach(rules);
+    ['food', 'ante'].forEach(rules);
     const text = campaign.save();
     campaign = createCampaign();
     campaign.resume(text);
-    expect(campaign.current()).toMatchObject({ name: 'Tala', food: false, ante: true, ruleset: 'CONTEMPORARY' });
+    expect(campaign.current()).toMatchObject({ name: 'Tala', food: false, ante: true, cards: 'CLASSIC' });
   });
 });

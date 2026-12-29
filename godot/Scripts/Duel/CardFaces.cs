@@ -288,7 +288,7 @@ public sealed partial class CardFaces
         // Reminder text only repeats the rules. A crowded card is easier to read without it.
         if (text.Length > 200) text = Reminder().Replace(text, "");
         p.Paragraph(Body, text, box.Grow(-15), Ink, art is null ? 50 : 40);
-        if (artist is not null) p.Raised(Body, $"Illus. {artist}", new(54, 666), 290, 24);
+        if (artist is { Length: > 0 }) p.Raised(Body, $"Illus. {artist}", new(54, 666), 290, 24);
         if (card.Creature) p.Raised(BodyBold, card.Strength, new(350, 672), 118, 40, HorizontalAlignment.Right);
     }
 

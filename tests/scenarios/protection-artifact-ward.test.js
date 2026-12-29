@@ -11,7 +11,6 @@
 // See docs/ENGINE_CONTRACT_SPEC.md -- Protection (DEBT).
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'fs';
 import {
   duelReducer, canBlockDuel, hurtCreature, consumeCreatureDamageShields,
   isProtectedFromSource,
@@ -267,17 +266,6 @@ describe('@engine-combat-3 Scenario: protection from artifact -- targeting legal
     expect(s1.p.hand.some(c => c.iid === 'spell-1')).toBe(true);
   });
 
-  it('PROT-20: the Pyramids array-ability branch is unchanged -- no protection check added there', () => {
-    // Source inspection: the "destroyLandAura"/"preventLandDestructionOnce" branch
-    // (the array-ability shape) still has no isProtectedFromSource call anywhere
-    // in this codebase outside CAST_SPELL / the plain ACTIVATE_ABILITY path.
-    const src = readFileSync(new URL('../../src/engine/DuelCore.js', import.meta.url), 'utf8');
-    const branchStart = src.indexOf('ab.effect === "destroyLandAura"');
-    const branchEnd = src.indexOf('return s;\n  }\n\n  if (!card.activated)');
-    const branch = src.slice(branchStart, branchEnd);
-    expect(branch).not.toContain('isProtectedFromSource');
-  });
-
   it('PROT-21: a rejected cast produces the specified dlog message format', () => {
     const spell = artifactTargetSpell('spell-1');
     const target = makeCreature('tgt-1', { controller: 'o', name: 'Serra Angel', enchantments: [wardAura('Artifact Ward', ['artifact'])] });
@@ -300,22 +288,6 @@ describe('@engine-combat-3 Scenario: protection from artifact -- targeting legal
     const s1 = duelReducer(state, { type: 'CAST_SPELL', who: 'p', iid: 'spell-1', tgt: 'tgt-1' });
 
     expect(s1.stack).toHaveLength(0);
-  });
-
-  it('PROT-23: modalChoice re-entry is not re-checked for protection at resolution time (cast-time check already covered legality)', () => {
-    // The only protection-targeting checks added by this phase live in CAST_SPELL
-    // and the plain ACTIVATE_ABILITY path, both of which run before the item is
-    // ever pushed to the stack. RESOLVE_STACK / CHOOSE_MODAL never re-invoke
-    // isProtectedFromSource, so a modal choice made after a legal cast cannot be
-    // retroactively invalidated by this phase's changes.
-    const src = readFileSync(new URL('../../src/engine/DuelCore.js', import.meta.url), 'utf8');
-    const resolveStackStart = src.indexOf('case "RESOLVE_STACK"');
-    const resolveStackEnd = src.indexOf('case "CAST_SPELL"') > resolveStackStart ? src.indexOf('case "CAST_SPELL"') : src.length;
-    // RESOLVE_STACK is defined after CAST_SPELL in this file -- just confirm no
-    // isProtectedFromSource call exists anywhere in RESOLVE_STACK's own body by
-    // checking the next 4000 chars (comfortably past its closing brace).
-    const resolveStackBody = src.slice(resolveStackStart, resolveStackStart + 4000);
-    expect(resolveStackBody).not.toContain('isProtectedFromSource');
   });
 
   it('PROT-24: target permanent not found (already left the battlefield) is unaffected by the new protection check', () => {

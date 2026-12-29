@@ -127,6 +127,17 @@ export const TOKEN_DB = [
     color: "RG",
     keywords: [],
   },
+  // Ophion: "its controller creates a 2/2 black Zombie creature token."
+  {
+    tokenId: "ophion_zombie",
+    name: "Zombie",
+    type: "Creature",
+    subtype: "Zombie",
+    power: 2,
+    toughness: 2,
+    color: "B",
+    keywords: [],
+  },
   // Master of the Hunt: "Create a 1/1 green Wolf creature token named Wolves of the Hunt." See bandsWithOther in DuelCore.
   {
     tokenId: "wolves_of_the_hunt",
@@ -139,6 +150,17 @@ export const TOKEN_DB = [
     keywords: [],
     bandsWithOther: "wolves",
     text: "Bands with other creatures named Wolves of the Hunt.",
+  },
+  // The Hill
+  {
+    tokenId: "ant",
+    name: "Ant",
+    type: "Artifact Creature",
+    subtype: "Insect",
+    power: 1,
+    toughness: 1,
+    color: "",
+    keywords: [],
   },
   // Not a token: what a creature card looks like that Illusionary Mask hides. See castMasked in DuelCore.
   {

@@ -5,18 +5,13 @@
 // Additional Costs Infrastructure + Sacrifice (Phase 3 of discard/cost work).
 // Sacrifice: "As an additional cost to cast this spell, sacrifice a creature.
 // Add an amount of {B} equal to the sacrificed creature's mana value."
-//
-// SAC-11 through SAC-20 mirror useDuelController.castFlow.test.ts's established
-// pattern (pure logic simulation against the real exported helpers, not
-// renderHook) -- see that file's own header comment for precedent.
 
 import { describe, it, expect, vi } from 'vitest';
-import { duelReducer, canPay, isCre, buildDuelState } from '../../src/engine/DuelCore.js';
+import { duelReducer, buildDuelState } from '../../src/engine/DuelCore.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { RULESETS } from '../../src/data/rulesets.js';
 import { CARD_DB } from '../../src/data/cards.js';
 import { makeState, makeCreature, makeLand, makeSpell } from '../../src/engine/__tests__/_factory.js';
-import { needsAnyTarget, isOptionalTarget } from '../../src/hooks/useDuelController';
 
 function makeSacrifice(iid, overrides = {}) {
   return makeSpell(iid, {
@@ -147,7 +142,7 @@ describe('@engine-batch-stubs-1 Scenario: additional-cost-sacrifice -- CAST_SPEL
   it('SAC-08: cancel after tapping lands and choosing a sacrifice target (pre-CAST_SPELL) only needs UNDO_MANA_TAPS -- the creature was never removed from bf', () => {
     // Mana tapping happens via separate TAP_LAND dispatches before CAST_SPELL,
     // same as any other cast. Choosing the sacrifice target is client-side
-    // castFlow state in the real hook (useDuelController.selectAdditionalCost)
+    // state
     // -- it never dispatches to the engine, so additionalCostSnapshot is never
     // set until CAST_SPELL itself fires (payment is atomic, one transaction).
     // Confirmed against pre-flight step 4 / the TAP_LAND-then-CAST_SPELL
@@ -204,152 +199,9 @@ describe('@engine-batch-stubs-1 Scenario: additional-cost-sacrifice -- CAST_SPEL
   });
 });
 
-// ── UI/flow-state logic (SAC-11 .. SAC-18) ──────────────────────────────────
-// Same lightweight pattern as useDuelController.castFlow.test.ts: exercises
-// the real exported helpers plus the identical conditional shape used inside
-// beginCastFlow / advanceCastFlow / selectAdditionalCost / cancelCastFlow in
-// useDuelController.ts, without rendering the hook itself.
-
-describe('@engine-batch-stubs-1 Scenario: additional-cost-sacrifice -- castFlow state shape', () => {
-  it('SAC-11: beginCastFlow opens additionalCost mode for a targetless card carrying additionalCost', () => {
-    const sacCard = { id: 'sacrifice', additionalCost: { type: 'sacrificeCreature' }, cost: 'B', effect: 'addManaFromSacrificedValue' };
-    const pBf = [makeCreature('cre-11', { controller: 'p' })];
-    const creatureCount = pBf.filter(isCre).length;
-    expect(creatureCount).toBeGreaterThan(0); // legality gate passes
-
-    const hasTarget = needsAnyTarget(sacCard) || isOptionalTarget(sacCard);
-    expect(hasTarget).toBe(false);
-
-    const mode = sacCard.additionalCost?.type === 'sacrificeCreature' ? 'additionalCost' : (hasTarget ? 'targeting' : 'mana');
-    expect(mode).toBe('additionalCost');
-  });
-
-  it('SAC-12: beginCastFlow legality gate blocks the cast entirely when the caster controls zero creatures', () => {
-    const pBf = [];
-    const creatureCount = pBf.filter(isCre).length;
-    expect(creatureCount).toBe(0);
-    const castFlowWouldOpen = creatureCount > 0; // beginCastFlow: selectCard(null); return
-    expect(castFlowWouldOpen).toBe(false);
-  });
-
-  it('SAC-13: selectAdditionalCost accepts the caster\'s own creature, sets selection, and auto-advances', () => {
-    const cre = makeCreature('cre-13', { controller: 'p' });
-    const pBf = [cre];
-    const prev = { mode: 'additionalCost', additionalCostSelection: null };
-
-    const clicked = pBf.find(c => c.iid === 'cre-13');
-    const eligible = !!clicked && isCre(clicked);
-    expect(eligible).toBe(true);
-
-    const next = eligible ? { ...prev, additionalCostSelection: clicked.iid, _advance: true } : prev;
-    expect(next.additionalCostSelection).toBe('cre-13');
-    expect(next._advance).toBe(true);
-  });
-
-  it('SAC-14: selectAdditionalCost ignores a creature on the opponent\'s battlefield', () => {
-    const oCre = makeCreature('ocre-14', { controller: 'o' });
-    const pBf = [makeCreature('pcre-14', { controller: 'p' })];
-    const prev = { mode: 'additionalCost', additionalCostSelection: null };
-
-    // selectAdditionalCost looks the clicked iid up in s.p.bf only.
-    const clicked = pBf.find(c => c.iid === oCre.iid);
-    expect(clicked).toBeUndefined();
-
-    const next = clicked && isCre(clicked) ? { ...prev, additionalCostSelection: clicked.iid } : prev;
-    expect(next.additionalCostSelection).toBeNull();
-    expect(next.mode).toBe('additionalCost'); // mode unchanged
-  });
-
-  it('SAC-15: selectAdditionalCost ignores a noncreature permanent the caster controls', () => {
-    const land = makeLand('land-15', { controller: 'p' });
-    const pBf = [land];
-    const prev = { mode: 'additionalCost', additionalCostSelection: null };
-
-    const clicked = pBf.find(c => c.iid === 'land-15');
-    const eligible = !!clicked && isCre(clicked);
-    expect(eligible).toBe(false);
-
-    const next = eligible ? { ...prev, additionalCostSelection: clicked.iid } : prev;
-    expect(next.additionalCostSelection).toBeNull();
-  });
-
-  it('SAC-16: cancelCastFlow mid-additionalCost before a creature is chosen dispatches no UNDO actions', () => {
-    const manaTapSnapshot = null;
-    const additionalCostSnapshot = null;
-    const dispatched = [];
-    const dispatch = (a) => dispatched.push(a);
-
-    if (manaTapSnapshot !== null) dispatch({ type: 'UNDO_MANA_TAPS' });
-    if (additionalCostSnapshot !== null) dispatch({ type: 'UNDO_ADDITIONAL_COST' });
-
-    expect(dispatched).toEqual([]);
-  });
-
-  it('SAC-17: cancelCastFlow after choosing a sacrifice target but before CAST_SPELL fires dispatches no UNDO actions', () => {
-    // additionalCostSelection lives only on castFlow (React state) until
-    // CAST_SPELL dispatches -- the engine's additionalCostSnapshot is never
-    // touched at this point (see SAC-08).
-    const castFlow = { mode: 'additionalCost', additionalCostSelection: 'cre-1' };
-    const manaTapSnapshot = null;
-    const additionalCostSnapshot = null;
-    const dispatched = [];
-    const dispatch = (a) => dispatched.push(a);
-
-    if (manaTapSnapshot !== null) dispatch({ type: 'UNDO_MANA_TAPS' });
-    if (additionalCostSnapshot !== null) dispatch({ type: 'UNDO_ADDITIONAL_COST' });
-
-    expect(dispatched).toEqual([]);
-    expect(castFlow.additionalCostSelection).toBe('cre-1'); // discarded via setCastFlow(null), not an engine undo
-  });
-
-  it('SAC-18: cancelCastFlow is unreachable once CAST_SPELL has dispatched -- castFlow clears synchronously with the dispatch', () => {
-    // advanceCastFlow's spell branch calls castSpell(...) and setCastFlow(null)
-    // in the same synchronous block (useDuelController.ts), so there is no
-    // tick where castFlow is still non-null after CAST_SPELL has fired --
-    // cancelCastFlow's implicit guard (only invoked while castFlow is truthy
-    // in the UI) can never run against a committed cast.
-    let castFlow = { mode: 'mana', additionalCostSelection: 'cre-1' };
-    const canPayNow = true;
-    const dispatched = [];
-    function castSpell() { dispatched.push('CAST_SPELL'); }
-    function setCastFlowNull() { castFlow = null; }
-
-    if (canPayNow) {
-      castSpell();
-      setCastFlowNull();
-    }
-
-    expect(dispatched).toEqual(['CAST_SPELL']);
-    expect(castFlow).toBeNull();
-  });
-});
-
 // ── Regression/parity (SAC-19 .. SAC-22) ────────────────────────────────────
 
 describe('@engine-batch-stubs-1 Scenario: additional-cost-sacrifice -- regression guards', () => {
-  it('SAC-19: a targetless, non-X, no-additionalCost card still takes the instant-cast shortcut when affordable', () => {
-    const grizzly = { id: 'grizzly_bears', type: 'Creature', cost: '1G', effect: undefined };
-    const hasX = /X/i.test(grizzly.cost || '') && grizzly.id !== 'power_sink';
-    const hasTarget = needsAnyTarget(grizzly) || isOptionalTarget(grizzly);
-    expect(hasX).toBe(false);
-    expect(hasTarget).toBe(false);
-
-    const wouldStopAtAdditionalCost = grizzly.additionalCost?.type === 'sacrificeCreature';
-    expect(wouldStopAtAdditionalCost).toBe(false); // the new gate never fires for this card
-
-    const pool = { W: 0, U: 0, B: 0, R: 0, G: 1, C: 1 };
-    expect(canPay(pool, grizzly.cost, 0)).toBe(true); // instant-cast shortcut still fires
-  });
-
-  it('SAC-20: an existing targeted spell with no additionalCost still flows targeting -> mana unchanged', () => {
-    const bolt = { id: 'lightning_bolt', effect: 'damage3', cost: 'R' };
-    const hasTarget = needsAnyTarget(bolt) || isOptionalTarget(bolt);
-    expect(hasTarget).toBe(true);
-
-    const wouldStopAtAdditionalCost = bolt.additionalCost?.type === 'sacrificeCreature';
-    expect(wouldStopAtAdditionalCost).toBe(false); // advanceCastFlow's new gate is skipped entirely
-  });
-
   it('SAC-21: Sacrifice is fully implemented (not STUB)', () => {
     const sacrifice = CARD_DB.find(c => c.id === 'sacrifice');
     expect(sacrifice, 'expected sacrifice in CARD_DB').toBeTruthy();

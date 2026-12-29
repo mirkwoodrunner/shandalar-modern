@@ -102,7 +102,9 @@ const readme = (groups, artists) => `Shandalar Modern
 
 An unofficial, free fan game. It is not made, approved or supported by Wizards of the Coast.
 Magic: The Gathering, its cards and their art belong to Wizards of the Coast.
-The game does not contain any card art. It downloads it from Scryfall and names the artist on each card.
+Card art is downloaded from Scryfall, and the artist is named on each card. The one exception is the folder "art" beside
+the game, with the pictures of Spectral Chaos: a set designed by Barry Reich, and reconstructed by RagingRiver, who gave
+permission to use them here. They are not covered by the game's license.
 
 The game itself is free software under the GNU General Public License, version 3 or later, without any
 warranty. Some of its rules code is adapted from Forge (https://github.com/Card-Forge/forge).

@@ -8,8 +8,8 @@ import { ARCHETYPES } from '../data/cards.js';
 
 export const PARITY_MAX_STEPS = 400;
 
-/** One game against every AI deck. */
-export const PARITY_GAMES = Object.keys(ARCHETYPES).map((opponent, i) => ({
+/** One game against every AI deck of Classic, and two of Spectral Chaos with cards of every color. */
+export const PARITY_GAMES = Object.keys(ARCHETYPES).filter(id => !ARCHETYPES[id].set || ['SC_MACHINES', 'SC_FIVE_COLOR_BOMB'].includes(id)).map((opponent, i) => ({
   seed: i + 1,
   playerArchetype: opponent === 'BOSS_RED' ? 'BOSS_RED' : 'GREEN_STOMPY',
   opponent,

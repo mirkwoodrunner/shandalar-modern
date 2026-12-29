@@ -8,6 +8,8 @@
 //   - getCardById() is a convenience lookup only
 
 import KEYWORDS from './keywords.js';
+import { CARD_DB_SPECTRAL_CHAOS } from './cardsSpectralChaos.js';
+import { DECKS_SPECTRAL_CHAOS } from './decksSpectralChaos.js';
 
 // What the five mana batteries do. Which color comes out is the card's own `batteryColor`.
 const MANA_BATTERY = [
@@ -193,7 +195,7 @@ export const CARD_DB = [
 {id:"crusade",        name:"Crusade",              type:"Enchantment",color:"W",cmc:2,cost:"WW",text:"White creatures get +1/+1.",effect:"globalPump",targets:"white",mod:{power:1,toughness:1},rarity:"R"},
 {id:"lance",          name:"Lance",                type:"Enchantment",subtype:"Aura",color:"W",cmc:1,cost:"W",text:"Enchant creature\nEnchanted creature has first strike.",effect:"enchantCreature",mod:{keywords:[KEYWORDS.FIRST_STRIKE.id]},rarity:"U"},
 {id:"death_ward",     name:"Death Ward",           type:"Instant", color:"W",cmc:1,cost:"W",   text:"Regenerate target creature.",effect:"regenerateTarget",rarity:"C"},
-{id:"consecrate_land",       name:"Consecrate Land",       type:"Enchantment",subtype:"Aura",color:"W",cmc:1,cost:"W",   text:"Enchant land\nEnchanted land has indestructible and can't be enchanted by other Auras.",effect: "enchantLand", mod: { indestructible: true, noOtherAuras: true },rarity:"R"},
+{id:"consecrate_land",       name:"Consecrate Land",       type:"Enchantment",subtype:"Aura",color:"W",cmc:1,cost:"W",   text:"Enchant land\nEnchanted land has indestructible and can't be enchanted by other Auras.",effect: "enchantLand", mod: { keywords: ["INDESTRUCTIBLE"], noOtherAuras: true },rarity:"R"},
 {id:"conversion",            name:"Conversion",            type:"Enchantment",color:"W",cmc:4,cost:"2WW", text:"At the beginning of your upkeep, sacrifice this enchantment unless you pay {W}{W}.\nAll Mountains are Plains.",effect:"globalTypeEffect",globalTypeEffect:{filter:"Mountain",setSubtypes:["Plains"]},upkeep:"sacrificeUnless_WW",rarity:"R"},
 {id:"divine_transformation", name:"Divine Transformation", type:"Enchantment",subtype:"Aura",color:"W",cmc:4,cost:"2WW",  text:"Enchant creature\nEnchanted creature gets +3/+3.",effect:"enchantCreature",mod:{power:3,toughness:3},rarity:"U"},
 {id:"karma",                 name:"Karma",                 type:"Enchantment",color:"W",cmc:4,cost:"2WW", text:"At the beginning of each player's upkeep, this enchantment deals damage to that player equal to the number of Swamps they control.",upkeep:"karmaUpkeep",rarity:"U"},
@@ -1148,8 +1150,14 @@ export const CARD_DB = [
 
 // --- CONVENIENCE LOOKUP ------------------------------------------------------
 
+/**
+ * Every card a duel can hold: CARD_DB, and the sets that have a file of their own. To look one up by its id. What
+ * deals cards out goes by CARD_DB or a card set (cardSets.js), or it would mix the sets.
+ */
+export const ALL_CARDS = [...CARD_DB, ...CARD_DB_SPECTRAL_CHAOS];
+
 /** Find a card definition by its canonical ID. */
-export const getCardById = (id) => CARD_DB.find(c => c.id === id) || null;
+export const getCardById = (id) => ALL_CARDS.find(c => c.id === id) || null;
 
 // --- POWER NINE IDS ----------------------------------------------------------
 
@@ -1181,7 +1189,7 @@ BLUE_TEMPO: {
 name:"Blue Tempo", color:"U", strategy:"control",
 profileId: "XYLOS",
 deck:[
-...Array(4).fill("flying_men"), ...Array(4).fill("dandan"), ...Array(3).fill("phantom_warrior"), ...Array(2).fill("azure_drake"), ...Array(4).fill("counterspell"), ...Array(3).fill("unsummon"), ...Array(3).fill("boomerang"), ...Array(2).fill("force_spike"), ...Array(2).fill("mana_short"), ...Array(2).fill("psionic_blast"), ...Array(1).fill("braingeyser"), ...Array(1).fill("ancestral_recall"), ...Array(1).fill("time_walk"), ...Array(18).fill("island"),
+...Array(4).fill("flying_men"), ...Array(4).fill("dandan"), ...Array(3).fill("zephyr_falcon"),...Array(2).fill("azure_drake"), ...Array(4).fill("counterspell"), ...Array(3).fill("unsummon"), ...Array(3).fill("boomerang"), ...Array(2).fill("force_spike"), ...Array(2).fill("mana_short"), ...Array(2).fill("psionic_blast"), ...Array(1).fill("braingeyser"), ...Array(1).fill("ancestral_recall"), ...Array(1).fill("time_walk"), ...Array(18).fill("island"),
 ]},
 
 BLACK_REANIMATOR: {
@@ -1195,14 +1203,14 @@ BLACK_CONTROL: {
 name:"Black Control", color:"B", strategy:"control",
 profileId: "MORTIS",
 deck:[
-...Array(4).fill("dark_ritual"), ...Array(4).fill("hypnotic_specter"), ...Array(3).fill("frozen_shade"), ...Array(3).fill("bog_wraith"), ...Array(2).fill("vampire_bats"), ...Array(2).fill("zombie_master"), ...Array(4).fill("terror"), ...Array(2).fill("dark_banishing"), ...Array(2).fill("sinkhole"), ...Array(2).fill("mind_twist"), ...Array(2).fill("pestilence"), ...Array(1).fill("demonic_tutor"), ...Array(1).fill("drain_life"), ...Array(18).fill("swamp"),
+...Array(4).fill("dark_ritual"), ...Array(4).fill("hypnotic_specter"), ...Array(3).fill("frozen_shade"), ...Array(3).fill("bog_wraith"), ...Array(2).fill("vampire_bats"), ...Array(2).fill("zombie_master"), ...Array(4).fill("terror"), ...Array(2).fill("sinkhole"), ...Array(2).fill("mind_twist"), ...Array(2).fill("pestilence"), ...Array(1).fill("demonic_tutor"), ...Array(3).fill("drain_life"),...Array(18).fill("swamp"),
 ]},
 
 RED_BURN: {
 name:"Red Burn", color:"R", strategy:"aggro",
 profileId: "KARAG",
 deck:[
-...Array(2).fill("lightning_bolt"), ...Array(2).fill("chain_lightning"), ...Array(3).fill("fireball"), ...Array(2).fill("disintegrate"), ...Array(2).fill("lava_axe"), ...Array(2).fill("earthquake"), ...Array(3).fill("monss_goblin_raiders"), ...Array(2).fill("goblin_balloon_brigade"), ...Array(2).fill("goblin_king"), ...Array(2).fill("ironclaw_orcs"), ...Array(2).fill("hurloon_minotaur"), ...Array(2).fill("hill_giant"), ...Array(2).fill("dragon_whelp"), ...Array(1).fill("shivan_dragon"), ...Array(19).fill("mountain"),
+...Array(2).fill("lightning_bolt"), ...Array(2).fill("chain_lightning"), ...Array(3).fill("fireball"), ...Array(2).fill("disintegrate"), ...Array(2).fill("pyrotechnics"),...Array(2).fill("earthquake"), ...Array(3).fill("monss_goblin_raiders"), ...Array(2).fill("goblin_balloon_brigade"), ...Array(2).fill("goblin_king"), ...Array(2).fill("ironclaw_orcs"), ...Array(2).fill("hurloon_minotaur"), ...Array(2).fill("hill_giant"), ...Array(2).fill("dragon_whelp"), ...Array(1).fill("shivan_dragon"), ...Array(19).fill("mountain"),
 ]},
 
 RED_AGGRO: {
@@ -1216,7 +1224,7 @@ GREEN_STOMPY: {
 name:"Green Stompy", color:"G", strategy:"aggro",
 profileId: "SYLVARA",
 deck:[
-...Array(4).fill("llanowar_elves"), ...Array(4).fill("fyndhorn_elves"), ...Array(2).fill("kird_ape"), ...Array(3).fill("grizzly_bears"), ...Array(2).fill("war_mammoth"), ...Array(2).fill("erhnam_djinn"), ...Array(2).fill("craw_wurm"), ...Array(1).fill("force_of_nature"), ...Array(2).fill("birds_of_paradise"), ...Array(3).fill("giant_growth"), ...Array(2).fill("berserk"), ...Array(1).fill("regrowth"), ...Array(2).fill("tranquility"), ...Array(2).fill("taiga"), ...Array(16).fill("forest"),
+...Array(4).fill("llanowar_elves"), ...Array(2).fill("elvish_archers"), ...Array(2).fill("kird_ape"), ...Array(3).fill("grizzly_bears"), ...Array(2).fill("war_mammoth"), ...Array(2).fill("erhnam_djinn"), ...Array(2).fill("craw_wurm"), ...Array(1).fill("force_of_nature"), ...Array(4).fill("birds_of_paradise"),...Array(3).fill("giant_growth"), ...Array(2).fill("berserk"), ...Array(1).fill("regrowth"), ...Array(2).fill("tranquility"), ...Array(2).fill("taiga"), ...Array(16).fill("forest"),
 ]},
 
 ARTIFACT_CONTROL: {
@@ -1273,7 +1281,7 @@ BOSS_BLUE: {
     // Creatures (8)
     ...Array(2).fill("mahamoti_djinn"),
     ...Array(2).fill("air_elemental"),
-    ...Array(2).fill("phantom_warrior"),
+    ...Array(2).fill("phantom_monster"),
     ...Array(2).fill("prodigal_sorcerer"),
     // Spells (14)
     ...Array(4).fill("counterspell"),
@@ -1387,7 +1395,7 @@ HIGH_PRIEST: { name: "Day of Judgment", color: "W", strategy: "aggro", profileId
 // Blue
 REEF_DANCER: { name: "Merfolk Tide", color: "U", strategy: "aggro", profileId: "XYLOS", from: ["Merfolk Shaman"], deck: listed({
   lord_of_atlantis: 4, merfolk_of_the_pearl_trident: 4, flying_men: 4, pirate_ship: 2, sea_serpent: 2, island_fish_jasconius: 1, segovian_leviathan: 4,
-  phantom_warrior: 2, magical_hack: 1, unsummon: 4, lifetap: 1, phantasmal_terrain: 4, unstable_mutation: 4, island: 23 }) },
+  phantom_monster: 2, magical_hack: 1, unsummon: 4, lifetap: 1, phantasmal_terrain: 4, unstable_mutation: 4, island: 23 }) },
 TIDAL_SORCERER: { name: "Conjurer's Workshop", color: "U", strategy: "control", profileId: "XYLOS", from: ["Conjurer"], deck: listed({
   apprentice_wizard: 2, giant_tortoise: 2, pirate_ship: 3, prodigal_sorcerer: 4, wall_of_air: 2, wall_of_water: 2, phantom_monster: 3, air_elemental: 2,
   counterspell: 3, unsummon: 3, control_magic: 2, aladdinss_ring: 1, fellwar_stone: 2, jayemdae_tome: 2, rod_of_ruin: 3, animate_artifact: 1, steal_artifact: 1,
@@ -1440,6 +1448,7 @@ SUMMONER: { name: "Forces of Nature", color: "G", strategy: "midrange", profileI
   birds_of_paradise: 4, colossus_of_sardia: 1, craw_wurm: 3, force_of_nature: 3, llanowar_elves: 4, radjan_spirit: 1, serra_angel: 4, cockatrice: 3,
   war_mammoth: 4, disenchant: 1, swords_to_plowshares: 2, lifelace: 2, circle_of_protection_green: 2, channel: 1, sol_ring: 1, hurricane: 2, forest: 15,
   plains: 7 }) },
+...DECKS_SPECTRAL_CHAOS,
 };
 
 /** A deck from the number of copies of each card. */

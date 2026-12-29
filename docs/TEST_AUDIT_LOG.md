@@ -14,6 +14,44 @@ Cross-referenced from `CLAUDE.md` -- Targeted and audit scripts.
 
 ---
 
+## 2026-12-28 -- Source-text checks and repeated tests removed
+
+At the owner's request. None of them had failed. A search for text in a source file can fail after a harmless rewrite and
+miss a real bug, so don't add new ones. Older entries and docs may still name these tests.
+
+| Removed | What covers the rule |
+|---|---|
+| AA-23, TC-27, GLOOM-22 (one check, three times) | `cardSupport.test.js` refuses a card with the effect `stub` |
+| CDMG-12, DISC-24, LAND-08 | the tests in the same files that play out each of these effects |
+| TAP-14 | replaced: it now plays Feint and Telekinesis and looks for ON_TAP |
+| PROT-23, and the import check in `cardsPremodern.test.js` | nothing, because they checked how the code is written, not a rule |
+| RM-18 | RM-15, and the parity games, which would differ with unseeded randomness |
+| PW-07, 4h, Gwendlyn and Rag Man on their own turn, duplicate ids in the stub batch | the same test elsewhere: PW-04, 4b, `legendary-creatures-cleanup`, `legendary-creatures-bugfixes`, `enemy-deck-audit-missing-cards` |
+
+---
+
+## 2026-12-28 -- All known failures evaluated, web and Learn Mode tests removed
+
+The owner asked to evaluate all failures, to eliminate false ones, and to remove the tests of Learn Mode and those that
+only concern the web version. The entries below about Playwright and `@learn` are history from here on.
+
+| Failure | Finding | Done |
+|---|---|---|
+| PROT-20 | False. It looked for text in `DuelCore.js` that is no longer there, so it searched most of the file. | removed |
+| `AI.sim.test.js` "is deterministic", now and then | False. Two games were compared without the same random numbers. It failed with 9 of 42 shuffles. | seeded, 42 of 42 pass |
+| `tests/ai-refactor-parity.mjs` "removal targets highest-threat creature" | False. Its creatures had `pow` and `tou` instead of `power` and `toughness`. Nobody saw it, because the file had no tag. | corrected, both `.mjs` files tagged |
+| `@learn-persist-5`, date boundary | False. It only passed in the UTC time zone. | removed with Learn Mode |
+| 28 more `@learn` tests | Real. Since `93717b5`, combat with several blockers asks how to divide the damage, and the lesson runner has no answer. The blocking lessons of Learn Mode are broken. | removed with Learn Mode, not repaired |
+| About 200 Playwright specs | Not evaluated again. They only test the web version. | removed |
+
+**Removed:** `tests/e2e/` (111 files), `src/learn/__tests__/`, the tests of `useDuelController`, of the Phaser hand, the
+Pixi board, `scryfallArt.js` and the web's terrain, `ai-fatal-error-handling.test.js` (it tested a copy of web code),
+cases about the web's click filters in ten scenario files, `playwright.config.js`, `scripts/learn-check.js`, and
+`scripts/build-test-tags.js` with its list. The tags `@mobile` and `@learn` had nothing left. `test:targeted` and
+`test:audit` run Vitest only, and now work on Windows.
+
+---
+
 ## 2026-12-23 -- `npm run test:audit -- @engine` (285 more cards in the Godot duel)
 
 **Originating change:** branch `claude/godot-card-support-2026-12-23`, `src/session/` and one line in

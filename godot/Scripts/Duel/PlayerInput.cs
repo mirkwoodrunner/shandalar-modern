@@ -99,7 +99,7 @@ public partial class PlayerInput : Node
                     _picked.Count == 0 ? null : ("Cancel", () => { _picked.Clear(); Refresh(); }));
                 break;
             case "block":
-                Hud.Ask(_blocker is null ? $"Choose {UpTo}blockers" : BlocksOne ? "Block a second attacker too?" : "Block which attacker?",
+                Hud.Ask(_blocker is null ? $"Choose {UpTo}blockers" : BlocksOne ? "Block another attacker too?" : "Block which attacker?",
                     (Board.Blocks.Count == 0 ? "No blocks" : "Confirm blocks", () => Answer(new("block") { Blocks = new(Board.Blocks) })));
                 break;
             case "discard":
@@ -146,7 +146,7 @@ public partial class PlayerInput : Node
             "block" when card == _blocker || Board.Blocks.ContainsKey(card.Iid) => Chosen,
             "block" when CanTake(card.Iid) => CanPlay,
             "discard" when _picked.Contains(card.Iid) => CanTarget,
-            "discard" when card is { Zone: Zone.Hand, Who: "p" } => CanPlay,
+            "discard" when card is { Zone: Zone.Hand, Who: "p", Data.BesideHand: false } => CanPlay,
             _ => null,
         };
     }
@@ -223,7 +223,11 @@ public partial class PlayerInput : Node
         }
         // Only while the player is deciding, so it never hides what is happening.
         var show = _answer is not null && card is { Data: not null } && (card.Zone is Zone.Battlefield or Zone.Graveyard or Zone.Ante or Zone.Library || card is { Who: "o", Shown: true }) && _hoveredFor > 0.22f && _aiming is null;
-        Hud.Preview(Hud.Pointed ?? (show ? Board.Faces[(card!.Data!.Hidden ?? card.Data).Id].Full : null), show && Hud.Pointed is null && (card!.Zone == Zone.Ante || OnTheLeft(card)));
+        var seen = show ? card!.Data!.Hidden ?? card.Data : null;
+        var other = seen?.Other is { } side ? Board.Faces[side.Id].Full : null;
+        // A card in the hand is large already, so only what is on its back.
+        if (raised is { Data.Other: { } back } && _answer is not null && _hoveredFor > 0.22f) Hud.Preview(Hud.Pointed ?? Board.Faces[back.Id].Full, Hud.Pointed is null && OnTheLeft(raised, false));
+        else Hud.Preview(Hud.Pointed ?? (seen is null ? null : Board.Faces[seen.Id].Full), show && Hud.Pointed is null && (card!.Zone == Zone.Ante || OnTheLeft(card, other is not null)), Hud.Pointed is null ? other : null);
 
         if (_pressed is { Zone: Zone.Hand } held && Option(held) is { } option && mouse.DistanceTo(_pressedAt) > DragStarts)
         {
@@ -364,7 +368,7 @@ public partial class PlayerInput : Node
     {
         "attack" => _picked.Contains(card.Iid) || _ask.Attackers.Contains(card.Iid) && Room,
         "band" => _picked.Contains(card.Iid) || _ask.CanJoin(_picked, card.Iid),
-        "discard" => card is { Zone: Zone.Hand, Who: "p" } && (_picked.Contains(card.Iid) || _picked.Count < _ask.Count),
+        "discard" => card is { Zone: Zone.Hand, Who: "p", Data.BesideHand: false } && (_picked.Contains(card.Iid) || _picked.Count < _ask.Count),
         _ => false,
     };
 
@@ -382,9 +386,10 @@ public partial class PlayerInput : Node
 
     private void Block(CardNode attacker)
     {
-        var first = !BlocksOne;
-        if (CanBlock(attacker.Iid)) Board.Blocks[_blocker!.Iid] = [.. Board.Blocks.GetValueOrDefault(_blocker.Iid, []), attacker.Iid];
-        if (!(first && BlocksOne && _ask.Twice.Contains(_blocker!.Iid))) { StopBlocking(); return; }
+        // Clicking anything else is how to stop before it blocks as many as it can.
+        var more = CanBlock(attacker.Iid);
+        if (more) Board.Blocks[_blocker!.Iid] = [.. Board.Blocks.GetValueOrDefault(_blocker.Iid, []), attacker.Iid];
+        if (!(more && Board.Blocks[_blocker!.Iid].Length < _ask.Several.GetValueOrDefault(_blocker.Iid, 1))) { StopBlocking(); return; }
         Board.Layout();
         Refresh();
     }

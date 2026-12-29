@@ -233,7 +233,7 @@ See `docs/SYSTEMS.md` -- Section 22: Overworld Structure Types.
 `learn.html` is a second Vite entry for an unofficial MTG teaching app built on DuelCore. Full spec in `docs/LEARN_MODE.md`.
 
 - `src/learn/engine/puzzleRunner.ts` is the only file under `src/learn/` that may import from `src/engine/` or `src/data/`. `src/learn/engine/puzzleChecker.ts` imports only from `./types` and `./puzzleRunner`.
-- New exercise content must pass `npm run learn:check` with zero errors. Every new skill tag needs a matching entry in `THEME_CHECKS` or `MULTI_THEME_CHECKS`, written in the same prompt that introduces the tag.
+- Learn Mode won't be kept, and its tests and content check were removed on 2026-12-28. Don't add work here unless the owner asks for it.
 
 ### Learn Mode <-> duel UI boundary (revised at L3, scenario mode)
 
@@ -279,8 +279,6 @@ separate engine prompt lands it.
 Scenario mode's own contract lives in `docs/LEARN_MODE.md` and
 `docs/ENGINE_CONTRACT_SPEC.md` S6.3.
 
-- Every exercise in `src/learn/data/` must pass `src/learn/__tests__/units.test.ts`. Never edit exercise data just to make a test pass.
-- Tests use the `learn` Vitest tag and the `@learn-` Playwright title prefix. Run with `npm run test:targeted -- @learn`.
 - The save layer lives in `src/learn/persistence.ts` and uses the `learn:` key prefix (`learn:progress`). No Learn Mode code may read or write a `shandalar:` key.
 
 ## Documentation — Tiered Update Policy
@@ -399,147 +397,64 @@ files changed (see the lookup table below), then `npm run test:audit -- <same ta
 once targeted passes. This is the default for every scoped change -- do not skip straight
 to a full-suite run because it "feels safer."
 
-**The two halves of `test:targeted -- @engine` are not equally usable (measured
-2026-09-18, partially repaired 2026-09-19).** The Vitest half runs in about 15
-seconds and is green. The Playwright half takes about 80 minutes and has
-**~200 pre-existing failures**, down from the 261 across 33 spec files verified
-on a clean `origin/main` at `0fb0ecd`. Until that baseline is repaired:
+All tests are Vitest tests. The tests of the web version and of Learn Mode, among them every
+Playwright spec, were removed on 2026-12-28 at the owner's request, because neither will be kept.
+Don't add new ones. The shared engine and everything that the Godot game runs stay tested. For the
+Godot side, run `npm run godot:test`.
 
-- Run the Vitest half on every `src/engine/` change. It is fast, green, and a
-  genuine gate. `npx vitest run --tags-filter engine` gives just that half.
-- Do **not** treat the Playwright half as a per-prompt gate. Run the specific
-  spec files your change plausibly touches, and compare any failure against the
-  reference baseline in `docs/TEST_AUDIT_LOG.md` (2026-09-18, Finding 3) before
-  reporting it as a regression. A failure already on that list is not yours.
-  Check the 2026-09-19 entry above it too -- five spec files have since been
-  repaired and are no longer expected to fail.
-- **The baseline carries a +/- ~3 flake band.** A few specs are genuinely
-  flaky on clean `origin/main` with `retries: 0` -- `overworld-sprites.spec.ts`
-  fails a different test on each run. Expect churn in both directions. Re-run a
-  suspect spec two or three times before calling it a regression.
-- A prompt that cannot clear the Playwright half is not thereby blocked. Say
-  which specs you ran and what they did.
+`npm test` runs the whole suite. Only run it when Chris asks for a full or pre-release validation.
+A `test:audit` failure is NOT itself permission to run it. See the escalation path below.
 
-This is a known, documented gap, not licence to skip verification. The
-underlying causes are concentrated. Causes 1, 2 and 4 were repaired on
-2026-09-19 (61 tests: 56 fixed, 5 converted to honest `hasTouch` skips). What
-remains is dominated by cause 3 -- `window.__duelState()` is a render-time
-snapshot, so a spec that dispatches and reads without waiting sees pre-dispatch
-state. That is an architectural mismatch, not a single-point fix, and it is its
-own prompt.
-
-`npm test` and `npm run test:e2e` run the **entire** suite unscoped (~350+ Vitest cases
-plus ~340+ Playwright specs, doubled again by the `mobile-chrome` project -- 600-700+
-individual test executions). Do not run these bare commands by default. Only run the
-full suite when Chris explicitly asks for it -- a full-suite or
-pre-merge/pre-release validation request. A `test:audit` failure is NOT
-itself permission to run the full suite. See the escalation path below.
+**No test is expected to fail.** A failure is either yours, a real bug to report, or a test that
+is wrong. Don't leave a wrong test failing: correct it, or remove it and say so.
 
 Doc-only changes (nothing under `src/` touched) need no test run at all. Verification for a
 doc-only prompt is `git status --porcelain` plus whatever content greps the prompt specifies.
 A doc-only prompt that demands a test run is over-specified -- follow this rule, not the prompt.
 
-**Learn Mode pinned baseline (as of 2026-09-18, Tier 1 release-ready).** When a prompt says "same as main," it means
-these numbers:
-
-| Command | Expected |
-|---|---|
-| `npm run learn:check` | `0 error(s), 1 warning(s).` |
-| `npm run test:targeted -- @learn` | 237 Vitest passing, 93 Playwright passing |
-| `npx playwright test tests/e2e/learn-slice.spec.ts` | 20 passing (10 cases x chromium + mobile-chrome) |
-| `npx playwright test tests/e2e/learn-persistence.spec.ts` | 10 passing (5 cases x chromium + mobile-chrome) |
-| `npx playwright test tests/e2e/learn-scenario.spec.ts` | 33 passing, 1 skipped (Learn-S3 is mobile-only) |
-| `npx playwright test tests/e2e/learn-card-art.spec.ts` | 10 passing (5 cases x chromium + mobile-chrome) |
-| `npx playwright test tests/e2e/learn-blocking.spec.ts` | 20 passing (10 cases x chromium + mobile-chrome) |
-
-Moved at L3 (2026-09-18, scenario mode): Vitest 160 -> 177 (`scenarioMachine.test.ts`,
-17 cases) and Playwright 30 -> 55 (`learn-scenario.spec.ts`, 13 cases at both viewports,
-one of which is mobile-only).
-
-Moved at L3b (2026-09-19, best-defense grading): Vitest 177 -> 184 (7 cases on
-`gradeDeclaredAttack` in `puzzleRunner.test.ts`) and Playwright 55 -> 57 (Learn-S16 at both
-viewports; Learn-S14/S15 are `test.fixme` and counted as skips, not passes).
-
-Moved at L4b-2 (2026-09-23, card art): Playwright 57 -> 67 (`learn-card-art.spec.ts`, 5 cases
-at both viewports). No Vitest change -- this milestone's coverage is Playwright-only, per its
-own prompt. `learn-card-art.spec.ts` is also registered in `playwright.config.js`'s
-`mobile-chrome` `testMatch` list, same as the other `learn-*` spec files.
-
-Moved at the duel board height fix (2026-09-24): Playwright 67 -> 73. Learn-S14/S15 are no longer
-`test.fixme` and pass at both viewports (+4), and Learn-S17, the board-height regression lock,
-is new at both viewports (+2). No Vitest change.
-
-Moved at L5 slice 1 (2026-09-30, player-side blocking): Vitest 184 -> 237 (32 runner cases on
-the `COMBAT_BLOCKERS` build path, `resolveBlocks`, combat goals, `gradeDeclaredBlocks` and the
-division arithmetic; 8 checker cases on block enumeration, the division gate and the blocking
-theme checks; 3 content rules; 10 replays of the four new exercises' solutions and wrong lines)
-and Playwright 73 -> 93 (`learn-blocking.spec.ts`, 10 cases at both viewports, registered in
-`mobile-chrome`'s `testMatch`).
-
-Pass counts only. Do not treat skip counts as baseline -- they vary with how the runner reports
-and have already been reported two different ways for the same command. Update this table in the
-prompt that legitimately changes a number, never silently.
-
 ### Unit tests (Vitest)
 ```
 npm run test:targeted -- @engine @overworld     # DEFAULT: run only tagged tests
+npm run test:targeted -- --files <test files>   # only these files
 npm run test:audit -- @engine                   # DEFAULT: audit a random untouched tag area
-npm test                     # full suite -- audit-failure escalation or explicit user request only
-npm run test:e2e             # full Playwright suite -- same restriction
-npm run test:e2e:ui          # Playwright UI mode
+npm test                                        # full suite -- explicit user request only
 ```
 
 ### Test locations
 
-All Playwright e2e specs now live in `tests/e2e/` (consolidated 2026-06-24 from the former `e2e/` split). Vitest unit tests are in `src/engine/__tests__/`, `src/hooks/__tests__/`, and `tests/scenarios/`.
+`src/engine/__tests__/`, `src/session/__tests__/`, `src/data/__tests__/`, `src/hooks/__tests__/`
+(only what covers the AI) and `tests/scenarios/`. The C# tests are in `godot/Core.Tests/`.
 
 ### Tag taxonomy
 
-Every `test.describe` block carries a tag prefix in its title for human
-readability. Playwright still filters on that title text via `--grep`.
-Vitest no longer does — `--testNamePattern` does not reliably scope Vitest in
-this repo (confirmed: it has no filtering effect at all as of Vitest 4.1.5).
-Vitest test files instead carry a `@module-tag <name>` JSDoc header (Vitest
-4.1's native tag system, defined in `vite.config.js`), filtered via
-`--tags-filter`. `scripts/run-targeted.js` and `scripts/run-audit.js` already
-do this — you don't need to pass `--tags-filter` yourself.
-
-Four tags are defined:
+Every test file carries a `@module-tag <name>` JSDoc header (Vitest 4.1's native tags, defined in
+`vite.config.js`), filtered with `--tags-filter`. The scripts below do that for you.
+`--testNamePattern` doesn't filter anything in this repo.
 
 | Tag | Coverage |
 |---|---|
-| `@engine` | Duel engine: DuelCore, AI, MCTS, phases, combat, cardHandlers, cast-flow |
-| `@overworld` | Overworld/map/dungeon/sprite/structure specs and scenario tests |
-| `@mobile` | Any describe with a mobile viewport; desktop/mobile parity pairs |
+| `@engine` | Duel engine: DuelCore, AI, MCTS, phases, combat, cardHandlers, and the Godot duel in `src/session/` |
+| `@overworld` | Map, towns, dungeons, the campaign and the Ascent |
 | `@premodern` | Premodern card pool structural integrity tests |
-
-Tags are additive prefixes: `@engine @mobile Combat parity [mobile]` means the test belongs to both the engine and mobile areas.
-
-Persistence tests (`@persistence`) were removed pending a save-state retool; see `src/hooks/usePersistence.ts` for the untested hook they used to cover.
 
 ### File path -> tag lookup
 
-Use this to pick the tag(s) for `test:targeted`/`test:audit` mechanically instead of guessing.
-A change often matches more than one row -- pass all matching tags. If a touched file isn't
-covered here, fall back to the tag taxonomy table above.
+A change often matches more than one row -- pass all matching tags.
 
 | Path pattern | Tag(s) |
 |---|---|
-| `src/engine/DuelCore.js`, `AI.js`, `MCTS.js`, `cardHandlers.js`, `phases.js`, `layers.js` | `@engine` |
-| `src/hooks/useDuel.js`, `useDuelController.ts`, `usePhaseAdvance.ts` | `@engine` |
-| `src/DuelScreen.tsx`, `src/ui/duel/*`, `src/ui/Battlefield/*`, `src/ui/Card/*`, `src/ui/Hand/*`, `src/ui/Stack/*`, `src/ui/ActionBar/*`, `src/ui/Phase/*` | `@engine` |
-| `src/engine/MapGenerator.js`, `DungeonGenerator.js`, `EnemyAI.js` | `@overworld` |
-| `src/hooks/useOverworldController.js` | `@overworld` |
-| `src/OverworldGame.jsx`, `src/ui/overworld/*`, `src/ui/dungeon/*` | `@overworld` |
-| `src/hooks/useIsMobile.ts`, `src/ui/Mobile/*`, `DuelScreenMobile.tsx`, `OverworldGameMobile.jsx`, any `isMobile`/`@media`-guarded code | `@mobile` |
-| `src/data/cardsPremodern.js`, premodern pool structural files | `@premodern` |
-| `src/data/cards.js`, `src/data/keywords.js` | `@engine` (add `@premodern` too if the change is premodern-pool-specific) |
+| `src/engine/DuelCore.js`, `AI.js`, `aiCards.js`, `MCTS.js`, `cardHandlers.js`, `phases.js`, `layers.js` | `@engine` |
+| `src/session/*` | `@engine @overworld` |
+| `src/engine/MapGenerator.js`, `DungeonGenerator.js` | `@overworld` |
+| `src/data/cardsPremodern.js` | `@premodern` |
+| other files in `src/data/` | `@engine` |
+| `src/hooks/*`, `src/ui/*`, `src/learn/*`, web screens | none: web version and Learn Mode |
 
 ### Targeted and audit scripts
 
-`npm run test:targeted -- @tag1 @tag2` runs both Vitest and Playwright for the given tags (OR-combined). This is the default command for scoped changes -- see policy above.
+`npm run test:targeted -- @tag1 @tag2` runs the tests with any of these tags.
 
-`npm run test:audit -- @tag1` picks one random tag from the untargeted remainder, runs its full suite, and exits non-zero with a **STOP** message if anything fails. **An audit failure is a hard stop** -- it means the current change has a side effect outside its declared scope:
+`npm run test:audit -- @tag1` picks one random tag from the rest, runs its tests, and exits non-zero with a **STOP** message if anything fails. **An audit failure is a hard stop** -- it means the current change has a side effect outside its declared scope:
 
 ```
 1. STOP. Do not run the full suite automatically.
@@ -549,35 +464,12 @@ covered here, fall back to the tag taxonomy table above.
    signature, you may be looking at an already-logged, already-diagnosed
    issue rather than a fresh one.
 3. Report to Chris: point to the log entry, plus a short summary.
-4. Wait for Chris's permission before running `npm test && npm run
-   test:e2e` or any broader diagnostic command.
+4. Wait for Chris's permission before running `npm test` or any broader
+   diagnostic command.
 5. Only resume the original task once Chris has responded.
 ```
 
-**Three outcomes per half, not two.** Both scripts report each half (Vitest,
-Playwright) as exactly one of **PASSED**, **FAILED**, or **NO TESTS MATCHED**.
-The third is neither of the other two: it means the tag has no tests of that
-kind, so that half verified nothing. It does not fail the run and does not make
-it a pass.
-
-Read it as a coverage gap, not a green light. A run ending in
-`PARTIAL audit for tag: <tag>` checked only one half; a run ending in
-`NOTHING AUDITED for tag: <tag>` checked nothing at all and tells you nothing
-about your change. Neither is grounds for a STOP, and neither is grounds for
-claiming the tag audited clean.
-
-Two tags are in this state today: `@premodern` has no Playwright specs, and
-`@mobile` has no Vitest files (mobile coverage here is Playwright-only). Before
-this was reported, `@premodern` produced a false hard STOP on every audit and
-`@mobile` produced a silent false pass. See `docs/TEST_AUDIT_LOG.md`,
-2026-09-18, Findings 5 and 6.
-
-A **FAILED** half is still a hard stop, and the protocol above is unchanged.
-
-### Playwright setup (one-time)
-```
-npx playwright install chromium
-```
+"Nothing is left to audit" is not a pass: it verified nothing.
 
 ### Sandbox entry point
 Navigate to `/?duel=sandbox` to bypass the title screen and boot directly
@@ -585,7 +477,7 @@ into a duel using `public/sandbox-decklist.txt`.
 
 URL params:
 - `?duel=sandbox` -- required to activate sandbox mode
-- `?aiSpeed=0` -- set AI delay to 0 ms (use in all e2e tests)
+- `?aiSpeed=0` -- set AI delay to 0 ms 
 - `?cards=card_id,card_id` -- prepend specific card IDs to the player deck;
   basic lands to cover their mana costs are automatically prepended alongside them
 - `?board=dom` -- turn off the PixiJS board renderer and draw cards with the DOM
@@ -598,8 +490,7 @@ window.__duelState()            // read current GameState snapshot
 window.__pixiBoard()            // drawn position of every Pixi board card (read-only)
 ```
 
-While the Pixi board is live, DOM cards have `opacity: 0` but stay clickable and
-"visible" to Playwright. Assert on game state or DOM attributes, not on pixels.
+While the Pixi board is live, DOM cards have `opacity: 0` but stay clickable.
 
 ### data-testid inventory
 | testid | element |

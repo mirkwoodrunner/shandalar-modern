@@ -14,13 +14,10 @@
 // points, and the optionalUntapAlways artifact-branch fix).
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { duelReducer, zMove, isCre } from '../../src/engine/DuelCore.js';
+import { duelReducer, zMove } from '../../src/engine/DuelCore.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { makeState, makeCreature, makeLand } from '../../src/engine/__tests__/_factory.js';
 import { getCardById } from '../../src/data/cards.js';
-import { isCreatureOnlyTarget } from '../../src/hooks/useDuelController';
 
 function makeCoffin(iid, overrides = {}) {
   const def = getCardById('tawnos_coffin');
@@ -458,32 +455,6 @@ describe("@engine-card-scenarios-2 Scenario: Tawnos's Coffin", () => {
     expect(returned.counters).toEqual({ P1P1: 1 });
   });
 
-  it('TC-25: clicking a non-creature permanent during targeting is illegal (creature-only click restriction, CREATURE_ONLY_TARGET_EFFECTS)', () => {
-    const coffinCard = getCardById('tawnos_coffin');
-    expect(isCreatureOnlyTarget(coffinCard, null)).toBe(true);
-    const land = makeLand('land-1');
-    const bear = makeCreature('bear-1');
-    const rejectsLand = isCreatureOnlyTarget(coffinCard, null) && !isCre(land);
-    const acceptsBear = !(isCreatureOnlyTarget(coffinCard, null) && !isCre(bear));
-    expect(rejectsLand).toBe(true);
-    expect(acceptsBear).toBe(true);
-  });
-
-  it('TC-26: tawnosCoffinExile is registered in ACTIVATE_TARGET_EFFECTS so the activated ability opens a targeting UI step', () => {
-    const hookPath = fileURLToPath(new URL('../../src/hooks/useDuelController.ts', import.meta.url));
-    const src = readFileSync(hookPath, 'utf8');
-    const match = src.match(/const ACTIVATE_TARGET_EFFECTS = new Set\(\[([\s\S]*?)\]\);/);
-    expect(match).not.toBeNull();
-    expect(match[1]).toContain("'tawnosCoffinExile'");
-  });
-
-  it('TC-27: the untriaged lowercase stub sentinel count in cards.js is exactly 0', () => {
-    const cardsPath = fileURLToPath(new URL('../../src/data/cards.js', import.meta.url));
-    const src = readFileSync(cardsPath, 'utf8');
-    const stubCount = (src.match(/effect:"stub"/g) || []).length;
-    expect(stubCount).toBe(0);
-  });
-
   it('TC-28: regression -- an unrelated card\'s own ON_PERMANENT_LEAVES_BF trigger (Titania\'s Song) is unaffected by Tawnos\'s Coffin sharing the same event name', () => {
     const songDef = getCardById('titaniass_song');
     const song = { iid: 'song-1', tapped: false, damage: 0, counters: {}, eotBuffs: [], enchantments: [], controller: 'p', enterTs: 1, ...songDef };
@@ -498,5 +469,4 @@ describe("@engine-card-scenarios-2 Scenario: Tawnos's Coffin", () => {
     expect(coffinAfter).toBeDefined();
     expect(coffinAfter.tapped).toBe(false);
   });
-
 });

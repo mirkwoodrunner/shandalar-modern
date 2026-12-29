@@ -122,6 +122,12 @@ public partial class PadTour : Node
             Stick(JoyAxis.LeftX, 0);
             Stick(JoyAxis.LeftY, 0);
             Check(Map.View.Player != from, "The left stick did not move the player");
+            // Some seeds start right beside a place, which opens on the way.
+            if (Map.Window.Open is not null)
+            {
+                await Press(JoyButton.B);
+                await Until(() => Map.Window.Open is null, "B did not leave the place beside the start");
+            }
             Stick(JoyAxis.TriggerRight, 1);
             await Seconds(0.6);
             Stick(JoyAxis.TriggerRight, 0);
@@ -151,7 +157,7 @@ public partial class PadTour : Node
             await Press(JoyButton.A);
             await Until(() => Map.Window.Open?.Kind == "rules", "The rules did not open");
             await Picture("rules");
-            foreach (var id in new[] { "food", "MODERN" })
+            foreach (var id in new[] { "food", "ante" })
             {
                 var before = Map.Window.Open;
                 await PadCheck.FocusOn(this, Map.Window.Find(id)!);
@@ -198,14 +204,11 @@ public partial class PadTour : Node
         }
     }
 
-    /// <summary>Picks other rules and a card for the opening hand, watches the duel play itself, and comes back.</summary>
+    /// <summary>Picks a card for the opening hand, watches the duel play itself, and comes back.</summary>
     private async Task Sandbox()
     {
         await Pick("duel");
-        await Pick("rules");
-        await Picture("duel-rules");
-        await Pick("MODERN");
-        await Until(() => Start.FindChoice("sandbox") is not null && GameSettings.DuelRules == "MODERN", "The rules did not change");
+        await Until(() => Start.FindChoice("sandbox") is not null, "The duels did not open");
         await Picture("duel");
         await Pick("sandbox");
         await Until(() => Duel?.Table.Open is not null, "The sandbox did not open");

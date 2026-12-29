@@ -54,12 +54,6 @@ describe('@engine @premodern Scenario: enemy-deck-audit stub batch (mana batteri
     }
   });
 
-  it('has no duplicate id values anywhere in CARD_DB', () => {
-    const ids = CARD_DB.map(c => c.id);
-    const dups = ids.filter((id, i) => ids.indexOf(id) !== i);
-    expect(dups).toEqual([]);
-  });
-
   it('makeCardInstance() constructs each of the 6 new cards without throwing', () => {
     for (const id of NEW_IDS) {
       let instance;
