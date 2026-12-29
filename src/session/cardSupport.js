@@ -8,7 +8,7 @@
 
 import {
   CAN_COUNTER, abilityManaWith, burnsOf, allBlocks, hasKilled, spiteOf, castableNow, colorWordsOf, counterColorOf, foesOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isAnt, isTimeFor, ownsIt, isChaotic, isColorless, isQuick,
-  isPerm, isProtectedFromSource, isSort, isUsedUp, ownAbility, payersFor, blockedByWall, canBeTarget, getBF, inCombat, canReflect, hasBandsWithOther, mostToEnter, hackPlaces, newHostsFor, partnersFor, swapsFor,
+  hasRod, isPerm, isProtectedFromSource, isSort, isUsedUp, ownAbility, payersFor, blockedByWall, canBeTarget, getBF, inCombat, canReflect, hasBandsWithOther, mostToEnter, hackPlaces, newHostsFor, partnersFor, swapsFor,
 } from '../engine/DuelCore.js';
 import { PHASE, PHASE_SEQUENCE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { KEYWORDS } from '../data/keywords.js';
@@ -99,6 +99,8 @@ const TARGETS = {
   // Avenger, Wall of Death and Martyr.
   killer: (s, card) => ['o', 'p', ...creatures(s, card)].filter(id => hasKilled(s, id)),
   anyOther: (s, card) => ['o', 'p', ...creatures(s, card, c => c.iid !== card.iid)],
+  // Lightning Rod: "target source". Not the same one twice.
+  rodSource: (s, card) => [...permanents(s, card), ...onStack(i => !i.isAbility)(s)].filter(iid => !hasRod(s, card.iid, iid, 'p')),
   ownOtherCreature: (s, card) => creatures(s, card, c => isMine(c) && c.iid !== card.iid),
   smallWhiteCreature: (s, card) => creatures(s, card, (c, now) => hasColor(c, 'W') && getPow(c, now) <= 3),
   basicType: (s, card) => permanents(s, card, c => basicTypesOf(c).length > 0),
@@ -405,7 +407,7 @@ const SPELLS = {
     'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'destroyAllArtifacts',
     'jovialEvil', 'eternalFlameDrain', 'syphonSoul', 'typhoon', 'manaClash', 'martyrsCry', 'mindBomb',
     'fetchBasicToBf', 'transmute', 'addManaFromSacrificedValue', 'globalTypeEffect', 'sphereTrigger',
-    'chooseSize', 'guardOne', 'jihadETB', 'psychicAllergyETB', 'lichETB', 'shapeshifterETB', 'primalClayChoice', 'moldDemonETB',
+    'chooseSize', 'guardOne', 'equip', 'aimDoll', 'luckyNumber', 'tribute', 'landfall', 'unrulySummons', 'jihadETB', 'psychicAllergyETB', 'lichETB', 'shapeshifterETB', 'primalClayChoice', 'moldDemonETB',
     'destroyAllOfType', 'cleansing', 'hellfire', 'recallCards', 'tapAllLegends',
     'hazezonTamarEtb', 'guardianBeast', 'callFromTheGrave', 'whimsy',
     'subgame', 'hallowsEve', 'eureka', 'juxtapose', 'metamorphosis', 'stitchTogether', 'payLifeToEnter', 'fellForests',
@@ -455,6 +457,10 @@ const ABILITIES = {
   copySelf: 'none e',
   possess: 'ownArtifact',
   jamArtifact: 'artifactAbility s',
+  exileAwhile: 'otherCreature ae',
+  liftAndDoom: 'ownOtherCreature',
+  brick: 'creature ue',
+  rod: 'rodSource s',
   counterUnlessPaidAgain: 'coloredSpell s',
   destroyAnything: 'anyPermanent',
   pilfer: 'artifact e',
@@ -778,11 +784,11 @@ const PROTECTS = new Set([
   'preventDamage2Self', 'regenerateTarget', 'preventAllDamageToTarget', 'pumpToughnessByTargetCMC', 'guardianAngel', 'alabasterPotionChoice',
   'chooseDamageShieldSource', 'chooseDamageShieldSourceForTarget', 'takeTheBlow', 'spite', 'novaPentacleRedirect', 'addCreatureDamageShieldSelf',
   'rasputinPreventDamage1Self', 'preventDamage1Self', 'safeHavenExile', 'bouncePermanentControlled', 'preventLandDestructionOnce', 'tawnosCoffinExile',
-  'pumpAssemblyWorker', 'gainLife3', 'healingPotion', 'pumpSmallCreature', 'naturalDefenses', 'wardGoblin', 'grantProtection', 'hardenGreen', 'hardenSelf', 'hardenAll', 'preventDamageX', 'reflectDamage', 'regenerateBlack', 'regenerateRed', 'recolorSelf', 'loreBoost', 'hardenAtACost', 'setOwnPT', 'gainThreeLife',
+  'pumpAssemblyWorker', 'gainLife3', 'healingPotion', 'pumpSmallCreature', 'naturalDefenses', 'wardGoblin', 'grantProtection', 'hardenGreen', 'hardenSelf', 'hardenAll', 'preventDamageX', 'reflectDamage', 'regenerateBlack', 'regenerateRed', 'recolorSelf', 'loreBoost', 'hardenAtACost', 'setOwnPT', 'gainThreeLife', 'rod',
 ]);
 const SWEEPERS = new Set([
   'earthquake', 'hurricane', 'inferno6', 'pestilence', 'volcanicEruption', 'wrathAll', 'destroyAllLands', 'armageddonDisk',
-  'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'debuffNonwhiteEOT', 'destroyAllOfType', 'cleansing', 'hellfire', 'greatFlood', 'destroyEverything', 'returnEverything', 'resonance', 'sift', 'afterlife', 'massUnsummon', 'deathshriek', 'satansReward', 'vileIncantation', 'shockWave', 'tempest', 'spontaneousCombustion',
+  'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'debuffNonwhiteEOT', 'destroyAllOfType', 'cleansing', 'hellfire', 'greatFlood', 'destroyEverything', 'returnEverything', 'resonance', 'sift', 'afterlife', 'massUnsummon', 'deathshriek', 'satansReward', 'vileIncantation', 'shockWave', 'tempest', 'spontaneousCombustion', 'tribute', 'landfall',
 ]);
 const threatens = (item, s) => SWEEPERS.has(item.card.effect) || (item.targets ?? []).some(t => t === 'p' || s.p.bf.some(c => c.iid === t));
 

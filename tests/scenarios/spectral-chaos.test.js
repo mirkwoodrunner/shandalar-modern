@@ -1825,7 +1825,8 @@ describe('@engine Spectral Chaos: the AI', () => {
 
   it('every creature and artifact that costs no choice: cast when there is mana', () => {
     // Those that only help sometimes are below. Holy Grail costs ten life, and nobody destroys their own.
-    const sometimes = ['mystical_runes', 'ring_of_unsummoning', 'time_bomb_spectral', 'ring_of_undoing', 'symbol_of_power', 'round_table', 'staff_of_odin', 'segalasaurus', 'holy_grail', 'greater_demon', 'thought_stone', 'earth_stone', 'pure_stone', 'death_stone', 'life_stone'];
+    const sometimes = ['mystical_runes', 'ring_of_unsummoning', 'time_bomb_spectral', 'ring_of_undoing', 'symbol_of_power', 'round_table', 'staff_of_odin', 'segalasaurus', 'holy_grail', 'greater_demon', 'thought_stone', 'earth_stone', 'pure_stone', 'death_stone', 'life_stone',
+      'paxins_gauntlets', 'antiredundancy_coil', 'weakstone_spectral', 'ruin'];
     const plain = CARD_DB_SPECTRAL_CHAOS.filter(c => /Creature|Artifact/.test(c.type) && !c.additionalCost && !/Land/.test(c.type) && !sometimes.includes(c.id));
     const kept = plain.filter(c => !plays({ hand: [c.id], mana: 'WWWWUUUUUBBBBRRRRGGGG', o: ['fen', 'order', 'grizzly_bears'], p: ['fen', 'forest', 'ornithopter'] }).length).map(c => c.id);
     expect(kept).toEqual([]);
@@ -2431,6 +2432,51 @@ describe('@engine Spectral Chaos: the AI', () => {
     const hurt = [real('serra_angel', 'o', { damage: 2 })];
     expect(plays({ hand: ['healing_potion'], mana: 'GW', active: 'p', o: hurt, stack: bolt })).toEqual([['healing_potion', 'o-serra_angel']]);
   });
+
+  it('the cards that ask for a choice: cast when they help', () => {
+    const has = (id, position) => plays({ hand: [id], mana: 'WWWUUUBBBRRRGGG', ...position }).length;
+    expect([has('antiredundancy_coil', { p: ['howling_mine', 'howling_mine'].map((id, i) => real(id, 'p', { iid: `m${i}` })), mana: 'WB' }), has('antiredundancy_coil', {})]).toEqual([1, 0]);
+    expect([has('weakstone_spectral', { p: ['craw_wurm'] }), has('weakstone_spectral', { o: ['craw_wurm'] })]).toEqual([1, 0]);
+    expect([has('ruin', { o: ['prodigal_sorcerer'] }), has('ruin', { o: ['craw_wurm'] })]).toEqual([1, 0]);
+    expect([has('paxins_gauntlets', { o: ['grizzly_bears', 'hill_giant'] }), has('paxins_sword', { o: ['wall_of_wood'] })]).toEqual([1, 0]);
+    expect([has('empathy', {}), has('soulitude', { p: ['karma'] }), has('soulitude', { o: ['karma'] })]).toEqual([1, 1, 0]);
+    expect([has('chain_reaction', { o: ['craw_wurm'], p: ['hill_giant'] }), has('chain_reaction', { o: ['hill_giant'], p: ['craw_wurm'] })]).toEqual([1, 0]);
+    expect([has('population_control', { p: ['craw_wurm', 'serra_angel'] }), has('population_control', { o: ['craw_wurm', 'serra_angel'] })]).toEqual([1, 0]);
+    expect([has('psychic_storm', { p: ['craw_wurm', 'serra_angel', 'juggernaut'], mana: 'GGUUU' }), has('psychic_storm', { o: ['craw_wurm'] })]).toEqual([1, 0]);
+    expect([has('landfall', { p: ['serra_angel'] }), has('landfall', { p: ['serra_angel'], mana: 'UBUBU' }), has('unruly_summons', {})]).toEqual([1, 0, 1]);
+    expect(plays({ hand: ['virus'], mana: 'UB', p: ['craw_wurm', 'grizzly_bears', 'serra_angel'], o: [] })).toHaveLength(1);
+    const number = aiDecide(at({ hand: ['lucky_number'], mana: 'GUUUUU', o: ['hill_giant'], p: ['serra_angel'] })).find(a => a.type === 'CAST_SPELL');
+    expect(number?.xVal ?? number?._xVal).toBe(3);
+  });
+
+  it('the cards that ask for a choice: what it answers', () => {
+    const play = (id, position) => {
+      let s = at({ hand: [id], ...position });
+      s = duelReducer({ ...s, o: { ...s.o, mana: RICH } }, { type: 'CAST_SPELL', who: 'o', iid: `hand-${id}`, tgt: null });
+      while (s.stack.length || s.pendingChoice) s = duelReducer(s, s.pendingChoice ? { type: 'RESOLVE_CHOICE', optionId: chooseOption(s.pendingChoice, s) } : { type: 'RESOLVE_STACK' });
+      return s;
+    };
+    const wearer = (id, o) => play(id, { o }).o.bf.find(c => c.id === id).equipsIid;
+    expect([wearer('paxins_sword', ['grizzly_bears', 'serra_angel']), wearer('paxins_winged_boots', ['hill_giant', 'serra_angel']), wearer('paxins_gauntlets', ['grizzly_bears', 'serra_angel'])])
+      .toEqual(['o-serra_angel', 'o-hill_giant', 'o-grizzly_bears']);
+    expect(play('voodoo_doll_spectral', {}).o.bf.find(c => c.id === 'voodoo_doll_spectral').hexesIid).toBe('p');
+    const land = play('landfall', { mana: 'UUUUUBBBBB', p: ['serra_angel', 'grizzly_bears'] });
+    expect([land.p.bf.map(c => c.id), land.o.bf.length]).toEqual([[], 4]);
+    const summons = at({});
+    const lib = ['craw_wurm', 'grizzly_bears', 'serra_angel'].map(id => real(id, 'p', { iid: `l-${id}` }));
+    const choice = first => chooseOption({ kind: 'summons', controller: 'o', first, options: lib.map(c => ({ id: c.iid })) }, { ...summons, p: { ...summons.p, lib } });
+    expect([choice(null), choice('x')]).toEqual(['l-serra_angel', 'l-grizzly_bears']);
+  });
+
+  it('the abilities of the cards that ask for a choice', () => {
+    expect(uses({ o: ['bricklayer', 'craw_wurm'], p: ['hill_giant'] })).toEqual([['o-bricklayer', 'hill_giant']]);
+    expect(uses({ o: ['distracting_imp', 'craw_wurm'], mana: 'U', p: ['hill_giant'] })).toEqual([['o-distracting_imp', 'hill_giant']]);
+    const bolt = [{ id: 'x', card: real('lightning_bolt'), caster: 'p', targets: ['o'], xVal: 1 }];
+    expect(uses({ o: ['lightning_rod'], active: 'p', stack: bolt })).toEqual([['o-lightning_rod', 'lightning_bolt']]);
+    const gloves = real('paxins_gauntlets', 'o', { equipsIid: 'o-grizzly_bears' });
+    const lifts = pLife => { const s = recomputeTypeEffects(at({ o: ['grizzly_bears', 'hill_giant', gloves], p: ['wall_of_wood'], pLife })); return aiDecide(s).filter(a => a.type === 'ACTIVATE_ABILITY').map(a => a.tgt); };
+    expect([lifts(5), lifts(20)]).toEqual([['o-hill_giant'], []]);
+  });
 });
 
 describe('Cards that change the rules for everybody', () => {
@@ -2574,5 +2620,234 @@ describe('Cards that change the rules for everybody', () => {
     const helped = act(s, { type: 'ACTIVATE_ABILITY', iid: 'cleric_of_amon_ra', tgt: 'p', xVal: 3 });
     expect([helped.p.damageShield, helped.p.mana.G]).toEqual([3, 6]);
     expect(duelReducer(pool(s, { G: 2, W: 1 }), { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'cleric_of_amon_ra', tgt: 'p', xVal: 2 }).stack).toEqual([]);
+  });
+});
+
+describe('Cards that ask for a choice', () => {
+  const pool = (s, mana) => ({ ...s, p: { ...s.p, mana: { ...EMPTY, ...mana } } });
+  const answer = (s, optionId) => settle(duelReducer(s, { type: 'RESOLVE_CHOICE', optionId }));
+  const answers = (s, ...ids) => ids.reduce(answer, s);
+  const options = s => s.pendingChoice?.options.map(o => o.id);
+  const upkeep = (p, o = [], over = {}) => until({ ...board(p, o), active: 'o', phase: PHASE.END, ...over }, PHASE.UPKEEP);
+  const ids = (s, who = 'p') => s[who].bf.map(c => c.id);
+  /** The player's `attackers` have attacked, `blocks` say who blocks whom, and combat is over. */
+  const fight = (s, attackers, blocks = {}) => {
+    let ns = until({ ...s, active: 'p', phase: PHASE.MAIN_1 }, PHASE.COMBAT_ATTACKERS);
+    for (const iid of attackers) ns = duelReducer(ns, { type: 'DECLARE_ATTACKER', iid });
+    ns = until(ns, PHASE.COMBAT_BLOCKERS);
+    for (const [blId, attId] of Object.entries(blocks)) ns = duelReducer(ns, { type: 'DECLARE_BLOCKER', blId, attId });
+    return fought(ns);
+  };
+
+  it('Equipment: goes to a creature that is no Wall as it enters, and may move in the upkeep', () => {
+    const s = cast(board(['grizzly_bears', 'hill_giant', 'wall_of_wood'], ['craw_wurm']), 'paxins_sword');
+    expect(options(s)).toEqual(['grizzly_bears', 'hill_giant', 'NONE']);
+    const worn = answer(s, 'grizzly_bears');
+    expect([size(worn, 'grizzly_bears'), size(worn, 'hill_giant')]).toEqual([[6, 2], [3, 3]]);
+    const next = until({ ...worn, active: 'o', phase: PHASE.END }, PHASE.UPKEEP);
+    expect(options(next)).toEqual(['hill_giant', 'NONE']);
+    expect(size(answer(next, 'NONE'), 'grizzly_bears')).toEqual([6, 2]);
+    const moved = answer(next, 'hill_giant');
+    expect([size(moved, 'grizzly_bears'), size(moved, 'hill_giant')]).toEqual([[2, 2], [7, 3]]);
+  });
+
+  it.each([['paxins_sword', false], ['paxins_winged_boots', true]])('%s: is it still there when its creature has died?', (id, stays) => {
+    const worn = answer(cast(board(['grizzly_bears']), id), 'grizzly_bears');
+    const dead = cast(worn, 'terror', 'grizzly_bears');
+    expect([find(dead, 'grizzly_bears'), ids(dead).includes(id)]).toEqual([undefined, stays]);
+    if (stays) expect(find(dead, `new-${id}`).equipsIid).toBeUndefined();
+  });
+
+  it('what each piece does: flying, only Walls block, no combat damage, +0/+4', () => {
+    const wearing = id => answer(cast(board(['grizzly_bears'], ['hill_giant', 'wall_of_wood']), id), 'grizzly_bears');
+    const blocks = (s, by) => canBlockDuel(find(s, by), find(s, 'grizzly_bears'), s.o.bf, s);
+    expect(hasKw(find(wearing('paxins_winged_boots'), 'grizzly_bears'), 'FLYING', wearing('paxins_winged_boots'))).toBe(true);
+    expect([blocks(wearing('paxins_helm'), 'o-hill_giant'), blocks(wearing('paxins_helm'), 'o-wall_of_wood')]).toEqual([false, true]);
+    expect(size(wearing('paxins_shield'), 'grizzly_bears')).toEqual([2, 6]);
+    const after = fight(wearing('paxins_armor'), ['grizzly_bears'], { 'o-hill_giant': 'grizzly_bears' });
+    expect([find(after, 'grizzly_bears').damage, find(after, 'o-hill_giant').damage]).toEqual([0, 2]);
+  });
+
+  it('Paxin\'s Gauntlets: their wearer lifts another creature, which dies at the end of the turn', () => {
+    const s = answer(cast(board(['grizzly_bears', 'hill_giant']), 'paxins_gauntlets'), 'grizzly_bears');
+    const lifted = use(s, 'grizzly_bears', 'hill_giant');
+    expect([size(lifted, 'hill_giant'), hasKw(find(lifted, 'hill_giant'), 'FLYING', lifted), find(lifted, 'grizzly_bears').tapped]).toEqual([[5, 3], true, true]);
+    expect(ids(until(lifted, PHASE.CLEANUP))).toEqual(['grizzly_bears', 'paxins_gauntlets']);
+  });
+
+  it('Distracting Imp: gone until the next upkeep of the Imp\'s player, and not during blocks', () => {
+    const s = use(board(['distracting_imp'], ['hill_giant']), 'distracting_imp', 'o-hill_giant');
+    expect([ids(s, 'o'), s.o.exile.map(c => c.id)]).toEqual([[], ['hill_giant']]);
+    const theirs = until({ ...s, phase: PHASE.END }, PHASE.UPKEEP);
+    expect([theirs.active, ids(theirs, 'o')]).toEqual(['o', []]);
+    expect(ids(until({ ...theirs, phase: PHASE.END, p: { ...theirs.p, bf: [] } }, PHASE.UPKEEP), 'o')).toEqual(['hill_giant']);
+    expect(ids(use(board(['distracting_imp'], ['hill_giant'], { phase: PHASE.COMBAT_BLOCKERS }), 'distracting_imp', 'o-hill_giant'), 'o')).toEqual(['hill_giant']);
+  });
+
+  it('Spitting Cobra: whoever fights it stays tapped until {4} is paid', () => {
+    const s = fight(board(['wall_of_stone'].map(id => real(id, 'p', { iid: 'x', keywords: [], toughness: 8 })), ['spitting_cobra']), ['x'], { 'o-spitting_cobra': 'x' });
+    expect(find(s, 'x').counters.PARALYSIS).toBe(1);
+    const next = until({ ...s, active: 'o', phase: PHASE.END }, PHASE.UPKEEP);
+    expect([find(next, 'x').tapped, options(next)]).toEqual([true, ['PAY', 'NO']]);
+    expect([find(answer(rich(next), 'PAY'), 'x').tapped, find(answer(next, 'PAY'), 'x').tapped]).toEqual([false, true]);
+  });
+
+  it('Voodoo Doll: its damage hurts what it stands for as well', () => {
+    const s = cast(board([], ['craw_wurm']), 'voodoo_doll_spectral');
+    expect(options(s)).toEqual(['o', 'p', 'new-voodoo_doll_spectral', 'o-craw_wurm']);
+    const doll = 'new-voodoo_doll_spectral';
+    expect(cast(answer(s, 'o'), 'lightning_bolt', doll).o.life).toBe(17);
+    expect(find(cast(answer(s, 'o-craw_wurm'), 'lightning_bolt', doll), 'o-craw_wurm').damage).toBe(3);
+  });
+
+  it('Lightning Rod: takes the next damage of a source outside combat, once for each player', () => {
+    const s = board(['prodigal_sorcerer'], ['lightning_rod']);
+    const aimed = use(s, 'o-lightning_rod', 'prodigal_sorcerer');
+    expect(use(aimed, 'o-lightning_rod', 'prodigal_sorcerer').turnState.rods).toHaveLength(1);
+    const shot = use(aimed, 'prodigal_sorcerer', 'o');
+    expect([shot.o.life, find(shot, 'o-lightning_rod').damage, shot.turnState.rods]).toEqual([20, 1, []]);
+    const bolt = { id: 'x', card: real('lightning_bolt', 'o'), caster: 'o', targets: ['p'], xVal: 1 };
+    const saved = use({ ...board(['lightning_rod']), stack: [bolt] }, 'lightning_rod', 'x');
+    expect([saved.p.life, find(saved, 'lightning_rod').damage]).toEqual([20, 3]);
+  });
+
+  it('Entropy\'s Little Helper: both pick a permanent that is no token, and both go at once', () => {
+    const s = upkeep(['entropys_little_helper', 'forest', real('hill_giant', 'p', { isToken: true })], ['island', 'plains']);
+    expect(options(s)).toEqual(['entropys_little_helper', 'forest']);
+    const one = answer(s, 'forest');
+    expect([ids(one).length, options(one), one.pendingChoice.controller]).toEqual([3, ['o-island', 'o-plains'], 'o']);
+    const both = answer(one, 'o-island');
+    expect([ids(both), ids(both, 'o')]).toEqual([['entropys_little_helper', 'hill_giant'], ['plains']]);
+  });
+
+  it('Population Control and Psychic Storm: half, rounded up, and life for the power', () => {
+    const s = cast(board(['hill_giant', 'grizzly_bears', 'craw_wurm'], ['serra_angel']), 'population_control');
+    const after = answers(s, 'hill_giant', 'grizzly_bears');
+    expect([ids(after), ids(after, 'o'), after.p.life, after.o.life]).toEqual([['craw_wurm'], [], 25, 24]);
+    const storm = answers(cast(board(['forest', 'island', 'hill_giant'], []), 'psychic_storm'), 'forest', 'hill_giant');
+    expect([ids(storm), storm.p.life]).toEqual([['island'], 20]);
+  });
+
+  it('Empathy: a death hurts everybody unless {W}{W} is paid', () => {
+    const s = cast(board(['empathy', 'hill_giant', 'grizzly_bears']), 'terror', 'grizzly_bears');
+    expect(s.pendingChoice).toMatchObject({ controller: 'p', kind: 'empathy' });
+    const hit = answer(s, 'NO');
+    expect([hit.p.life, hit.o.life, find(hit, 'hill_giant').damage]).toEqual([19, 19, 1]);
+    const paid = answer(s, 'PAY');
+    expect([paid.p.life, paid.p.mana.W]).toEqual([20, s.p.mana.W - 2]);
+  });
+
+  it('Chain Reaction: the dead creature\'s toughness hits a less tough one, and so on', () => {
+    const s = cast(board(['chain_reaction', 'craw_wurm', 'hill_giant'], ['serra_angel', 'grizzly_bears']), 'terror', 'craw_wurm');
+    expect(options(s)).toEqual(['hill_giant', 'o-grizzly_bears']);
+    const next = answer(s, 'hill_giant');
+    expect([ids(next), options(next)]).toEqual([['chain_reaction'], ['o-grizzly_bears']]);
+    expect(ids(answer(next, 'o-grizzly_bears'), 'o')).toEqual(['serra_angel']);
+  });
+
+  it('Soulitude: {G} from the dead creature\'s player destroys an enchantment of their choice', () => {
+    const s = cast(board(['grizzly_bears'], ['soulitude', 'karma']), 'terror', 'grizzly_bears');
+    expect([s.pendingChoice.controller, options(s)]).toEqual(['p', ['o-soulitude', 'o-karma', 'NONE']]);
+    expect([ids(answer(s, 'o-karma'), 'o'), ids(answer(pool(s, {}), 'o-karma'), 'o'), ids(answer(s, 'NONE'), 'o')]).toEqual([['soulitude'], ['soulitude', 'karma'], ['soulitude', 'karma']]);
+  });
+
+  it('Virus: -2/-2, spreads in combat, and ends with the last Virus', () => {
+    const s = cast(board(['craw_wurm'], [real('craw_wurm', 'o', { iid: 'x' })]), 'virus', 'craw_wurm');
+    expect(size(s, 'craw_wurm')).toEqual([4, 2]);
+    let ns = until({ ...s, phase: PHASE.MAIN_1 }, PHASE.COMBAT_ATTACKERS);
+    ns = until(duelReducer(ns, { type: 'DECLARE_ATTACKER', iid: 'craw_wurm' }), PHASE.COMBAT_BLOCKERS);
+    ns = until(duelReducer(ns, { type: 'DECLARE_BLOCKER', blId: 'x', attId: 'craw_wurm' }), PHASE.COMBAT_AFTER_BLOCKERS);
+    expect(size(ns, 'x')).toEqual([4, 2]);
+    // The wurm dies of the fight, and Virus goes with it.
+    const healed = cast(ns, 'terror', 'craw_wurm');
+    expect([find(healed, 'craw_wurm'), size(healed, 'x')]).toEqual([undefined, [6, 4]]);
+  });
+
+  it('Landfall: as much damage as lands, divided one by one, and all at once', () => {
+    const lands = ['a', 'b', 'c', 'd'].map(iid => real('swamp', 'p', { iid }));
+    const s = answers(cast(board(lands, ['grizzly_bears', 'hill_giant']), 'landfall'), 'a', 'b', 'c', 'NONE');
+    expect([s.p.bf.map(c => c.iid), options(s)]).toEqual([['d'], ['o-grizzly_bears', 'o-hill_giant']]);
+    const after = answers(s, 'o-grizzly_bears', 'o-hill_giant', 'o-grizzly_bears');
+    expect([ids(after, 'o'), find(after, 'o-hill_giant').damage]).toEqual([['hill_giant'], 1]);
+    expect(answer(cast(board(lands, ['grizzly_bears']), 'landfall'), 'NONE').p.bf).toHaveLength(4);
+  });
+
+  it('Lucky Number: only creatures with X untap, and {2} wakes another one', () => {
+    const tapped = list => list.map(id => real(id, 'p', { tapped: true }));
+    const s = cast(board(tapped(['grizzly_bears', 'hill_giant', 'forest'])), 'lucky_number', null, { xVal: 3 });
+    expect(find(s, 'new-lucky_number').chosenNumber).toBe(3);
+    const next = until({ ...s, active: 'o', phase: PHASE.END }, PHASE.UPKEEP);
+    expect(['grizzly_bears', 'hill_giant', 'forest'].map(iid => find(next, iid).tapped)).toEqual([true, false, false]);
+    expect(find(answer(rich(next), 'PAY'), 'grizzly_bears').tapped).toBe(false);
+  });
+
+  it('Weakstone: no creature untaps, and waking one costs its power. The other Weakstone isn\'t touched', () => {
+    const bf = [real('hill_giant', 'p', { tapped: true }), real('ornithopter', 'p', { tapped: true }), real('grizzly_bears', 'p', { tapped: true })];
+    const s = upkeep(bf, ['weakstone_spectral']);
+    expect([find(s, 'hill_giant').tapped, s.pendingChoice.options[0].price]).toEqual([true, '3']);
+    const after = answers(pool(s, { R: 3 }), 'PAY', 'NO');
+    expect(['hill_giant', 'ornithopter', 'grizzly_bears'].map(iid => find(after, iid).tapped)).toEqual([false, false, true]);
+    const attacking = id => size(board([real('hill_giant', 'p', { attacking: true }), id]), 'hill_giant');
+    expect([attacking('weakstone_spectral'), attacking('weakstone')]).toEqual([[3, 3], [2, 3]]);
+  });
+
+  it('Antiredundancy Coil: life, mana or the card for each double, for both players', () => {
+    const forests = ['a', 'b', 'c'].map(iid => real('forest', 'p', { iid }));
+    const s = upkeep(['antiredundancy_coil', ...forests], ['swamp', real('swamp', 'o', { iid: 'x' })]);
+    expect(options(s)).toEqual(['LIFE', 'PAY', 'NO', 'ALL']);
+    const ours = answers(pool(s, { G: 1 }), 'PAY', 'NO');
+    expect([ours.p.bf.length, ours.p.life, ours.pendingChoice.controller]).toEqual([4, 20, 'o']);
+    const both = answer(ours, 'LIFE');
+    expect([ids(both), ids(both, 'o'), both.o.life]).toEqual([['antiredundancy_coil', 'forest', 'forest'], ['swamp', 'swamp'], 19]);
+    expect(answer(s, 'ALL')).toMatchObject({ p: { life: 18 } });
+  });
+
+  it('Hot Potato: changes sides at the end of the turn, and burns whoever doesn\'t pay', () => {
+    const s = cast(board([]), 'hot_potato');
+    const theirs = until(until(s, PHASE.CLEANUP), PHASE.UPKEEP);
+    expect([ids(theirs), ids(theirs, 'o'), theirs.o.bf[0].counters.CHARGE, theirs.pendingChoice.options[0].price]).toEqual([[], ['hot_potato'], 2, '2']);
+    const burnt = answer(theirs, 'NO');
+    expect([burnt.o.life, ids(burnt, 'o'), burnt.p.gy.map(c => c.id)]).toEqual([18, [], ['hot_potato']]);
+    const paid = answer({ ...theirs, o: { ...theirs.o, mana: { ...EMPTY, B: 2 }, lib: [real('forest', 'o')] } }, 'PAY');
+    expect(until(paid, PHASE.CLEANUP).p.bf[0].counters.CHARGE).toBe(3);
+  });
+
+  it('Bricklayer: no blocks either way, and an attack knocks bricks out instead of dealing damage', () => {
+    const s = use(board(['bricklayer', 'hill_giant'], ['grizzly_bears']), 'bricklayer', 'hill_giant');
+    const blocks = (a, b, side) => canBlockDuel(find(s, a), find(s, b), s[side].bf, s);
+    expect([find(s, 'hill_giant').counters.BRICK, blocks('o-grizzly_bears', 'hill_giant', 'o'), blocks('hill_giant', 'o-grizzly_bears', 'p')]).toEqual([2, false, false]);
+    const after = fight(s, ['hill_giant']);
+    expect([after.o.life, find(after, 'hill_giant').counters.BRICK]).toEqual([20, 0]);
+  });
+
+  it('Python: holds what it blocks, and squeezes harder each upkeep', () => {
+    const s = fight(board(['craw_wurm'], [real('python_spectral', 'o', { toughness: 20 })]), ['craw_wurm'], { 'o-python_spectral': 'craw_wurm' });
+    expect([find(s, 'craw_wurm').counters.STRANGLE, find(s, 'o-python_spectral').tapped]).toEqual([1, true]);
+    const next = until({ ...s, phase: PHASE.END }, PHASE.UPKEEP);
+    const damage = ns => ['craw_wurm', 'o-python_spectral'].map(iid => find(ns, iid).damage);
+    expect([next.active, find(next, 'o-python_spectral').tapped, find(next, 'craw_wurm').counters.STRANGLE, damage(next)]).toEqual(['o', true, 2, [2, 6]]);
+    const mine = until({ ...next, phase: PHASE.END }, PHASE.UPKEEP);
+    expect(find(mine, 'craw_wurm').tapped).toBe(true);
+    const freed = cast({ ...next, active: 'p' }, 'disenchant', null).o.bf.length && cast(next, 'swords_to_plowshares', 'o-python_spectral');
+    expect(find(until({ ...freed, active: 'o', phase: PHASE.END }, PHASE.UPKEEP), 'craw_wurm').tapped).toBe(false);
+  });
+
+  it('Ruin: a counter keeps a creature home and takes 1 off each damage', () => {
+    const s = answers(upkeep(['ruin', 'hill_giant', 'grizzly_bears']), 'hill_giant', 'NONE');
+    expect([find(s, 'hill_giant').counters.RUIN, find(s, 'grizzly_bears').counters.RUIN ?? 0]).toEqual([1, 0]);
+    expect(attackBan(s, find(s, 'hill_giant'))).toMatch(/Ruin/);
+    expect(canBlockDuel(find(s, 'hill_giant'), real('craw_wurm', 'o'), s.p.bf, s)).toBe(false);
+    expect(find(cast(s, 'lightning_bolt', 'hill_giant'), 'hill_giant').damage).toBe(2);
+    const again = until({ ...s, active: 'o', phase: PHASE.END }, PHASE.UPKEEP);
+    expect(find(answer(again, 'hill_giant'), 'hill_giant').counters.RUIN).toBe(0);
+  });
+
+  it('Unruly Summons: one of their creatures for each side, and a single one for the caster', () => {
+    const lib = list => list.map(id => real(id, 'o'));
+    const from = list => { const s = board([]); return cast({ ...s, o: { ...s.o, lib: lib(list) } }, 'unruly_summons'); };
+    const s = answers(from(['forest', 'craw_wurm', 'hill_giant', 'grizzly_bears']), 'o-craw_wurm', 'o-grizzly_bears');
+    expect([ids(s), ids(s, 'o'), s.o.lib.map(c => c.id).sort()]).toEqual([['craw_wurm'], ['grizzly_bears'], ['forest', 'hill_giant']]);
+    expect(cast(s, 'terror', 'o-craw_wurm').o.gy.map(c => c.id)).toEqual(['craw_wurm']);
+    expect(ids(from(['forest', 'hill_giant']))).toEqual(['hill_giant']);
   });
 });

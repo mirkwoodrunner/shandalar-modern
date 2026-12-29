@@ -709,7 +709,8 @@ function damagePast(attackers, blockers, blockerSide, state) {
 
 // What the player can hit with next turn, when everything of theirs has untapped.
 const comingAttackers = state => state.p.bf.filter(c => isCre(c) && getPow(c, state) > 0 && !hasKw(c, KEYWORDS.DEFENDER.id, state)
-  && !(c.enchantments ?? []).some(e => e.mod?.paralyzed));
+  && !(c.enchantments ?? []).some(e => e.mod?.paralyzed) && !(c.tapped && c.counters?.PARALYSIS)
+  && !c.counters?.RUIN && !(c.counters?.BRICK >= getPow(c, state)));
 /** The damage of the player's next attack if only these creatures of the AI can block. */
 const danger = (blockers, state) => damagePast(comingAttackers(state), blockers, state.o.bf, state);
 const isPressed = state => danger(state.o.bf.filter(c => isCre(c) && !c.tapped), state) * 2 >= state.o.life;

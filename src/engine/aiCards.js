@@ -21,7 +21,7 @@ import {
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
   isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, counterColorOf, blockedByWall, willRegenerate,
   blocksOf, canReflect, castableNow, payMana, disguised, duelReducer, hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
-  abilityManaWith, burnsOf, dearestArtifacts, recomputeTypeEffects, floats, fuelIn, hasKilled, inCombat, isAnt, isMad, isTimeFor, ownsIt, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, manaMade, parseMana,
+  TRIBUTES, gearOf, hasRod, twinsOf, abilityManaWith, burnsOf, dearestArtifacts, recomputeTypeEffects, floats, fuelIn, hasKilled, inCombat, isAnt, isMad, isTimeFor, ownsIt, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, manaMade, parseMana,
 } from './DuelCore.js';
 import { getCardById } from '../data/cards.js';
 import { PRINTED_IN } from '../data/printedIn.js';
@@ -112,7 +112,8 @@ const AURAS = {
     own: (c, state) => (sourcesOf('R', state) ? 35 : 0) + (sourcesOf('W', state) ? 25 : 0),
     foe: (c, state) => (sourcesOf('B', state) >= getTou(c, state) ? value(c, state) * 0.8 : 0),
   },
-  paralyze: { foe: (c, state) => (c.paralyzed || c.enchantments?.some(e => e.mod?.paralyzed) ? 0 : value(c, state) * 0.7) },
+  virus: { foe: (c, state) => (c.counters?.VIRUS ? 0 : value(c, state) * (toughnessLeft(c, state) <= 2 ? 0.9 : 0.5)) },
+  paralyze: { foe: (c, state) => (c.paralyzed || c.counters?.PARALYSIS || c.enchantments?.some(e => e.mod?.paralyzed) ? 0 : value(c, state) * 0.7) },
   spirit_shackle: { foe: (c, state) => (getPow(c, state) > 0 ? value(c, state) * 0.4 : 0) },
   creature_bond: { foe: (c, state) => (getTou(c, state) >= 3 ? 10 + 8 * getTou(c, state) : 0) },
   backfire: { foe: (c, state) => (getPow(c, state) >= 2 ? 18 * getPow(c, state) : 0) },
@@ -258,6 +259,8 @@ const landsOf = (state, who, type) => count(state, who, c => isLandOf(c, type));
 const colored = (state, who, color) => count(state, who, c => hasColor(c, color));
 // All lands of a type become 1/1 creatures. Good for whoever has more of them, bad next to big blockers.
 const awakens = type => state => landsOf(state, 'o', type) >= 3 && landsOf(state, 'o', type) >= landsOf(state, 'p', type) + creatures(state, 'p').length;
+// The lands that the AI could do without: all but four, and none that a card in its hand needs.
+const landsOver = state => Math.max(0, count(state, 'o', isLand) - Math.max(4, ...state.o.hand.map(c => c.cmc ?? 0)));
 const sourcesOf = (color, state) => count(state, 'o', c => isLand(c) && landColors(c, state).includes(color));
 const facing = (state, color) => state.p.bf.some(c => hasColor(c, color) || (isLand(c) && (c.produces ?? []).includes(color)));
 
@@ -286,6 +289,35 @@ const betterWith = (id, least) => state => {
 /** Earth Stone and its like help both players. */
 const stone = color => state => inHand(state, c => !isLand(c) && hasColor(c, color)) >= 1 && colored(state, 'o', color) + inHand(state, c => hasColor(c, color)) >= colored(state, 'p', color);
 const powerOf = (state, who, is = () => true) => totalPower(creatures(state, who).filter(is), state);
+const hasTapAbility = c => isCre(c) && [c.activated, c.lordAbilityGiven, ...(c.activatedAbilities ?? [])].some(a => (typeof a?.cost === 'string' ? a.cost.split(',').includes('T') : a?.cost?.tap));
+/** Who wears this piece of Paxin's Equipment best: the higher, the better. */
+const FITS = {
+  // Whoever can best be spared from the fight
+  paxins_gauntlets: (c, state) => 1000 - value(c, state),
+  paxins_winged_boots: (c, state) => (flies(c, state) ? 0 : 10 * getPow(c, state)) + value(c, state) / 100,
+  paxins_helm: (c, state) => 10 * getPow(c, state) + value(c, state) / 100,
+  paxins_sword: (c, state) => value(c, state) + (flies(c, state) || gearOf(state, c.iid).some(g => g.equip.onlyWallsBlock || g.equip.keywords) ? 60 : 0),
+};
+const fits = (gear, c, state) => (FITS[gear.id] ?? value)(c, state) - (hasKw(c, KEYWORDS.DEFENDER.id, state) ? 500 : 0);
+const canWear = state => creatures(state, 'o').some(c => !isOfType(c, 'Wall') && !hasKw(c, KEYWORDS.DEFENDER.id, state));
+/** What this player would give up for a card in TRIBUTES: what is worth the least to them. */
+const tribute = (card, state, who) => {
+  const { is, due } = TRIBUTES[card.id];
+  const all = state[who].bf.filter(is).sort((a, b) => givenUp(a, state) - givenUp(b, state));
+  return all.slice(0, due(all.length));
+};
+// Lands beyond the sixth are easy to spare, and tapped ones a little more than the others.
+const givenUp = (c, state) => worthOf(c, state) - (isLand(c) && state[c.controller].bf.filter(isLand).length > 6 ? 40 : 0) - (c.tapped ? 5 : 0);
+/** Which creatures of the player's this many points of damage kill, as { c, needs }, the best deal first. */
+function landfallPlan(card, state, budget) {
+  const prey = creatures(state, 'p').filter(c => canTarget(c, card, state) && !takesNoDamage(c) && !willRegenerate(c, state) && toughnessLeft(c, state) > 0)
+    .map(c => ({ c, needs: toughnessLeft(c, state), worth: value(c, state) / toughnessLeft(c, state) })).filter(p => p.worth >= 45).sort((a, b) => b.worth - a.worth);
+  let left = budget;
+  return prey.filter(p => p.needs <= left && ((left -= p.needs), true));
+}
+/** How much better off the AI is if only creatures of this size untap. */
+const luckOf = (state, x) => ['o', 'p'].map(who => creatures(state, who).filter(c => getPow(c, state) === x || getTou(c, state) === x).reduce((sum, c) => sum + value(c, state), 0)
+  - creatures(state, who).reduce((sum, c) => sum + value(c, state), 0)).reduce((own, theirs) => own - theirs);
 const isKnight = c => isOfType(c, 'Knight');
 const isTiny = c => isCre(c) && c.power <= 1 && c.toughness <= 1 && !c.variableSize && !/X/.test(c.cost ?? '');
 const legends = (state, who) => creatures(state, who).filter(isLegendary).length;
@@ -295,6 +327,19 @@ const cursed = state => creatures(state, 'o').filter(c => !c.owner && !c.isToken
 
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
+  // -- Spectral Chaos: the cards that ask for a choice --
+  paxins_gauntlets: state => creatures(state, 'o').length >= 2 && canWear(state),
+  paxins_winged_boots: state => creatures(state, 'o').some(c => !flies(c, state) && getPow(c, state) >= 2 && !isOfType(c, 'Wall')),
+  ...Object.fromEntries(['helm', 'armor', 'shield', 'sword'].map(piece => [`paxins_${piece}`, canWear])),
+  empathy: state => state.o.life > 8 && (sourcesOf('W', state) >= 3 || lifeLead(state) >= 5),
+  // Whoever has the tougher creatures strikes back harder.
+  chain_reaction: state => state.p.bf.some(isCre) && Math.max(0, ...creatures(state, 'o').map(c => getTou(c, state))) >= Math.max(...creatures(state, 'p').map(c => getTou(c, state))),
+  soulitude: state => count(state, 'p', isEnch) > count(state, 'o', isEnch) || (sourcesOf('G', state) > 0 && state.p.bf.some(isEnch)),
+  lucky_number: true, // See chooseX.
+  antiredundancy_coil: state => state.o.life > 8 && twinsOf(state, 'p').length > twinsOf(state, 'o').length,
+  weakstone_spectral: state => powerOf(state, 'p') >= powerOf(state, 'o') + 3,
+  hot_potato: state => state.o.life > 6,
+  ruin: state => creatures(state, 'o').some(c => hasTapAbility(c) && getPow(c, state) <= 1),
   castle: state => creatures(state, 'o').length >= 2,
   fortified_area: state => count(state, 'o', c => c.subtype?.includes('Wall')) >= 1,
   orcish_oriflamme: state => creatures(state, 'o').length >= 2,
@@ -692,6 +737,13 @@ const SPELLS = {
   // -- Black cards of Spectral Chaos --
   // Mana for something blue. See planBoost.
   cremation: () => null,
+  // -- The cards of Spectral Chaos that ask for a choice --
+  tribute(card, state) {
+    const lost = who => tribute(card, state, who).reduce((sum, c) => sum + givenUp(c, state) - (TRIBUTES[card.id].gainPower ? 6 * getPow(c, state) : 0), 0);
+    return ownMain(state) && lost('p') - lost('o') >= 60 ? [] : null;
+  },
+  landfall: (card, state) => (ownMain(state) && landfallPlan(card, state, landsOver(state)).length ? [] : null),
+  unrulySummons: (card, state) => (ownMain(state) ? [] : null),
   deathshriek: (card, state) => (ownMain(state) && worthLost(state, c => isCre(c) && !takesNoDamage(c) && toughnessLeft(c, state) <= 2 && !willRegenerate(c, state)) >= MIN_SWEEP_GAIN ? [] : null),
   satansReward: (card, state) => (ownMain(state) && worthLost(state, isCre) + 12 * (creatures(state, 'o').length - creatures(state, 'p').length) >= 90 ? [] : null),
   spontaneousCombustion: (card, state) => (ownMain(state) && worthLost(state, c => isCre(c) && !takesNoDamage(c) && getPow(c, state) >= Math.max(1, toughnessLeft(c, state))
@@ -1231,6 +1283,10 @@ export function chooseX(card, state, most) {
     return best.gain >= MIN_SWEEP_GAIN ? best.x : 0;
   }
   switch (card.effect) {
+    case 'luckyNumber': {
+      const best = bestBy(Array.from({ length: most }, (_, i) => i + 1), x => luckOf(state, x));
+      return luckOf(state, best) >= 60 ? best : 0;
+    }
     // Orcish Flamethrower: X to two of them, and X+2 to the AI, which has to live with that.
     case 'burnEach': {
       const plans = Array.from({ length: most }, (_, i) => i + 1).filter(x => state.o.life - x - card.selfBurn > (state.p.life <= x ? 0 : 5))
@@ -1410,6 +1466,30 @@ function protectFrom(color, card, state, may = () => true) {
 }
 
 const ABILITIES = {
+  // Distracting Imp keeps an attacker away for good, or somebody out of the way of the AI's own attack.
+  exileAwhile(card, state) {
+    const prey = creatures(state, 'p').filter(c => canTarget(c, card, state));
+    if (theirPhase(state, PHASE.COMBAT_AFTER_ATTACKERS)) return at(first(bestBy(prey.filter(c => state.attackers.includes(c.iid) && getPow(c, state) >= 2), c => getPow(c, state))));
+    const clears = beforeAttack(state) && attackers(state).some(c => c.iid !== card.iid && getPow(c, state) >= 2 && blockable(c, state));
+    return at(first(bestBy(prey.filter(c => c.isToken || (clears && !c.tapped)), c => value(c, state) + (c.isToken ? 200 : 0))));
+  },
+  // Paxin's Gauntlets kill whoever they lift, so only for the last points of damage.
+  liftAndDoom: (card, state) => (beforeAttack(state)
+    ? at(first(attackers(state).find(c => c.iid !== card.iid && canTarget(c, card, state) && getPow(c, state) + 2 >= state.p.life && !blockable(withBuff(c, { power: 2, keywords: [KEYWORDS.FLYING.id] }), state)))) : null),
+  // Bricklayer walls in whoever would block, or attack next.
+  brick(card, state) {
+    const prey = creatures(state, 'p').filter(c => canTarget(c, card, state) && (c.counters?.BRICK ?? 0) < Math.max(1, getPow(c, state)));
+    if (beforeAttack(state) && attackers(state).some(c => getPow(c, state) >= 2 && blockable(c, state))) return at(first(bestBy(prey.filter(c => !c.tapped), c => value(c, state))));
+    return theirPhase(state, PHASE.UPKEEP) ? at(first(bestBy(prey.filter(c => getPow(c, state) > 0), c => getPow(c, state)))) : null;
+  },
+  // Lightning Rod takes a burn spell for the AI or one of its creatures, also if the player has the rod.
+  rod(card, state) {
+    const item = top(state);
+    if (item?.caster !== 'p' || hasRod(state, card.iid, item.card.iid, 'o')) return null;
+    const damage = Math.max(total(incoming(state)), ...dying(state).map(d => burnOn(item, d.c.iid) ?? 0));
+    const spared = dying(state).some(d => d.c.iid !== card.iid) || total(incoming(state)) > 0;
+    return spared && (card.controller === 'p' || damage < toughnessLeft(card, state) || damage >= state.o.life) ? { targets: [item.card.iid], urgent: true } : null;
+  },
   // Damage
   damage1: (card, state) => at(shoot(card, state, 1)),
   damage4Any: (card, state) => at(shoot(card, state, 4)),
@@ -2414,6 +2494,45 @@ const ANSWERS = {
     return choice.landIid ? least.iid : bestBy(lands, c => (c.tapped ? 1 : 0) - 2 * landColors(c, state).length)?.iid ?? 'NONE';
   },
   // Shield Bearer: the best of the AI's own.
+  // -- Spectral Chaos: the cards that ask for a choice --
+  equip(choice, state, ids) {
+    const gear = choice.source;
+    const now = state.o.bf.find(c => c.iid === gear.equipsIid);
+    const best = bestBy(creatures(state, 'o').filter(c => ids.includes(c.iid)), c => fits(gear, c, state));
+    return !best || (now && fits(gear, now, state) >= fits(gear, best, state)) ? 'NONE' : best.iid;
+  },
+  aimDoll: () => 'p',
+  wake(choice, state) {
+    const price = choice.options.find(o => o.id === 'PAY').price;
+    const c = state.o.bf.find(x => x.iid === choice.waiting[0]);
+    return value(c, state) >= 22 * Number(price) && buildTapActions(state, price).affordable ? 'PAY' : 'NO';
+  },
+  tribute: (choice, state, ids) => bestBy(state.o.bf.filter(c => ids.includes(c.iid)), c => -givenUp(c, state)).iid,
+  empathy: (choice, state) => (sweepGain(state, 1, () => true) < 0 && buildTapActions(state, 'WW').affordable ? 'PAY' : 'NO'),
+  chainReaction: (choice, state, ids) => ANSWERS.effigy(choice, state, ids),
+  soulitude(choice, state, ids) {
+    const prey = bestBy(state.p.bf.filter(c => ids.includes(c.iid)), c => worthOf(c, state));
+    return prey && buildTapActions(state, 'G').affordable ? prey.iid : 'NONE';
+  },
+  landfall(choice, state, ids) {
+    const due = landfallPlan(choice.source, state, landsOver(state)).reduce((sum, p) => sum + p.needs, 0);
+    return choice.picks.length < due ? ANSWERS.giveUpLand(choice, state, ids) : 'NONE';
+  },
+  landfallAim(choice, state, ids) {
+    const so = iid => choice.hits.filter(x => x === iid).length;
+    const next = landfallPlan(choice.source, state, choice.left + choice.hits.length).find(p => so(p.c.iid) < p.needs);
+    return next?.c.iid ?? bestBy(inPlayOf(state, ids), c => (c.controller === 'p' ? 1000 : 0) + value(c, state)).iid;
+  },
+  redundant(choice, state, ids) {
+    const c = state.o.bf.find(x => x.iid === choice.iid);
+    if (c.isToken && worthOf(c, state) < 40) return 'NO';
+    if (state.o.life > 8) return ids.includes('ALL') && state.o.life - choice.options.length > 8 ? 'ALL' : 'LIFE';
+    return buildTapActions(state, '1').affordable ? 'PAY' : state.o.life > 4 && !isLand(c) ? 'LIFE' : 'NO';
+  },
+  potato: (choice, state) => (buildTapActions(state, choice.options[0].price).affordable ? 'PAY' : 'NO'),
+  // The small ones with an ability stay at home, and everyone else is free to fight.
+  ruin: (choice, state, ids) => creatures(state, 'o').find(c => ids.includes(c.iid) && Boolean(c.counters?.RUIN) !== (hasTapAbility(c) && getPow(c, state) <= 1))?.iid ?? 'NONE',
+  summons: (choice, state, ids) => bestBy(state.p.lib.filter(c => ids.includes(c.iid)), c => (choice.first ? -1 : 1) * presence(c, state)).iid,
   guardOne: (choice, state, ids) => bestBy(creatures(state, 'o').filter(c => ids.includes(c.iid)), c => value(c, state) + 40 * ownDying(state).filter(d => d.c.iid === c.iid).length)?.iid,
   demonToll(choice, state, ids) {
     // Lesser Red Demon: the same with lands. It needs some to go on.

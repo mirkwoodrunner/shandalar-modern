@@ -7,7 +7,7 @@
 // iid in every zone, which is what makes the comparison reliable.
 
 import { computeCharacteristics } from '../engine/layers.js';
-import { blocksOf, hasKw, homesGained, isCre, isLand, isRevealed, topIsRevealed } from '../engine/DuelCore.js';
+import { blocksOf, hasKw, homesGained, getBF, isCre, isLand, isRevealed, topIsRevealed } from '../engine/DuelCore.js';
 import { dungeonRule } from '../engine/MapGenerator.js';
 import { ALL_CARDS, ARCHETYPES, getCardById } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
@@ -40,6 +40,8 @@ function notesOn(card, state) {
     card.swampFor?.length > 0 && '(Bog Orcs: a Swamp for now.)',
     card.ophionMark && '(Ophion: the next time it would die, a 2/2 Zombie takes its place.)',
     given && `(${given.description}.)`,
+    card.hexesIid && `(It hurts ${{ p: 'you', o: 'the opponent' }[card.hexesIid] ?? getBF(state, card.hexesIid)?.name}.)`,
+    card.sleepers === 'number' && `(X is ${card.chosenNumber ?? 0}.)`,
     ...counters.map(([kind, n]) => `(${kind[0]}${kind.slice(1).toLowerCase()} counters: ${n}.)`),
   ].filter(Boolean);
 }
@@ -94,7 +96,7 @@ function cardView(card, state, onBattlefield = false, sides = true) {
     band: fighting && state.attackers.includes(card.iid) ? (card.bandId ?? null) : null,
     // The side of a Raging River: of an attacker the one it took, and of a creature that could block the one it guards.
     river: (creature && (card.riverSide ?? card.riverPile)) || null,
-    attachedTo: hostOf(card, state)?.iid ?? null,
+    attachedTo: hostOf(card, state)?.iid ?? card.equipsIid ?? null,
     keywords: creature ? KEYWORD_IDS.filter(id => hasKw(card, id, state)) : [],
     auras: (card.enchantments ?? []).map(e => e.name).filter(Boolean),
   };

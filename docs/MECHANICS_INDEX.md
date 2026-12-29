@@ -10,7 +10,7 @@ Ban list (33 cards) stored as `legal:false` entries. See `docs/CURRENT_SPRINT.md
 
 ---
 
-## Spectral Chaos, first 366 cards (2026-12-28)
+## Spectral Chaos, first 392 cards (2026-12-28)
 
 Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tests/scenarios/spectral-chaos.test.js`,
 `src/session/__tests__/spectralChaos.test.js`.
@@ -119,6 +119,13 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 | Shift, Simplicity, Stream of Consciousness, Animate Lands | `RESHAPERS`, step 18 in `layers.js`; `betterWith` in `aiCards.js` |
 | Multichannel, Swarm, Army Ants | `USE_CHANNEL`, `multikicker` in `DuelCore.js`; `lifeMana` in `aiCards.js`; the questions in `duelFlow.js` |
 | SIFT, Undo, Dawn of the Dead, Healing Potion, Copy Chaos, Kaleidescope Beast | `sift`, `undo`, `dawnOfTheDead`, `healingPotion`, `copyChaos`, `usedAs` in `DuelCore.js` |
+| Paxin's Equipment | `equip`, `gearOf`, `liftAndDoom` in `DuelCore.js`; step 11a in `layers.js`; `FITS` in `aiCards.js` |
+| Entropy's Little Helper, Population Control, Psychic Storm | `TRIBUTES`, `offered` in `DuelCore.js`; `tribute` in `aiCards.js` |
+| Empathy, Chain Reaction, Soulitude | `onAnyDeath` in `whenCreatureDies` in `DuelCore.js` |
+| Virus, Spitting Cobra, Python, Ruin, Bricklayer | `infected`, `cured`, `sleepsBy`, `isPrey`, `ruinsOver`, `strangleUpkeep` in `DuelCore.js` |
+| Lucky Number, Weakstone | `sleepers`, `wake` in `DuelCore.js`; `luckOf` in `aiCards.js` |
+| Lightning Rod, Voodoo Doll, Distracting Imp | `drawnToRod`, `hexesIid` in `noteHit`, `backInUpkeepOf` in `DuelCore.js` |
+| Landfall, Antiredundancy Coil, Hot Potato, Unruly Summons | `landfallAim`, `redundant`, `potato`, `summons` in `DuelCore.js`; `landfallPlan` in `aiCards.js` |
 | Other green cards | `tempest`, `regenerateRed`, `onlyWallsBlock`, `tapOrUntap`, `hardenAtACost` in `DuelCore.js` |
 | Other red cards | `twoMana`, `pumpPower2`, `grantFirstStrikeBlack`, `fireGreen`, `groundAndBurn`, `spontaneousCombustion`, `prometheus`, `demonToll`, `fixedXOf`, `whenCombatEnds` (Killer Bee) in `DuelCore.js` |
 | Other black cards | `deathshriek`, `satansReward`, `pumpAllBlack`, `eelCounter`, `flySelf`, `grantTrampleBlue`, `grantPlainswalkRed` in `DuelCore.js` |

@@ -710,7 +710,7 @@ rulesets may modify:
 
 ## 8.5 Spectral Chaos
 
-The set that was never released. 366 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
+The set that was never released. 392 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
 in Classic. It is hidden (Section 8.4) until it has enemy decks. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
@@ -936,6 +936,28 @@ Rules that only this set has:
   everything else that sets or adds to power and toughness, and two of them cancel out. Simplicity takes away abilities, colors
   and what the creatures' own abilities did for others. Counters and boosts still count. Where two of them set the size of the
   same creature, Simplicity wins.
+- **Equipment** (`equip`, `equipsIid`): the six pieces of Paxin's have no equip cost. The player may attach one as it enters
+  and in each of their upkeeps, to a creature of theirs that is no Wall. It stays on a creature that changes sides. Those marked
+  `fragile` are destroyed when their creature dies.
+- **Sacrifices by both players** (`TRIBUTES`): the player whose turn it is picks everything first, then the other one, and all
+  of it goes at once. Nobody is asked if they have no choice.
+- **Triggers for every death** (`onAnyDeath`: Empathy, Chain Reaction, Soulitude): the player of the dead creature decides.
+  Chain Reaction uses the toughness that it had, and has to hit something if it can.
+- **Virus** (`mod.virus`, counter VIRUS): -2/-2, and a creature has at most one counter. Blocks spread it. The counters go
+  when the last Virus does.
+- **Paralyzation counters** (Spitting Cobra): they work like Paralyze. The controller is asked for {4} once in each upkeep.
+- **Lucky Number and Weakstone** (`sleepers`): in the upkeep the player is asked for each tapped creature that didn't untap.
+  Weakstone's price is that creature's power. SIMPLIFICATION: Lucky Number's ability works only as that question.
+- **Python** (`strangles`): SIMPLIFICATION: a Python only holds and squeezes what it blocked itself.
+- **Brick counters** (Bricklayer): an attacker removes as many as its power, once per combat, and deals no combat damage.
+- **Ruin**: its counters count only while a Ruin is on the battlefield. With two of them, each prevents 1.
+- **Lightning Rod**: the source is a permanent or a spell on the stack. SIMPLIFICATION: if the source damages several at once,
+  the Rod takes what the first of them would get.
+- **Distracting Imp**: the card comes back even if the Imp has gone. A token doesn't.
+- **Voodoo Doll**: the target is chosen as it enters, and lasts until the Doll or that creature leaves.
+- **Antiredundancy Coil**: goes by the name. The player isn't asked about the copy of each that has the most to lose.
+- **Hot Potato** and **Unruly Summons** work as they are printed. The creature that a player gets is theirs from then on only
+  as long as it stays on the battlefield, and goes to its owner's graveyard.
 
 ---
 

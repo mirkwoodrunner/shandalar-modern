@@ -322,8 +322,9 @@ function collectEffects(card, state) {
   const p2p0 = card.counters?.P2P0 ?? 0; // Frankenstein's Monster, which has these two and P1P1
   const p0p2 = card.counters?.P0P2 ?? 0;
   const p1m1 = card.counters?.P1M1 ?? 0; // Rous Eel
-  if (p1p1 !== 0 || m1m1 !== 0 || p1p0 !== 0 || m0m2 !== 0 || m0m1 !== 0 || p0p1 !== 0 || p2p0 !== 0 || p0p2 !== 0 || p1m1 !== 0) {
-    effects.push({ layer: '7c', power: p1p1 - m1m1 + p1p0 + 2 * p2p0 + p1m1, toughness: p1p1 - m1m1 - 2 * m0m2 - m0m1 + p0p1 + 2 * p0p2 - p1m1, enterTs: 0 });
+  const m2m2 = card.counters?.VIRUS ?? 0; // Virus
+  if (p1p1 !== 0 || m1m1 !== 0 || p1p0 !== 0 || m0m2 !== 0 || m0m1 !== 0 || p0p1 !== 0 || p2p0 !== 0 || p0p2 !== 0 || p1m1 !== 0 || m2m2 !== 0) {
+    effects.push({ layer: '7c', power: p1p1 - m1m1 + p1p0 + 2 * p2p0 + p1m1 - 2 * m2m2, toughness: p1p1 - m1m1 - 2 * m0m2 - m0m1 + p0p1 + 2 * p0p2 - p1m1 - 2 * m2m2, enterTs: 0 });
   }
 
   // 6. textSwap: persistent text-word substitution (Sleight of Mind, Magical Hack).
@@ -371,7 +372,7 @@ function collectEffects(card, state) {
   //     Adapted from Card-Forge/forge (w/weakstone.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   // 10a. Mightstone: "Attacking creatures get +1/+0." Weakstone's opposite.
   if (isCre(card) && card.attacking) {
-    const stones = named(allBf, 'Mightstone') - named(allBf, 'Weakstone');
+    const stones = named(allBf, 'Mightstone') - allBf.filter(c => c.id === 'weakstone').length; // Spectral Chaos has another Weakstone.
     if (stones) effects.push({ layer: '7c', power: stones, enterTs: 0 });
   }
 
@@ -396,6 +397,13 @@ function collectEffects(card, state) {
       }
       // Shield Bearer: "The last chosen creature gets +0/+4 for as long as Shield Bearer remains on the battlefield."
       if (src.shieldsIid === card.iid) effects.push({ layer: '7c', toughness: 4, enterTs: src.enterTs ?? 0 });
+      // Paxin's Equipment
+      if (src.equip && src.equipsIid === card.iid && !src.abilitiesLost) {
+        const { power = 0, toughness = 0, keywords, ability } = src.equip;
+        if (power || toughness) effects.push({ layer: '7c', power, toughness, enterTs: src.enterTs ?? 0 });
+        if (keywords) effects.push({ layer: 6, addKeywords: keywords, enterTs: src.enterTs ?? 0 });
+        if (ability) effects.push({ layer: 6, addAbility: ability, enterTs: src.enterTs ?? 0 });
+      }
       // Elvish Aura: "All non-black creatures you control have protection from black."
       if (src.id === 'elvish_aura' && src.controller === card.controller && !hasColor(card, 'B')) {
         effects.push({ layer: 6, addProtection: ['black'], enterTs: src.enterTs ?? 0 });

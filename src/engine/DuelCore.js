@@ -425,6 +425,9 @@ if (atProt.some(q => blColor.includes(PROT_MAP[q] || q) || (q === 'artifact' && 
 // Shiva the Destroyer: "can't block white creatures."
 if (bl.cantBlockColor && hasColor(at, bl.cantBlockColor)) return false;
 if (bl.enchantments?.some(e => e.mod?.cantBlock)) return false; // Sanctuary
+// Bricklayer: "A creature with any brick counters on it can't block or be blocked." Ruin and Paxin's Helm
+if (bl.counters?.BRICK || at.counters?.BRICK || (state && ruinsOver(state, bl))) return false;
+if (state && !bl.subtype?.includes('Wall') && gearOf(state, at.iid).some(g => g.equip?.onlyWallsBlock)) return false;
 // Invisibility: can only be blocked by Walls.
 const atInvisible = at.enchantments?.some(e => e.mod?.invisibility);
 if (atInvisible && !bl.subtype?.includes('Wall')) return false;
@@ -718,7 +721,7 @@ export function isUntargetable(target, state, bySpell) {
 const softened = (state, amt) => (amt > 0 ? Math.max(0, amt - everyone(state).filter(c => c.softensDamage && !c.abilitiesLost).length) : amt);
 
 export function consumeCreatureDamageShields(state, targetIid, amt, srcMeta) {
-  if (!getBF(state, targetIid)?.cantPreventOrRedirectDamage) amt = softened(state, amt);
+  if (!getBF(state, targetIid)?.cantPreventOrRedirectDamage) amt = Math.max(0, softened(state, amt) - ruinsOver(state, getBF(state, targetIid)));
   const shielded = applyCreatureDamageShields(state, targetIid, amt, srcMeta);
   // Rock Hydra: "For each 1 damage that would be dealt to this creature, if it has a +1/+1 counter on it, remove a
   // +1/+1 counter from it and prevent that 1 damage." A shield from its other ability goes first.
@@ -856,6 +859,8 @@ export function hurtCreature(state, targetIid, amt, src = "", meta = null, { set
   }
   const more = boosted(state, amt, meta);
   if (more) return hurtCreature(more.state, targetIid, more.amt, src, more.meta, { settle });
+  const drawn = drawnToRod(state, amt, src, meta, { settle });
+  if (drawn) return drawn;
   // Kry Shield: "prevent all damage that would be dealt this turn by target
   // creature you control" (source-side, any recipient, general -- combat is
   // already fully covered by the pre-existing preventCombatDamageDealt flag).
@@ -930,6 +935,12 @@ function noteHit(state, by, on, amount, name = "", combat = false) {
   // Wall of Life: "Whenever Wall of Life is dealt damage, you gain that much life."
   const hurtOne = getBF(ns, on);
   if (hurtOne?.gainsLifeWhenHurt && !hurtOne.abilitiesLost) ns = triggerDamage(ns, hurtOne, hurtOne.controller, hurtOne.controller, -amount);
+  // Voodoo Doll of Spectral Chaos: "it deals that much damage to that target."
+  if (hurtOne?.hexesIid && !hurtOne.abilitiesLost) {
+    const { hexesIid: id } = hurtOne;
+    if (["p", "o"].includes(id)) ns = triggerDamage(ns, hurtOne, hurtOne.controller, id, amount);
+    else if (getBF(ns, id)) ns = trigger(ns, { card: hurtOne, controller: hurtOne.controller, run: 'hurtOne', targets: [id] }, { source: hurtOne, iid: id, amount });
+  }
   // Floating Skull: "Whenever Floating Skull is dealt damage, you may add {U} for each point of damage dealt to it."
   if (hurtOne?.id === "floating_skull" && !hurtOne.abilitiesLost) ns = trigger(ns, { card: hurtOne, controller: hurtOne.controller, run: 'skull' }, { source: hurtOne, who: hurtOne.controller, amount });
   // Runesword: what this creature damages can't be regenerated this turn, and is exiled if it would die.
@@ -1031,6 +1042,8 @@ if (amt > 0 && meta?.sourceIid) {
 }
 const more = boosted(s, amt, meta);
 if (more) return hurt(more.state, who, more.amt, src, more.meta);
+const drawn = meta?.isLifeLoss ? null : drawnToRod(s, amt, src, meta);
+if (drawn) return drawn;
 if (amt > 0 && meta?.sourceIid && !meta.isLifeLoss && !(amt = softened(s, amt))) return dlog(s, `Ion Storm: the damage to ${who} is prevented.`, 'effect');
 // Lifebringer: "Until end of turn, whenever you would gain life, you gain twice that much life instead." Each use doubles again.
 if (amt < 0) amt *= 2 ** (s.turnState.lifeDoubled?.[who] ?? 0);
@@ -1388,7 +1401,7 @@ export function drawD(s, who, n = 1) {
 const FORGOTTEN_ON_LEAVING = [
   "abilitiesLost", "attackedLastTurn", "bandId", "beganTurnUntapped", "berserked", "bleached", "blocksAllAttackers", "canAttackDespiteDefender", "cantAttackTurn", "cantBlockThisTurn", "cantPreventOrRedirectDamage",
   "cantRegenerateThisTurn", "damageSeen", "damageShield", "destroyAtNextEnd", "destroyIfIdleAtEnd", "ebonyHorsed", "exileOnDeathThisTurn", "forestWhile",
-  "hasDamagedPlayers", "holdsIids", "shieldsIid", "lockedByIid", "mustAttack", "paralyzed", "parched", "preventAllDamageByThisTurn", "preventAllDamageToThisTurn", "preventCombatDamageDealt",
+  "hasDamagedPlayers", "holdsIids", "shieldsIid", "equipsIid", "hexesIid", "preyOf", "backInUpkeepOf", "lockedByIid", "mustAttack", "paralyzed", "parched", "preventAllDamageByThisTurn", "preventAllDamageToThisTurn", "preventCombatDamageDealt",
   "animatedFrom", "isNow", "ophionMark", "regenerating", "returnToHandNextEnd", "skipNextUntap", "swampFor", "untapStepsSkipRemaining", "vaultIids",
 ];
 
@@ -2620,7 +2633,7 @@ export function hostsFor(state, card) {
 // What a creature does as it enters. For one that was cast, RESOLVE_STACK does it. This is for one that
 // is on the battlefield already: a copy (CR 707.5), or a creature that came back without being cast.
 // Counters, entering tapped and random traits are in enteringCopy and zMove.
-const ENTER_EFFECTS = new Set(['tapAllLegends', 'hazezonTamarEtb', 'moldDemonETB', 'primalClayChoice', 'shapeshifterETB', 'payLifeToEnter', 'fellForests', 'drawOnEnter', 'solarFlare', 'chooseSize', 'guardOne']);
+const ENTER_EFFECTS = new Set(['tapAllLegends', 'hazezonTamarEtb', 'moldDemonETB', 'primalClayChoice', 'shapeshifterETB', 'payLifeToEnter', 'fellForests', 'drawOnEnter', 'solarFlare', 'chooseSize', 'guardOne', 'equip', 'aimDoll']);
 const ASKS_ON_ENTERING = new Set(['primalClayChoice', 'shapeshifterETB']);
 function enterEffect(state, card) {
   // There is room for one question at a time.
@@ -2704,6 +2717,7 @@ const TIMES = {
   // "Activate this ability only during your turn, and not during the declare blockers step."
   yourTurnExceptBlocks: (state, who) => state.active === who && state.phase !== PHASE.COMBAT_BLOCKERS && state.phase !== PHASE.COMBAT_AFTER_BLOCKERS,
   outsideCombat: state => !COMBAT_PHASES.includes(state.phase),
+  exceptBlocks: state => state.phase !== PHASE.COMBAT_BLOCKERS && state.phase !== PHASE.COMBAT_AFTER_BLOCKERS,
 };
 export const isTimeFor = (ability, state, who) => !ability.only || TIMES[ability.only](state, who);
 
@@ -2930,6 +2944,7 @@ export function attackBan(state, c) {
   if (state.dungeonMod === "TWILIGHT" && state.turn <= 6) return "Eternal Twilight hides everyone for the first three turns";
   if (state.turnState.noAttacks) return "creatures can't attack this turn (Festival)";
   if (c.eotBuffs?.some(b => b.staysBack)) return "he stays back to cover the others";
+  if (ruinsOver(state, c)) return "it has a ruin counter (Ruin)";
   // "Foresthome": it can't attack unless the defending player controls a Forest.
   const home = homeMissing(c, state[foe].bf, state);
   if (home) return `the defending player controls no ${homeLand(home)}`;
@@ -3446,7 +3461,37 @@ const MORE_EFFECTS = {
     return altered(dlog(changeControl(ns, target.iid, caster), `${card.name} takes ${target.name}.`, "effect"), card.iid, c => ({ holdsIids: [...(c.holdsIids ?? []), target.iid] }));
   },
   // It can choose itself, so the question waits until it is on the battlefield.
-  guardOne: (ns, { card }) => ({ ...ns, waitingQuestions: [...(ns.waitingQuestions ?? []), { kind: "guardOne", args: { source: card } }] }),
+  guardOne: (ns, { card }) => onceThere(ns, "guardOne", { source: card }),
+  equip: (ns, { card }) => onceThere(ns, "equip", { iid: card.iid }),
+  aimDoll: (ns, { card, caster }) => onceThere(ns, "aimDoll", { source: { ...card, controller: caster } }),
+  luckyNumber: (ns, { card, xVal }) => onceThere(ns, "setNumber", { iid: card.iid, n: xVal || 0 }),
+  // Paxin's Gauntlets, and the creature that has them.
+  liftAndDoom(ns, { card, target }) {
+    if (!target || !isCre(target)) return fizzles(ns, card);
+    return altered(dlog(buffed(ns, target.iid, { power: 2, toughness: 0, keywords: [KEYWORDS.FLYING.id] }), `${target.name} gets +2/+0 and flies. It is destroyed at the end of the turn.`, "effect"), target.iid, () => ({ destroyAtNextEnd: true }));
+  },
+  // Distracting Imp. See the upkeep in advPhase.
+  exileAwhile(ns, { card, caster, target }) {
+    if (!target || !isCre(target)) return fizzles(ns, card);
+    const gone = dlog(zMove(ns, target.iid, target.controller, target.controller, "exile"), `${card.name} distracts ${target.name}, which is gone until ${caster}'s next upkeep.`, "effect");
+    return ["p", "o"].reduce((s, w) => ({ ...s, [w]: { ...s[w], exile: s[w].exile.map(c => (c.iid === target.iid ? { ...c, backInUpkeepOf: caster } : c)) } }), gone);
+  },
+  // Lightning Rod: "only if that player hasn't already targeted the same source".
+  rod(ns, { card, caster, tgt }) {
+    const source = getBF(ns, tgt) ?? ns.stack.find(i => i.id === tgt || i.card?.iid === tgt)?.card;
+    if (!source || hasRod(ns, card.iid, source.iid, caster)) return fizzles(ns, card);
+    const rods = [...(ns.turnState.rods ?? []), { iid: card.iid, sourceIid: source.iid, who: caster }];
+    return dlog({ ...ns, turnState: { ...ns.turnState, rods } }, `${card.name} will take the next damage that ${source.name} deals outside combat this turn.`, "effect");
+  },
+  brick: (ns, { card, target }) => (target && isCre(target) ? dlog(addCounters(ns, target.iid, "BRICK", 2), `${card.name} walls in ${target.name}: two brick counters.`, "effect") : fizzles(ns, card)),
+  tribute: (ns, { card }) => askLater(ns, "tribute", { source: card, players: [ns.active, foeOf(ns.active)] }),
+  landfall: (ns, { card, caster }) => askLater(ns, "landfall", { source: card, who: caster }),
+  unrulySummons(ns, { card, caster }) {
+    const shown = ns[foeOf(caster)].lib.slice(0, 15);
+    const pool = shown.filter(isCre).map(c => c.iid);
+    const after = dlog(ns, `${card.name} reveals ${shown.map(c => c.name).join(", ") || "nothing"}.`, "effect");
+    return pool.length > 1 ? askLater(after, "summons", { source: card, who: caster, pool }) : summoned(after, card, caster, pool.map(iid => [iid, caster]));
+  },
   // Mass Resurrection: "When each such creature enters the battlefield, target opponent draws a card and gains 10 life."
   massResurrection(ns, { card, caster }) {
     const risen = ns[caster].gy.filter(isCre);
@@ -4016,6 +4061,8 @@ function askLater(state, kind, args) {
   return state.pendingChoice || state.pendingTriggerTarget
     ? { ...state, waitingQuestions: [...(state.waitingQuestions ?? []), { kind, args }] } : QUESTIONS[kind](state, args);
 }
+/** The same, but not before what is resolving right now is on the battlefield. */
+const onceThere = (state, kind, args) => ({ ...state, waitingQuestions: [...(state.waitingQuestions ?? []), { kind, args }] });
 function askWaiting(state) {
   let ns = state;
   while (ns.waitingQuestions?.length && !ns.pendingChoice && !ns.pendingTriggerTarget && !ns.over) {
@@ -4295,7 +4342,122 @@ const QUESTIONS = {
   tinkerer: (ns, { source, who }) => (ns[who].lib.length ? askToPay(ns, 'tinkerer', who, source, "U", "pay {U} to draw a card?", "Draw a card", "Not now") : ns),
   imprison: (ns, { source, iid, itemId }) => (getBF(ns, source.iid) && getBF(ns, iid)
     ? askToPay(ns, 'imprison', source.controller, source, "1", `pay {1} to hold ${getBF(ns, iid).name}?`, itemId ? "Counter its ability" : "Take it out of combat", `Lose ${source.name}`, { iid, itemId }) : ns),
+
+  // -- Spectral Chaos: the cards that ask for a choice --
+  // Paxin's Equipment: "you may attach it to any non-wall creature you control."
+  equip(ns, { iid }) {
+    const gear = getBF(ns, iid);
+    const hosts = gear ? ns[gear.controller].bf.filter(c => isCre(c) && !isWall(c) && c.iid !== gear.equipsIid && !isProtectedFromSource(c, gear, ns)) : [];
+    return hosts.length ? askWhich(ns, 'equip', gear.controller, gear, "who gets it?", hosts, { iid }, gear.equipsIid ? "Leave it where it is" : "Nobody") : ns;
+  },
+  // Lucky Number's X, once it is on the battlefield. Nobody is asked.
+  setNumber: (ns, { iid, n }) => altered(ns, iid, () => ({ chosenNumber: n })),
+  aimDoll: (ns, { source }) => (getBF(ns, source.iid) ? createPendingChoice(ns, {
+    kind: 'aimDoll', controller: source.controller, sourceCardId: source.iid, source, prompt: `${source.name}: who suffers with it?`,
+    options: [{ id: foeOf(source.controller), label: "Opponent" }, { id: source.controller, label: "You" }, ...everyone(ns).filter(c => isCre(c) && canBeTarget(c, source, ns)).map(c => ({ id: c.iid, label: c.name }))],
+  }) : ns),
+  // Weakstone, Lucky Number and Spitting Cobra: may they pay for each of these creatures, to untap it?
+  wake(ns, { source, waiting }) {
+    const [iid, ...rest] = waiting;
+    const c = getBF(ns, iid);
+    if (!iid) return ns;
+    if (!c?.tapped) return QUESTIONS.wake(ns, { source, waiting: rest });
+    const price = source.sleepers === "all" ? Math.max(0, getPow(c, ns)) : source.sleepers === "number" ? 2 : 4;
+    if (!price) return QUESTIONS.wake(altered(dlog(ns, `${c.name} untaps for nothing (${source.name}).`, "effect"), iid, () => ({ tapped: false })), { source, waiting: rest });
+    return askToPay(ns, 'wake', c.controller, source, String(price), `pay {${price}} to untap ${c.name}?`, "Untap it", "Leave it tapped", { waiting });
+  },
+  // "Each player sacrifices ... Then everything is sacrificed simultaneously." Those in `players` still have to pick.
+  tribute(ns, { source, players, picks = [] }) {
+    const { is, due: dueOf } = TRIBUTES[source.id];
+    const [who, ...rest] = players;
+    if (!who) return offered(ns, source, picks);
+    const all = ns[who].bf.filter(is);
+    const due = dueOf(all.length);
+    const left = all.filter(c => !picks.includes(c.iid));
+    const missing = due - (all.length - left.length);
+    if (missing <= 0 || missing >= left.length) return QUESTIONS.tribute(ns, { source, players: rest, picks: missing > 0 ? [...picks, ...left.map(c => c.iid)] : picks });
+    return askWhich(ns, 'tribute', who, source, `sacrifice what?${missing > 1 ? ` (${missing} to go)` : ""}`, left, { players, picks });
+  },
+  empathy: (ns, { source, who }) => (getBF(ns, source.iid)
+    ? askToPay(ns, 'empathy', who, source, "WW", "pay {W}{W}, or it deals 1 damage to everybody?", "Pay {W}{W}", "Let it happen") : ns),
+  chainReaction(ns, { source, who, amount }) {
+    const near = everyone(ns).filter(c => isCre(c) && getTou(c, ns) < amount && canBeTarget(c, source, ns));
+    return near.length ? askWhich(ns, 'chainReaction', who, source, `${amount} damage to which creature?`, near, { amount }) : ns;
+  },
+  soulitude(ns, { source, who }) {
+    const prey = everyone(ns).filter(c => isEnch(c) && canBeTarget(c, source, ns));
+    if (!prey.length) return ns;
+    const choice = askWhich(ns, 'soulitude', who, source, "pay {G} to destroy an enchantment?", prey, {}, "No");
+    return { ...choice, pendingChoice: { ...choice.pendingChoice, options: choice.pendingChoice.options.map(o => (o.id === "NONE" ? o : { ...o, price: "G" })) } };
+  },
+  landfall(ns, { source, who, picks = [] }) {
+    const lands = ns[who].bf.filter(c => isLand(c) && !picks.includes(c.iid));
+    if (!lands.length) return SECOND_ANSWERS.landfall(ns, { controller: who, source, picks }, "NONE");
+    return askWhich(ns, 'landfall', who, source, `sacrifice which land? (${picks.length} so far)`, lands, { picks }, picks.length ? "Enough" : "None");
+  },
+  landfallAim(ns, { source, who, left, hits = [] }) {
+    const near = everyone(ns).filter(c => isCre(c) && canBeTarget(c, source, ns, true));
+    if (!left || !near.length) return shared(ns, source, hits);
+    return askWhich(ns, 'landfallAim', who, source, `1 damage to which creature? (${left} to go)`, near, { left, hits });
+  },
+  // Antiredundancy Coil. The one of each name that has the most to lose isn't asked for.
+  redundant(ns, { source, players, settled = [], doomed = [] }) {
+    const [who, ...rest] = players;
+    if (!who) return offered(ns, source, doomed);
+    const next = twinsOf(ns, who).filter(c => !settled.includes(c.iid));
+    if (!next.length) return QUESTIONS.redundant(ns, { source, players: rest, settled, doomed });
+    const [c] = next;
+    return createPendingChoice(ns, {
+      kind: 'redundant', controller: who, sourceCardId: source.iid, source, players, settled, doomed, iid: c.iid, prompt: `${source.name}: keep another ${c.name}? (${next.length} to go)`,
+      options: [...(ns[who].life > 0 ? [{ id: "LIFE", label: "Pay 1 life" }] : []), { id: "PAY", label: "Pay {1}", price: "1" }, { id: "NO", label: "Sacrifice it" },
+        ...(next.length > 1 && ns[who].life >= next.length ? [{ id: "ALL", label: `Pay ${next.length} life for all of them` }] : [])],
+    });
+  },
+  potato(ns, { iid }) {
+    const hot = getBF(ns, iid);
+    const n = hot?.counters?.CHARGE ?? 0;
+    return n ? askToPay(ns, 'potato', hot.controller, hot, String(n), `pay {${n}}, or take ${n} damage?`, `Pay {${n}}`, `Take ${n} damage`, { iid }) : ns;
+  },
+  ruin(ns, { source, settled = [] }) {
+    const own = getBF(ns, source.iid) ? ns[source.controller].bf.filter(c => isCre(c) && !settled.includes(c.iid)) : [];
+    if (!own.length) return ns;
+    const choice = askWhich(ns, 'ruin', source.controller, source, "whose ruin counter changes?", own, { settled }, "No more");
+    return { ...choice, pendingChoice: { ...choice.pendingChoice, options: choice.pendingChoice.options.map((o, i) => (own[i] ? { ...o, label: `${o.label}: ${own[i].counters?.RUIN ? "take it off" : "add one"}` } : o)) } };
+  },
+  summons(ns, { source, who, pool, first = null }) {
+    const cards = ns[foeOf(who)].lib.filter(c => pool.includes(c.iid) && c.iid !== first);
+    return cards.length ? askWhich(ns, 'summons', who, source, first ? "and which one does your opponent get?" : "which creature do you get?", cards, { pool, first }) : ns;
+  },
 };
+
+/** What each player has to give up, by the card's id: how many (`due`, of so many) of what (`is`). */
+export const TRIBUTES = {
+  entropys_little_helper: { is: c => !c.isToken, due: n => Math.min(n, 1) },
+  population_control: { is: c => isCre(c), due: n => Math.ceil(n / 2), gainPower: true },
+  psychic_storm: { is: () => true, due: n => Math.ceil(n / 2) },
+};
+/** Both players sacrifice what they picked, at once. */
+function offered(state, source, iids) {
+  const given = iids.map(iid => getBF(state, iid)).filter(Boolean);
+  if (!given.length) return state;
+  const noted = { ...state, turnState: { ...state.turnState, sacrificedIids: [...(state.turnState.sacrificedIids || []), ...iids] } };
+  const gone = given.reduce((s, c) => (getBF(s, c.iid) ? dlog(zMove(s, c.iid, c.controller, c.controller, "gy"), `${source.name}: ${c.controller} sacrifices ${c.name}.`, "death") : s), noted);
+  if (!TRIBUTES[source.id]?.gainPower) return gone;
+  return ["p", "o"].reduce((s, w) => {
+    const power = given.filter(c => c.controller === w).reduce((sum, c) => sum + Math.max(0, getPow(c, state)), 0);
+    return power ? gainsLife(s, w, power, source) : s;
+  }, gone);
+}
+/** The permanents of this player that share their name with one that they keep. What is worth least comes first. */
+export function twinsOf(state, who) {
+  const plain = c => (c.enchantments?.length ? 4 : 0) + (c.tapped ? 0 : 1) + Object.values(c.counters ?? {}).reduce((a, b) => a + b, 0);
+  return [...new Set(state[who].bf.map(c => c.name))].flatMap(name => state[who].bf.filter(c => c.name === name).sort((a, b) => plain(a) - plain(b)).slice(0, -1));
+}
+/** Deals 1 damage for each entry of `iids`, all at the same time. */
+function shared(state, source, iids) {
+  const meta = { sourceIid: source.iid, sourceType: inferSourceType(source), sourceCard: source };
+  return checkDeath([...new Set(iids)].reduce((s, iid) => (getBF(s, iid) ? hurtCreature(s, iid, iids.filter(x => x === iid).length, source.name, meta, { settle: false }) : s), state));
+}
 
 function nextInEureka(state, { source, first, who, put }) {
   if (who === first) return askLater(state, 'eureka', { source, first, who: foeOf(who), put });
@@ -4505,7 +4667,65 @@ const SECOND_ANSWERS = {
     if (itemId) return dlog({ ...paid, stack: paid.stack.filter(i => i.id !== itemId) }, `${source.name} counters the ability of ${held.name}.`, "effect");
     return dlog(outOfCombat(tapPermanent(paid, held.controller, iid), iid), `${source.name} takes ${held.name} out of combat.`, "effect");
   },
+
+  // Whoever loses it can die of that.
+  equip: (ns, { iid }, id) => (getBF(ns, iid) && getBF(ns, id)
+    ? checkDeath(recomputeTypeEffects(altered(dlog(ns, `${getBF(ns, iid).name} goes to ${getBF(ns, id).name}.`, "effect"), iid, () => ({ equipsIid: id })))) : ns),
+  aimDoll: (ns, { source }, id) => altered(dlog(ns, `${source.name} is made to look like ${getBF(ns, id)?.name ?? id}.`, "effect"), source.iid, () => ({ hexesIid: id })),
+  wake(ns, choice, id) {
+    const [iid, ...waiting] = choice.waiting;
+    const paid = paidFor(ns, choice, id);
+    const after = paid ? altered(dlog(paid, `${choice.controller} pays to untap ${getBF(ns, iid)?.name} (${choice.source.name}).`, "mana"), iid, () => ({ tapped: false })) : ns;
+    return waiting.length ? askLater(after, 'wake', { source: choice.source, waiting }) : after;
+  },
+  tribute: (ns, { source, players, picks }, id) => askLater(ns, 'tribute', { source, players, picks: [...picks, id] }),
+  empathy(ns, choice, id) {
+    const paid = paidFor(ns, choice, id);
+    return paid ? dlog(paid, `${choice.controller} pays {W}{W} for ${choice.source.name}.`, "mana") : hurtEveryone(ns, isCre, 1, choice.source);
+  },
+  chainReaction: (ns, { source, amount }, id) => (getBF(ns, id) ? hurtCreature(ns, id, amount, source.name, { sourceIid: source.iid, sourceType: inferSourceType(source), sourceCard: source }) : ns),
+  soulitude(ns, choice, id) {
+    const paid = getBF(ns, id) && paidFor(ns, choice, id);
+    return paid ? destroyIfAble(paid, getBF(paid, id), choice.source) : ns;
+  },
+  landfall(ns, { controller: who, source, picks }, id) {
+    if (getBF(ns, id)) return askLater(ns, 'landfall', { source, who, picks: [...picks, id] });
+    return picks.length ? askLater(offered(ns, source, picks), 'landfallAim', { source, who, left: picks.length }) : ns;
+  },
+  landfallAim: (ns, { controller: who, source, left, hits }, id) => (left > 1
+    ? askLater(ns, 'landfallAim', { source, who, left: left - 1, hits: [...hits, id] }) : shared(ns, source, [...hits, id])),
+  redundant(ns, choice, id) {
+    const { controller: who, source, players, iid } = choice;
+    const rest = twinsOf(ns, who).filter(c => !choice.settled.includes(c.iid)).map(c => c.iid);
+    const paid = id === "ALL" ? loseLife(ns, who, rest.length, source.name) : id === "LIFE" ? loseLife(ns, who, 1, source.name) : paidFor(ns, choice, id);
+    const settled = [...choice.settled, ...(id === "ALL" ? rest : [iid])];
+    return askLater(paid ?? ns, 'redundant', { source, players, settled, doomed: paid ? choice.doomed : [...choice.doomed, iid] });
+  },
+  potato(ns, choice, id) {
+    const paid = paidFor(ns, choice, id);
+    const { controller: who, iid } = choice;
+    const hot = getBF(ns, iid);
+    if (paid || !hot) return paid ? dlog(paid, `${who} pays to hold on to ${choice.source.name}.`, "mana") : ns;
+    const burnt = hurt(ns, who, hot.counters.CHARGE, hot.name, { sourceIid: iid, sourceType: inferSourceType(hot), sourceCard: hot });
+    return destroyPermanent(burnt, getBF(burnt, iid), hot, `${hot.name} is destroyed.`);
+  },
+  ruin(ns, { source, settled }, id) {
+    const own = getBF(ns, id);
+    if (!own) return ns;
+    const after = dlog(addCounters(ns, id, "RUIN", own.counters?.RUIN ? -1 : 1), `${own.name} ${own.counters?.RUIN ? "loses its" : "gets a"} ruin counter.`, "effect");
+    return askLater(after, 'ruin', { source, settled: [...settled, id] });
+  },
+  summons(ns, { controller: who, source, pool, first }, id) {
+    if (!first) return askLater(ns, 'summons', { source, who, pool, first: id });
+    return summoned(ns, source, who, [[first, who], [id, foeOf(who)]]);
+  },
 };
+/** Unruly Summons: each of these creatures goes from the opponent's library to a player. The library is shuffled. */
+function summoned(state, source, who, pairs) {
+  const foe = foeOf(who);
+  const there = pairs.reduce((s, [iid, to]) => zMove(dlog(s, `${source.name}: ${s[foe].lib.find(c => c.iid === iid).name} goes to ${to}.`, "effect"), iid, foe, to, "bf"), state);
+  return { ...there, [foe]: { ...there[foe], lib: shuffle(there[foe].lib) } };
+}
 const sworn = (state, who, iids) => ({ ...state, turnState: { ...state.turnState, martyrs: [...(state.turnState.martyrs ?? []).filter(m => m.who !== who), { who, iids: [...new Set(iids)] }] } });
 
 /** What the answer to a question from above does, by the kind of the pendingChoice. The state no longer has the question. */
@@ -4551,6 +4771,14 @@ function whenCreatureDies(state, card, who, owner) {
   // Soul Gate: "Whenever a creature dies, you gain 1 life." Lifegiver: "Whenever Lifegiver dies or is regenerated, you gain 2 life."
   for (const gate of everyone(state).filter(c => c.lifePerDeath && !c.abilitiesLost)) ns = triggerDamage(ns, gate, gate.controller, gate.controller, -gate.lifePerDeath);
   if (!card.abilitiesLost && card.lifeWhenGone) ns = triggerDamage(ns, card, who, who, -card.lifeWhenGone);
+  // Empathy, Chain Reaction and Soulitude ask the controller of the creature that died.
+  for (const c of everyone(state).filter(x => x.onAnyDeath && !x.abilitiesLost)) {
+    ns = trigger(ns, { card: c, controller: c.controller, run: c.onAnyDeath, event: 'ON_CREATURE_DIES' }, { source: c, who, amount: getTou({ ...card, damage: 0 }, state) });
+  }
+  // Paxin's Helm, Armor, Shield and Sword: "If equipped creature dies, destroy" it.
+  for (const gear of gearOf(state, card.iid).filter(g => g.fragile)) {
+    ns = trigger(ns, { card: gear, controller: gear.controller, run: 'destroy' }, { iid: gear.iid, source: gear, message: `${gear.name} is destroyed along with ${card.name}.` });
+  }
   // Wailing Banshee and Moaning Banshee
   if (!card.abilitiesLost && card.lastWail) ns = trigger(ns, { card, controller: who, run: 'burnEverybody' }, { source: card, amount: card.lastWail });
   if (!card.abilitiesLost && card.id === "brine_hag" && hits.length) ns = trigger(ns, { card, controller: who, run: 'brineHag' }, { source: card, iids: [...new Set(hits.map(h => h.by))] });
@@ -4564,6 +4792,28 @@ function whenCreatureDies(state, card, who, owner) {
   return ns;
 }
 
+/** Virus: "A creature can't have more than one virus counter." */
+const infected = (state, iid) => (getBF(state, iid).counters?.VIRUS ? state : addCounters(dlog(state, `${getBF(state, iid).name} catches the virus: -2/-2.`, "effect"), iid, "VIRUS", 1));
+/** "When no Virus is on the battlefield, remove all virus counters from all creatures." */
+function cured(state) {
+  const all = everyone(state);
+  if (!all.some(c => c.counters?.VIRUS) || all.some(c => c.mod?.virus || c.enchantments?.some(e => e.mod?.virus))) return state;
+  return all.filter(c => c.counters?.VIRUS).reduce((s, c) => altered(s, c.iid, x => ({ counters: { ...x.counters, VIRUS: 0 } })), dlog(state, "The last Virus is gone, and so are its counters.", "effect"));
+}
+/** What this creature is equipped with: Paxin's Gauntlets and their like. */
+export const gearOf = (state, iid) => everyone(state).filter(g => g.equipsIid === iid && !g.abilitiesLost);
+/** Ruin: how many of them guard this creature, which has a ruin counter, and hold it back. */
+const ruinsOver = (state, c) => (c?.counters?.RUIN ? everyone(state).filter(x => x.ruins && !x.abilitiesLost).length : 0);
+/** Has this player told this Lightning Rod to catch the damage from that source? */
+export const hasRod = (state, iid, sourceIid, who) => Boolean(state.turnState.rods?.some(r => r.iid === iid && r.sourceIid === sourceIid && r.who === who));
+/** The damage that a Lightning Rod takes instead, or null. SIMPLIFICATION: of damage to several at once, it takes what the first one gets. */
+function drawnToRod(state, amt, src, meta, options) {
+  const rod = amt > 0 && !meta?.combat && meta?.sourceIid && state.turnState.rods?.find(r => r.sourceIid === meta.sourceIid && getBF(state, r.iid));
+  if (!rod) return null;
+  const spent = { ...state, turnState: { ...state.turnState, rods: state.turnState.rods.filter(r => r !== rod) } };
+  return hurtCreature(dlog(spent, `${getBF(state, rod.iid).name} takes the damage instead.`, "effect"), rod.iid, amt, src, meta, options);
+}
+
 /** Exiles a creature until `source` leaves the battlefield. See whenPermanentLeaves. */
 function heldAway(state, iid, source, verb) {
   const prey = getBF(state, iid);
@@ -4574,6 +4824,10 @@ function heldAway(state, iid, source, verb) {
 /** `card` has just left the battlefield, where `who` controlled it. */
 function whenPermanentLeaves(state, card, who) {
   let ns = state;
+  // It would be a new object if it came back, so what an Equipment, a Voodoo Doll or a Python had of it is over.
+  for (const c of everyone(ns)) {
+    for (const link of ["equipsIid", "hexesIid", "preyOf"]) if (c[link] === card.iid) ns = altered(ns, c.iid, () => ({ [link]: undefined }));
+  }
   if (card.swingsLife && !card.abilitiesLost) ns = trigger(ns, { card, controller: who, run: 'swingLife', event: 'ON_PERMANENT_LEAVES_BF', targets: [who] }, { source: card, who, amount: -card.swingsLife });
   // Stangg: "Exile that token when Stangg leaves the battlefield. Sacrifice Stangg when that token leaves the battlefield."
   for (const twin of card.id === "stangg" ? everyone(ns).filter(c => c.tokenId === "stangg_twin" && c.sourceIid === card.iid) : []) {
@@ -4656,6 +4910,10 @@ function whenBlocksAreFinal(state, blocks = currentFights(state)) {
     if (self.id === "mist" && !self.abilitiesLost && hasColor(foe, "R")) {
       ns = trigger(ns, { card: self, controller: self.controller, run: 'grow' }, { iid, buff: { power: 1, toughness: 1 }, message: `${self.name} gets +1/+1 until end of turn.` });
     }
+    // Python: "Whenever Python blocks a creature, tap that creature and put a strangle counter on it, and tap Python."
+    if (self.strangles && !self.abilitiesLost && now.some(f => f.blId === iid && f.attId === foeIid)) ns = trigger(ns, { card: self, controller: self.controller, run: 'strangle' }, { iid: foeIid, by: iid });
+    // Virus: "Whenever a creature without a virus counter blocks or is blocked by a creature with a virus counter ..."
+    if (self.counters?.VIRUS && !foe.counters?.VIRUS) ns = trigger(ns, { card: self, controller: self.controller, run: 'infect', text: "Virus: the creature that it fights gets a virus counter." }, { iid: foeIid });
     // Medusa: "that creature gains defender. (This effect lasts indefinitely.)"
     if (self.id === "medusa" && !self.abilitiesLost) ns = trigger(ns, { card: self, controller: self.controller, run: 'petrify' }, { iid: foeIid });
     for (const aura of (self.enchantments ?? []).filter(e => e.mod?.infiniteAuthority)) {
@@ -4690,6 +4948,12 @@ function whenCombatEnds(state) {
     const iids = lastBlocks.flatMap(f => (f.attId === whale.iid ? [f.blId] : f.blId === whale.iid ? [f.attId] : [])).filter(iid => getBF(ns, iid));
     if (iids.length) ns = trigger(ns, { card: whale, controller: whale.controller, run: 'swallow', event: 'ON_COMBAT_END' }, { source: whale, iids });
   }
+  // Spitting Cobra: "put a paralyzation counter on each creature blocking or blocked by" it.
+  for (const cobra of everyone(ns).filter(c => c.spits && !c.abilitiesLost)) {
+    for (const iid of new Set(lastBlocks.flatMap(f => (f.attId === cobra.iid ? [f.blId] : f.blId === cobra.iid ? [f.attId] : [])))) {
+      if (getBF(ns, iid)) ns = trigger(ns, { card: cobra, controller: cobra.controller, run: 'paralyze', event: 'ON_COMBAT_END' }, { source: cobra, iid });
+    }
+  }
   // Killer Bee: "If Killer Bee attacks, destroy it at end of combat."
   for (const bee of everyone(ns).filter(c => c.id === "killer_bee" && !c.abilitiesLost && ns.turnState.attackedThisCombat?.includes(c.iid))) {
     ns = trigger(ns, { card: bee, controller: bee.controller, run: 'destroy', event: 'ON_COMBAT_END' }, { iid: bee.iid, source: bee, message: `${bee.name} dies after its attack.` });
@@ -4710,6 +4974,24 @@ function whenCombatEnds(state) {
 
 // What those triggers do. See TRIGGER_RUNS, which has these too.
 const SECOND_RUNS = {
+  passOn(s, { iid }) {
+    const hot = getBF(s, iid);
+    if (!hot) return s;
+    const to = foeOf(hot.controller);
+    return addCounters(changeControl(dlog(s, `${hot.name} goes to ${to}, with one more charge counter.`, "effect"), iid, to), iid, "CHARGE", 1);
+  },
+  hurtOne: (s, { source, iid, amount }) => (getBF(s, iid) ? hurtCreature(s, iid, amount, source.name, { sourceIid: source.iid, sourceType: inferSourceType(source), sourceCard: source }) : s),
+  ...Object.fromEntries(['empathy', 'chainReaction', 'soulitude'].map(kind => [kind, (s, args) => askLater(s, kind, args)])),
+  // Distracting Imp
+  comeBack: (s, { iid, owner }) => (s[owner].exile.some(c => c.iid === iid) ? zMove(dlog(s, `${s[owner].exile.find(c => c.iid === iid).name} is back.`, "effect"), iid, owner, owner, "bf") : s),
+  paralyze: (s, { iid, source }) => (getBF(s, iid) && !getBF(s, iid).counters?.PARALYSIS ? addCounters(dlog(s, `${source.name} paralyzes ${getBF(s, iid).name}.`, "effect"), iid, "PARALYSIS", 1) : s),
+  infect: (s, { iid }) => (getBF(s, iid) ? checkDeath(infected(s, iid)) : s),
+  strangle(s, { iid, by }) {
+    const prey = getBF(s, iid);
+    if (!prey || !getBF(s, by)) return s;
+    const held = altered(addCounters(tapPermanent(s, prey.controller, iid), iid, "STRANGLE", 1), iid, () => ({ preyOf: by }));
+    return dlog(tapPermanent(held, getBF(held, by).controller, by), `${getBF(s, by).name} wraps itself around ${prey.name}.`, "effect");
+  },
   // Equilibrium: "where X is that player's maximum hand size (but not more than 10) and Y is the number of cards in their hand".
   fillHand(s, { source, who }) {
     const n = Math.min(10, maxHandSize(s, who)) + 1 - s[who].hand.length;
@@ -5459,6 +5741,7 @@ if (tgtC && card.mod) {
     )}};
     ns = recomputeTypeEffects(ns); // What Zombie Master gives moves over.
   }
+  if (card.mod.virus) ns = infected(ns, tgtC.iid);
   // Page's Ward: "As Page's Ward enters the battlefield ..., choose a color."
   if (card.mod.wardOfChoice) ns = askLater(ns, 'wardColor', { source: card, who: caster, iid: card.iid });
   // Air Turbulence: "deals 2 damage to enchanted creature."
@@ -8773,6 +9056,12 @@ const anyFirstStrike = !firstStepOver && ns.attackers.some(attId => {
   return getEffectiveBlockers(ns, attId).some(bl => hasKw(bl, KEYWORDS.FIRST_STRIKE.id, ns));
 });
 if (anyFirstStrike) ns = dlog(ns, "First strike damage.", "combat");
+// Bricklayer: "prevent all combat damage it would deal and instead its controller removes up to one brick counter from it
+// for each point of combat damage prevented this way."
+for (const c of ns.attackers.map(iid => getBF(ns, iid)).filter(x => x?.counters?.BRICK && !x.preventCombatDamageDealt && getPow(x, ns) > 0)) {
+  const n = Math.min(c.counters.BRICK, getPow(c, ns));
+  ns = altered(dlog(addCounters(ns, c.iid, "BRICK", -n), `${c.name} knocks ${n} brick counter(s) out of its wall instead of dealing damage.`, "effect"), c.iid, () => ({ preventCombatDamageDealt: true }));
+}
 
 // A9 Damage Prevention/Redirect sub-batch 3: three related static combat-
 // damage preventions, checked once per attacker/blocker pairing alongside
@@ -8791,7 +9080,7 @@ if (anyFirstStrike) ns = dlog(ns, "First strike damage.", "combat");
 //   - Uncle Istvan: creatures can't damage the recipient at all.
 //   - Gaseous Form: no combat damage to the creature or by it.
 const staticDamagePrevented = (recipient, source) =>
-  isGaseous(recipient) || dealsNone(source) ||
+  isGaseous(recipient) || dealsNone(source) || gearOf(ns, recipient.iid).some(g => g.equip?.armored) || // Paxin's Armor
   !!recipient.preventDamageFromCreatures ||
   (!!(recipient.preventDamageFromArtifactCreatures || recipient.preventDamageFromArtifacts) && isArt(source)) || // Argothian Pixies and Treefolk
   (!!recipient.preventDamageFromEnchanted && (source.enchantments?.length > 0)) ||
@@ -8962,6 +9251,12 @@ const tappedVaultOf = (state, who) => state[who].bf.find(x => x.id === "time_vau
 // Old Man of the Sea has a reason to stay tapped only while he holds a creature.
 const holdsNobody = (state, c) => ["oldManSteal", "stealLegend", "preach"].includes(c.activated?.effect)
   && ![...state.p.bf, ...state.o.bf].some(x => x.controlGrant?.grantorIid === c.iid);
+
+/** Does this Weakstone or Lucky Number keep the creature from untapping? "unless they have power and/or toughness equal to X" */
+const sleepsBy = (state, src, c) => isCre(c) && (src.sleepers === "all" || (getPow(c, state) !== (src.chosenNumber ?? 0) && getTou(c, state) !== (src.chosenNumber ?? 0)));
+/** Is this creature in the grip of a Python, or the Python that holds it? SIMPLIFICATION: each Python has its own prey. */
+const isPrey = (state, c) => (Boolean(c.preyOf && c.counters?.STRANGLE) && Boolean(getBF(state, c.preyOf)) && !getBF(state, c.preyOf).abilitiesLost)
+  || (Boolean(c.strangles) && !c.abilitiesLost && everyone(state).some(x => x.preyOf === c.iid && x.counters?.STRANGLE));
 
 /** This player's maximum hand size. */
 export function maxHandSize(state, who) {
@@ -9424,8 +9719,12 @@ if (next === PHASE.END) {
   // Voodoo Doll: "At the beginning of your end step, if this artifact is
   // untapped, destroy this artifact and it deals damage to you equal to the
   // number of pin counters on it."
-  for (const c of [...ns[ns.active].bf].filter(x => x.name === "Voodoo Doll" && !x.tapped)) {
+  for (const c of [...ns[ns.active].bf].filter(x => x.id === "voodoo_doll" && !x.tapped)) {
     ns = trigger(ns, { card: c, controller: ns.active, run: 'voodooDoll', event: 'ON_END_STEP', targets: [ns.active] }, { source: c, who: ns.active });
+  }
+  // Hot Potato: "At the beginning of your end step, target opponent gains control of Hot Potato and puts a charge counter on it."
+  for (const c of ns[ns.active].bf.filter(x => x.passedOn && !x.abilitiesLost)) {
+    ns = trigger(ns, { card: c, controller: ns.active, run: 'passOn', event: 'ON_END_STEP' }, { iid: c.iid });
   }
 }
 
@@ -9459,7 +9758,7 @@ ns = { ...ns, active: nx };
 ns = dlog(ns, `-- Turn ${ns.turn + 1} — ${nx} --`, "phase");
 }
 ns = { ...ns, turn: ns.turn + 1, landsPlayed: 0, attackers: [], blockers: {}, ...(ns.alsoBlocks && { alsoBlocks: {} }), spellsThisTurn: 0,
-  turnState: { ...ns.turnState, lifeDoubled: undefined, sorceries: undefined, martyrs: undefined, drewInDrawStep: undefined, creatureHits: undefined, shrieks: undefined, killers: undefined, fights: undefined, lastBlocks: undefined, glyphsOfLife: undefined, glyphsOfDoom: undefined, authority: undefined, didSomething: undefined, noAttacks: undefined, tabernacleSettled: undefined, damageTakers: undefined, instantsCast: undefined, manaExplosions: undefined, tappedBasics: undefined, lastAttackers: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], combatDamageShares: {}, bandOf: {} } };
+  turnState: { ...ns.turnState, lifeDoubled: undefined, sorceries: undefined, martyrs: undefined, drewInDrawStep: undefined, creatureHits: undefined, shrieks: undefined, killers: undefined, fights: undefined, lastBlocks: undefined, glyphsOfLife: undefined, glyphsOfDoom: undefined, authority: undefined, didSomething: undefined, noAttacks: undefined, tabernacleSettled: undefined, damageTakers: undefined, instantsCast: undefined, rods: undefined, manaExplosions: undefined, tappedBasics: undefined, lastAttackers: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], combatDamageShares: {}, bandOf: {} } };
 // Time Vault: "If you would begin your turn while this artifact is tapped,
 // you may skip that turn instead. If you do, untap this artifact."
 // The player was asked at the top of advPhase. The AI always skips.
@@ -9535,6 +9834,7 @@ const optionalUntapTargets = ns[ns.active].bf.filter(c => c.optionalUntap && c.t
 // docs/ENGINE_CONTRACT_SPEC.md -- Tawnos's Coffin Exile/Return). Scoped to
 // id === 'tawnos_coffin' with exiledCreatureIid set; inert for every other
 // permanent.
+const sleepers = everyone(ns).filter(c => c.sleepers && !c.abilitiesLost);
 const preUntapCoffins = ns[ns.active].bf.filter(c => c.id === 'tawnos_coffin' && c.tapped && c.exiledCreatureIid);
 const tappedBefore = ns[ns.active].bf.filter(c => c.tapped).map(c => c.iid);
 ns = { ...ns, [ns.active]: { ...ns[ns.active], bf: ns[ns.active].bf.map(c => {
@@ -9564,7 +9864,9 @@ if (meekstoneOut && getPow(c, ns) >= 3) return base;
 if (magneticMountainOut && hasColor(c, "U")) return base;
 if (arenaOut && isLegendary(c)) return base;
 // Paralyze: doesn't untap here, only when its controller pays {4} in the upkeep (auraUpkeep)
-if (c.paralyzed || c.enchantments?.some(e => e.mod?.paralyzed)) return base;
+if (c.paralyzed || c.counters?.PARALYSIS > 0 || c.enchantments?.some(e => e.mod?.paralyzed)) return base;
+// Weakstone, Lucky Number, Python and its prey
+if (sleepers.some(src => sleepsBy(ns, src, c)) || isPrey(ns, c)) return base;
 if (c.optionalUntap && c.optionalUntapAlways && !holdsNobody(ns, c)) return base; // stays tapped; choice queued below
 return { ...base, tapped:false };
 }
@@ -9673,6 +9975,12 @@ if (giantSlugPending.length) {
 // Bog Orcs: "... until the beginning of your next upkeep."
 const drained = everyone(ns).filter(c => c.swampFor?.includes(ns.active));
 if (drained.length) ns = recomputeTypeEffects(drained.reduce((s, c) => altered(s, c.iid, x => ({ swampFor: x.swampFor.filter(w => w !== ns.active) })), ns));
+// Distracting Imp: "Return that card to the battlefield under its owner's control at the beginning of your next upkeep."
+for (const w of ["p", "o"]) {
+  for (const c of (ns[w].exile ?? []).filter(x => x.backInUpkeepOf === ns.active)) {
+    ns = trigger(ns, { card: c, controller: ns.active, run: 'comeBack', text: "It returns to the battlefield (Distracting Imp)." }, { iid: c.iid, owner: w });
+  }
+}
 ns = upkeepAbilities(ns);
 }
 return enterPhase(ns, next);
@@ -9885,6 +10193,8 @@ return ns;
 }
 
 function ownUpkeep(ns, w, c) {
+// Spitting Cobra: "{4}: Untap this creature. Activate this ability only during your upkeep and only once per turn."
+if (w === ns.active && c.tapped && c.counters?.PARALYSIS > 0) ns = askLater(ns, 'wake', { source: { ...c, sleepers: undefined }, waiting: [c.iid] });
 // Glyph of Delusion: "At the beginning of your upkeep, remove a glyph counter from this creature."
 if (w === ns.active && c.counters?.GLYPH > 0) ns = dlog(addCounters(ns, c.iid, "GLYPH", -1), `${c.name} loses a glyph counter.`, "effect");
 // Copper Tablet: "At the beginning of each player's upkeep, Copper Tablet
@@ -10163,6 +10473,30 @@ case "countUpkeep": // Time Bomb: one more each time. Shylock's Mazer: "if there
   if (w === ns.active && (!c.onlyIfAny || c.counters?.[c.counts] > 0)) ns = dlog(addCounters(ns, c.iid, c.counts, 1), `${c.name} gets a ${c.counts.toLowerCase()} counter.`, "effect");
   break;
 case "guardUpkeep": if (w === ns.active) ns = askLater(ns, 'guardOne', { source: c }); break; // Shield Bearer
+case "equipUpkeep": if (w === ns.active) ns = askLater(ns, 'equip', { iid: c.iid }); break; // Paxin's Equipment
+case "potatoUpkeep": if (w === ns.active) ns = askLater(ns, 'potato', { iid: c.iid }); break; // Hot Potato
+case "ruinUpkeep": if (w === ns.active) ns = askLater(ns, 'ruin', { source: c }); break;
+case "tributeUpkeep": if (w === ns.active) ns = askLater(ns, 'tribute', { source: c, players: [w, foeOf(w)] }); break; // Entropy's Little Helper
+case "coilUpkeep": if (w === ns.active) ns = askLater(ns, 'redundant', { source: c, players: [w, foeOf(w)] }); break; // Antiredundancy Coil
+// Weakstone and Lucky Number, at the beginning of each player's upkeep.
+case "wakeUpkeep": {
+  const asleep = ns[ns.active].bf.filter(x => isCre(x) && x.tapped && sleepsBy(ns, c, x)).map(x => x.iid);
+  if (asleep.length) ns = askLater(ns, 'wake', { source: c, waiting: asleep });
+  break;
+}
+// Python: "add a strangle counter to each prey, then each prey deals damage equal to its power to Python and Python deals
+// damage to each prey equal to Python's power multiplied by the number of the strangle counters on that prey".
+case "strangleUpkeep": {
+  const preys = w === ns.active ? everyone(ns).filter(x => x.preyOf === c.iid && x.counters?.STRANGLE) : [];
+  if (!preys.length) break;
+  ns = preys.reduce((s, prey) => addCounters(s, prey.iid, "STRANGLE", 1), dlog(ns, `${c.name} tightens its grip.`, "effect"));
+  const strikes = preys.flatMap(prey => [
+    { from: prey, to: c.iid, amount: getPow(prey, ns) },
+    { from: c, to: prey.iid, amount: getPow(c, ns) * getBF(ns, prey.iid).counters.STRANGLE },
+  ]).filter(x => x.amount > 0);
+  ns = checkDeath(strikes.reduce((s, { from, to, amount }) => (getBF(s, to) ? hurtCreature(s, to, amount, from.name, { sourceIid: from.iid, sourceType: 'creature', sourceCard: from }, { settle: false }) : s), ns));
+  break;
+}
 case "greatTollUpkeep": if (w === ns.active) ns = askLater(ns, 'greatToll', { source: c, who: w }); break; // Greater Demon
 case "acidUpkeep": // Acid Rain
   if (w === ns.active) ns = hurtEveryone(addCounters(ns, c.iid, "POLLUTION", 1), isCre, (c.counters?.POLLUTION ?? 0) + 1, c);
@@ -13309,7 +13643,7 @@ const withoutSpent = state => ['reflections', 'boosts'].reduce((ns, kind) => (ns
 
 export function duelReducer(before, action) {
   const state = withColorBlindness(before);
-  const ns = withColorBlindness(afterSubgame(unmasked(state, outOfLife(dryAcidRain(raiseShadows(buryShrunken(askWaiting(whenUntapped(state, withoutSpent(reduceAction(state, action)), action)), action)))))));
+  const ns = withColorBlindness(afterSubgame(unmasked(state, outOfLife(dryAcidRain(raiseShadows(buryShrunken(askWaiting(whenUntapped(state, cured(withoutSpent(reduceAction(state, action))), action)), action)))))));
   if (!stacksTriggers(ns) || NO_PRIORITY_AFTER.has(action.type)) return ns;
   // An ability that resolved without the stack was for mana.
   if (action.type === 'ACTIVATE_ABILITY' && ns.stack.length <= state.stack.length) return ns;

@@ -371,4 +371,32 @@ describe('@engine Spectral Chaos in the duel', () => {
     choose('none');
     expect([now().p.mana.R, now().p.life]).toEqual([2, 18]);
   });
+
+  it('Equipment, Lightning Rod and the cards that make both players choose', () => {
+    start({ p: { bf: ['mountain', 'mountain', 'mountain', 'grizzly_bears'], hand: ['paxins_winged_boots'] } });
+    expect(play('paxins_winged_boots').options.map(o => o.id)).toEqual(['p-grizzly_bears', 'NONE']);
+    choose('p-grizzly_bears');
+    expect(duelView(now()).battlefield.find(c => c.id === 'paxins_winged_boots').attachedTo).toBe('p-grizzly_bears');
+    const rod = start({ p: { bf: ['lightning_rod'] }, o: { bf: ['prodigal_sorcerer', 'forest'] } });
+    expect(targetsOf(rod, 'lightning_rod')).toContain('o-prodigal_sorcerer');
+    expect(targetsOf(play('lightning_rod', { target: 'o-prodigal_sorcerer' }), 'lightning_rod')).not.toContain('o-prodigal_sorcerer');
+    start({ p: { bf: ['scrubland', 'scrubland', 'scrubland', 'scrubland', 'grizzly_bears', 'hill_giant'], hand: ['population_control'] }, o: { bf: ['serra_angel', 'craw_wurm'] } });
+    expect(play('population_control').options.map(o => o.id)).toEqual(['p-grizzly_bears', 'p-hill_giant']);
+    choose('p-grizzly_bears');
+    expect([now().p.life, now().o.bf.length]).toEqual([22, 1]);
+  });
+
+  it('Landfall asks for each land and each point of damage, and Lucky Number for X', () => {
+    start({ p: { bf: ['underground_sea', 'underground_sea', 'swamp', 'swamp'], hand: ['landfall'] }, o: { bf: ['grizzly_bears', 'hill_giant'] } });
+    const second = choose(play('landfall').options[0].id);
+    expect([second.options.length, now().p.bf.length]).toEqual([4, 4]);
+    choose(second.options[0].id);
+    choose('NONE');
+    choose('o-grizzly_bears');
+    choose('o-grizzly_bears');
+    expect([now().p.bf.length, now().o.bf.map(c => c.id)]).toEqual([2, ['hill_giant']]);
+    start({ p: { bf: ['tropical_island', 'tropical_island', 'forest', 'forest'], hand: ['lucky_number'] } });
+    play('lucky_number', { x: 2 });
+    expect(mine('lucky_number').chosenNumber).toBe(2);
+  });
 });
