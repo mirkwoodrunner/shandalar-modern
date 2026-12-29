@@ -7742,3 +7742,41 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | Decks for a single duel | `deckList` in `duelView.js`; `DuelScene.cs` |
 
 - **Tests:** `src/session/__tests__/cardSets.test.js`, `campaignPlaces.test.js`.
+
+---
+
+## Godot playtest requests -- 2026-12-29
+
+| What | Where |
+|---|---|
+| Tapping mana by hand, untap, paying a cost yourself | `tap`, `untap`, `pay` in `duelFlow.js`; `PlayerInput.cs`; `GameSettings.ManualMana` |
+| Counters on cards, and what changes a card | `counters`, `mods` in `duelView.js`; `CardNode.cs`; `Hud.Preview` |
+| Room for Auras in a crowded row | `Spread` in `Board.cs` |
+| The end of a duel | `Hud.Ending`, and `_finale` under the buttons in `Hud.cs` |
+| Several campaigns | `_slots`, `AskSave` in `Main.cs` |
+| The deck in a town and on Tab | `deckFrom` in `campaignPlaces.js`; `_Input` in `MapScene.cs` |
+
+- **Tests:** `src/session/__tests__/duelFlow.test.js`, `campaignPlaces.test.js`.
+
+---
+
+## Godot playtest requests, second round -- 2026-12-29
+
+| What | Where |
+|---|---|
+| Art from the first printing, fetched anew when it changes | `godot-art.mjs`, `Art/art.json`; `Stem` in `CardArt.cs` |
+| The table during combat | `LayAttackers`, `InCombat` in `Board.cs`; `RowHeight` in `PlayerInput.Pad.cs` |
+| Trample and divided damage hitting the player | `hitEvents` in `duelView.js`; `Hits` in `Director.cs` |
+| Readable card text | `PaintFull` in `CardFaces.cs`; `Hud.Preview` |
+| The map of the land | `MapOverview.cs`; `ToggleOverview` in `MapScene.cs` |
+
+- **Tests:** `src/session/__tests__/duelFlow.test.js`.
+| Attack arrows on that map | `Arrows` in `MapOverview.cs` |
+| The larger land and what lies far out | `LARGE_LAND` in `MapGenerator.js`; `ring`, `stretch` in `overworld.js`; `FINDS` in `campaignPlaces.js`; `docs/SYSTEMS.md` 34.2 |
+| Dungeon guards give chase | `notice`, `chase` in `src/session/dungeon.js`; `docs/SYSTEMS.md` 34.8 |
+| Draining the mages and the player's mana links | `beaten`, `mageLife`, `link` in `src/session/campaignThreats.js`; `docs/SYSTEMS.md` 34.5 |
+| Dungeon fortune spots and riddles | `spots` in `src/session/dungeon.js`; `fortune` in `campaignPlaces.js`; `riddles.js`; `answered` in `campaign.js`; `Die` in `Cave.cs` |
+| Food carried and bought | `eat` in `campaignThreats.js`; the town page in `campaignPlaces.js`; `STARVING` in `campaign.js` |
+| Roads | `layRoads` in `overworld.js`; `ROAD` in `campaign.js`; `Roads` in `Land.cs` |
+| Amulets of every color, and what towns give for them | `road` in `campaign.js`; `prize`, `forAmulets` in `campaignPlaces.js` |
+| Three decks | `take` on the deck page in `campaignPlaces.js` |

@@ -11,6 +11,10 @@
 
 export const MAP_W = 64;
 export const MAP_H = 40;
+/** The land of the web game, and of a campaign saved before there was a larger one. */
+export const SMALL_LAND = { width: MAP_W, height: MAP_H, places: 1 };
+/** New Godot campaigns: more than twice the room, and twice the towns, ruins and dungeons. */
+export const LARGE_LAND = { width: 96, height: 60, places: 2 };
 
 export const TERRAIN = {
 PLAINS:   { id:"PLAINS",   color:"#b5c87a", label:"Plains",   icon:"🌾",  moveC:1,  mana:"W" },
@@ -216,6 +220,19 @@ const RUIN_POOL = [
   "The Faded Threshold", "Ivy-Choked Bastion",
 ];
 
+const MORE_TOWNS = [
+  "Larkmere","Cinderford","Highbarrow","Saltmarsh","Elderwick","Frostgate","Marrowfield","Sable Cross",
+  "Kingsmead","Ambleside","Nettlecombe","Skyreach","Lowwater","Quillhaven",
+];
+const MORE_DUNGEONS = [
+  "The Drowned Stair","Catacombs of the Pale","The Ember Pit","Vault of the Nameless",
+  "The Twisting Burrow","Sepulcher of Thorns","The Black Cistern","Halls of Broken Glass",
+];
+const MORE_RUINS = [
+  "Windworn Arch", "The Hollow Tower", "Moss-Grown Sanctum", "The Sundered Gate",
+  "Ashen Foundations", "The Lost Obelisk", "Crumbling Bastion", "The Silent Shrine",
+];
+
 // Safety-net fallback for the rare case a structure count exceeds its name
 // pool. Composes two thematic word fragments per type instead of a raw
 // "Type14"-style placeholder, so immersion holds even at pool exhaustion.
@@ -338,7 +355,10 @@ function floodFillLand(tiles, sx, sy) {
 - - Fog of war: 5?5 reveal box centered on player
 - - Player starts near center on a non-water, non-structure tile
     */
-    export function generateMap(seed, shopCardPool = []) {
+    export function generateMap(seed, shopCardPool = [], size = SMALL_LAND) {
+    const { width: W, height: H, places } = size;
+    // A larger land needs more names. The usual one keeps its pools, so that a seed still grows the same land.
+    const names = (pool, more) => (places > 1 ? [...pool, ...more] : pool);
     const rng = makeRng(seed);
     const tiles = [];
 
@@ -351,8 +371,8 @@ function floodFillLand(tiles, sx, sy) {
 // This changes the downstream rng stream vs the old per-tile model (2560
 // draws), so structure placement differs by seed -- still fully deterministic.
 const CS1 = 8, CS2 = 4;
-const gw1 = Math.ceil(MAP_W / CS1) + 1, gh1 = Math.ceil(MAP_H / CS1) + 1; // 9 x 6 = 54
-const gw2 = Math.ceil(MAP_W / CS2) + 1, gh2 = Math.ceil(MAP_H / CS2) + 1; // 17 x 11 = 187
+const gw1 = Math.ceil(W / CS1) + 1, gh1 = Math.ceil(H / CS1) + 1; // 9 x 6 = 54
+const gw2 = Math.ceil(W / CS2) + 1, gh2 = Math.ceil(H / CS2) + 1; // 17 x 11 = 187
 const lat1 = buildLattice(rng, gw1, gh1);
 const lat2 = buildLattice(rng, gw2, gh2);
 // (no further rng() draws in the terrain step)
@@ -361,16 +381,16 @@ const lat2 = buildLattice(rng, gw2, gh2);
 const field = [];
 const water = [];
 const landVals = [];
-for (let y = 0; y < MAP_H; y++) {
+for (let y = 0; y < H; y++) {
   field[y] = [];
   water[y] = [];
-  for (let x = 0; x < MAP_W; x++) {
+  for (let x = 0; x < W; x++) {
     const o1 = sampleLattice(lat1, x / CS1, y / CS1);
     const o2 = sampleLattice(lat2, x / CS2, y / CS2);
     const f = (o1 + 0.5 * o2) / 1.5;
     field[y][x] = f;
-    const nx = x / MAP_W - 0.5;
-    const ny = y / MAP_H - 0.5;
+    const nx = x / W - 0.5;
+    const ny = y / H - 0.5;
     const dist = Math.sqrt(nx * nx + ny * ny);
     // Wavy, connected coast: noise wobbles the effective sea-level radius.
     const isWater = dist + (f - 0.5) * 0.18 > 0.46;
@@ -395,11 +415,11 @@ const biomeFor = (f) =>
                TERRAIN.MOUNTAIN;
 
 // Pass 2: build tile objects (shape + encChance unchanged).
-for (let y = 0; y < MAP_H; y++) {
+for (let y = 0; y < H; y++) {
 tiles[y] = [];
-for (let x = 0; x < MAP_W; x++) {
-const nx = x / MAP_W - 0.5;
-const ny = y / MAP_H - 0.5;
+for (let x = 0; x < W; x++) {
+const nx = x / W - 0.5;
+const ny = y / H - 0.5;
 const dist = Math.sqrt(nx * nx + ny * ny);
 const terrain = water[y][x] ? TERRAIN.WATER : biomeFor(field[y][x]);
 
@@ -439,10 +459,10 @@ return null;
 };
 
 // -- Towns (18-22) --------------------------------------------------------
-const townNames = [...TOWN_POOL].sort(() => rng() - 0.5);
-const townCount = 18 + Math.floor(rng() * 5);
+const townNames = [...names(TOWN_POOL, MORE_TOWNS)].sort(() => rng() - 0.5);
+const townCount = (18 + Math.floor(rng() * 5)) * places;
 for (let i = 0; i < townCount; i++) {
-const p = spot(2, MAP_W - 2, 2, MAP_H - 2, 3);
+const p = spot(2, W - 2, 2, H - 2, 3);
 if (!p) continue;
 claim(p.x, p.y);
 const stock = shopCardPool.length
@@ -495,10 +515,10 @@ for (let i = 0; i < townTiles.length; i++) {
 }
 
 // -- Dungeons (14-16) -----------------------------------------------------
-const dungeonNames = [...DUNGEON_POOL].sort(() => rng() - 0.5);
-const dungeonCount = 14 + Math.floor(rng() * 3);
+const dungeonNames = [...names(DUNGEON_POOL, MORE_DUNGEONS)].sort(() => rng() - 0.5);
+const dungeonCount = (14 + Math.floor(rng() * 3)) * places;
 for (let i = 0; i < dungeonCount; i++) {
-const p = spot(2, MAP_W - 2, 2, MAP_H - 2, 4);
+const p = spot(2, W - 2, 2, H - 2, 4);
 if (!p) continue;
 claim(p.x, p.y);
 const mod = DUNGEON_MODIFIERS[Math.floor(rng() * DUNGEON_MODIFIERS.length)];
@@ -515,10 +535,10 @@ clued: false, // hidden until a sage or post-duel clue reveals it
 }
 
 // -- Ruins (10-14) --------------------------------------------------------
-const ruinNames = [...RUIN_POOL].sort(() => rng() - 0.5);
-const ruinCount = 10 + Math.floor(rng() * 5);
+const ruinNames = [...names(RUIN_POOL, MORE_RUINS)].sort(() => rng() - 0.5);
+const ruinCount = (10 + Math.floor(rng() * 5)) * places;
 for (let i = 0; i < ruinCount; i++) {
-  const p = spot(2, MAP_W - 2, 2, MAP_H - 2, 3);
+  const p = spot(2, W - 2, 2, H - 2, 3);
   if (!p) continue;
   claim(p.x, p.y);
   tiles[p.y][p.x].structure = 'RUIN';
@@ -531,11 +551,11 @@ for (let i = 0; i < ruinCount; i++) {
 
 // -- Mage Castles (5 ? one per quadrant + center) --------------------------
 const quads = [
-{ x1:1,        x2:MAP_W/2-2, y1:1,        y2:MAP_H/2-2 },
-{ x1:MAP_W/2+2,x2:MAP_W-2,   y1:1,        y2:MAP_H/2-2 },
-{ x1:1,        x2:MAP_W/2-2, y1:MAP_H/2+2,y2:MAP_H-2   },
-{ x1:MAP_W/2+2,x2:MAP_W-2,   y1:MAP_H/2+2,y2:MAP_H-2   },
-{ x1:MAP_W/2-3,x2:MAP_W/2+3, y1:MAP_H/2-3,y2:MAP_H/2+3 },
+{ x1:1,        x2:W/2-2, y1:1,        y2:H/2-2 },
+{ x1:W/2+2,x2:W-2,   y1:1,        y2:H/2-2 },
+{ x1:1,        x2:W/2-2, y1:H/2+2,y2:H-2   },
+{ x1:W/2+2,x2:W-2,   y1:H/2+2,y2:H-2   },
+{ x1:W/2-3,x2:W/2+3, y1:H/2-3,y2:H/2+3 },
 ];
 [...COLORS].sort(() => rng() - 0.5).forEach((color, i) => {
 const q = quads[i];
@@ -551,14 +571,14 @@ defeated: false,
 });
 
 // -- Player start: near center --------------------------------------------
-let startX = Math.floor(MAP_W / 2);
-let startY = Math.floor(MAP_H / 2);
+let startX = Math.floor(W / 2);
+let startY = Math.floor(H / 2);
 for (let r = 0; r < 8; r++) {
 if (tiles[startY]?.[startX]?.terrain !== TERRAIN.WATER && !tiles[startY]?.[startX]?.structure) break;
 startX += rng() > 0.5 ? 1 : -1;
 startY += rng() > 0.5 ? 1 : -1;
-startX = Math.max(1, Math.min(MAP_W - 2, startX));
-startY = Math.max(1, Math.min(MAP_H - 2, startY));
+startX = Math.max(1, Math.min(W - 2, startX));
+startY = Math.max(1, Math.min(H - 2, startY));
 }
 
   // -- Connectivity enforcement -------------------------------------------------
@@ -566,8 +586,8 @@ startY = Math.max(1, Math.min(MAP_H - 2, startY));
   // converted to WATER so the player can never be blocked from reaching it
   // (and can never see a structure they cannot path to).
   const reachable = floodFillLand(tiles, startX, startY);
-  for (let y = 0; y < MAP_H; y++) {
-    for (let x = 0; x < MAP_W; x++) {
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
       if (tiles[y][x].terrain !== TERRAIN.WATER) {
         if (!reachable.has(`${x},${y}`)) {
           // Remove any structure that would have been stranded

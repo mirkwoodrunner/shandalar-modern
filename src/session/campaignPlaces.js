@@ -9,7 +9,7 @@ import {
 } from '../engine/MapGenerator.js';
 import { isArt, isCre, isEnch, isInst, isLand } from '../engine/DuelCore.js';
 import { CARDS } from './cardPool.js';
-import { TRUCE } from './campaignThreats.js';
+import { DRAIN, FOOD, TRUCE } from './campaignThreats.js';
 import { LAND_CHANCE, basicOf, colorLine, isBasic, mixedLands } from './lands.js';
 import { createSeededRandom } from './seededRandom.js';
 import { EVENTS, GUESTS, THIEF, keeperOf, townLines } from './townFolk.js';
@@ -57,6 +57,10 @@ export const cardPrice = c => Math.round((c.cmc || 1) * 8 + (c.rarity === 'R' ? 
 export const sellPrice = c => Math.max(1, Math.round(cardPrice(c) * 0.4));
 
 /** What a card shop takes for a card of the next rarity. */
+/** How many amulets of its color a town takes for a rare card. */
+const AMULETS = 3;
+/** The decks a player can keep. */
+const DECKS = 3;
 const TRADES = { commons: { count: 3, from: 'C', to: 'U' }, uncommons: { count: 5, from: 'U', to: 'R' } };
 const RARITIES = { C: 'common', U: 'uncommon', R: 'rare' };
 
@@ -179,12 +183,42 @@ export function createPlaces(campaign, threats) {
     };
   };
 
+  const amulets = color => (color === 'R' ? you().redAmulets : you().amulets?.[color] ?? 0);
+  const spendAmulets = (color, count) => {
+    if (color === 'R') you().redAmulets -= count;
+    else you().amulets[color] -= count;
+  };
+
+  /** The rare card this town gives for amulets of its color. Another one after each trade. */
+  function prize(tile) {
+    const color = specialtyOf(tile);
+    const rares = ofRarity('R').filter(c => c.color === color && !isLand(c));
+    const random = createSeededRandom((tile.x * 7919) ^ (tile.y * 104729) ^ Math.imul(tile.townData.traded ?? 0, 0x9e3779b1));
+    return rares[Math.floor(random() * rares.length)];
+  }
+
+  /** The offer of it, as a card among the wares. */
+  function forAmulets(tile) {
+    const [color, card] = [specialtyOf(tile), prize(tile)];
+    if (!card) return [];
+    const [name, held] = [COLOR_NAMES[color], amulets(color)];
+    return [{
+      id: 'amulet', card: card.id, label: `${AMULETS} ${name} amulets`, off: held < AMULETS,
+      group: `For ${AMULETS} ${name} amulets. You have ${held}.`,
+      do() {
+        spendAmulets(color, AMULETS);
+        tile.townData.traded = (tile.townData.traded ?? 0) + 1;
+        collect(card, `${card.name} is yours for ${AMULETS} ${name} amulets.`);
+      },
+    }];
+  }
+
   const shop = tile => {
     const swap = (id, label) => ({ id, label, off: tradable(id).length < TRADES[id].count, do: () => show('trade', tile, id, []) });
     return {
       kind: 'shop', title: `${tile.townData.name}, card shop`, town: scene(tile, 'shop'),
       lines: [greeting(tile, 'shop'), `You have ${you().gold} gold. ${cap(deals(tile))} cards cost ${SPECIAL * 100}% less here.`],
-      cards: wares(shelf(tile), priceIn(tile)),
+      cards: [...wares(shelf(tile), priceIn(tile)), ...forAmulets(tile)],
       choices: [
         swap('commons', 'Trade 3 commons for an uncommon'),
         swap('uncommons', 'Trade 5 uncommons for a rare'),
@@ -340,6 +374,15 @@ export function createPlaces(campaign, threats) {
     };
   };
 
+  /** The player gets a World Magic they don't have yet, if one is left. `how` starts the news of it. */
+  function learn(how) {
+    const unknown = WORLD_MAGICS.filter(m => !has(m.id));
+    if (!unknown.length) return;
+    const learned = pick(unknown);
+    run().magics.push(learned.id);
+    say(`${how} ${learned.name}. ${describe(learned)}`, 'good');
+  }
+
   const sage = tile => {
     const free = owns('stone') && !tile.townData.asked;
     const price = free ? 0 : 25;
@@ -355,9 +398,7 @@ export function createPlaces(campaign, threats) {
         } },
         { id: 'magic', label: 'World Magic, 150 gold', off: !unknown.length || you().gold < 150, do() {
           spend(150);
-          const learned = pick(unknown);
-          run().magics.push(learned.id);
-          say(`You learn ${learned.name}. ${describe(learned)}`, 'good');
+          learn('You learn');
         } },
         back('town', tile),
       ],
@@ -374,7 +415,9 @@ export function createPlaces(campaign, threats) {
     const choices = [];
     if (quest) {
       const done = quest.count >= quest.condition.target;
-      lines.push(`${quest.title}. ${quest.desc} ${quest.count} of ${quest.condition.target}. Pays ${pays(quest)}.`);
+      const unlinked = !townNamed(quest.from)?.townData.linked;
+      lines.push(`${quest.title}. ${quest.desc} ${quest.count} of ${quest.condition.target}. Pays ${pays(quest)}.`,
+        ...(quest.from && unlinked ? [`${quest.from} will then link its mana to you.`] : []));
       choices.push(done
         ? { id: 'claim', label: `Claim ${pays(quest)}`, do() {
           run().quest = null;
@@ -382,19 +425,24 @@ export function createPlaces(campaign, threats) {
           const giver = [tile, ...tilesOf('TOWN')].find(t => t.townData.offer?.title === quest.title && (!quest.from || t.townData.name === quest.from));
           if (giver) giver.townData.offer = null;
           if (quest.gold) { you().gold += quest.gold; say(`The guild pays ${quest.gold} gold.`, 'good'); } else collect(CARDS.get(quest.card));
+          const home = townNamed(quest.from);
+          if (home) threats.link(home);
         } }
         : { id: 'abandon', label: 'Give up the quest', do() { run().quest = null; } });
     } else if (offer) {
-      lines.push(`${offer.title}. ${offer.desc} Pays ${pays(offer)}.`);
+      lines.push(`${offer.title}. ${offer.desc} Pays ${pays(offer)}.`,
+        ...(tile.townData.linked ? [] : ['Done, it links this town\'s mana to you, for 1 more life.']));
       choices.push({ id: 'accept', label: 'Take the quest', do() { run().quest = { ...offer, from: tile.townData.name, count: 0 }; } });
     }
     if (delivery) lines.push(`You are bringing ${delivery.item} to ${delivery.destTownName}.`);
     else if (errand && !errand.accepted) {
       const reward = errand.card ? CARDS.get(errand.card).name : FAVORS[errand.rewardType] ?? `${errand.rewardGold} gold`;
       const goal = townNamed(errand.destTownName);
-      lines.push(`${errand.desc} Pays ${reward}.`, `${errand.destTownName} is ${wayTo(tile, goal)}.`);
+      lines.push(`${errand.desc} Pays ${reward}.`, `${errand.destTownName} is ${wayTo(tile, goal)}.`,
+        ...(tile.townData.linked ? [] : ['Delivered, it links this town\'s mana to you, for 1 more life.']));
       choices.push({ id: 'deliver', label: 'Take the delivery', do() {
         errand.accepted = true;
+        errand.from = tile.townData.name;
         run().delivery = errand;
         if (!world.current().opened.has(goal)) world.chart(goal);
       } });
@@ -403,7 +451,7 @@ export function createPlaces(campaign, threats) {
   };
 
   function deliver() {
-    const { item, rewardType, rewardGold, card } = run().delivery;
+    const { item, rewardType, rewardGold, card, from } = run().delivery;
     run().delivery = null;
     say(`You deliver ${item}.`, 'good');
     if (rewardType === 'gold') { you().gold += rewardGold; say(`You are paid ${rewardGold} gold.`, 'good'); }
@@ -415,6 +463,9 @@ export function createPlaces(campaign, threats) {
       you().life++;
       say('You have 1 more life for good.', 'good');
     }
+    // A delivery taken on before towns could link doesn't say where from.
+    const home = townNamed(from);
+    if (home) threats.link(home);
   }
 
   const minion = (tile, color, name) => ({ deck: MAGE_ARCHS[color], name, tier: 3, color });
@@ -427,24 +478,37 @@ export function createPlaces(campaign, threats) {
       lines: [
         ...townLines(tile),
         ...(held ? [`${MAGE_NAMES[held]} controls this town. Prices are up and wares are missing.`] : []),
+        ...(data.linked && !held ? ['Its mana is linked to you: 1 more life.'] : []),
         ...(EVENTS[happening(tile)?.kind] ? [EVENTS[happening(tile).kind]] : []),
         ...(landIn(tile) ? [`The card shop has a land for more than one color: ${landIn(tile).name}.`] : []),
-        `You have ${gold} gold and ${life} of ${maxLife} life.`,
+        `You have ${gold} gold and ${life} of ${maxLife} life.${run().food ? ` You carry ${you().rations} rations.` : ''}`,
       ],
       choices: [
         ...(held ? [{ id: 'reclaim', label: `Fight ${MAGE_NAMES[held]}'s minion`, tone: 'fight', do: () => challenge(
           minion(tile, held, `${MAGE_NAMES[held]}'s minion`), ['reclaim', tile], []) }] : []),
         { id: 'shop', label: 'Card shop', do: () => show('shop', tile) },
         { id: 'sell', label: 'Sell cards', do: () => show('sell', tile) },
+        ...(run().food ? [{
+          id: 'food', label: `Buy ${FOOD.pack} rations, ${FOOD.gold} gold`, off: gold < FOOD.gold || you().rations + FOOD.pack > FOOD.most,
+          do() {
+            you().gold -= FOOD.gold;
+            you().rations += FOOD.pack;
+            say(`You buy food. ${you().rations} rations.`, 'good');
+          },
+        }] : []),
         { id: 'inn', label: data.guest ? 'Inn, a guest wants to play' : 'Inn', do: () => show('inn', tile) },
         ...(data.hasSage && !held ? [{ id: 'sage', label: 'Sage', do: () => show('sage', tile) }] : []),
         ...(data.hasBlackMarket ? [{ id: 'market', label: 'Black market', do: () => show('market', tile) }] : []),
         ...(you().gems ? [{ id: 'gems', label: 'Gem trader', do: () => show('gems', tile) }] : []),
         ...(data.offer || data.errand || run().quest ? [{ id: 'guild', label: 'Guild hall', do: () => show('guild', tile) }] : []),
+        deckFrom('town', tile),
         leave(),
       ].map(choice => ({ ...choice, keeper: keeperOf(tile, choice.id) ?? undefined })),
     };
   };
+
+  /** The way to the deck from a page, which leads back there. */
+  const deckFrom = (...page) => ({ id: 'deck', label: 'Your deck', do: () => show('deck', ...page) });
 
   const conquered = tile => {
     const mage = MAGE_NAMES[tile.manaLink];
@@ -454,6 +518,7 @@ export function createPlaces(campaign, threats) {
       choices: [
         { id: 'liberate', label: 'Liberate the town', tone: 'fight', do: () => challenge(
           { ...minion(tile, tile.manaLink, `${mage}'s Garrison`), ante: false }, ['liberate', tile]) },
+        deckFrom('conquered', tile),
         leave(),
       ],
     };
@@ -471,6 +536,7 @@ export function createPlaces(campaign, threats) {
     reclaim(won, tile) {
       const { name } = tile.townData;
       if (!won) { say(`${name} stays under ${MAGE_NAMES[tile.manaLink]}'s control.`, 'bad'); return; }
+      threats.beaten(tile.manaLink);
       threats.free(tile);
       run().saved++;
       say(`${name} is free.`, 'good');
@@ -478,6 +544,7 @@ export function createPlaces(campaign, threats) {
     liberate(won, tile) {
       const { name } = tile.townData;
       if (!won) { say(`Driven back. ${name} stays occupied.`, 'bad'); return; }
+      threats.beaten(tile.manaLink);
       threats.free(tile);
       run().saved++;
       say(`${name} is free. The people cheer.`, 'good');
@@ -501,7 +568,13 @@ export function createPlaces(campaign, threats) {
     defend(won, tile) {
       const attack = threats.on(tile);
       threats.end(attack);
-      if (won) { run().saved++; say(`${tile.townData.name} is safe.`, 'good'); show('town', tile); return; }
+      if (won) {
+        run().saved++;
+        say(`${tile.townData.name} is safe.`, 'good');
+        threats.beaten(attack.color);
+        show('town', tile);
+        return;
+      }
       threats.seize(tile, attack.color, false);
       if (!threats.lost()) say(`${MAGE_NAMES[attack.color]} drives you out.`, 'bad');
     },
@@ -551,9 +624,12 @@ export function createPlaces(campaign, threats) {
 
   const castle = tile => {
     const { color } = tile.castleData;
+    const drained = campaign.bossLife() - threats.mageLife(color);
     return {
       kind: 'castle', title: CASTLE_NAMES[color], color,
-      lines: [`${MAGE_NAMES[color]}, ${MAGE_TITLES[color]}`, LAIR[color]],
+      lines: [`${MAGE_NAMES[color]}, ${MAGE_TITLES[color]}`, LAIR[color],
+        drained ? `The creatures you have beaten cost them ${drained} life. They have ${threats.mageLife(color)}.`
+          : `Each of their creatures you beat costs them ${DRAIN} life.`],
       choices: [{ id: 'challenge', label: `Challenge ${MAGE_NAMES[color]}`, tone: 'fight', do: () => siege(tile) }, leave()],
     };
   };
@@ -561,7 +637,7 @@ export function createPlaces(campaign, threats) {
   function siege(tile) {
     const { color } = tile.castleData;
     challenge(
-      { deck: MAGE_BOSS_ARCHS[color], name: MAGE_NAMES[color], flavor: MAGE_TITLES[color], color, life: campaign.bossLife(), mod: modifierOf(color) },
+      { deck: MAGE_BOSS_ARCHS[color], name: MAGE_NAMES[color], flavor: MAGE_TITLES[color], color, life: threats.mageLife(color), mod: modifierOf(color) },
       ['siege', tile]);
   }
 
@@ -588,11 +664,20 @@ export function createPlaces(campaign, threats) {
     ],
   });
 
+  /** What a ruin holds, by how far out it lies: how much more gold, and which cards, each as often as it is listed. */
+  const FINDS = [
+    { gold: 1, rarity: { C: 3, U: 2, R: 1 } },
+    { gold: 2, rarity: { U: 2, R: 1 } },
+    { gold: 4, rarity: { R: 1 }, gems: 1 },
+  ];
+  const FAR = ['', 'This is far from the trodden roads.', 'Few have ever come this far out. Whatever lies here is worth having.'];
+
   const ruin = tile => {
     const { ruinData: data } = tile;
+    const out = world.ring(tile);
     return {
       kind: 'ruin', title: data.name,
-      lines: [data.hasGuardian ? 'Something still guards these stones.' : 'Dust, broken stone, and something that glitters.'],
+      lines: [data.hasGuardian ? 'Something still guards these stones.' : 'Dust, broken stone, and something that glitters.', FAR[out]].filter(Boolean),
       choices: [
         data.hasGuardian
           ? { id: 'guardian', label: 'Fight the guardian', tone: 'fight', do() {
@@ -602,10 +687,11 @@ export function createPlaces(campaign, threats) {
           : { id: 'search', label: 'Search the ruins', do() {
             data.looted = true;
             changed(tile);
-            const gold = 5 + roll(11);
+            const { gold: times, rarity, gems = 0 } = FINDS[out];
+            const gold = (5 + roll(11)) * times;
             you().gold += gold;
-            say(`You find ${gold} gold.`, 'good');
-            const rarity = { C: 3, U: 2, R: 1 };
+            you().gems += gems;
+            say(`You find ${gold} gold${gems ? ' and a gem' : ''}.`, 'good');
             collect(pick(pool().flatMap(c => Array(rarity[c.rarity] ?? 0).fill(c))));
             close();
           } },
@@ -618,6 +704,7 @@ export function createPlaces(campaign, threats) {
     kind: 'dungeon', title: tile.dungeonData.name,
     lines: [
       'A place of shadow and terrible power.', 'Your life carries over from duel to duel, and there is nowhere to rest.',
+      ...(world.ring(tile) ? [FAR[world.ring(tile)]] : []),
       ...(rule ? [`${rule.name}. ${rule.desc}`] : []),
     ],
     choices: [
@@ -627,14 +714,39 @@ export function createPlaces(campaign, threats) {
   });
 
   /** The player has come to a chest or a staircase. True if that opened a page. */
+  /** What a fortune spot can do, the good ones listed twice. boon: held for the next duel in this dungeon. */
+  const good = [
+    { life: 3, text: 'Warmth runs through you. 3 more life.' },
+    { boon: { hand: 1 }, text: 'Your mind is clear. You start your next duel here with 1 more card.' },
+    { boon: { foeLife: -4 }, text: 'A curse finds your next foe here. They have 4 less life.' },
+  ];
+  const FORTUNES = [...good, ...good,
+    { life: -3, text: 'The floor bites. You lose 3 life.' },
+    { boon: { hand: -1 }, text: 'Your thoughts blur. You start your next duel here with 1 card less.' },
+    { boon: { foeLife: 4 }, text: 'Something strengthens your next foe here. They have 4 more life.' },
+  ];
+
+  function fortune(thing) {
+    thing.open = true;
+    const { life = 0, boon, text } = pick(FORTUNES);
+    you().life = Math.max(1, you().life + life);
+    if (boon) {
+      const held = (run().dungeon.boon ??= { hand: 0, foeLife: 0 });
+      for (const [what, by] of Object.entries(boon)) held[what] += by;
+    }
+    say(text, life < 0 || boon?.hand < 0 || boon?.foeLife > 0 ? 'bad' : 'good');
+  }
+
   function find(thing) {
+    if (thing.kind === 'SPOT') { fortune(thing); return false; }
     if (thing.kind !== 'CHEST') { show('stairs'); return true; }
     const guard = run().dungeon.foes.find(foe => foe.room === thing.room);
     if (guard) { say(`${guard.name} guards this chest.`); return false; }
     thing.open = true;
-    you().gold += thing.gold;
-    if (thing.rarity) { show('chest', thing.gold, pick(ofRarity(thing.rarity))); return true; }
-    say(`The chest holds ${thing.gold} gold.`, 'good');
+    const gold = thing.gold * (1 + (run().dungeon.ring ?? 0));
+    you().gold += gold;
+    if (thing.rarity) { show('chest', gold, pick(ofRarity(thing.rarity))); return true; }
+    say(`The chest holds ${gold} gold.`, 'good');
     return false;
   }
 
@@ -649,7 +761,7 @@ export function createPlaces(campaign, threats) {
 
   /** The way out, at either end. Only an empty dungeon pays its hoard. */
   const stairs = () => {
-    const { name, foes } = run().dungeon;
+    const { name, foes, ring = 0 } = run().dungeon;
     const out = () => { close(); run().dungeon = null; world.rest(); };
     return foes.length ? {
       kind: 'stairs', title: name,
@@ -661,18 +773,20 @@ export function createPlaces(campaign, threats) {
         out();
         run().cleared++;
         progress('dungeons_cleared');
-        const [gold, found] = [20 + roll(40), 1 + roll(2)];
+        const [gold, found] = [(20 + roll(40)) * (1 + ring), 1 + roll(2) + ring];
         you().gold += gold;
         you().gems += found;
         say(`The dungeon is cleared. You find ${gold} gold and ${found === 1 ? 'a gem' : `${found} gems`}.`, 'good');
-        collect(pick(ofRarity('R')));
+        for (let i = 0; i <= ring; i++) collect(pick(ofRarity('R')));
+        learn('Among the hoard lies a World Magic,');
       } }],
     };
   };
 
   // -- What the player carries ---------------------------------------------------
 
-  const deck = () => {
+  /** from: the page to go back to, or nothing for the map. */
+  const deck = (...from) => {
     const spells = run().deck.map(id => CARDS.get(id));
     const count = test => spells.filter(test).length;
     const free = has('tome_of_enlightenment');
@@ -681,8 +795,24 @@ export function createPlaces(campaign, threats) {
       run()[from] = without(run()[from], id);
       run()[to].push(id);
     };
+    const slot = run().slot ?? 0;
+    /** Puts this deck aside and takes out another. A deck not used yet starts as a copy of this one. */
+    const take = next => {
+      const decks = (run().decks ??= []);
+      const owned = [...run().deck, ...run().binder];
+      decks[slot] = [...run().deck];
+      const wanted = decks[next] ?? run().deck;
+      const deck = [];
+      for (const id of wanted) {
+        const at = owned.indexOf(id);
+        if (at >= 0) deck.push(...owned.splice(at, 1));
+      }
+      const gone = wanted.length - deck.length;
+      Object.assign(run(), { deck, binder: owned, slot: next });
+      if (gone) say(`${gone} ${gone === 1 ? 'card' : 'cards'} of deck ${next + 1} ${gone === 1 ? 'is' : 'are'} no longer yours.`, 'bad');
+    };
     return {
-      kind: 'deck', title: 'Your deck',
+      kind: 'deck', title: `Your deck, number ${slot + 1} of ${DECKS}`,
       lines: [`${count(isLand)} lands, ${count(isCre)} creatures, ${count(c => !isLand(c) && !isCre(c))} other spells. ${free ? 'Any number' : `Up to ${COPIES}`} of a card.`, colorLine(run().deck)].filter(Boolean),
       cards: [
         ...stacks(run().deck).map(({ card, copies }) => ({
@@ -694,7 +824,10 @@ export function createPlaces(campaign, threats) {
           do: () => move('binder', 'deck', card.id),
         })),
       ],
-      choices: [leave('Done')],
+      choices: [
+        ...Array.from({ length: DECKS }, (_, i) => ({ id: `deck${i + 1}`, label: `Deck ${i + 1}`, off: i === slot, do: () => take(i) })),
+        from.length ? { ...leave('Done'), do: () => show(...from) } : leave('Done'),
+      ],
     };
   };
 

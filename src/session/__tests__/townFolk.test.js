@@ -5,7 +5,7 @@
 // What towns say about themselves, and who works there.
 import { ARCHETYPES } from '../../data/cards.js';
 import { describe, expect, it } from 'vitest';
-import { MONSTER_TABLE, generateMap } from '../../engine/MapGenerator.js';
+import { LARGE_LAND, MONSTER_TABLE, generateMap } from '../../engine/MapGenerator.js';
 import { EVENTS, GUESTS, HISTORY, THIEF, keeperOf, townLines } from '../townFolk.js';
 
 const tile = (name, id = 'PLAINS', manaLink = null) => ({ townData: { name }, terrain: { id }, manaLink });
@@ -14,7 +14,7 @@ const SERVICES = ['shop', 'sell', 'inn', 'sage', 'market', 'gems', 'guild'];
 describe('@engine Townsfolk', () => {
   it('knows a story for every town on the map', () => {
     for (let seed = 1; seed <= 40; seed++) {
-      for (const { townData } of generateMap(seed).tiles.flat().filter(t => t.structure === 'TOWN')) expect(HISTORY, townData.name).toHaveProperty(townData.name);
+      for (const { townData } of [...generateMap(seed).tiles.flat(), ...generateMap(seed, [], LARGE_LAND).tiles.flat()].filter(t => t.structure === 'TOWN')) expect(HISTORY, townData.name).toHaveProperty(townData.name);
     }
   });
 

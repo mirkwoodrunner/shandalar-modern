@@ -11,33 +11,53 @@ import { ALL_CARDS } from '../src/data/cards.js';
 import { TOKEN_DB } from '../src/data/tokens.js';
 
 const file = fileURLToPath(new URL('../godot/Art/art.json', import.meta.url));
-// The oldest classic printing, or whichever one Scryfall shows first, as src/utils/scryfallArt.js has it.
-const SETS = ['lea', 'leb', '2ed', '3ed', '4ed', undefined];
-const MOST = 75; // For each request.
+const MOST = 15; // Names in one search.
+const HEADERS = { 'User-Agent': 'CardArtLoader/1.0', Accept: 'application/json' };
+const wait = () => new Promise(done => { setTimeout(done, 600); });
 
 const known = !process.argv.includes('--all') && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
 const cards = [...ALL_CARDS, ...TOKEN_DB.map(t => ({ id: t.tokenId, name: t.name }))];
 // Scryfall has only what was printed. A card of a set of its own would get the picture of another one with that name.
 let missing = cards.filter(c => !known[c.id] && !c.set);
 
-for (const set of SETS) {
-  const names = [...new Set(missing.map(c => c.name))];
-  for (let at = 0; at < names.length; at += MOST) {
-    const identifiers = names.slice(at, at + MOST).map(name => ({ name, ...(set && { set }) }));
-    const answer = await fetch('https://api.scryfall.com/cards/collection', {
-      method: 'POST', body: JSON.stringify({ identifiers }),
-      headers: { 'User-Agent': 'CardArtLoader/1.0', Accept: 'application/json', 'Content-Type': 'application/json' },
-    });
-    if (!answer.ok) throw new Error(`Scryfall answered ${answer.status}.`);
-    for (const found of (await answer.json()).data) {
-      if (!found.image_uris?.art_crop) continue;
-      for (const card of missing.filter(c => c.name.toLowerCase() === found.name.toLowerCase())) known[card.id] = [found.id, found.artist];
-    }
-    await new Promise(done => { setTimeout(done, 600); });
-  }
-  missing = missing.filter(c => !known[c.id]);
-  console.log(`${set ?? 'any set'}: ${missing.length} of ${cards.length} cards left`);
+/** Gives every card of this name the picture, if it has none yet. */
+function take(found) {
+  if (!found.image_uris?.art_crop) return;
+  for (const card of missing.filter(c => !known[c.id] && c.name.toLowerCase() === found.name.toLowerCase())) known[card.id] = [found.id, found.artist];
 }
+
+// The first printing there was on paper, so that no card shows the art of a later reissue.
+const tokens = new Set(TOKEN_DB.map(t => t.tokenId));
+const names = [...new Set(missing.filter(c => !tokens.has(c.id)).map(c => c.name))];
+for (let at = 0; at < names.length; at += MOST) {
+  const query = `(${names.slice(at, at + MOST).map(name => `!"${name}"`).join(' or ')}) game:paper`;
+  let page = `https://api.scryfall.com/cards/search?order=released&dir=asc&unique=prints&q=${encodeURIComponent(query)}`;
+  while (page) {
+    const answer = await fetch(page, { headers: HEADERS });
+    if (answer.status === 404) break;
+    if (!answer.ok) throw new Error(`Scryfall answered ${answer.status}.`);
+    const found = await answer.json();
+    found.data.forEach(take);
+    // Later pages only hold later printings.
+    const left = names.slice(at, at + MOST).some(name => missing.some(c => c.name === name && !known[c.id]));
+    page = found.has_more && left ? found.next_page : null;
+    await wait();
+  }
+  console.log(`${Math.min(at + MOST, names.length)} of ${names.length} names`);
+}
+missing = missing.filter(c => !known[c.id]);
+
+// Tokens are found by name alone.
+for (let at = 0; at < missing.length; at += 75) {
+  const identifiers = [...new Set(missing.slice(at, at + 75).map(c => c.name))].map(name => ({ name }));
+  const answer = await fetch('https://api.scryfall.com/cards/collection', {
+    method: 'POST', body: JSON.stringify({ identifiers }), headers: { ...HEADERS, 'Content-Type': 'application/json' },
+  });
+  if (!answer.ok) throw new Error(`Scryfall answered ${answer.status}.`);
+  (await answer.json()).data.forEach(take);
+  await wait();
+}
+missing = missing.filter(c => !known[c.id]);
 
 for (const card of [...missing, ...cards.filter(c => c.set)]) known[card.id] = null;
 const lines = Object.keys(known).filter(id => cards.some(c => c.id === id)).sort().map(id => `${JSON.stringify(id)}: ${JSON.stringify(known[id])}`);

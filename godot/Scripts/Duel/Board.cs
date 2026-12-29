@@ -33,6 +33,8 @@ public partial class Board : Node3D
     /// <summary>Blocks the player is choosing, before they are declared.</summary>
     public Dictionary<string, string[]> Blocks { get; } = [];
     public HashSet<string> Attacking { get; } = [];
+    /// <summary>An attack is declared. Who has no part in it draws back.</summary>
+    public bool InCombat { get; set; }
     public CardNode? Raised { get; set; }
     /// <summary>A hand card the player is dragging or aiming, which has left the fan.</summary>
     public CardNode? Held { get; set; }
@@ -138,6 +140,7 @@ public partial class Board : Node3D
 
         Attacking.Clear();
         Attacking.UnionWith(view.Battlefield.Where(c => c.Attacking).Select(c => c.Iid));
+        InCombat = Attacking.Count > 0;
         Blocks.Clear();
         foreach (var c in view.Battlefield.Where(c => c.Blocking.Length > 0)) Blocks[c.Iid] = c.Blocking;
         SetLibrary("p", view.You.Library);
@@ -211,24 +214,48 @@ public partial class Board : Node3D
             row.Remove(second);
             row.Insert(row.IndexOf(first) + 1, second);
         }
-        var places = Spread(row, 1.78f, 10.4f, Creature);
-        for (var i = 0; i < row.Count; i++)
+        var attacking = row.Any(c => Attacking.Contains(c.Iid));
+        if (attacking && InCombat) LayAttackers(who, front, row.Where(c => Attacking.Contains(c.Iid)).ToList());
+        // In a fight, those with no part in it are smaller and further back, so that nothing lies over the fighters.
+        var idle = row.Where(c => !InCombat || (!Attacking.Contains(c.Iid) && !Blocks.ContainsKey(c.Iid))).ToList();
+        var scale = InCombat ? Creature * 0.75f : Creature;
+        var places = Spread(idle, InCombat ? 1.34f : 1.78f, 10.4f, scale);
+        for (var i = 0; i < idle.Count; i++)
         {
-            var card = row[i];
-            var at = new Vector3(places[i], 0.03f, CreatureRow(who));
-            if (Attacking.Contains(card.Iid)) at += new Vector3(0, 0.22f, front * 0.52f);
-            card.Home = OnTable(card, at, Creature);
+            var card = idle[i];
+            var at = new Vector3(places[i], 0.03f, CreatureRow(who) - (InCombat ? front * (who == "p" ? 0.45f : 0.75f) : 0));
+            // While the player is still choosing attackers, they only step forward.
+            if (!InCombat && Attacking.Contains(card.Iid)) at += new Vector3(0, 0.22f, front * 0.52f);
+            card.Home = OnTable(card, at, scale);
         }
-        // Blockers line up in front of whatever they block.
-        foreach (var group in Blocks.Where(b => Find(b.Key)?.Who == who).GroupBy(b => string.Join(' ', b.Value)))
+    }
+
+    /// <summary>
+    /// The attackers, each with room for all who block it, and the blockers in front of them. With too many for the
+    /// table they all get smaller, rather than lie over each other.
+    /// </summary>
+    private void LayAttackers(string who, float front, List<CardNode> attackers)
+    {
+        const float apart = 0.08f;
+        var wide = CardNode.TileSize.X * Creature + apart;
+        var blockers = Blocks.Keys.Select(Find).OfType<CardNode>().Where(c => c.Who != who && c is { OnTable: true, Host: null }).OrderBy(c => c.Order).ToList();
+        // Whoever blocks two stands in front of the first of them.
+        var groups = attackers.Select(a => blockers.Where(b => attackers.Find(x => Blocks[b.Iid].Contains(x.Iid)) == a).ToList()).ToList();
+        var rooms = attackers.Select((a, i) => Math.Max(wide + AurasOn(a).Count * Peek * Creature,
+            groups[i].Sum(b => wide + AurasOn(b).Count * Peek * Creature))).ToList();
+        var fit = Math.Min(1, 10.4f / rooms.Sum());
+        var left = -rooms.Sum() * fit / 2;
+        for (var i = 0; i < attackers.Count; i++)
         {
-            var attackers = group.First().Value.Select(Find).OfType<CardNode>().ToList();
-            if (attackers.Count == 0) continue;
-            var blockers = group.Select(b => Find(b.Key)!).ToList();
-            for (var i = 0; i < blockers.Count; i++)
+            var middle = left + rooms[i] * fit / 2;
+            left += rooms[i] * fit;
+            var card = attackers[i];
+            card.Home = OnTable(card, new(middle - AurasOn(card).Count * Peek * Creature * fit / 2, 0.25f, CreatureRow(who) + front * 0.62f), Creature * fit);
+            var x = middle - groups[i].Sum(b => wide + AurasOn(b).Count * Peek * Creature) * fit / 2;
+            foreach (var blocker in groups[i])
             {
-                var x = attackers.Average(a => a.Home.Origin.X) + (i - (blockers.Count - 1) / 2f) * 0.95f;
-                blockers[i].Home = OnTable(blockers[i], new(x, 0.3f + i * 0.02f, CreatureRow(who) + front * 0.3f), Creature);
+                blocker.Home = OnTable(blocker, new(x + wide * fit / 2, 0.25f, CreatureRow(blocker.Who) - front * 0.55f), Creature * fit);
+                x += (wide + AurasOn(blocker).Count * Peek * Creature) * fit;
             }
         }
     }
@@ -269,14 +296,19 @@ public partial class Board : Node3D
     /// <summary>Where each card of a row goes from left to right, with room beside it for its Auras.</summary>
     private float[] Spread(List<CardNode> row, float spacing, float widest, float scale)
     {
-        var rooms = row.Select(c => spacing + AurasOn(c).Count * Peek * scale).ToList();
-        var fit = Math.Min(1, widest / Math.Max(spacing, rooms.Sum()));
-        var left = -rooms.Sum() * fit / 2;
+        // A crowded row overlaps, but never over an Aura: the card before the next one keeps its full width and the Aura's.
+        var auras = row.Select(c => AurasOn(c).Count * Peek * scale).ToList();
+        var whole = auras.Select((a, i) => a > 0 && i < row.Count - 1 ? CardNode.TileSize.X * scale + a : 0).ToList();
+        var others = whole.Count(w => w == 0);
+        var taken = whole.Sum() + auras.Where((_, i) => whole[i] == 0).Sum();
+        var step = others == 0 ? spacing : Math.Min(spacing, Math.Max(spacing * 0.3f, (widest - taken) / others));
+        var rooms = whole.Select((w, i) => w > 0 ? Math.Max(w, spacing + auras[i]) : step + auras[i]).ToList();
+        var left = -rooms.Sum() / 2;
         var places = new float[row.Count];
         for (var i = 0; i < row.Count; i++)
         {
-            places[i] = left + spacing * fit / 2;
-            left += rooms[i] * fit;
+            places[i] = left + Math.Min(spacing, rooms[i] - auras[i]) / 2;
+            left += rooms[i];
         }
         return places;
     }

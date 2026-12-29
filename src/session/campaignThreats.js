@@ -1,10 +1,11 @@
 // src/session/campaignThreats.js
 // What time and distance do to the player: food, the mages' attacks on towns,
-// henchmen, and World Magics found on the way. docs/SYSTEMS.md, Section 34.4.
+// henchmen. docs/SYSTEMS.md, Section 34.4.
 
-import { HENCHMAN_TABLE, MAGE_NAMES, WORLD_MAGICS, pickMonster } from '../engine/MapGenerator.js';
+import { HENCHMAN_TABLE, MAGE_NAMES, pickMonster } from '../engine/MapGenerator.js';
 
-export const FOOD = { gold: 8, seconds: 7.5 };
+/** Rations: what a pack costs and holds, the most one can carry and sets out with, and how long each lasts. */
+export const FOOD = { gold: 10, pack: 5, most: 30, start: 10, seconds: 7.5 };
 /**
  * Seconds between a mage's rolls for an attack, less for each town they hold, how often one comes,
  * and how long the player has. The web game's own numbers, turned into seconds, lose the campaign
@@ -14,9 +15,10 @@ export const ATTACK = { every: 90, sooner: 15, least: 45, chance: 0.55, respond:
 /** Seconds a truce keeps the mages from starting an attack. */
 export const TRUCE = 120;
 export const HENCHMEN = { after: 40, every: 0.5, chance: 0.04 };
-export const FIND_MAGIC = 0.03;
 /** More towns lost than this, and Shandalar is lost. */
 export const CONQUERED = 0.6;
+/** Life a mage loses for each of their creatures the player beats, down to half of what they had. */
+export const DRAIN = 2;
 
 const MINIONS = {
   W: ['Holy Crusader', "Serra's Knight"],
@@ -33,14 +35,19 @@ export function createThreats(campaign) {
 
   const wait = color => Math.max(ATTACK.least, ATTACK.every - ATTACK.sooner * campaign.run.links[color]);
 
+  // On a larger land the walks are longer, so food lasts longer and there is more time to get to a town.
+  const foodSeconds = () => FOOD.seconds * world.stretch();
+  const respond = () => Math.round(ATTACK.respond * world.stretch());
+
   function eat(slice) {
     if (!campaign.run.food || !world.current().player.moving) return;
     state.hunger += slice;
-    if (state.hunger < FOOD.seconds) return;
-    state.hunger -= FOOD.seconds;
+    if (state.hunger < foodSeconds()) return;
+    state.hunger -= foodSeconds();
     const { you } = campaign.run;
-    if (you.gold < FOOD.gold) say('No gold left for food.', 'bad');
-    you.gold -= Math.min(you.gold, FOOD.gold);
+    if (!you.rations) return;
+    you.rations--;
+    if (!you.rations) say('That was the last of your food. You walk at half speed until you buy more.', 'bad');
   }
 
   function attack(color) {
@@ -49,14 +56,48 @@ export function createThreats(campaign) {
     for (let i = 0; i < (two ? 2 : 1) && targets.length; i++) {
       const [tile] = targets.splice(roll(targets.length), 1);
       const minion = pick(MINIONS[color]);
-      state.attacks.push({ id: state.nextId++, color, minion, tile, left: ATTACK.respond });
+      state.attacks.push({ id: state.nextId++, color, minion, tile, left: respond() });
       // The player hears where it is, even if nobody has been there.
       if (!tile.revealed) world.chart(tile);
     }
   }
 
+  /** What the mage of this color has in their castle, after what has been drained from them. */
+  function mageLife(color) {
+    const full = campaign.bossLife();
+    return Math.max(Math.ceil(full / 2), full - DRAIN * (campaign.run.beaten?.[color] ?? 0));
+  }
+
+  /** The player has beaten a creature that this mage sent. */
+  function beaten(color) {
+    if (!campaign.alive().includes(color)) return;
+    const before = mageLife(color);
+    const count = (campaign.run.beaten ??= {});
+    count[color] = (count[color] ?? 0) + 1;
+    if (mageLife(color) < before) say(`${MAGE_NAMES[color]} weakens. ${mageLife(color)} life is left to them.`, 'good');
+  }
+
+  /** A linked town gives 1 life for as long as no mage holds it. */
+  function lend(tile, amount) {
+    const { you } = campaign.run;
+    you.maxLife += amount;
+    you.life = amount > 0 ? you.life + amount : Math.max(1, Math.min(you.life, you.maxLife));
+  }
+
+  /** The player has done this town a service. From now on its mana is theirs. */
+  function link(tile) {
+    if (tile.townData.linked) return;
+    tile.townData.linked = true;
+    if (!tile.manaLink) lend(tile, 1);
+    say(`${tile.townData.name} links its mana to you. 1 more life${tile.manaLink ? ' once it is free' : ''}.`, 'good');
+  }
+
   /** A mage takes hold of a town, by force if nobody defended it. */
   function seize(tile, color, conquered) {
+    if (tile.townData.linked && !tile.manaLink) {
+      lend(tile, -1);
+      say(`Your link to ${tile.townData.name} is cut.`, 'bad');
+    }
     tile.manaLink = color;
     tile.townData.conquered = conquered;
     campaign.run.links[color]++;
@@ -98,10 +139,16 @@ export function createThreats(campaign) {
     campaign.run.links[tile.manaLink]--;
     tile.manaLink = null;
     tile.townData.conquered = false;
+    if (tile.townData.linked) {
+      lend(tile, 1);
+      say(`Your link to ${tile.townData.name} is whole again.`, 'good');
+    }
     changed(tile);
   }
 
   return {
+    foodSeconds,
+
     begin() {
       state = { hunger: 0, truce: 0, attacks: [], nextId: 0, rolls: {}, hunt: HENCHMEN.after };
       for (const color of campaign.alive()) state.rolls[color] = wait(color) * (0.5 + campaign.run.random());
@@ -128,6 +175,9 @@ export function createThreats(campaign) {
     end(attack) { state.attacks = state.attacks.filter(a => a !== attack); },
     seize,
     lost,
+    beaten,
+    link,
+    mageLife,
 
     free,
 
@@ -169,13 +219,6 @@ export function createThreats(campaign) {
     /** The player has stepped onto another tile. */
     entered(tile, seen) {
       if (seen) campaign.progress('tiles_revealed', seen);
-      const { magics } = campaign.run;
-      const unknown = WORLD_MAGICS.filter(m => !magics.includes(m.id));
-      if (unknown.length && chance(FIND_MAGIC)) {
-        const found = pick(unknown);
-        magics.push(found.id);
-        say(`You find a World Magic, ${found.name}.`, 'good');
-      }
       return false;
     },
 

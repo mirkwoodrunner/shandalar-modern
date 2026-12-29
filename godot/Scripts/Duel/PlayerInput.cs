@@ -50,6 +50,7 @@ public partial class PlayerInput : Node
         var answer = _answer;
         _answer = null;
         _ask = new() { Kind = "none" };
+        Hud.Undo(null);
         (_pressed, _aiming, _blocker) = (null, null, null);
         Arrow.Visible = false;
         Hud.Clear();
@@ -87,10 +88,15 @@ public partial class PlayerInput : Node
             case "reply":
                 Hud.Ask(Board.View?.Stack.Length > 0 ? "Reply?" : "Play something?", (PassLabel(_ask), () => Answer(new("pass"))));
                 break;
+            case "pay":
+                Hud.Ask(_ask.Title, null, ("Cancel", () => Answer(new("cancel"))));
+                break;
             case "attack":
+                // The big button says to attack with all, and then to confirm, so a second press never calls the attack off.
                 Hud.Ask($"Choose {UpTo}attackers",
-                    (_picked.Count == 0 ? "No attack" : $"Attack with {_picked.Count}", () => Answer(new("attack") { Iids = [.. _picked] })),
-                    _picked.Count == _ask.Attackers.Length || _ask.Attackers.Length > _ask.Most ? null : ("Attack with all", AttackWithAll));
+                    _picked.Count > 0 ? ($"Attack with {_picked.Count}", () => Answer(new("attack") { Iids = [.. _picked] }))
+                        : _ask.Attackers.Length > _ask.Most ? null : ("Attack with all", AttackWithAll),
+                    ("No attack", () => Answer(new("attack") { Iids = [] })));
                 break;
             case "band":
                 Hud.Ask(_picked.Count == 0 ? "Form a band? Pick who attacks as one." : "Blocking one blocks them all",
@@ -110,6 +116,7 @@ public partial class PlayerInput : Node
         if (_ask.Kind == "damage") Hud.Damage.Open(_ask, Board.View!, id => Board.Faces[id].Full, shares => Answer(new("divide") { Shares = shares }));
         if (_ask.Kind == "choice") Pick(_ask.Title, _ask.Options, id => Answer(new("choose") { Id = id }));
         if (_aiming is not null) Hud.Ask("Choose a target", null, ("Cancel", Cancel));
+        Hud.Undo(_ask.CanUntap && _aiming is null && _ask.Kind is "main" or "reply" ? () => Answer(new("untap")) : null);
         Glow();
     }
 
@@ -137,7 +144,9 @@ public partial class PlayerInput : Node
         if (_aiming is { } aim) return aim.Targets!.Contains(card.Iid) ? CanTarget : aim.Iid == card.Iid ? Chosen : null;
         return _ask.Kind switch
         {
-            "main" or "reply" when Option(card) is not null => CanPlay,
+            "main" or "reply" or "pay" when Option(card) is not null => CanPlay,
+            // Lands only light up when something waits for them, or the table would glow all the time.
+            "pay" when _ask.Taps.Contains(card.Iid) => Chosen,
             "attack" when _picked.Contains(card.Iid) => CanTarget,
             "attack" when _ask.Attackers.Contains(card.Iid) && Room => CanPlay,
             "band" when _picked.Contains(card.Iid) => Chosen,
@@ -227,7 +236,8 @@ public partial class PlayerInput : Node
         var other = seen?.Other is { } side ? Board.Faces[side.Id].Full : null;
         // A card in the hand is large already, so only what is on its back.
         if (raised is { Data.Other: { } back } && _answer is not null && _hoveredFor > 0.22f) Hud.Preview(Hud.Pointed ?? Board.Faces[back.Id].Full, Hud.Pointed is null && OnTheLeft(raised, false));
-        else Hud.Preview(Hud.Pointed ?? (seen is null ? null : Board.Faces[seen.Id].Full), show && Hud.Pointed is null && (card!.Zone == Zone.Ante || OnTheLeft(card, other is not null)), Hud.Pointed is null ? other : null);
+        else Hud.Preview(Hud.Pointed ?? (seen is null ? null : Board.Faces[seen.Id].Full), show && Hud.Pointed is null && (card!.Zone == Zone.Ante || OnTheLeft(card, other is not null)), Hud.Pointed is null ? other : null,
+            show && Hud.Pointed is null ? card!.Data!.Mods : null);
 
         if (_pressed is { Zone: Zone.Hand } held && Option(held) is { } option && mouse.DistanceTo(_pressedAt) > DragStarts)
         {
@@ -343,9 +353,13 @@ public partial class PlayerInput : Node
         }
         switch (_ask.Kind)
         {
-            case "main" or "reply" when pressed is not null && Option(pressed) is { } option:
-                if (clicked || (pressed.Zone == Zone.Hand && InPlay(at))) Play(option, pressed);
+            case "main" or "reply" or "pay" when pressed is not null && Option(pressed) is { } option:
+                if (clicked && _ask.Taps.Contains(pressed.Iid)) TapOrUse(option, pressed);
+                else if (clicked || (pressed.Zone == Zone.Hand && InPlay(at))) Play(option, pressed);
                 else PutBack();
+                break;
+            case "main" or "reply" or "pay" when clicked && pressed is not null && _ask.Taps.Contains(pressed.Iid):
+                Answer(new("tap") { Iid = pressed.Iid });
                 break;
             // The click that picked the blocker up doesn't choose an attacker too.
             case "block" when _blocker is not null && !(clicked && pressed == _blocker) && BlockAt(at) is { } attacker && attacker != _blocker: Block(attacker); break;
@@ -402,6 +416,11 @@ public partial class PlayerInput : Node
         Refresh();
     }
 
+    /// <summary>For a land that does more than make mana.</summary>
+    private void TapOrUse(PlayOption option, CardNode card) => Pick(card.Data!.Name,
+        [new("tap", "Tap for mana", null), new("use", "Use its ability", null)],
+        id => { if (id == "tap") Answer(new("tap") { Iid = card.Iid }); else Play(option, card); }, ("Cancel", Refresh));
+
     private void Play(PlayOption option, CardNode card)
     {
         if (option.TargetsGraveyard(Board.View!))
@@ -427,14 +446,20 @@ public partial class PlayerInput : Node
     {
         if (option.MaxX is { } most)
         {
-            Hud.PickX(most, x => Answer(new("play") { Iid = option.Iid, Target = target, X = x }));
+            Hud.PickX(most, x => Answer(new("play") { Iid = option.Iid, Target = target, X = x, Manual = GameSettings.ManualMana }));
             return;
         }
-        Answer(new("play") { Iid = option.Iid, Target = target });
+        Answer(new("play") { Iid = option.Iid, Target = target, Manual = GameSettings.ManualMana });
     }
 
     private void Cancel()
     {
+        // With nothing in hand to put back, it takes back the taps, or the spell that waits for them.
+        if (_aiming is null && _blocker is null && Board.Held is null && !Hud.PickingX)
+        {
+            if (_ask.Kind == "pay") { Answer(new("cancel")); return; }
+            if (_ask.CanUntap) { Answer(new("untap")); return; }
+        }
         // Back to the card it was about, unless that one is done.
         _spot = BlocksOne ? null : _aiming?.Iid ?? _blocker?.Iid ?? _spot;
         Hud.CancelX();

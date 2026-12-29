@@ -122,6 +122,48 @@ describe('@engine Duel flow', () => {
     expect(view.opponent.hand.every(c => typeof c === 'string')).toBe(true);
   });
 
+  it('lets the player tap by hand, take it back, and pay for a spell that way', () => {
+    position({ p: { hand: [bolt], bf: mountains(2) }, o: { hand: [] } });
+    expect(untilAsked().waiting.taps).toEqual(['m0', 'm1']);
+    act({ type: 'tap', iid: 'm0' });
+    const tapped = untilAsked();
+    expect([tapped.view.you.mana, tapped.waiting.canUntap]).toEqual(['R', true]);
+    act({ type: 'untap' });
+    expect(untilAsked().view.you.mana).toBe('');
+    // With tapping by hand, nothing is tapped for the spell.
+    act({ type: 'play', iid: 'bolt', target: 'o', manual: true });
+    expect(untilAsked().waiting).toMatchObject({ kind: 'pay', taps: ['m0', 'm1'] });
+    act({ type: 'tap', iid: 'm1' });
+    expect(untilAsked().view.opponent.life).toBe(17);
+  });
+
+  it('says what changes a creature from what is printed on it', () => {
+    const real = (id, iid) => mine(iid, { ...CARD_DB.find(c => c.id === id), counters: {}, enchantments: [], eotBuffs: [] });
+    const raiders = { ...real('monss_goblin_raiders', 'raiders'), counters: { P1P1: 2 }, eotBuffs: [{ power: 3, toughness: 3 }] };
+    position({ p: { bf: [real('goblin_king', 'king'), raiders], hand: [] }, o: { hand: [] } });
+    const shown = untilAsked().view.battlefield.find(c => c.iid === 'raiders');
+    expect([shown.power, shown.counters]).toEqual([7, '+1/+1 x2']);
+    expect(shown.mods).toEqual(['2 +1/+1 counters', 'Goblin King: +1/+1, mountainwalk', 'For now: +3/+3']);
+  });
+
+  it('says who hit the player, when an attacker tramples over its blocker', () => {
+    const beast = mine('beast', { name: 'War Mammoth', power: 5, toughness: 5, keywords: ['TRAMPLE'] });
+    position({ phase: 'MAIN_1', active: 'p', stack: [], p: { bf: [beast], hand: [] }, o: { bf: [theirs('wall', { power: 0, toughness: 2 })], hand: [], life: 2 } });
+    untilAsked();
+    act({ type: 'toCombat' });
+    untilAsked();
+    const events = [...act({ type: 'attack', iids: ['beast'] }).events];
+    for (let step = untilAsked(), i = 0; i < 6; i++) {
+      events.push(...step.events);
+      const { kind } = step.waiting;
+      if (kind === 'damage') events.push(...act({ type: 'divide', shares: step.waiting.start }).events);
+      else break;
+      step = untilAsked();
+    }
+    const hits = events.filter(e => e.type === 'hit');
+    expect(hits.map(h => [h.source, h.target, h.combat])).toEqual(expect.arrayContaining([['beast', 'wall', true], ['beast', 'o', true]]));
+  });
+
   it('pays for a spell by tapping only the lands it needs', () => {
     position({ p: { hand: [bolt], bf: mountains(3) }, o: { hand: [] } });
     const { waiting } = untilAsked();
@@ -200,7 +242,7 @@ describe('@engine Duel flow', () => {
     act({ type: 'toCombat' });
     untilAsked();
     act({ type: 'attack', iids: ['dragon'] });
-    expect(untilAsked().waiting).toEqual({ kind: 'reply', playable: [{ iid: 'dragon', kind: 'ability', targets: null }] });
+    expect(untilAsked().waiting).toEqual({ kind: 'reply', playable: [{ iid: 'dragon', kind: 'ability', targets: null }], taps: ['m0', 'm1'] });
     act({ type: 'play', iid: 'dragon' });
     const pumped = untilAsked();
     expect(pumped.events).toContainEqual(expect.objectContaining({ type: 'stats', iid: 'dragon', power: 6, up: true }));

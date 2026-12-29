@@ -25,7 +25,6 @@ public static class CardArt
     /// <summary>Another folder for all that is saved about cards, with --art=folder, to try a first start.</summary>
     public static readonly string Root = Main.Argument("art") is { Length: > 0 } folder ? folder : "user:/";
     private static readonly string Folder = $"{Root}/art";
-    private const string ClassicSets = "(set:lea OR set:leb OR set:2ed OR set:3ed OR set:4ed)";
     // Scryfall refuses more than about two searches a second. Its pictures have no such limit.
     private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(550);
     private const int AtOnce = 10, Ahead = 6;
@@ -51,7 +50,9 @@ public static class CardArt
 
     // The artist is saved last, so it says that the picture is complete. Looked up once, as the disk is slow to ask.
     private static readonly ConcurrentDictionary<string, bool> Files = new(DirAccess.GetFilesAt(Folder).Where(f => f.EndsWith(".txt")).Select(f => KeyValuePair.Create(f[..^4], true)));
-    public static bool Saved(string id) => Files.ContainsKey(id) || Shipped.ContainsKey(id);
+    /// <summary>The name of a card's saved files. It says which picture they are, so that another one is fetched anew.</summary>
+    private static string Stem(string id) => Known.GetValueOrDefault(id) is { } known ? $"{id}-{known[0][..8]}" : id;
+    public static bool Saved(string id) => Files.ContainsKey(Stem(id)) || Shipped.ContainsKey(id);
 
     // Beside the game and not in its pack, like the music, or every update would download it again.
     private static readonly string Beside = OS.HasFeature("editor") ? ProjectSettings.GlobalizePath("res://ChaosArt")
@@ -67,11 +68,12 @@ public static class CardArt
         if (!Saved(id)) return null;
         var image = new Image();
         var shipped = Shipped.GetValueOrDefault(id);
-        if (image.LoadJpgFromBuffer(FileAccess.GetFileAsBytes(shipped ?? $"{Folder}/{id}.jpg")) == Error.Ok) return new(image, shipped is null ? FileAccess.GetFileAsString($"{Folder}/{id}.txt") : "");
+        var stem = Stem(id);
+        if (image.LoadJpgFromBuffer(FileAccess.GetFileAsBytes(shipped ?? $"{Folder}/{stem}.jpg")) == Error.Ok) return new(image, shipped is null ? FileAccess.GetFileAsString($"{Folder}/{stem}.txt") : "");
         image.Dispose();
         if (shipped is not null) return null;
-        DirAccess.RemoveAbsolute($"{Folder}/{id}.txt");
-        Files.TryRemove(id, out _);
+        DirAccess.RemoveAbsolute($"{Folder}/{stem}.txt");
+        Files.TryRemove(stem, out _);
         return null;
     }
 
@@ -141,9 +143,10 @@ public static class CardArt
             if (bytes is null && name.Length > 0 && await SearchAsync(name) is { } found) (art, bytes) = (found, await PictureAsync(found.Url));
             if (bytes is null) return false;
             // The artist is saved last (see Files).
-            Save($"{Folder}/{id}.jpg", bytes);
-            Save($"{Folder}/{id}.txt", art.Artist.ToUtf8Buffer());
-            Files[id] = true;
+            var stem = Stem(id);
+            Save($"{Folder}/{stem}.jpg", bytes);
+            Save($"{Folder}/{stem}.txt", art.Artist.ToUtf8Buffer());
+            Files[stem] = true;
             return true;
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
@@ -171,9 +174,9 @@ public static class CardArt
         await Searches.WaitAsync();
         try
         {
-            var query = Uri.EscapeDataString($"!\"{name}\" {ClassicSets}");
-            return await FindAsync($"https://api.scryfall.com/cards/search?order=released&dir=asc&unique=prints&q={query}")
-                ?? await FindAsync($"https://api.scryfall.com/cards/named?exact={Uri.EscapeDataString(name)}");
+            // The first printing there was on paper.
+            var query = Uri.EscapeDataString($"!\"{name}\" game:paper");
+            return await FindAsync($"https://api.scryfall.com/cards/search?order=released&dir=asc&unique=prints&q={query}");
         }
         finally { Searches.Release(); }
     }

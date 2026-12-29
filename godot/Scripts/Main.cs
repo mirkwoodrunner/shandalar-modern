@@ -33,7 +33,10 @@ public partial class Main : Node
     private string _cards = "";
     private string _name = "";
     private CardStock? _stock;
+    /// <summary>The files a campaign can be kept in. _store is the one being played.</summary>
+    private CampaignFile[] _slots = [];
     private CampaignFile? _store;
+    private const int Saves = 5;
     private CampaignFile? _climb;
     private CampaignRecords? _records;
 
@@ -75,7 +78,10 @@ public partial class Main : Node
         var walk = Argument("walk") is not null;
         var tour = Argument("tour") is not null;
         var ascent = Argument("ascent") is not null;
-        _store = Argument("save") is { Length: > 0 } file ? new(file) : walk || tour || ascent ? null : new(ProjectSettings.GlobalizePath("user://campaign.json"));
+        // The first keeps the name of the one save there used to be.
+        _slots = Argument("save") is { Length: > 0 } file ? [.. Enumerable.Range(1, Saves).Select(n => new CampaignFile(n == 1 ? file : $"{file}.{n}"))]
+            : walk || tour || ascent ? [] : [.. Enumerable.Range(1, Saves).Select(n => new CampaignFile(ProjectSettings.GlobalizePath(n == 1 ? "user://campaign.json" : $"user://campaign{n}.json")))];
+        _store = _slots.FirstOrDefault(s => s.Exists) ?? _slots.FirstOrDefault();
         _climb = Argument("save") is { Length: > 0 } beside ? new(beside + ".ascent") : walk || tour || ascent ? null : new(ProjectSettings.GlobalizePath("user://ascent.json"));
         _records = Argument("save") is { Length: > 0 } own ? new(own + ".records") : walk || tour || ascent ? null : new(ProjectSettings.GlobalizePath("user://records.json"));
         if (Argument("continue") is not null && _store is not null) Walk(null);
@@ -106,14 +112,18 @@ public partial class Main : Node
         _open = null;
         if (_updates is null) AddChild(_updates = new() { Opened = open => _title.Locked = open });
         _updates.Show();
-        var exists = _store?.Exists == true;
+        var kept = _slots.Where(s => s.Exists).ToArray();
+        var exists = kept.Length > 0;
+        // The one played last, or else the newest.
+        if (_store?.Exists != true) _store = kept.MaxBy(s => s.Written) ?? _slots.FirstOrDefault();
         var saved = exists ? _store!.Look() : null;
         _title.Open(saved?.Defeated ?? []);
-        TitleChoice[] first = exists && trouble.Length == 0 ? [new("continue", "Continue", saved is null ? "" : Describe(saved))] : [];
+        TitleChoice[] first = exists && (trouble.Length == 0 || kept.Length > 1) ? [new("continue", "Continue", kept.Length > 1 ? $"{kept.Length} saved campaigns" : saved is null ? "" : Describe(saved))] : [];
         _title.Ask(trouble, "", [.. first, new("walk", "New campaign", _records is { Best: > 0 and var best } ? $"Best score {best.ToString("N0", CultureInfo.InvariantCulture)}" : ""), new("ascent", "Ascent"), new("duel", "Duel"), new("settings", "Settings"), new("updates", "Updates"), new("credits", "Credits"), new("quit", "Quit")], id =>
         {
             switch (id)
             {
+                case "continue" when kept.Length > 1: AskSave("Which campaign?", "", kept, () => Walk(null)); break;
                 case "continue": Walk(null); break;
                 case "ascent": AskAscent(); break;
                 case "duel": AskDuel(); break;
@@ -121,11 +131,21 @@ public partial class Main : Node
                 case "credits": Over(closed => CreditsPanel.Open(this, closed)); break;
                 case "updates": _updates!.OpenPage(); break;
                 case "quit": GetTree().Quit(); break;
-                case "walk" when exists: _title.Ask("Start over?", "This ends the campaign you have saved.", [new("new", "Start over")], _ => NewJourney(false), Menu); break;
-                default: NewJourney(false); break;
+                case "walk" when exists && kept.Length == _slots.Length:
+                    AskSave("Replace which?", "Every save is taken. The one you choose ends here.", kept, () => NewJourney(false)); break;
+                default:
+                    if (id == "walk") _store = _slots.FirstOrDefault(s => !s.Exists);
+                    NewJourney(false);
+                    break;
             }
         });
     }
+
+    /// <summary>Lets the player pick one of their saved campaigns.</summary>
+    private void AskSave(string heading, string story, CampaignFile[] kept, Action then) => _title.Ask(heading, story,
+        [.. kept.Select((s, i) => new TitleChoice($"save{i}", s.Look() is { Name.Length: > 0 } named ? named.Name : $"Campaign {Array.IndexOf(_slots, s) + 1}",
+            s.Look() is { } look ? Describe(look with { Name = "" }) : "This save can't be read."))],
+        id => { _store = kept[int.Parse(id[4..])]; then(); }, Menu);
 
     private void Settings() => Over(closed => SettingsPanel.Open(this, closed));
 

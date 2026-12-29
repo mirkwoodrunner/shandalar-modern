@@ -176,8 +176,9 @@ with each AI deck.
 - The questions those decks ask: pay for a conditional counterspell, pick a card from the library, pick a
   color, damage order, and upkeep costs. The view reports them all as one `choice`, shown as a list of
   cards or buttons.
-- Lands are tapped automatically (`mana.js`). Mana sources with a price, such as Black Lotus, are tapped by
-  the player. Unspent mana is shown, because it burns.
+- Lands are tapped automatically (`mana.js`), and the player can also tap them by hand at any time, and take
+  that back with Untap. With "Tapping for mana: By hand" in the settings, nothing is tapped for a spell or ability.
+  Mana sources with a price, such as Black Lotus, are always tapped by the player. Unspent mana is shown, because it burns.
 - Bands: after attackers are declared, the duel asks for one band at a time (`band` in `duelFlow.js`).
 - Auras lie under the right side of what they enchant (`attachedTo` in the view, `LayAuras` in `Board.cs`).
 - All 744 cards (the last 7 came with ante), with everything they ask for (`cardSupport.test.js` plays each one). `cardSupport.js` says what
@@ -257,7 +258,7 @@ seconds) lost the campaign in 22 seconds, so they come far less often. Both stil
 
 ### G6. Campaign save (built 2026-12-23, moved before G5 by the owner)
 - The web game never had this. Closing the tab loses the run.
-- One save, written automatically. Rules in `docs/SYSTEMS.md` Section 34.7, code in `src/session/campaignSave.js`.
+- Saves are written automatically, 5 places for campaigns. Rules in `docs/SYSTEMS.md` Section 34.7, code in `src/session/campaignSave.js`.
 - A duel starts again from its beginning when the game is closed during it.
 
 **Done when** quitting and reopening continues the same campaign.

@@ -28,6 +28,7 @@ public partial class CardNode : Node3D
     private readonly Node3D _badge = new();
     private readonly Label3D _strength = new();
     private readonly Label3D _note = new();
+    private readonly Label3D _counters = new();
 
     private Flight? _flight;
     private Tween? _gleam;
@@ -111,6 +112,9 @@ public partial class CardNode : Node3D
         Style(_note, CardFaces.BodyBold, 44, 0.0030f, new(-0.16f, -0.44f, 0.014f));
         _note.Modulate = new("ffe9a8");
         _pivot.AddChild(_note);
+        Style(_counters, CardFaces.BodyBold, 52, 0.0030f, new(0, 0.2f, 0.014f));
+        _counters.Modulate = new("9fe4ff");
+        _pivot.AddChild(_counters);
         Resize();
     }
 
@@ -138,6 +142,7 @@ public partial class CardNode : Node3D
         Data = data;
         AttachedTo = data.AttachedTo;
         ShowStrength(data.Power, data.Toughness, data.Damage);
+        _counters.Text = data.Counters;
         // Each Aura shows beside the creature, so names that would not fit are left to those.
         var auras = data.Band is not null ? [] : data.Auras.Length > 1 ? [$"{data.Auras.Length} Auras"] : data.Auras;
         // The side of the river decides who can block whom, so it stands alone and is easy to compare.
@@ -263,6 +268,8 @@ public partial class CardNode : Node3D
         _front.CastShadow = Position.Y < 3 ? GeometryInstance3D.ShadowCastingSetting.DoubleSided : GeometryInstance3D.ShadowCastingSetting.Off;
         _badge.Visible = OnTable && Data is { Creature: true } && _tile > 0.8f && Burn == 0;
         _note.Visible = _badge.Visible;
+        // Lands and artifacts have counters too.
+        _counters.Visible = OnTable && _tile > 0.8f && Burn == 0;
     }
 
     private void Resize()

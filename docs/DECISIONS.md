@@ -111,6 +111,9 @@ Shandalar Modern follows the source material: a single persistent campaign save,
 run-reset model with meta-progression. Losing towns to conquest is meant to matter because the run
 can't just be shrugged off by refreshing the browser.
 
+**Changed 2026-12-29 (owner):** the Godot game keeps up to 5 campaigns side by side. Each is still saved
+automatically, with no going back to an earlier moment.
+
 **Current state:** only `shandalar_unlockables` (the 5 mage artifacts, owned booleans) persists
 across sessions, via localStorage in `useOverworldController.js`. Overworld run state -- position,
 gold, deck, binder, quests, mana links, dungeon progress -- has no persistence. Closing the tab or

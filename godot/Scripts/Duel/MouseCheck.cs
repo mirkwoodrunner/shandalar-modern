@@ -116,6 +116,8 @@ public partial class MouseCheck : Node
                 break;
             case "divide": await Divide(wanted.Shares!, ask); break;
             case "choose": await Choose(wanted.Id!); break;
+            case "tap": await Tap(wanted.Iid!); break;
+            case "cancel": await Press("Cancel"); break;
             case "discard":
                 foreach (var iid in wanted.Iids!) await Tap(iid);
                 await Press("Discard");

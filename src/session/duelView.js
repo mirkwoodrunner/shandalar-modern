@@ -49,6 +49,66 @@ function notesOn(card, state) {
   ].filter(Boolean);
 }
 
+const counterName = kind => {
+  const strength = /^([PM])(\d)([PM])(\d)$/.exec(kind);
+  const sign = letter => (letter === 'P' ? '+' : '-');
+  return strength ? `${sign(strength[1])}${strength[2]}/${sign(strength[3])}${strength[4]}` : kind[0] + kind.slice(1).toLowerCase().replace(/_/g, ' ');
+};
+const countersOn = card => Object.entries(card.counters ?? {}).filter(([, n]) => n > 0);
+
+const signed = n => (n >= 0 ? `+${n}` : `${n}`);
+const keywordName = id => KEYWORDS[id].name.toLowerCase();
+const strengthAndKeywords = (card, state) => ({
+  ...computeCharacteristics(card, state), keywords: KEYWORD_IDS.filter(id => hasKw(card, id, state)),
+});
+
+/** The same duel as if this permanent were gone, to see what it gives. Only ever read. */
+function without(state, iid) {
+  const side = w => ({ ...state[w], bf: state[w].bf.filter(c => c.iid !== iid)
+    .map(c => (c.enchantments?.some(e => e.iid === iid) ? { ...c, enchantments: c.enchantments.filter(e => e.iid !== iid) } : c)) });
+  return { ...state, p: side('p'), o: side('o') };
+}
+
+/** What the other permanents do to this creature, one line for each that does anything. */
+function givenBy(card, state) {
+  const now = strengthAndKeywords(card, state);
+  const printed = card.keywords ?? [];
+  if (now.power === card.power && now.toughness === card.toughness && now.keywords.every(k => printed.includes(k)) && printed.every(k => now.keywords.includes(k))) return [];
+  const lines = new Map();
+  for (const source of SIDES.flatMap(w => state[w].bf)) {
+    if (source.iid === card.iid) continue;
+    const bare = without(state, source.iid);
+    const then = strengthAndKeywords(getBF(bare, card.iid), bare);
+    const [power, toughness] = [now.power - then.power, now.toughness - then.toughness];
+    const does = [
+      ...(power || toughness ? [`${signed(power)}/${signed(toughness)}`] : []),
+      ...now.keywords.filter(k => !then.keywords.includes(k)).map(keywordName),
+      ...then.keywords.filter(k => !now.keywords.includes(k)).map(k => `no ${keywordName(k)}`),
+    ].join(', ');
+    if (!does) continue;
+    const line = `${source.name}: ${does}`;
+    lines.set(line, (lines.get(line) ?? 0) + 1);
+  }
+  return [...lines].map(([line, n]) => (n > 1 ? `${n} x ${line} each` : line));
+}
+
+/** Everything that changes this permanent from what is printed on it, in words. */
+function modsOf(card, state) {
+  const counters = countersOn(card).map(([kind, n]) => `${n} ${counterName(kind)} counter${n > 1 ? 's' : ''}`);
+  const buffs = (card.eotBuffs ?? []).map(b => {
+    const does = [
+      ...(b.power || b.toughness ? [`${signed(b.power ?? 0)}/${signed(b.toughness ?? 0)}`] : []),
+      ...(b.keywords ?? []).filter(k => KEYWORDS[k]).map(keywordName),
+    ].join(', ');
+    return does && `For now: ${does}`;
+  });
+  const others = isCre(card) ? givenBy(card, state) : [];
+  // An Aura that changes no number still has to be named.
+  const auras = (card.enchantments ?? []).map(e => e.name).filter(name => name && !others.some(line => line.includes(`${name}:`)))
+    .map(name => `Enchanted by ${name}`);
+  return [...counters, ...others, ...auras, ...buffs, card.landTypeOverride && `It is a ${card.landTypeOverride} now`].filter(Boolean);
+}
+
 /** A printed * counts as 0 until the engine works it out. */
 const numeric = strength => (Number.isFinite(strength) ? strength : 0);
 
@@ -102,6 +162,8 @@ function cardView(card, state, onBattlefield = false, sides = true) {
     attachedTo: hostOf(card, state)?.iid ?? card.equipsIid ?? null,
     keywords: creature ? KEYWORD_IDS.filter(id => hasKw(card, id, state)) : [],
     auras: (card.enchantments ?? []).map(e => e.name).filter(Boolean),
+    counters: countersOn(card).map(([kind, n]) => `${counterName(kind)}${n > 1 ? ` x${n}` : ''}`).join(', '),
+    mods: modsOf(card, state),
   };
 }
 
@@ -258,7 +320,8 @@ const SPELL_DAMAGE = {
  */
 function hitEvents(prev, next, resolving) {
   const hits = [];
-  const combat = next.phase === 'COMBAT_DAMAGE' && prev.phase !== next.phase;
+  // Also when the damage lands on a later action, after the player has divided it.
+  const combat = next.phase === 'COMBAT_DAMAGE' && !resolving;
   if (combat) {
     for (const d of next.turnState.damageLog.slice(prev.turnState.damageLog.length)) {
       hits.push({ source: d.sourceId, target: d.targetId, amount: d.amount });
@@ -268,9 +331,11 @@ function hitEvents(prev, next, resolving) {
   for (const { text } of newLog(prev, next)) {
     const hit = /^([po]) takes (\d+) damage(?: from (.+))?\.$/.exec(text);
     if (!hit) continue;
-    const from = unclaimed.findIndex(iid => prev[prev.active].bf.find(c => c.iid === iid)?.name === hit[3]);
+    // What tramples over is logged as "Name (trample)".
+    const name = hit[3]?.replace(/ \(trample\)$/, '');
+    const from = unclaimed.findIndex(iid => prev[prev.active].bf.find(c => c.iid === iid)?.name === name);
     // Upkeep damage names the permanent that dealt it. Mana burn has no card at all.
-    const permanent = () => SIDES.flatMap(w => prev[w].bf).find(c => c.name === hit[3])?.iid ?? null;
+    const permanent = () => SIDES.flatMap(w => prev[w].bf).find(c => c.name === name)?.iid ?? null;
     const source = from >= 0 ? unclaimed.splice(from, 1)[0] : (resolving?.card.iid ?? permanent());
     hits.push({ source, target: hit[1], amount: Number(hit[2]) });
   }

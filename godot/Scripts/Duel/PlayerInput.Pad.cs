@@ -66,14 +66,19 @@ public partial class PlayerInput
     }
 
     /// <summary>
+    /// How far up or down still counts as the same row. Creatures that fly or attack are a little higher up in theirs.
+    /// In a fight those who have no part in it make a row of their own, close behind.
+    /// </summary>
+    public float RowHeight => GetViewport().GetVisibleRect().Size.Y * (Board.InCombat ? 0.065f : 0.11f);
+
+    /// <summary>
     /// The next spot in a direction, or null. Left and right stay in the row as long as it goes on. Up and down lead to
     /// the next row, to whatever is the least to the side there, or to a card that this one overlaps, such as an Aura.
     /// </summary>
     public string? Toward(string from, Vector2I way, List<string> spots)
     {
         var here = WhereIs(from);
-        // Creatures that fly or attack are a little higher up in the same row.
-        var row = GetViewport().GetVisibleRect().Size.Y * 0.11f;
+        var row = RowHeight;
         var ahead = spots.Where(s => s != from).Select(s => (Spot: s, To: WhereIs(s) - here))
             .Select(s => (s.Spot, Along: s.To.Dot(way), Aside: Mathf.Abs(s.To.Cross(way)))).Where(s => s.Along > 6).ToList();
         if (ahead.Count == 0) return null;

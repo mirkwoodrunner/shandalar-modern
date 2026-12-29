@@ -24,7 +24,7 @@ public partial class SettingsPanel : CanvasLayer
         return panel;
     }
 
-    /// <summary>The row of one setting: screen, speed, sound, music or art.</summary>
+    /// <summary>The row of one setting: screen, speed, mana, sound, music or art.</summary>
     public Button Find(string id) => _all[id].Button;
     /// <summary>The button with this text, or none.</summary>
     public Button? Labelled(string text) => FindChildren("*", nameof(Button), true, false).Cast<Button>().FirstOrDefault(b => b.IsVisibleInTree() && b.Text == text);
@@ -43,6 +43,7 @@ public partial class SettingsPanel : CanvasLayer
         Row("screen", "Full screen", () => GameSettings.FullScreen ? "On" : "Off", () => GameSettings.FullScreen = !GameSettings.FullScreen);
         Row("speed", "Duel speed", () => GameSettings.DuelSpeeds[GameSettings.DuelSpeed].Name,
             () => GameSettings.DuelSpeed = (GameSettings.DuelSpeed + 1) % GameSettings.DuelSpeeds.Length);
+        Row("mana", "Tapping for mana", () => GameSettings.ManualMana ? "By hand" : "Automatic", () => GameSettings.ManualMana = !GameSettings.ManualMana);
         Row("sound", "Sound", () => Sounds.Volumes[GameSettings.SoundVolume].Name, () =>
         {
             GameSettings.SoundVolume = (GameSettings.SoundVolume + 1) % Sounds.Volumes.Length;

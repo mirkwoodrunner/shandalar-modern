@@ -128,11 +128,11 @@ public partial class PadCheck : MouseCheck
 
     private int _ways;
 
-    /// <summary>What a player would press to get closer. Creatures that fly or attack are a little higher up in the same row.</summary>
+    /// <summary>What a player would press to get closer.</summary>
     private (Vector2I Way, JoyButton Button) Closer(string from, string to)
     {
         var way = Input.WhereIs(to) - Input.WhereIs(from);
-        return Mathf.Abs(way.Y) > Mathf.Min(GetViewport().GetVisibleRect().Size.Y * 0.11f, Mathf.Abs(way.X)) ? Ways[way.Y > 0 ? 3 : 2] : Ways[way.X > 0 ? 1 : 0];
+        return Mathf.Abs(way.Y) > Mathf.Min(Input.RowHeight, Mathf.Abs(way.X)) ? Ways[way.Y > 0 ? 3 : 2] : Ways[way.X > 0 ? 1 : 0];
     }
 
     /// <summary>The spots on the way if the player always presses toward the goal. It ends elsewhere if that never gets there.</summary>

@@ -178,8 +178,9 @@ public partial class PadTour : Node
             await Leave();
             await Picture("continue");
             await Pick("walk");
-            await Until(() => Start.FindChoice("new") is not null, "It does not warn before it ends the saved campaign");
-            await Picture("warning");
+            // There are places for more, so nothing is in danger.
+            await Until(() => Start.FindChoice("walk") is null, "A second campaign could not be started");
+            await Picture("second");
             await Press(JoyButton.B);
             await Pick("continue");
             await Until(() => Map?.Places.Count > 0, "The campaign did not continue");

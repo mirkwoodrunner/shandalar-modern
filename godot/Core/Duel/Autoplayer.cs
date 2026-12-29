@@ -32,6 +32,8 @@ public static class Autoplayer
                 return new("band") { Iids = [leader, strongest] };
             case "damage": return new("divide") { Shares = Shares(ask, view) };
             case "choice": return new("choose") { Id = Pick(ask, view) };
+            // Only where the player taps by hand. Land by land until it is paid, or never mind.
+            case "pay": return ask.Taps.Length > 0 ? new("tap") { Iid = ask.Taps[0] } : new("cancel");
             case "attack":
                 var biggestBlocker = view.Battlefield.Where(c => c.Controller == "o" && c.Creature && !c.Tapped)
                     .Select(c => c.Power).DefaultIfEmpty(0).Max();

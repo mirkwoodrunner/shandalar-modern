@@ -37,6 +37,20 @@ export const HISTORY = {
   Windmere: 'Hats do not last long in Windmere.',
   Blackfen: 'Strangers find Blackfen gloomy. Those who live there find strangers loud.',
   Amberfall: 'The leaves of Amberfall turn a week before all others, to be first.',
+  Larkmere: 'The larks of Larkmere sing all night, and nobody there sleeps well.',
+  Cinderford: 'Cinderford burned twice. They built it of stone the third time, mostly.',
+  Highbarrow: 'Highbarrow stands on a grave mound. Whose, nobody cares to dig and see.',
+  Saltmarsh: 'In Saltmarsh they pay in salt when coin runs short, and it often does.',
+  Elderwick: 'The oldest woman in Elderwick is always the mayor, whether she likes it or not.',
+  Frostgate: 'Frostgate has a gate and no wall. They ran out of stone, and then of interest.',
+  Marrowfield: 'Nothing in Marrowfield grows small. The turnips are a worry.',
+  'Sable Cross': 'Three roads meet at Sable Cross. People still argue about the fourth.',
+  Kingsmead: 'A king slept one night in Kingsmead. They have talked of little else since.',
+  Ambleside: 'Nobody in Ambleside hurries, and they will tell you so at length.',
+  Nettlecombe: 'The nettles came first to Nettlecombe, and they have not given up.',
+  Skyreach: 'Skyreach built a tower to touch the clouds. It is now a very tall barn.',
+  Lowwater: 'Lowwater floods every spring, and every spring they are surprised.',
+  Quillhaven: 'The scribes of Quillhaven will write any letter, and remember every one.',
 };
 
 const LANDS = {

@@ -149,4 +149,26 @@ describe('@engine Scenario: upkeep-choice-batch-a9-2 -- optional/mandatory choic
     expect(getBF(s2, 'pa-4')).toBeNull();
   });
 
+  it('Season of the Witch: the player pays 2 life to keep it, or lets it go', () => {
+    const state = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [makeSeasonOfTheWitch('sw-4')] });
+    const asked = duelReducer(state, { type: 'ADVANCE_PHASE' });
+    const paid = duelReducer(asked, { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'PAY_LIFE' });
+    expect(paid.p.life).toBe(asked.p.life - 2);
+    expect(getBF(paid, 'sw-4')).toBeTruthy();
+    const declined = duelReducer(asked, { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'DECLINE' });
+    expect(declined.p.life).toBe(asked.p.life);
+    expect(getBF(declined, 'sw-4')).toBeNull();
+  });
+
+  it('Psychic Allergy: the player sacrifices two Islands to keep it, or lets it go', () => {
+    const islands = ['isl-3', 'isl-4'].map(iid => makeLand(iid, { name: 'Island', subtype: 'Island', controller: 'p' }));
+    const state = makeState({ phase: PHASE.UNTAP, active: 'p', pBf: [makePsychicAllergy('pa-5', { chosenColor: 'R' }), ...islands] });
+    const asked = duelReducer(state, { type: 'ADVANCE_PHASE' });
+    const paid = duelReducer(asked, { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'SACRIFICE_ISLANDS' });
+    expect(paid.p.gy.map(c => c.iid)).toEqual(['isl-3', 'isl-4']);
+    expect(getBF(paid, 'pa-5')).toBeTruthy();
+    const declined = duelReducer(asked, { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'DECLINE' });
+    expect(declined.p.gy.map(c => c.iid)).toEqual(['pa-5']);
+  });
+
 });

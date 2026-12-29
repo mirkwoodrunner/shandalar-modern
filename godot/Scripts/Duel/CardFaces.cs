@@ -272,8 +272,10 @@ public sealed partial class CardFaces
     {
         if (card.Id == "face_down") { PaintBack(p); return; }
         // Without art, the rules text gets its room too, and the type goes above it.
-        var window = art is null ? Nowhere : new Rect2(58, 74, 396, 318);
-        var box = art is null ? new Rect2(58, 118, 396, 514) : new(58, 432, 396, 200);
+        // A card with a lot to say gives up some of its art, so that the words stay large enough to read.
+        var tall = card.Text.Length > 110 ? 90 : 0;
+        var window = art is null ? Nowhere : new Rect2(58, 74, 396, 318 - tall);
+        var box = art is null ? new Rect2(58, 118, 396, 514) : new(58, 432 - tall, 396, 200 + tall);
         p.OldFrame(LookOf(card), 24, window, box);
         if (art is not null) p.Art(window, art);
 
@@ -282,12 +284,12 @@ public sealed partial class CardFaces
         for (var i = 0; i < pips.Count; i++) p.Pip(new(459 - (pips.Count - 1 - i) * 31, 50), 14, pips[i]);
 
         var dash = card.Subtype.Length > 0 ? " - " : "";
-        p.Raised(Body, card.Land ? $"{(card.Subtype.StartsWith("Basic") ? "Basic Land" : "Land")}{dash}{card.Subtype.Replace("Basic ", "")}" : $"{card.Type}{dash}{card.Subtype}", new(54, art is null ? 102 : 419), 400, 27);
+        p.Raised(Body, card.Land ? $"{(card.Subtype.StartsWith("Basic") ? "Basic Land" : "Land")}{dash}{card.Subtype.Replace("Basic ", "")}" : $"{card.Type}{dash}{card.Subtype}", new(54, art is null ? 102 : 419 - tall), 400, 27);
 
         var text = art is null && card.Text.Length == 0 ? KindOf(card) : TextOf(card);
         // Reminder text only repeats the rules. A crowded card is easier to read without it.
-        if (text.Length > 200) text = Reminder().Replace(text, "");
-        p.Paragraph(Body, text, box.Grow(-15), Ink, art is null ? 50 : 40);
+        if (text.Length > 140) text = Reminder().Replace(text, "");
+        p.Paragraph(Body, text, box.Grow(-10), Ink, art is null ? 56 : 48);
         if (artist is { Length: > 0 }) p.Raised(Body, $"Illus. {artist}", new(54, 666), 290, 24);
         if (card.Creature) p.Raised(BodyBold, card.Strength, new(350, 672), 118, 40, HorizontalAlignment.Right);
     }

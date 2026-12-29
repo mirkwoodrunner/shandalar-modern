@@ -12,6 +12,7 @@
 #
 # Protected files (partial path match):
 #   src/engine/DuelCore.js
+#   src/engine/core/ (every file)
 #   src/engine/AI.js
 #   src/engine/cardHandlers.js
 #   src/engine/phases.js
@@ -58,6 +59,7 @@ NORM_PATH=$(echo "$FILE_PATH" | tr '\\' '/' | tr -d '\r')
 
 PROTECTED_PATTERNS=(
   "src/engine/DuelCore.js"
+  "src/engine/core/"
   "src/engine/AI.js"
   "src/engine/cardHandlers.js"
   "src/engine/phases.js"

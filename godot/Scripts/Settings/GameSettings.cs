@@ -20,6 +20,7 @@ public static class GameSettings
 
     private static string? _file;
     private static bool _fullScreen, _checkUpdates = true, _cardArt = true;
+    private static bool _manualMana;
     private static int _duelSpeed, _soundVolume = 2, _musicVolume = 2;
     private static string _playerName = "";
 
@@ -32,6 +33,7 @@ public static class GameSettings
         _fullScreen = file.GetValue("screen", "full", false).AsBool();
         _checkUpdates = file.GetValue("updates", "automatic", true).AsBool();
         _cardArt = file.GetValue("cards", "art", true).AsBool();
+        _manualMana = file.GetValue("duel", "manual_mana", false).AsBool();
         // Somebody may have edited the file.
         _duelSpeed = Mathf.Clamp(file.GetValue("duel", "speed", 0).AsInt32(), 0, DuelSpeeds.Length - 1);
         _soundVolume = Mathf.Clamp(file.GetValue("volume", "sound", 2).AsInt32(), 0, Sounds.Volumes.Length - 1);
@@ -56,6 +58,13 @@ public static class GameSettings
     {
         get => _duelSpeed;
         set => Save("duel", "speed", _duelSpeed = value);
+    }
+
+    /// <summary>The player taps the mana for what they play, and nothing is tapped for them.</summary>
+    public static bool ManualMana
+    {
+        get => _manualMana;
+        set => Save("duel", "manual_mana", _manualMana = value);
     }
 
     /// <summary>Which of the <see cref="Sounds.Volumes"/> the effects have.</summary>

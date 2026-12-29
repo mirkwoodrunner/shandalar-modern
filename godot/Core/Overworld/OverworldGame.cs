@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using ShandalarModern.Duel;
@@ -103,7 +104,7 @@ public sealed record MenuEntry(string Id, string Label, bool Tucked = false);
 
 /// <param name="Deck">How many cards are in the deck, and Binder in the collection beside it.</param>
 /// <param name="Name">Empty if the player has given none.</param>
-public sealed record You(string Color, int Life, int MaxLife, int Gold, int Gems, int RedAmulets, int Deck, int Binder, string Name = "");
+public sealed record You(string Color, int Life, int MaxLife, int Gold, int Gems, int RedAmulets, int Deck, int Binder, string Name = "", int? Rations = null, Dictionary<string, int>? Amulets = null);
 
 /// <param name="Tone">info, good or bad.</param>
 public sealed record News(string Text, string Tone);
@@ -179,6 +180,8 @@ public sealed record Journey
     public double Slice { get; init; }
     public string[][] Terrain { get; init; } = [];
     public Place[] Places { get; init; } = [];
+    /// <summary>The tiles with a road, as y * Width + x.</summary>
+    public int[] Roads { get; init; } = [];
     /// <summary>The cards in the player's first deck.</summary>
     public string[] Deck { get; init; } = [];
     public required MapView View { get; init; }
@@ -202,7 +205,8 @@ public sealed record WalkInput
 /// <param name="Mode">ascent for an Ascent, which knows no ante, relics or best score. Null for a campaign.</param>
 /// <param name="Cards">The card set (src/data/cardSets.js), which brings its rules. Null for Classic.</param>
 /// <param name="Level">The ascension level, from 0 to 20.</param>
-public sealed record JourneySetup(int Seed, string Color = "R", string Difficulty = "APPRENTICE", bool Ante = false, string[]? Relics = null, int Best = 0, string Name = "", string? Mode = null, string? Cards = null, int Level = 0);
+/// <param name="Land">How large a campaign's land is: LARGE, or SMALL as the web game's.</param>
+public sealed record JourneySetup(int Seed, string Color = "R", string Difficulty = "APPRENTICE", bool Ante = false, string[]? Relics = null, int Best = 0, string Name = "", string? Mode = null, string? Cards = null, int Level = 0, string Land = "LARGE");
 
 /// <summary>One journey, run by <c>src/session/campaign.js</c> or <c>ascent.js</c>.</summary>
 public sealed class OverworldGame(string bundle, Action<string, string>? log = null) : IDisposable

@@ -8,6 +8,9 @@ This document defines the **strict execution contract** between:
 - UI layer (React + useDuel.js)
 - Simulation engine (DuelCore.js)
 
+In this document, "DuelCore" means `src/engine/DuelCore.js` together with the files in `src/engine/core/`. Code
+outside `src/engine/` imports from `DuelCore.js` only.
+
 It ensures that all gameplay actions are:
 - structured
 - deterministic

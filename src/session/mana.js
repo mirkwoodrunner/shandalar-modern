@@ -54,7 +54,7 @@ function yieldsOf(card, state) {
   return [[...(card.activated.mana ?? 'C'), ...Array(dolphinHelp(card, state) + moonGift(card, card.activated, state)).fill('C')]];
 }
 
-function sourcesOf(state, exceptIid) {
+export function sourcesOf(state, exceptIid) {
   // Two halves of a color make one mana, so what makes them is tapped in pairs.
   const pairs = halfPairs(state, 'p', c => [exceptIid].flat().includes(c.iid)).map(({ cards, color }) => ({
     iid: cards[0].iid, iids: cards.map(c => ({ iid: c.iid, land: isLand(c) })), kind: 'half', creature: false, useful: true, yields: color ? [[color]] : ['W', 'U', 'B', 'R', 'G'].map(x => [x]) }));

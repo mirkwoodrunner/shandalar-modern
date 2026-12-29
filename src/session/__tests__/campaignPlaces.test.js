@@ -7,6 +7,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createCampaign } from '../campaign.js';
 import { BETS, EVENT, QUESTS, cardPrice, sellPrice, specialtyOf } from '../campaignPlaces.js';
+import { CARD_DB } from '../../data/cards.js';
 import { ATTACK, FOOD, TRUCE } from '../campaignThreats.js';
 import { CARDS, poolFor } from '../cardPool.js';
 import { deckFaces } from '../duelView.js';
@@ -70,7 +71,7 @@ describe('@engine @overworld Campaign places', () => {
       visit(tile);
       run().you.gold = 1000;
       const { window } = choose('shop');
-      expect(window.cards).toHaveLength(tile.townData.stock.length + 1); // And a basic land.
+      expect(window.cards).toHaveLength(tile.townData.stock.length + 2); // And a basic land, and the card for amulets.
       const i = tile.townData.stock.findIndex(c => c.color !== specialtyOf(tile));
       const card = tile.townData.stock[i];
       expect(window.cards[i]).toMatchObject({ card: card.id, off: false, label: `${cardPrice(card)} gold` });
@@ -133,8 +134,8 @@ describe('@engine @overworld Campaign places', () => {
       visit(tile);
       run().you.gold = 1e6;
       const { window } = choose('shop');
-      expect(window.cards.map(c => c.label)).toEqual([...own.map(c => `${Math.round(cardPrice(c) * 0.8)} gold`), `${cardPrice(other)} gold`, '8 gold']);
-      expect(CARDS.get(window.cards.at(-1).card).produces).toEqual([color]);
+      expect(window.cards.map(c => c.label)).toEqual([...own.map(c => `${Math.round(cardPrice(c) * 0.8)} gold`), `${cardPrice(other)} gold`, '8 gold', `3 ${{ W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' }[color]} amulets`]);
+      expect(CARDS.get(window.cards.at(-2).card).produces).toEqual([color]);
       expect(choose('buy0').you.gold).toBe(1e6 - Math.round(cardPrice(own[0]) * 0.8));
       choose('back');
       run().binder = [...own, other].map(c => c.id);
@@ -312,8 +313,8 @@ describe('@engine @overworld Campaign places', () => {
         expect(view.window.lines.join(' ')).toContain('market day');
         run().you.gold = 1000;
         const { cards } = choose('shop').window;
-        expect(cards).toHaveLength(tile.townData.stock.length + EVENT.cards + 1 + (tile.townData.mixed ? 1 : 0));
-        choose(cards.at(-1).id);
+        expect(cards).toHaveLength(tile.townData.stock.length + EVENT.cards + 2 + (tile.townData.mixed ? 1 : 0));
+        choose(cards.at(-2).id);
         expect(run().binder).toEqual([tile.townData.event.cards[1].id]);
         const again = JSON.parse(campaign.resume(campaign.save())).view.window.cards;
         expect(again.map(c => c.card)).toEqual(cards.map(c => c.card));
@@ -541,7 +542,8 @@ describe('@engine @overworld Campaign places', () => {
         const { life, maxLife } = run().you;
         const { promise, view } = bring('life');
         expect(promise).toContain('Pays 1 permanent life.');
-        expect(view.you).toMatchObject({ life: life + 1, maxLife: maxLife + 1 });
+        // And 1 more for the link to the town that sent it.
+        expect(view.you).toMatchObject({ life: life + 2, maxLife: maxLife + 2 });
       });
 
       it('a town of the mage closest to winning', () => {
@@ -566,7 +568,7 @@ describe('@engine @overworld Campaign places', () => {
 
       it('a life when no mage holds a town', () => {
         const { maxLife } = run().you;
-        expect(bring('hold').view.you.maxLife).toBe(maxLife + 1);
+        expect(bring('hold').view.you.maxLife).toBe(maxLife + 2);
       });
 
       it('time without new attacks', () => {
@@ -592,7 +594,10 @@ describe('@engine @overworld Campaign places', () => {
       expect(after.found).toContainEqual(expect.objectContaining({ x: tile.x, y: tile.y, held: color }));
       expect(tile).toMatchObject({ manaLink: color, townData: { conquered: true } });
       expect(after.mages.find(m => m.color === color).links).toBe(1);
-      expect(ids(visit(tile).window)).toEqual(['liberate', 'leave']);
+      expect(ids(visit(tile).window)).toEqual(['liberate', 'deck', 'leave']);
+      // The deck opened in a town leads back there.
+      expect(choose('deck').window.kind).toBe('deck');
+      expect(choose('leave').window.kind).toBe('conquered');
       expect(ids(choose('liberate').window)).toEqual(['fight']);
       expect(choose('fight').duel.opponentLife).toBe(17);
       expect(finish(true).mages.find(m => m.color === color).links).toBe(0);
@@ -713,15 +718,143 @@ describe('@engine @overworld Campaign places', () => {
     expect(visit(tile).window).toBeNull();
   });
 
+  it('has a larger land for new campaigns, with longer times and richer ruins far out', () => {
+    const { width, height, places } = JSON.parse(campaign.start(JSON.stringify({ seed: 7, color: 'R', land: 'LARGE' })));
+    expect([width, height]).toEqual([96, 60]);
+    expect(places.filter(p => p.kind === 'TOWN').length).toBeGreaterThan(30);
+    expect(campaign.world.stretch()).toBe(1.5);
+    const tile = of('RUIN').find(t => campaign.world.ring(t) === 2);
+    tile.ruinData.hasGuardian = false;
+    expect(visit(tile).window.lines.join(' ')).toContain('this far out');
+    const after = choose('search');
+    expect([after.you.gems, after.you.gold >= 60]).toEqual([1, true]);
+    expect(CARD_DB.find(c => c.id === run().binder[0]).rarity).toBe('R');
+  });
+
+  it('takes life from a mage for each of their creatures beaten, down to half', () => {
+    const castle = () => of('CASTLE').find(t => t.castleData.color === 'R');
+    const guarded = () => {
+      const tile = town();
+      tile.manaLink = 'R';
+      run().links.R++;
+      tile.townData.conquered = true;
+      visitAgain(tile);
+      choose('liberate');
+      choose('fight');
+      finish(true, 20);
+    };
+    const meetMage = () => {
+      visitAgain(castle());
+      choose('challenge');
+      return choose('fight').duel.opponentLife;
+    };
+    const full = meetMage();
+    run().duel = null;
+    guarded();
+    expect(meetMage()).toBe(full - 2);
+    run().duel = null;
+    run().beaten.R = 99;
+    expect(meetMage()).toBe(Math.ceil(full / 2));
+  });
+
+  it('links a town that the player has served, for as long as no mage holds it', () => {
+    const tile = town({ offer: QUESTS[0], errand: undefined });
+    const { maxLife } = run().you;
+    visit(tile);
+    choose('guild');
+    choose('accept');
+    run().quest.count = run().quest.condition.target;
+    visitAgain(tile);
+    choose('guild');
+    expect(choose('claim').you.maxLife).toBe(maxLife + 1);
+    // Now a mage takes another linked town, and the link with it, until it is free again.
+    run().page = null;
+    const coming = wait(v => v.attacks.length, 600).attacks[0];
+    const lost = of('TOWN').find(t => t.x === coming.x && t.y === coming.y);
+    lost.townData.linked = true;
+    run().you.maxLife++;
+    const before = run().you.maxLife;
+    expect(wait(() => lost.manaLink, 60).you.maxLife).toBe(before - 1);
+    visitAgain(lost);
+    choose(lost.townData.conquered ? 'liberate' : 'reclaim');
+    choose('fight');
+    expect(finish(true).you.maxLife).toBe(before);
+  });
+
+  it('sells food in towns, and slows whoever runs out', () => {
+    const crossed = () => {
+      run().page = null;
+      const open = k => k?.terrain.id === 'PLAINS' && !k.structure && !k.road;
+      const plain = world().tiles.flat().find(k => open(k) && open(world().tiles[k.y][k.x + 1]));
+      campaign.world.jump(plain);
+      world().enemies = [];
+      const from = world().player.x;
+      pass(3, { dx: 1, dy: 0 });
+      return world().player.x - from;
+    };
+    const fed = crossed();
+    run().you.rations = 0;
+    expect(crossed()).toBeCloseTo(fed / 2);
+    run().you.gold = 100;
+    visitAgain(town());
+    expect(choose('food').you).toMatchObject({ rations: FOOD.pack, gold: 100 - FOOD.gold });
+  });
+
+  it('joins the towns of a new campaign with roads that are quicker to walk', () => {
+    const roads = JSON.parse(campaign.start('{"seed":7,"color":"R"}')).roads;
+    expect(of('TOWN').filter(t => t.road).length).toBeGreaterThan(of('TOWN').length / 2);
+    expect(roads).toHaveLength(world().tiles.flat().filter(t => t.road).length);
+    const road = world().tiles.flat().find(k => k.road && !k.structure && world().tiles[k.y][k.x + 1]?.road);
+    const speed = on => {
+      road.road = on || undefined;
+      campaign.world.jump(road);
+      world().enemies = [];
+      const from = world().player.x;
+      pass(2, { dx: 1, dy: 0 });
+      return world().player.x - from;
+    };
+    expect(speed(true) / speed(false)).toBeCloseTo(1.3);
+  });
+
+  it('gives a rare card for three amulets of the color of the town', () => {
+    const tile = town();
+    tile.terrain = { ...tile.terrain, id: 'ISLAND' };
+    visit(tile);
+    const offer = () => choose('shop').window.cards.find(c => c.id === 'amulet');
+    const first = offer();
+    expect([first.off, CARDS.get(first.card).rarity, CARDS.get(first.card).color]).toEqual([true, 'R', 'U']);
+    choose('back');
+    run().you.amulets = { U: 4 };
+    offer();
+    choose('amulet');
+    expect([run().binder.at(-1), run().you.amulets.U]).toEqual([first.card, 1]);
+  });
+
+  it('keeps three decks, and leaves out of them what is no longer owned', () => {
+    open('deck');
+    const first = [...run().deck];
+    choose('deck2');
+    expect(run().deck).toEqual(first);
+    const moved = first[0];
+    choose(`out:${moved}`);
+    choose('deck1');
+    expect(run().deck.sort()).toEqual([...first].sort());
+    // The card goes, and with it from every deck that has no copy to spare.
+    run().deck.splice(run().deck.indexOf(moved), 1);
+    choose('deck2');
+    choose('deck1');
+    expect(run().deck).toHaveLength(first.length - 1);
+  });
+
   describe('on the way', () => {
     it('eats while walking, not while standing', () => {
       wait(v => v.time > FOOD.seconds + 1, 20);
-      expect(run().you.gold).toBe(40);
+      expect(run().you.rations).toBe(FOOD.start);
       const plain = world().tiles.flat().find(t => t.terrain.moveC < 99 && !t.structure);
       campaign.world.jump(plain);
       // To and fro on one tile, a slice each way.
       for (let i = 0; i < FOOD.seconds * 30 + 1; i++) { world().enemies = []; pass(1, { dx: i % 2 ? -1 : 1, dy: 0 }); }
-      expect(run().you.gold).toBe(40 - FOOD.gold);
+      expect(run().you.rations).toBe(FOOD.start - 1);
     });
 
     it('moves cards between deck and collection, four alike at most', () => {

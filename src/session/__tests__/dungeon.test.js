@@ -115,14 +115,22 @@ describe('@engine @overworld Dungeons', () => {
     expect(round.dungeon.rows).toEqual(['#######', '#.....#', '#####.#', '     .#', '    ###']);
   });
 
-  it('lead the player around an enemy, unless that is who they want', () => {
-    build('#######', '#.....#', '#S.E.X#', '#.....#', '#######');
-    let view = pass(0, { x: 4.5, y: 2.5 });
-    for (let i = 0; i < 200 && view.goal; i++) { view = pass(1); expect(view.met).toBeNull(); }
-    expect(view.player).toMatchObject({ x: 4.5, y: 2.5 });
-    view = pass(60, { x: 3.5, y: 2.5 });
+  it('have guards who come for whoever they see, so there is no way around', () => {
+    build('#########', '#.......#', '#S...E.X#', '#.......#', '#########');
+    // Standing at the entrance wakes nobody.
+    expect(pass(60).met).toBeNull();
+    let view = pass(1, { x: 7.5, y: 1.5 });
+    for (let i = 0; i < 200 && !view.met; i++) view = pass(1);
     expect(view.met).toMatchObject({ id: 10, name: 'Goblin Raider' });
     expect(view.window).toMatchObject({ kind: 'encounter', choices: [{ id: 'fight' }] });
+  });
+
+  it('have guards who follow around a corner', () => {
+    build('#######', '#S....#', '#####.#', '#E....#', '#######');
+    here().foes[0].awake = true;
+    let view = pass(1);
+    for (let i = 0; i < 200 && !view.met; i++) view = pass(1);
+    expect(view.met).toMatchObject({ id: 10 });
   });
 
   it('go on after a won duel, with the life that is left', () => {
@@ -167,11 +175,12 @@ describe('@engine @overworld Dungeons', () => {
   });
 
   it('open a chest once its room is clear', () => {
-    build('########', '#S.CE.X#', '########');
+    // The guard is too far off to notice anyone at the chest.
+    build('##############', '#S.C......E.X#', '##############');
     let view = pass(60, { x: 3.5, y: 1.5 });
     expect(news(view)).toBe('Goblin Raider guards this chest.');
     expect(news(pass(30))).toBe('');
-    pass(60, { x: 4.5, y: 1.5 });
+    pass(200, { x: 10.5, y: 1.5 });
     choose('fight');
     finish(true);
     // Whether they still stand on it or have to come back to it.
@@ -186,7 +195,7 @@ describe('@engine @overworld Dungeons', () => {
   });
 
   it('let the player out early with nothing', () => {
-    build('#######', '#S..EX#', '#######');
+    build('#######', '#S...X#', '#######', '#E#####');
     expect(pass(30).window).toBeNull();
     pass(30, { x: 3.2, y: 1.5 });
     const { window } = pass(60, { x: 1.5, y: 1.5 });
@@ -204,6 +213,58 @@ describe('@engine @overworld Dungeons', () => {
     expect(view.menu[0].id).toBe('place');
   });
 
+  it('have fortune spots that change the next duel or the player\'s life', () => {
+    enter();
+    expect(here().things.filter(t => t.kind === 'SPOT')).toHaveLength(2);
+    const seen = new Set();
+    for (let i = 0; i < 60; i++) {
+      // Out again, for a new one.
+      run().dungeon = null;
+      build('########', '#S.....#', '########');
+      here().things.push({ id: 30, x: 4, y: 1, kind: 'SPOT' });
+      delete here().boon;
+      run().you.life = 10;
+      const view = pass(60, { x: 4.5, y: 1.5 });
+      expect(view.window).toBeNull();
+      expect(view.dungeon.things.find(t => t.kind === 'SPOT').open).toBe(true);
+      seen.add(`${run().you.life} ${here().boon?.hand ?? 0} ${here().boon?.foeLife ?? 0}`);
+      expect(news(pass(30, { x: 3.5, y: 1.5 }))).toBe('');
+    }
+    expect([...seen].sort()).toEqual(['10 -1 0', '10 0 -4', '10 0 4', '10 1 0', '13 0 0', '7 0 0']);
+  });
+
+  it('carry what a spot did into one duel', () => {
+    enter();
+    here().boon = { hand: 1, foeLife: -4 };
+    const [foe] = here().foes;
+    delete foe.riddle;
+    const { window } = meet(foe);
+    expect(window.lines).toContain('You start with 1 more card.');
+    const { duel } = choose('fight');
+    expect([duel.handBonus, window.lines.join(' ').includes(`They have ${duel.opponentLife}.`)]).toEqual([1, true]);
+    expect(here().boon).toBeUndefined();
+  });
+
+  it('have guards who let the player pass for a right answer, and fight for a wrong one', () => {
+    enter();
+    const ask = () => {
+      const [foe] = here().foes;
+      foe.riddle = true;
+      const { window } = meet(foe);
+      expect(window.choices.map(c => c.id)).toEqual(['answer0', 'answer1', 'answer2', 'fight']);
+      expect(new Set(window.choices.map(c => c.label)).size).toBe(4);
+      return { window, right: run().page[1].riddle.right };
+    };
+    const count = here().foes.length;
+    const { right } = ask();
+    const { gold } = run().you;
+    const view = choose(`answer${right}`);
+    expect([view.duel, view.dungeon.foes, view.you.gold]).toEqual([null, count - 1, gold]);
+    if (!here().foes.length) return;
+    const next = ask();
+    expect(choose(`answer${(next.right + 1) % 3}`).duel).not.toBeNull();
+  });
+
   it('pay the hoard once nobody is left', () => {
     run().quest = { title: 'Into the Dark', condition: { type: 'dungeons_cleared', target: 1 }, count: 0 };
     enter();
@@ -217,6 +278,7 @@ describe('@engine @overworld Dungeons', () => {
     expect(view.dungeon).toBeUndefined();
     expect(run()).toMatchObject({ cleared: 1, quest: { count: 1 } });
     expect(view.you.gems).toBeGreaterThan(0);
+    expect(run().magics).toHaveLength(1);
     expect(CARDS.get(run().binder.at(-1)).rarity).toBe('R');
   });
 

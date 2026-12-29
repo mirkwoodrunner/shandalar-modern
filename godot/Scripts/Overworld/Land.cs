@@ -61,6 +61,7 @@ public partial class Land : Node3D
         var size = new Vector2(Width, Depth);
         var clouds = Clouds().Kept();
         AddChild(new MeshInstance3D { Mesh = Ground().Kept(), MaterialOverride = Shaded("land", ("clouds", clouds), ("first", ImageTexture.CreateFromImage(first).Kept()), ("second", ImageTexture.CreateFromImage(second).Kept()), ("size", size)) });
+        if (map.Roads.Length > 0) AddChild(Roads());
         AddChild(Sheet(0, 60, Shaded("sea", ("clouds", clouds), ("bed", ImageTexture.CreateFromImage(bed).Kept()), ("size", size))));
         var fog = Sheet(FogHeight, 60, Shaded("mist", ("clouds", clouds), ("known", _fogTexture), ("size", size)));
         ((ShaderMaterial)fog.MaterialOverride).RenderPriority = 10;
@@ -161,6 +162,66 @@ public partial class Land : Node3D
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
         return mesh;
+    }
+
+    /// <summary>Packed earth from the middle of each road tile to its neighbors, curving where the road only turns.</summary>
+    private MeshInstance3D Roads()
+    {
+        const float Half = 0.13f, Lift = 0.022f;
+        const int Parts = 16;
+        // Feet wear a road unevenly: it wanders, swells and thins, its edges crumble into the grass, and the
+        // earth is patchy. All of it follows from the place alone, so that the pieces of two tiles still meet.
+        var wander = new FastNoiseLite { Seed = 21, Frequency = 0.6f, FractalOctaves = 1 };
+        var fray = new FastNoiseLite { Seed = 22, Frequency = 2.6f, FractalOctaves = 3 };
+        var patch = new FastNoiseLite { Seed = 23, Frequency = 3.5f, FractalOctaves = 2 };
+        var (dark, light) = (new Color("a4824f"), new Color("c2a066"));
+        var road = _map.Roads.ToHashSet();
+        var mesh = new SurfaceTool();
+        mesh.Begin(Mesh.PrimitiveType.Triangles);
+        void Strip(Vector2 from, Vector2 bend, Vector2 to)
+        {
+            Vector2 At(float t) => from.Lerp(bend, t).Lerp(bend.Lerp(to, t), t);
+            // Across the road: the faded rim, the worn earth on both sides of the middle, and the other rim.
+            (Vector3 At, Color Color)[] Across(float t)
+            {
+                var (at, way) = (At(t), (At(Math.Min(1, t + 0.02f)) - At(Math.Max(0, t - 0.02f))).Normalized());
+                var out_ = new Vector2(-way.Y, way.X) * Half;
+                var middle = at + new Vector2(wander.GetNoise2D(at.X, at.Y), wander.GetNoise2D(at.X + 57, at.Y)) * 0.11f;
+                (Vector3, Color) Point(float share, float alpha)
+                {
+                    var probe = at + out_ * Math.Sign(share);
+                    var point = middle + out_ * share * (1 + fray.GetNoise2D(probe.X, probe.Y) * (alpha < 1 ? 0.9f : 0.5f));
+                    var color = dark.Lerp(light, Mathf.Clamp(0.5f + patch.GetNoise2D(point.X, point.Y) * 1.4f, 0, 1));
+                    return (On(point.X, point.Y) + Vector3.Up * Lift, color with { A = alpha });
+                }
+                return [Point(1.4f, 0), Point(0.7f, 0.95f), Point(-0.7f, 0.95f), Point(-1.4f, 0)];
+            }
+            for (var i = 0; i < Parts; i++)
+            {
+                var (a, b) = (Across((float)i / Parts), Across((float)(i + 1) / Parts));
+                for (var lane = 0; lane < 3; lane++)
+                {
+                    foreach (var (point, color) in new[] { a[lane], a[lane + 1], b[lane], a[lane + 1], b[lane + 1], b[lane] })
+                    {
+                        mesh.SetNormal(Vector3.Up);
+                        mesh.SetColor(color);
+                        mesh.AddVertex(point);
+                    }
+                }
+            }
+        }
+        foreach (var tile in road)
+        {
+            var (x, y) = (tile % Width, tile / Width);
+            var middle = new Vector2(x + 0.5f, y + 0.5f);
+            var ends = new (int X, int Y)[] { (0, -1), (-1, 0), (1, 0), (0, 1) }
+                .Where(s => x + s.X >= 0 && x + s.X < Width && road.Contains((y + s.Y) * Width + x + s.X))
+                .Select(s => middle + new Vector2(s.X, s.Y) * 0.5f).ToArray();
+            if (ends.Length == 2) Strip(ends[0], middle, ends[1]);
+            else foreach (var end in ends) Strip(middle, middle.Lerp(end, 0.5f), end);
+        }
+        var earth = new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Roughness = 1, CullMode = BaseMaterial3D.CullModeEnum.Disabled }.Kept();
+        return new MeshInstance3D { Mesh = mesh.Commit().Kept(), MaterialOverride = earth, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
     }
 
     // -- Fog ---------------------------------------------------------------------------------------------------
