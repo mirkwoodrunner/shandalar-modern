@@ -10,10 +10,12 @@ namespace ShandalarModern.Overworld;
 /// <summary>The little that the title screen says about a saved campaign. Defeated has the colors of the mages, and Level is an Ascent's.</summary>
 public sealed record SavedCampaign(string Color, string Difficulty, int Life, int MaxLife, string[] Defeated, bool Ante, string Name = "", int Level = 0);
 
-/// <summary>The file of the one saved campaign.</summary>
+/// <summary>The file of one saved campaign.</summary>
 public sealed class CampaignFile(string path)
 {
     public bool Exists => File.Exists(path);
+
+    public DateTime Written => File.GetLastWriteTimeUtc(path);
 
     public string Read() => File.ReadAllText(path);
 

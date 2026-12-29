@@ -30,7 +30,7 @@ import {
 } from './cardSupport.js';
 import { duelLog, turnHeading } from './duelLog.js';
 import { duelEvents, duelView, faceOf, zonesOf } from './duelView.js';
-import { abilityMana, planPayment, tapActions } from './mana.js';
+import { abilityMana, planPayment, sourcesOf, tapActions } from './mana.js';
 
 // Phases in which the AI may act with nothing on the stack. The player gets a stop wherever a card is worth one.
 const REPLY_PHASES = new Set([PHASE.UPKEEP, PHASE.COMBAT_AFTER_ATTACKERS, PHASE.COMBAT_AFTER_BLOCKERS, PHASE.END]);
@@ -194,6 +194,12 @@ export function createDuelFlow(host) {
   // Channel is on, and the player has said how much life to spend.
   let channeled = false;
   // Mana tapped on top of a spell's cost, for the spheres it sets off.
+  // The player taps their own mana, as their last play said.
+  let manualMana = false;
+  // Something waits for the player to tap its cost, as { name, cost, xVal, except, done }.
+  let paying = null;
+  // The player tapped by hand since anything else happened, so it can be taken back.
+  let untappable = false;
   // What the AI gave up for Transmute Artifact.
   let transmuted = null;
   let sphereMana = 0;
@@ -217,6 +223,7 @@ export function createDuelFlow(host) {
     // A refused action still writes to the log. That is not the duel moving on.
     const moved = Object.keys(after).some(key => key !== 'log' && after[key] !== before[key]);
     if (!moved) return false;
+    if (!action.type.startsWith('TAP_')) untappable = false;
     if (after.outerGame !== before.outerGame) { changeGame(before, after); return true; }
     const searched = before.pendingTutor && !after.pendingTutor;
     events.push(...duelEvents(before, after).map(e => (searched && e.type === 'draw' && e.from === 'lib' ? { ...e, searched } : e)));
@@ -261,6 +268,31 @@ export function createDuelFlow(host) {
     if (!sources) throw new Error('Not enough mana.');
     for (const action of sources.flatMap(tapActions)) apply(action);
     if (!canPay(state().p.mana, cost, xVal)) throw new Error('Not enough mana.');
+  }
+
+  /** Pays at once, or waits for the player to tap for it, and then does what was paid for. */
+  function payThen(name, cost, xVal, except, done) {
+    const settle = () => { pay(cost, xVal, except); done(); };
+    if (manualMana && planPayment(state(), cost, xVal, except)?.length) paying = { name, cost, xVal, except, done: settle };
+    else settle();
+  }
+
+  // -- Tapping by hand -----------------------------------------------------------
+
+  /** The lands the player could tap now. Other mana sources are among the things to play. */
+  const handSources = () => (NO_TAPPING.has(state().phase) || (!paying && DECLARE_PHASES.has(state().phase)) ? []
+    : sourcesOf(state(), paying?.except).filter(s => s.kind === 'land' || s.kind === 'half'));
+  const canUntap = () => untappable && Boolean(state().manaTapSnapshot) && !state().stack.length;
+  /** What a question says about tapping, if anything. */
+  function tapping() {
+    const taps = handSources().map(s => s.iid);
+    return { ...(taps.length && { taps }), ...(canUntap() && { canUntap: true }) };
+  }
+
+  function tapByHand(source, mana) {
+    const fresh = !state().manaTapSnapshot;
+    for (const action of tapActions({ ...source, mana })) apply(action);
+    if (fresh) untappable = true;
   }
 
   // -- What the player can do ----------------------------------------------------
@@ -967,6 +999,12 @@ export function createDuelFlow(host) {
     const choice = playerChoice();
     if (choice?.options) return { kind: 'choice', title: choice.title, options: choice.options };
     if (choice) { choice.answer(); return null; }
+    if (paying) {
+      const { name, cost, xVal, except, done } = paying;
+      if (planPayment(s, cost, xVal, except)?.length === 0) { paying = null; done(); return null; }
+      const shown = cost.replace('X', '') + (xVal || '');
+      return { kind: 'pay', title: `Tap mana for ${name}: ${shown.replace(/[{}]/g, '')}`, playable: playable().filter(o => o.kind === 'mana'), ...tapping() };
+    }
     const blocked = Object.keys(s).find(key => key.startsWith('pending') && !DELAYED.has(key) && !Array.isArray(s[key]) && s[key]);
     if (blocked) throw new Error(`This duel needs a choice that isn't supported yet: ${blocked}.`);
 
@@ -986,7 +1024,7 @@ export function createDuelFlow(host) {
       if (angel) { angel(); return null; }
       if (worthReply()) {
         const blocksNext = !s.stack.length && s.active === 'o' && s.phase === PHASE.COMBAT_AFTER_ATTACKERS && Object.keys(blocks()).length > 0;
-        return { kind: 'reply', playable: playable(), ...(blocksNext && { blocksNext }) };
+        return { kind: 'reply', playable: playable(), ...tapping(), ...(blocksNext && { blocksNext }) };
       }
       closeWindow();
       return null;
@@ -1003,7 +1041,7 @@ export function createDuelFlow(host) {
     if (banding) return { kind: 'band', ...bandable() };
     if (s.active === 'p') {
       if (SORCERY_SPEED_PHASES.includes(s.phase) && !endingTurn()) {
-        return { kind: 'main', playable: playable(), canAttack: s.phase === PHASE.MAIN_1 && (attackers().length > 0 || couldJoin()) };
+        return { kind: 'main', playable: playable(), ...tapping(), canAttack: s.phase === PHASE.MAIN_1 && (attackers().length > 0 || couldJoin()) };
       }
       if (s.phase === PHASE.COMBAT_ATTACKERS && !endingTurn() && attackers().length) {
         return { kind: 'attack', attackers: attackers(), ...most() };
@@ -1087,14 +1125,17 @@ export function createDuelFlow(host) {
       }
     }
     const { enough: _, soFar: __, ...paid } = known;
-    pay(...withX(cost, x, xMana), card.iid);
-    const used = effect === 'addMana'
-      ? apply({ type: 'TAP_ART_MANA', who: 'p', iid: card.iid })
-      : apply({
-        type: 'ACTIVATE_ABILITY', who: 'p', iid: card.iid, tgt: self ? card.iid : aimedAt(target, effect, true),
-        ...(abilityId && { abilityId }), ...((x || effect === 'reflectSpell') && { xVal: x }), ...paid,
-      });
-    if (!used && !state().over) throw new Error(`The rules engine refused ${card.name}.`);
+    const go = () => {
+      const used = effect === 'addMana'
+        ? apply({ type: 'TAP_ART_MANA', who: 'p', iid: card.iid })
+        : apply({
+          type: 'ACTIVATE_ABILITY', who: 'p', iid: card.iid, tgt: self ? card.iid : aimedAt(target, effect, true),
+          ...(abilityId && { abilityId }), ...((x || effect === 'reflectSpell') && { xVal: x }), ...paid,
+        });
+      if (!used && !state().over) throw new Error(`The rules engine refused ${card.name}.`);
+    };
+    if (use.mana) { pay(...withX(cost, x, xMana), card.iid); go(); }
+    else payThen(card.name, ...withX(cost, x, xMana), card.iid, go);
   }
 
   /** Asks whatever else this spell needs to know, one question at a time, and then casts it. */
@@ -1197,11 +1238,12 @@ export function createDuelFlow(host) {
   function cast(card, target, x, cost, { spheres = 0, enough: _, place: __, ...extra }) {
     const tgt = aimedAt(target, card.effect, false);
     const [full, rest] = spellWithX(card, cost, xToPay(card, state(), x));
-    pay(full, rest + spheres, card.effect === 'semaphore' ? [target, extra.tgt2] : null);
-    sphereMana = spheres;
-    apply({ type: 'CAST_SPELL', who: 'p', iid: card.iid, tgt, ...(hasX(card) && { xVal: x }), ...extra });
-    // Paying can kill, with Manabarbs in play.
-    if (!state().stack.some(i => i.card.iid === card.iid) && !state().over) throw new Error(`The rules engine refused ${card.name}.`);
+    payThen(card.name, full, rest + spheres, card.effect === 'semaphore' ? [target, extra.tgt2] : null, () => {
+      sphereMana = spheres;
+      apply({ type: 'CAST_SPELL', who: 'p', iid: card.iid, tgt, ...(hasX(card) && { xVal: x }), ...extra });
+      // Paying can kill, with Manabarbs in play.
+      if (!state().stack.some(i => i.card.iid === card.iid) && !state().over) throw new Error(`The rules engine refused ${card.name}.`);
+    });
   }
 
   const ACTIONS = {
@@ -1210,7 +1252,8 @@ export function createDuelFlow(host) {
       apply({ type: 'MULLIGAN', who: 'p' });
       mulliganOpen = state().p.hand.length > 0;
     },
-    play({ iid, target = null, x = 0 }) {
+    play({ iid, target = null, x = 0, manual = false }) {
+      manualMana = manual;
       const chosen = options().find(o => o.iid === iid);
       if (!chosen) throw new Error("That can't be played now.");
       if (chosen.kind === 'land') {
@@ -1225,6 +1268,26 @@ export function createDuelFlow(host) {
         : use => activate(use, target, chosen.maxX == null ? 0 : x);
       if (uses.length === 1) go(uses[0]);
       else ask(`${uses[0].card.name}: which one?`, [...uses.map((use, i) => option(String(i), use.label)), CANCEL], i => { if (uses[i]) go(uses[i]); });
+    },
+    /** Taps a land for mana without playing anything. */
+    tap({ iid }) {
+      const source = handSources().find(s => s.iid === iid);
+      if (!source) throw new Error("That can't be tapped for mana.");
+      const manas = [...new Set(source.yields.map(y => (source.mixes ? y.slice(0, 2).join('') : y[0])))];
+      if (manas.length === 1) { tapByHand(source, manas[0]); return; }
+      const name = mana => [...mana].map(c => COLOR_NAMES[c] ?? 'Colorless').join(' and ');
+      ask(`${getBF(state(), iid).name}: which mana?`, [...manas.map(mana => option(mana, name(mana))), CANCEL],
+        mana => { if (mana !== 'cancel') tapByHand(source, mana); });
+    },
+    /** Takes back what was tapped by hand. */
+    untap() {
+      if (!canUntap()) throw new Error("There is nothing to untap.");
+      apply({ type: 'UNDO_MANA_TAPS' });
+    },
+    /** Never mind what was to be paid for. */
+    cancel() {
+      paying = null;
+      if (canUntap()) apply({ type: 'UNDO_MANA_TAPS' });
     },
     choose({ id }) {
       const question = asking ?? playerChoice();
@@ -1280,12 +1343,13 @@ export function createDuelFlow(host) {
   // Which actions answer which question.
   const ANSWERS = {
     mulligan: ['keep', 'mulligan'],
-    main: ['play', 'toCombat', 'endTurn'],
+    main: ['play', 'tap', 'untap', 'toCombat', 'endTurn'],
     attack: ['attack'],
     band: ['band'],
     damage: ['divide'],
     block: ['block'],
-    reply: ['play', 'pass'],
+    reply: ['play', 'tap', 'untap', 'pass'],
+    pay: ['play', 'tap', 'cancel'],
     discard: ['discard'],
     choice: ['choose'],
     over: [],
@@ -1308,6 +1372,8 @@ export function createDuelFlow(host) {
       endedTurn = null;
       banding = false;
       asking = null;
+      paying = null;
+      untappable = false;
       channeled = false;
       sphereMana = 0;
       riverSides = {};

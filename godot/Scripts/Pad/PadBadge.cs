@@ -15,6 +15,7 @@ public partial class PadBadge : Control
     {
         JoyButton.LeftShoulder => "L1",
         JoyButton.RightShoulder => "R1",
+        JoyButton.RightStick => "R3",
         _ => key.ToString(),
     };
 

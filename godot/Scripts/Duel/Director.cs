@@ -79,6 +79,7 @@ public partial class Director : Node
                 case "control": await ChangeSides(e, i > 0 && Exchanged(e, events[i - 1]), i + 1 < events.Length && Exchanged(e, events[i + 1])); break;
                 case "attack":
                     Board.Attacking.UnionWith(e.Iids);
+                    Board.InCombat = true;
                     Sounds.Play("attack");
                     foreach (var iid in e.Iids)
                     {
@@ -158,6 +159,7 @@ public partial class Director : Node
     {
         Hud.ShowPhase(e.Who!, e.Phase!);
         if (e.Phase is not ("COMBAT_END" or "MAIN_2")) return;
+        Board.InCombat = false;
         Board.Attacking.Clear();
         Board.Blocks.Clear();
         Board.Layout();
@@ -446,17 +448,33 @@ public partial class Director : Node
         foreach (var clash in hits.GroupBy(h => (h.First, Attacker: Board.Attacking.Contains(h.Source!) ? h.Source! : h.Target!)))
         {
             if (Board.Find(clash.Key.Attacker) is not { } attacker) { foreach (var hit in clash) Strike(hit); continue; }
-            var others = clash.Select(h => h.Source == attacker.Iid ? h.Target : h.Source).Distinct().Select(Spot).ToList();
-            var aim = others.Aggregate(Vector3.Zero, (a, b) => a + b) / others.Count;
-            var away = aim - attacker.Centre;
+            // What tramples over hits its blockers first, and then goes on to the player.
+            var over = clash.Where(h => h.Source == attacker.Iid && h.Target is "p" or "o").ToList();
+            var first = clash.Except(over).ToList();
             var weight = Mathf.Min(1, (attacker.Data?.Power ?? 1) / 6f);
-
+            var start = attacker.Centre;
+            var rest = start - attacker.Nudge;
+            Vector3 Toward(List<DuelEvent> struck)
+            {
+                var others = struck.Select(h => h.Source == attacker.Iid ? h.Target : h.Source).Distinct().Select(Spot).ToList();
+                var away = others.Aggregate(Vector3.Zero, (a, b) => a + b) / others.Count - start;
+                return start + away * Mathf.Max(0.35f, 1 - 0.75f / Mathf.Max(0.1f, away.Length())) - rest;
+            }
+            var lunge = Toward(first.Count > 0 ? first : over);
             var tween = attacker.CreateTween();
-            tween.TweenProperty(attacker, "Nudge", -away.Normalized() * 0.28f + Vector3.Up * 0.3f, 0.10 + weight * 0.05).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Quad);
-            tween.TweenProperty(attacker, "Nudge", away * Mathf.Max(0.35f, 1 - 0.75f / Mathf.Max(0.1f, away.Length())), 0.10).SetEase(Tween.EaseType.In).SetTrans(Tween.TransitionType.Cubic);
+            tween.TweenProperty(attacker, "Nudge", -lunge.Normalized() * 0.28f + Vector3.Up * 0.3f, 0.10 + weight * 0.05).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Quad);
+            tween.TweenProperty(attacker, "Nudge", lunge, 0.10).SetEase(Tween.EaseType.In).SetTrans(Tween.TransitionType.Cubic);
             await ToSignal(tween, Tween.SignalName.Finished);
             if (clash.Any(h => h.Source == attacker.Iid && h.Amount >= Big)) Effects.Streak(attacker.Home.Origin, attacker.Centre, LightOf(attacker.Data!));
-            foreach (var hit in clash) Strike(hit);
+            foreach (var hit in first.Count > 0 ? first : over) Strike(hit);
+            if (first.Count > 0 && over.Count > 0)
+            {
+                var on = attacker.CreateTween();
+                on.TweenInterval(0.12);
+                on.TweenProperty(attacker, "Nudge", Toward(over), 0.14).SetEase(Tween.EaseType.In).SetTrans(Tween.TransitionType.Cubic);
+                await ToSignal(on, Tween.SignalName.Finished);
+                foreach (var hit in over) Strike(hit);
+            }
             var back = attacker.CreateTween();
             back.TweenInterval(0.05);
             back.TweenProperty(attacker, "Nudge", Vector3.Zero, 0.26).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Cubic);

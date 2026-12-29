@@ -250,16 +250,15 @@ describe('@overworld What the player can change on the way', () => {
     begin();
     const run = campaign.current();
     const walk = () => {
-      const before = run.you.gold;
+      const before = run.you.rations;
       for (let i = 0; i < 40; i++) {
         campaign.world.current().enemies = [];
         run.page = null;
         campaign.pass(30, JSON.stringify({ dx: i % 2 ? 1 : -1, dy: 0 }));
       }
-      return before - run.you.gold;
+      return before - run.you.rations;
     };
     rules('food');
-    run.you.gold = 100;
     expect(walk()).toBe(0);
     rules('food');
     expect(walk()).toBeGreaterThan(0);
@@ -299,7 +298,7 @@ describe('@overworld What the player can change on the way', () => {
     begin({ ante: true });
     const town = campaign.world.current().tiles.flat().find(t => t.structure === 'TOWN' && !t.manaLink);
     town.townData.stock = [CARDS.get('contract_from_below'), CARDS.get('serra_angel')];
-    const shown = () => { campaign.current().page = ['shop', town]; return pass(0).window.cards.map(c => c.card); };
+    const shown = () => { campaign.current().page = ['shop', town]; return pass(0).window.cards.filter(c => c.id !== 'amulet').map(c => c.card); };
     expect(shown()).toContain('contract_from_below');
     campaign.current().page = null;
     rules('ante');

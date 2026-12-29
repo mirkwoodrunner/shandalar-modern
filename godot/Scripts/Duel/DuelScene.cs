@@ -342,12 +342,14 @@ public partial class DuelScene : Node3D
         if (Finished is not null)
         {
             var result = new DuelResult(won, step.View.You.Life, AnteResult.Of(step.View.Ante));
-            _hud.Ask("", ("Carry on", () => { _hud.Clear(); Finished(result); }));
+            _hud.Ask("", ("Leave the duel", () => { _hud.Clear(); Finished(result); }));
+            _hud.Ending();
             if (Unattended) _hud.PressMain();
             return false;
         }
         var again = new TaskCompletionSource<bool>();
         _hud.Ask("", ("Play again", () => again.TrySetResult(true)), (Sandbox ? "Change cards" : "Change decks", () => again.TrySetResult(false)));
+        _hud.Ending();
         if (_autoplay) again.SetResult(false);
         await again.Task;
         _hud.Clear();

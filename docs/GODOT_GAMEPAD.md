@@ -12,12 +12,13 @@ Steam, choose the Gamepad template.
 |---|---|
 | D-pad or left stick | Left and right move along a row, up and down to the next row. Hold to keep going |
 | A | Play or use the card, choose the target, or pick an attacker, a blocker or a discard. On a graveyard, look through it |
-| B | Cancel what you started |
+| B | Cancel what you started, or untap what you tapped by hand |
 | X | The large button: Attack, End turn, Pass, Confirm blocks |
-| Y | The small button above it, such as End turn, Attack with all or Mulligan |
+| Y | The small button above it, such as End turn, No attack or Mulligan |
 | L1, R1 | Go to the previous or next card you can use, or the next target |
 | Menu button | The settings, and giving up the duel |
 | View button | The duel log. Up and down scroll it |
+| Right stick click | On the map, shows the whole land (M on a keyboard) |
 
 - To block, press A on your creature, then A on the attacker.
   Two-Headed Giant of Foriys can take a second attacker with another A. B leaves it at one.

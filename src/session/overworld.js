@@ -6,7 +6,7 @@
 // in fixed slices with one seeded random stream, so the same seed and the same
 // input always give the same journey, on any machine at any frame rate.
 
-import { COLORS, MAGE_NAMES, generateMap, pickMonster, MAP_W, MAP_H, TERRAIN } from '../engine/MapGenerator.js';
+import { COLORS, MAGE_NAMES, generateMap, pickMonster, LARGE_LAND, MAP_W, MAP_H, SMALL_LAND, TERRAIN } from '../engine/MapGenerator.js';
 import { ARCHETYPES } from '../data/cards.js';
 import { createSeededRandom } from './seededRandom.js';
 import { ARRIVE, REACH, SLICE, createWalking, step, tileAt as find } from './walking.js';
@@ -18,6 +18,7 @@ export const SAFE_START = 1.5;
 export const SIGHT = 2;
 /** Most enemies on the map at the start. The web game's 40 make a campaign take about 70 duels. */
 export const MOST_ENEMIES = 18;
+export const MOST_ENEMIES_LARGE = 27;
 
 const STAY = 0.3;
 const UNKNOWN_COST = 2;
@@ -66,6 +67,17 @@ export function createOverworld(campaign = {}) {
     };
   }
 
+  // A save from before there was a larger land doesn't say how large it is.
+  const width = () => world.width ?? MAP_W;
+  const height = () => world.height ?? MAP_H;
+
+  /** How far out on a large land this is: 0 near the start, 1 further, 2 at the edges. 0 on a small land. */
+  function ring(tile) {
+    if (width() === MAP_W) return 0;
+    const out = Math.max(Math.abs(tile.x - width() / 2) / (width() / 2), Math.abs(tile.y - height() / 2) / (height() / 2));
+    return out < 0.4 ? 0 : out < 0.65 ? 1 : 2;
+  }
+
   function reveal(far = SIGHT) {
     const { x, y } = tileAt(world.player.x, world.player.y);
     const opened = [];
@@ -75,7 +87,7 @@ export function createOverworld(campaign = {}) {
         if (!tile || (tile.revealed && world.opened.has(tile))) continue;
         tile.revealed = true;
         world.opened.add(tile);
-        opened.push(ty * MAP_W + tx);
+        opened.push(ty * width() + tx);
       }
     }
     return opened;
@@ -99,6 +111,46 @@ export function createOverworld(campaign = {}) {
     }
   }
 
+  /**
+   * Joins the towns with roads, the next nearest one each time, by the quickest way over land.
+   * A way that runs along a road already there costs less, so roads come together.
+   */
+  function layRoads() {
+    const { tiles } = world;
+    const towns = tiles.flat().filter(t => t.structure === 'TOWN');
+    if (!towns.length) return;
+    const joined = new Set([towns[0]]);
+    const left = new Set(towns.slice(1));
+    while (left.size) {
+      const costs = new Map([...joined].map(t => [t, 0]));
+      const from = new Map();
+      const buckets = [[...joined]];
+      let found = null;
+      for (let c = 0; c < buckets.length && !found; c++) {
+        for (const tile of buckets[c] ?? []) {
+          if (costs.get(tile) !== c) continue;
+          if (left.has(tile)) { found = tile; break; }
+          for (const [dx, dy] of [[0, -1], [-1, 0], [1, 0], [0, 1]]) {
+            const next = tiles[tile.y + dy]?.[tile.x + dx];
+            if (!next || isWater(next)) continue;
+            const total = c + (next.road ? 6 : next.terrain.moveC * 10);
+            if (total >= (costs.get(next) ?? Infinity)) continue;
+            costs.set(next, total);
+            from.set(next, tile);
+            (buckets[total] ??= []).push(next);
+          }
+        }
+      }
+      // What is left can't be reached over land.
+      if (!found) return;
+      left.delete(found);
+      for (let tile = found; tile; tile = from.get(tile)) {
+        tile.road = true;
+        joined.add(tile);
+      }
+    }
+  }
+
   function spawnEnemies() {
     const { tiles, random } = world;
     const free = tiles.flat().filter(enemyMayStand);
@@ -106,8 +158,9 @@ export function createOverworld(campaign = {}) {
       const j = Math.floor(random() * (i + 1));
       [free[i], free[j]] = [free[j], free[i]];
     }
-    for (const tile of free.slice(0, Math.min(MOST_ENEMIES, Math.floor(free.length * 0.06)))) {
-      const far = Math.abs(tile.x - MAP_W / 2) + Math.abs(tile.y - MAP_H / 2);
+    for (const tile of free.slice(0, Math.min(width() > MAP_W ? MOST_ENEMIES_LARGE : MOST_ENEMIES, Math.floor(free.length * 0.06)))) {
+      // The further out, the stronger, however large the land is.
+      const far = (Math.abs(tile.x - width() / 2) + Math.abs(tile.y - height() / 2)) * (MAP_W / width());
       const tier = far < 10 ? 1 : far < 20 ? (random() > 0.5 ? 2 : 1) : (random() > 0.7 ? 3 : 2);
       addEnemy(tile, { tier, ...pickMonster(tier, random) });
     }
@@ -200,7 +253,7 @@ export function createOverworld(campaign = {}) {
     chart(tile) {
       tile.revealed = true;
       world.opened.add(tile);
-      world.unseen.push(tile.y * MAP_W + tile.x);
+      world.unseen.push(tile.y * width() + tile.x);
     },
 
     /** Puts the player in the middle of a tile. */
@@ -214,15 +267,21 @@ export function createOverworld(campaign = {}) {
     rest() { world.safe = SAFE_START; },
 
     /** Starts a journey in the land grown from this seed. */
-    start(seed) {
+    ring,
+    /** How many times as far the walks are as on the small land. */
+    stretch: () => width() / MAP_W,
+
+    /** large: more than twice the room, with twice the places. */
+    start(seed, large = false) {
       if (!Number.isInteger(seed)) throw new Error('A journey needs an integer seed.');
-      const { tiles, startX, startY } = generateMap(seed, rules.shopPool());
+      const { tiles, startX, startY } = generateMap(seed, rules.shopPool(), large ? LARGE_LAND : SMALL_LAND);
       world = {
-        tiles, random: createSeededRandom(seed ^ 0x5bd1e995), time: 0, safe: SAFE_START, opened: new Set(), unseen: [],
+        tiles, width: tiles[0].length, height: tiles.length, random: createSeededRandom(seed ^ 0x5bd1e995), time: 0, safe: SAFE_START, opened: new Set(), unseen: [],
         player: { x: startX + 0.5, y: startY + 0.5, dir: [0, 1], moving: false }, enemies: [], nextId: 0,
         goal: null, route: [], visited: null,
       };
       addMissingCastles();
+      layRoads();
       spawnEnemies();
       world.enemies = world.enemies.filter(e => Math.abs(e.x - world.player.x) + Math.abs(e.y - world.player.y) > SIGHT);
       world.unseen.push(...reveal());
@@ -232,14 +291,15 @@ export function createOverworld(campaign = {}) {
     resume(saved) {
       world = saved;
       walking.halt(world);
-      Object.assign(world, { safe: SAFE_START, unseen: [...world.opened].map(t => t.y * MAP_W + t.x) });
+      Object.assign(world, { safe: SAFE_START, unseen: [...world.opened].map(t => t.y * width() + t.x) });
     },
 
     /** Everything about the land that stays the same, and where its places are. */
     map: () => ({
-      width: MAP_W, height: MAP_H, slice: SLICE,
+      width: width(), height: height(), slice: SLICE,
       terrain: world.tiles.map(row => row.map(t => t.terrain.id)),
       places: world.tiles.flat().map(placeOn).filter(Boolean),
+      roads: world.tiles.flat().filter(t => t.road).map(t => t.y * width() + t.x),
     }),
 
     /**

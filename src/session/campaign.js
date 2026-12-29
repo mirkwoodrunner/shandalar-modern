@@ -35,10 +35,15 @@ import { tileAt } from './walking.js';
 import { effectOf } from './rules.js';
 import { createSeededRandom } from './seededRandom.js';
 import { startingDeck } from './startingDeck.js';
+import { riddle } from './riddles.js';
 
 /** Of the life in difficulties.js, which the web game uses too, what enemies have here. */
 const ENEMY_LIFE = 0.85;
+/** How much faster a road is, and how much slower a traveller without food. */
+export const ROAD = 1.3;
+export const STARVING = 2;
 
+const COLOR_WORDS = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
 const START_GOLD = { W: 40, U: 50, B: 35, R: 40, G: 30 };
 
 const FLAVOR = {
@@ -103,8 +108,10 @@ export function createCampaign() {
     shopPool: pool,
     cost(tile) {
       const { id, moveC } = tile.terrain;
-      if ((id === 'MOUNTAIN' && has('dwarven_pick')) || (id === 'SWAMP' && has('amulet_of_swampwalk'))) return 1;
-      return owns('boots') ? Math.max(1, moveC - 1) : moveC;
+      const easy = (id === 'MOUNTAIN' && has('dwarven_pick')) || (id === 'SWAMP' && has('amulet_of_swampwalk'));
+      const land = easy ? 1 : owns('boots') ? Math.max(1, moveC - 1) : moveC;
+      // A road is quicker than whatever it crosses, and an empty pack slows everything.
+      return land / (tile.road ? ROAD : 1) * (run.food && run.you.rations === 0 ? STARVING : 1);
     },
     entered(tile, seen) { return threats.entered(tile, seen); },
     arrived(tile) { return places.arrive(tile); },
@@ -204,11 +211,16 @@ export function createCampaign() {
     show('encounter', met, outcome, flee);
   }
 
+  /** What fortune spots have done to the next duel in this dungeon. */
+  const boon = () => run.dungeon?.boon ?? { hand: 0, foeLife: 0 };
+  const lifeOf = foe => Math.max(1, foe.life + boon().foeLife);
+
   /** What the dungeon that the player is in does to its duels. Visits from before the rules worked have none. */
   const ruleHere = () => dungeonRule({ id: run.dungeon?.rule });
 
   function encounter(foe, outcome, flee) {
-    const { name, tier, life, price, flavor, color } = foe;
+    const { name, tier, price, flavor, color } = foe;
+    const life = lifeOf(foe);
     const mod = foe.mod ?? ruleHere();
     return {
       kind: 'encounter', title: name, color,
@@ -217,6 +229,8 @@ export function createCampaign() {
         ...(mod ? [`${mod.name}. ${mod.desc}`] : []),
         ...(tier && has('orb_of_knowing') ? [`Tier ${tier}.`] : []),
         `You have ${foe.ownLife ?? run.you.life} life. They have ${life}.`,
+        ...(boon().hand ? [`You start with ${Math.abs(boon().hand)} ${boon().hand > 0 ? 'more' : 'less'} ${Math.abs(boon().hand) === 1 ? 'card' : 'cards'}.`] : []),
+        ...(foe.riddle ? [`"Answer, and you may pass." ${foe.riddle.question}`] : []),
         ...(foe.ante ? ['You play for ante. Each side stakes a card, and the winner keeps both.'] : []),
         ...(run.ante && !foe.ante ? [`Nothing is at stake here.${deckFor(foe).length < run.deck.length ? ' Your ante cards stay out of your deck.' : ''}`] : []),
         ...(flee ? [] : ["There is no way out of this one."]),
@@ -224,7 +238,8 @@ export function createCampaign() {
       cards: [['yours', 'Your stake'], ['theirs', 'Their stake']].filter(([side]) => foe.stakes?.[side])
         .map(([side, label]) => ({ id: side, card: foe.stakes[side], label, fixed: true })),
       choices: [
-        { id: 'fight', label: 'Fight', tone: 'fight', do: () => fight(foe, outcome) },
+        ...(foe.riddle?.answers ?? []).map((answer, i) => ({ id: `answer${i}`, label: answer, do: () => answered(foe, outcome, i === foe.riddle.right) })),
+        { id: 'fight', label: foe.riddle ? 'Fight instead' : 'Fight', tone: 'fight', do: () => fight(foe, outcome) },
         ...(flee ? [
           { id: 'pay', label: `Pay ${price} gold`, off: run.you.gold < price, do() {
             run.you.gold -= price;
@@ -255,9 +270,9 @@ export function createCampaign() {
   /** The setup of the duel with them. */
   const duelWith = foe => ({
     // An encounter in an older save has no seed yet.
-    seed: foe.seed ?? roll(2 ** 31), opponent: foe.deck, foe: foe.name, opponentLife: foe.life,
+    seed: foe.seed ?? roll(2 ** 31), opponent: foe.deck, foe: foe.name, opponentLife: lifeOf(foe),
     playerDeck: deckFor(foe), life: foe.ownLife ?? run.you.life, binderIds: [...run.binder], castleMod: foe.mod, dungeonMod: ruleHere()?.id,
-    handBonus: owns('focus') ? 1 : 0, ante: Boolean(foe.ante), ruleset: run.ruleset,
+    handBonus: (owns('focus') ? 1 : 0) + boon().hand, ante: Boolean(foe.ante), ruleset: run.ruleset,
     ...fieldOf(foe),
   });
 
@@ -266,20 +281,37 @@ export function createCampaign() {
     note(`You fight ${foe.name}.`);
     run.outcome = outcome;
     run.duel = duelWith(foe);
+    if (run.dungeon) delete run.dungeon.boon;
+  }
+
+  /** A right answer and the guard is gone, with nothing to win from them. A wrong one and they fight. */
+  function answered(foe, outcome, right) {
+    if (!right) {
+      say('Wrong.', 'bad');
+      fight(foe, outcome);
+      return;
+    }
+    close();
+    campaign.dungeon.remove(outcome[1]);
+    say(`"So it is." ${foe.name} lets you pass.`, 'good');
+    if (!run.dungeon.foes.length) say('The last guard is gone. The hoard is yours when you climb out.', 'good');
   }
 
   function meet(enemy) {
-    challenge({ deck: enemy.archKey, name: enemy.name, tier: enemy.tier, color: enemy.color }, ['road', enemy.color], enemy.henchman ? null : []);
+    challenge({ deck: enemy.archKey, name: enemy.name, tier: enemy.tier, color: enemy.color }, ['road', enemy.color, enemy.henchman], enemy.henchman ? null : []);
   }
 
-  function road(won, color) {
+  function road(won, color, henchman) {
     if (!won) { say('Defeated.', 'bad'); return; }
+    if (henchman) threats.beaten(color);
     progress('monster_wins');
     const gold = 5 + roll(15);
     run.you.gold += gold;
-    const amulet = color === 'R';
-    if (amulet) run.you.redAmulets++;
-    say(`Victory. You find ${gold} gold${amulet ? ' and a red amulet' : ''}.`, 'good');
+    // An amulet of their color. Red ones have a count of their own, as they had before there were others.
+    const amulet = COLOR_WORDS[color];
+    if (color === 'R') run.you.redAmulets++;
+    else if (amulet) (run.you.amulets ??= {})[color] = (run.you.amulets[color] ?? 0) + 1;
+    say(`Victory. You find ${gold} gold${amulet ? ` and a ${amulet} amulet` : ''}.`, 'good');
     const card = pick(pool().filter(c => c.color === color));
     // Now and then a land for two colors. Drawn on the side, so that the rest of the journey stays as its seed has it.
     const aside = createSeededRandom(run.random.state() ^ 0x1f83d9ab);
@@ -334,7 +366,7 @@ export function createCampaign() {
       lines: [
         `You play with the ${CARD_SETS[run.cards].name} cards. ${effectOf(run.ruleset)}`,
         run.ante ? 'You play for ante. Each side stakes a card, and the winner keeps both.' : 'Nothing is at stake in duels.',
-        run.food ? `Food costs ${FOOD.gold} gold every ${FOOD.seconds} seconds of walking.` : 'Walking costs nothing.',
+        run.food ? `You eat a ration every ${threats.foodSeconds()} seconds of walking, and walk at half speed without any. Towns sell ${FOOD.pack} for ${FOOD.gold} gold.` : 'Walking costs nothing.',
       ],
       choices: [
         turn('ante', 'playing for ante', 'You stop playing for ante.'),
@@ -362,7 +394,7 @@ export function createCampaign() {
     const view = dungeon ? campaign.dungeon.view(met) : world.view(met);
     return JSON.stringify({
       ...view, time: view.time + run.below,
-      you: { ...you, name: run.name, deck: run.deck.length, binder: run.binder.length },
+      you: { ...you, rations: run.food ? you.rations : null, name: run.name, deck: run.deck.length, binder: run.binder.length },
       task: unknown ? `${task}. ${unknown}` : task, target: goal && world.placeOn(goal),
       mages: COLORS.map(color => ({ color, name: MAGE_NAMES[color], links: links[color], defeated: defeated.includes(color) })),
       threshold: campaign.threshold(),
@@ -385,17 +417,17 @@ export function createCampaign() {
      * and best is the best score so far. A player without a name is "you". Returns the map and the first view.
      */
     start(setupJson) {
-      const { seed, name = '', color = 'R', difficulty = 'APPRENTICE', ante = false, relics = [], best = 0, cards = 'CLASSIC' } = JSON.parse(setupJson);
+      const { seed, name = '', color = 'R', difficulty = 'APPRENTICE', ante = false, relics = [], best = 0, cards = 'CLASSIC', land = 'SMALL' } = JSON.parse(setupJson);
       if (!START_GOLD[color] || !DIFFICULTIES[difficulty] || !CARD_SETS[cards]) throw new Error(`Unknown start: ${color}, ${difficulty}, ${cards}`);
       const life = DIFFICULTIES[difficulty].startingLife;
       run = {
         random: createSeededRandom(seed ^ 0x1b873593), name: name.trim(), difficulty, ante: ante === true, cards, ruleset: CARD_SETS[cards].ruleset, food: true,
-        you: { color, life, maxLife: life, gold: START_GOLD[color], gems: 0, redAmulets: 0 },
+        you: { color, life, maxLife: life, gold: START_GOLD[color], gems: 0, redAmulets: 0, rations: FOOD.start },
         deck: [], binder: [], magics: [], relics: [], quest: null, delivery: null,
         defeated: [], saved: 0, cleared: 0, seized: 0, best, chronicle: [], links: { W: 0, U: 0, B: 0, R: 0, G: 0 },
         page: null, duel: null, outcome: null, over: null, dungeon: null, below: 0, news: [], found: [],
       };
-      world.start(seed);
+      world.start(seed, land === 'LARGE');
       places.settle();
       threats.begin();
       note(run.name ? `${run.name} enters Shandalar.` : 'You enter Shandalar.');
@@ -418,6 +450,8 @@ export function createCampaign() {
       places.refresh();
       // Saves from before dungeons could be walked don't have it.
       run.below ??= 0;
+      // Nor food to carry.
+      run.you.rations ??= FOOD.start;
       // Nor were those from before ante played for it.
       run.ante ??= false;
       // Nor was there a name, a card set or a rule to choose. A ruleset picked on the way, as was once possible, stays.
@@ -434,7 +468,11 @@ export function createCampaign() {
       if (busy()) return result();
       if (run.dungeon) {
         const foe = campaign.dungeon.pass(slices, JSON.parse(inputJson));
-        if (foe) challenge({ deck: foe.deck, name: foe.name, tier: foe.tier, color: foe.color }, ['descend', foe.id]);
+        if (foe) {
+          // The question comes from the dungeon and the guard, so that the rest of the campaign stays as its seed has it.
+          const asked = foe.riddle ? riddle(pool(), createSeededRandom(run.dungeon.id ^ foe.id * 0x9e3779b1)) : undefined;
+          challenge({ deck: foe.deck, name: foe.name, tier: foe.tier, color: foe.color, riddle: asked }, ['descend', foe.id]);
+        }
         return result(foe);
       }
       const met = world.pass(slices, JSON.parse(inputJson));

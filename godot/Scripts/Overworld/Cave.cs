@@ -24,6 +24,7 @@ public partial class Cave : Node3D
     private readonly HashSet<(int X, int Y)> _built = [];
     private readonly HashSet<(int X, int Y, int Side, bool Corner)> _edged = [];
     private readonly Dictionary<int, Node3D> _lids = [];
+    private readonly Dictionary<int, Node3D> _dice = [];
     private readonly HashSet<int> _things = [];
     private readonly List<(OmniLight3D Light, Node3D Flame, float Phase)> _fires = [];
     private readonly List<(MeshInstance3D Drop, MeshInstance3D Ring, float Phase, float Every)> _drips = [];
@@ -118,10 +119,12 @@ public partial class Cave : Node3D
                 var node = new Node3D { Position = Middle(thing.X, thing.Y) };
                 AddChild(node);
                 if (thing.Kind == "CHEST") Chest(node, thing);
+                else if (thing.Kind == "SPOT") Die(node, thing);
                 else Stairs(node, thing.Kind == "ENTRANCE" ? "stairs" : "ladder", thing.Kind == "ENTRANCE" ? new("bcd8ff") : new("d6e2da"));
                 Rise(node, from, atOnce);
             }
             else if (thing.Open && _lids.Remove(thing.Id, out var lid)) Open(lid);
+            else if (thing.Open && _dice.Remove(thing.Id, out var die)) Spend(die);
         }
     }
 
@@ -298,6 +301,27 @@ public partial class Cave : Node3D
         if (!Model(lid, "lid", Painted)) Arch(lid);
         if (thing.Open) lid.RotationDegrees = new(-105, 0, 0);
         else _lids[thing.Id] = lid;
+    }
+
+    /// <summary>A white die that turns above the floor: a fortune spot, gone once it has been used.</summary>
+    private void Die(Node3D at, DungeonThing thing)
+    {
+        if (thing.Open) return;
+        var shape = new Sculptor().Box(Vector3.Zero, new(0.2f, 0.2f, 0.2f), new("ece6d6"));
+        foreach (var side in new Vector3[] { Vector3.Right, Vector3.Left, Vector3.Up, Vector3.Down, Vector3.Back, Vector3.Forward }) shape.Ball(side * 0.1f, Vector3.One * 0.028f, new("2a2030"), 6);
+        var die = new Node3D { Position = new(0, 0.34f, 0) };
+        at.AddChild(die);
+        die.AddChild(new MeshInstance3D { Mesh = shape.Finish(Painted).Kept(), Rotation = new(0.55f, 0, 0.6f) });
+        die.AddChild(new OmniLight3D { LightColor = new("cfd8ff"), LightEnergy = 0.9f, OmniRange = 1.4f });
+        die.CreateTween().SetLoops().TweenProperty(die, "rotation:y", Mathf.Tau, 4.0).AsRelative();
+        _dice[thing.Id] = die;
+    }
+
+    private static void Spend(Node3D die)
+    {
+        var tween = die.CreateTween();
+        tween.TweenProperty(die, "scale", Vector3.One * 0.01f, 0.5).SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.In);
+        tween.TweenCallback(Callable.From(die.QueueFree));
     }
 
     private static void Arch(Node3D lid)

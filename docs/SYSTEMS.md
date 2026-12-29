@@ -3967,9 +3967,25 @@ step rules in Sections 7, 23 and 27. Lives in `src/session/overworld.js`.
   count as land of cost 2, and the way is planned again whenever new tiles come into view.
 - Fog clears in a 5x5 box around the player's tile, as on the web.
 
+**Size of the land** (the owner, 2026-12-29):
+
+- A new campaign's land is 96 by 60 tiles, with twice the towns, dungeons and ruins of the web game's 64 by 40, and still
+  five castles. A campaign saved before keeps its small land and everything about it.
+- Walks are one and a half times as long, so food lasts 11.25 seconds and a town under attack holds out for 23.
+- How far out a place lies is the larger of its distance across and down, as a share of the way from the middle to the
+  edge: near below 0.4, far below 0.65, remote beyond. Enemies grow stronger by the same share of the land as before.
+
+| | Near | Far | Remote |
+|---|---|---|---|
+| Ruins: gold | 5 to 15 | twice that | four times that, and a gem |
+| Ruins: card | common, uncommon or rare (3:2:1) | uncommon or rare (2:1) | rare |
+| Dungeons: gold in chests and hoard | as before | twice | three times |
+| Dungeons: hoard | 1 or 2 gems, 1 rare card | 1 gem and 1 rare card more | 2 gems and 2 rare cards more |
+
 ## 34.3 Enemies
 
-- Placed as on the web, tier by distance from the middle of the map, but at most 18 at the start instead of 40. With 40,
+- Placed as on the web, tier by distance from the middle of the map, but at most 18 at the start (27 on the larger
+  land) instead of 40. With 40,
   a campaign took about 70 duels, half of them on the road.
 - They move one tile per 0.6 seconds on any terrain, never onto water or a structure.
 - Within two tiles, counted across and down, they walk straight at the player. Otherwise they
@@ -3981,10 +3997,10 @@ step rules in Sections 7, 23 and 27. Lives in `src/session/overworld.js`.
 
 | Rule | Value |
 |---|---|
-| Food | 8 gold every 7.5 seconds of walking. Standing still is free. Without gold nothing else happens. Can be switched off (Section 34.5) |
+| Food | 1 ration every 7.5 seconds of walking. Standing still is free. Without rations the player walks at half speed (Section 34.5). Can be switched off |
 | A mage's attack on a town | Each living mage rolls every 90 seconds, 15 sooner for each town they hold, at least 45. 55% chance. 15 seconds to respond |
 | Nomad's Map | Every 10 seconds |
-| Finding a World Magic | 3% on entering a new tile, never for waiting |
+| Finding a World Magic | Never by walking. Taking a dungeon's hoard gives one the player doesn't have, and sages sell them for 150 gold |
 | Henchmen | After 40 seconds, 4% every 0.5 seconds, one at a time |
 
 A straight conversion of the web game's attack rule (a roll every 3 to 6 seconds, 5 seconds to respond) lost
@@ -4017,6 +4033,31 @@ on past 20 minutes (12 lands).
   describes only what `DuelCore.js` really does.
 - The chronicle keeps the last 200 things the player was told, and each duel they went into, with the time on the road
   and in dungeons. It can be read anywhere, also in a dungeon.
+
+**Draining the mages, and the player's mana links** (the owner, 2026-12-29, after the 1997 game):
+
+- Each creature of a mage that the player beats costs that mage 2 life in their castle, down to half of what they had,
+  rounded up. Those creatures are their henchmen, the attackers at a town and the garrison of a town they hold. Other
+  enemies of the color don't count, and buying one off doesn't either. Arzakon is not drained. The castle tells what a
+  mage has left.
+- A town links its mana to the player when the player claims the reward of a quest its guild hall gave, or delivers
+  what it sent. Each linked town is 1 more life and 1 more maximum life, once per town, on top of what the quest pays.
+- While a mage holds a linked town, the link gives nothing. It works again once the town is free. This is kinder than
+  the 1997 game, where the link was lost.
+
+**Food, roads, amulets and decks** (the owner, 2026-12-29):
+
+- Food. The player carries rations and starts with 10. Every town that isn't conquered sells 5 for 10 gold, up to 30
+  carried. Without rations walking takes twice as long. Nothing else happens, and town attacks don't wait. A save from
+  before gets 10. With food switched off nothing is eaten or sold, and nothing is slow.
+- Roads. A new campaign's land has roads that join its towns, each time the next one nearest over land. Walking on a road
+  is 1.3 times as fast as on the land under it. Enemies gain nothing from them. A land saved before has none.
+- Amulets. A duel won on the land gives an amulet of the enemy's color, as only red ones did before. Each card shop
+  offers one rare card of the color of its land for 3 amulets of that color, shown before paying. After the trade it
+  offers another. The trades of 3 commons and 5 uncommons stay. The Staff of Thunder still takes red amulets.
+- Decks. The player keeps 3 decks from one collection, and switches on the deck page. A card can be in more than one. A
+  deck not used yet starts as a copy of the one in use. A card that was sold or lost is left out of a deck that has no
+  copy of it, once that deck is taken out. There is no switching in a dungeon.
 
 ## 34.6 Towns, castles and other places
 
@@ -4077,8 +4118,8 @@ These points differ or were open. The inn, specialties and town events exist onl
 ## 34.7 Saving
 
 - Relics, the best score and the ascension levels (Section 35.5) are kept in a file of their own, `records.json`. If it is missing or damaged, they start over.
-- There is one saved campaign, as `docs/DECISIONS.md` (Persistence Model) asks. A new campaign replaces it, after a
-  warning. Winning or losing the campaign removes it.
+- There are 5 places for saved campaigns (the owner, 2026-12-29). A new campaign takes a free one. Once all are
+  taken, the player chooses which it replaces. Winning or losing a campaign removes its save. An Ascent has one save.
 - The game saves by itself: when a window opens or is answered, when a duel starts or ends, every 10 seconds of
   walking, and on leaving. Nobody can go back to an earlier save.
 - Any moment can be saved, open windows included. A campaign goes on exactly as it would have without saving, except
@@ -4097,13 +4138,23 @@ differ or were open:
 
 - The player walks freely, as on the land (Section 34.2). Walls block, and a tile takes 0.35 seconds.
 - The land stands still meanwhile. Nobody eats, and no town is attacked.
-- An enemy meets the player at 0.6 tiles, and there is no way around the duel. Walking to a spot leads around the
-  enemies in view.
+- Guards come for the player (the owner, 2026-12-29: walking around them made them pointless). One that is within 5
+  tiles and can see the player gives chase, 1.2 times as fast as the player walks, and doesn't give up until the two
+  have met or the player is out of the dungeon. It notices only when the player moves to another tile, so nobody is
+  attacked while standing at the entrance. An enemy meets the player at 0.6 tiles, and there is no way around the duel.
 - A chest opens once nobody is left in its room, and the first room has none. On the web, the first chest is free
   and comes back each time.
 - Both staircases lead out. Leaving while enemies are left pays nothing beyond what was found. Once all are beaten,
   leaving pays the hoard: 20 to 59 gold, 1 or 2 gems and a rare card. Only that counts as clearing a dungeon. On the
   web, reaching the exit is enough, and pays nothing.
+- Fortune spots and riddles (the owner, 2026-12-29, after the 1997 game):
+  - Each dungeon has 2 fortune spots, shown as dice, on free floor out of sight of the entrance. Coming to one uses it,
+    as with a chest. Of 9 equally likely results, 2 each are: 3 more life, 1 more card in the next duel there, or a foe
+    with 4 less life in it. 1 each is: 3 less life (never below 1), 1 card less, or a foe with 4 more life. Life changes
+    at once and stays. The others are held until the next duel in that dungeon, add up, and are lost on leaving.
+  - Every third guard asks a card question first, with three answers: which of three spells costs the most, the power and
+    toughness of a creature, or which of three creatures flies. A right answer removes the guard, with no gold. A wrong
+    one starts the duel. The player can also fight without answering. There are no riddles on the land.
 - The deck can't be changed inside, and World Magics can't be used, as on the web.
 - The dungeon's rule (Section 9.5) holds in all its duels. The window at the entrance tells it, so the deck can still be
   changed, and so do the window before each duel and the corner of the table. A visit that was saved before

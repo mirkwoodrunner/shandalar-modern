@@ -62,9 +62,13 @@ public sealed record DuelRule(string Name, string Text);
 /// <summary>What the player is being asked. Which lists are set depends on <see cref="Kind"/>.</summary>
 public sealed record Waiting
 {
-    /// <summary>mulligan, main, attack, band, block, damage, reply, discard, choice or over.</summary>
+    /// <summary>mulligan, main, attack, band, block, damage, reply, pay, discard, choice or over.</summary>
     public required string Kind { get; init; }
     public PlayOption[] Playable { get; init; } = [];
+    /// <summary>Lands the player can tap for mana by hand.</summary>
+    public string[] Taps { get; init; } = [];
+    /// <summary>What was tapped by hand can be untapped again.</summary>
+    public bool CanUntap { get; init; }
     public bool CanAttack { get; init; }
     /// <summary>For a reply: the player picks blockers right after this.</summary>
     public bool BlocksNext { get; init; }
@@ -135,6 +139,8 @@ public sealed record PlayerAction(string Type)
     public string? Id { get; init; }
     public string? Target { get; init; }
     public int? X { get; init; }
+    /// <summary>For play: the player taps the mana for it themselves.</summary>
+    public bool Manual { get; init; }
     public string[]? Iids { get; init; }
     /// <summary>What each blocker blocks: one attacker, or more for those in <see cref="Waiting.Several"/>.</summary>
     public Dictionary<string, string[]>? Blocks { get; init; }
@@ -216,6 +222,10 @@ public sealed record CardView
     public string? AttachedTo { get; init; }
     public string[] Keywords { get; init; } = [];
     public string[] Auras { get; init; } = [];
+    /// <summary>The counters on it, in a few words.</summary>
+    public string Counters { get; init; } = "";
+    /// <summary>What changes it from what is printed, one line each.</summary>
+    public string[] Mods { get; init; } = [];
 
     public bool Flying => Array.IndexOf(Keywords, "FLYING") >= 0;
 }

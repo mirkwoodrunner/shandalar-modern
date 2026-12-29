@@ -3,6 +3,14 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-29)
+- **Fixed: a lost duel could not be left** (Godot) -- the darkness of the defeat was drawn over the button. The button now stands in the middle.
+- **Food to buy, roads, amulet trading and three decks** (Godot, the owner's request) -- SYSTEMS Section 34.5.
+- **Dungeon fortune spots and riddles** (Godot, the owner's request) -- SYSTEMS Section 34.8.
+- **Draining the mages, and mana links for the player** (Godot, the owner's request) -- SYSTEMS Section 34.5.
+- **Dungeon guards give chase** (Godot, the owner's report) -- they can't be walked around. SYSTEMS Section 34.8.
+- **A larger land** (Godot, the owner's request) -- 96 by 60 for new campaigns, twice the places, richer finds further out. SYSTEMS Section 34.2.
+- **Second round of playtest requests** (Godot) -- art from the first printing; fighters no longer lie over each other; trample and divided damage animate; larger card text; a map of the land on M.
+- **Playtest requests** (Godot) -- tap mana by hand, with a setting; attack buttons swapped; 5 campaign saves; counters on cards and what changes them on hover; enchanted cards are not covered; the deck in towns and on Tab.
 - **DuelCore.js is being split** -- most of it is now in `src/engine/core/`, by job, and `DuelCore.js` went from 16,709 to 8,000 lines. The owner approved stages 1 to 4 of `docs/DUELCORE_SPLIT_PLAN.md`, and `layers.js`.
 - **Fixed a rare crash** -- a permanent with custom code (Rock Hydra) that resolved without reaching the battlefield stopped the duel.
 

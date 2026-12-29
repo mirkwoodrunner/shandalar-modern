@@ -131,14 +131,15 @@ public class OverworldGameTests
     {
         var map = await _game.StartAsync(new(7, "G", "MAGICIAN", ante));
         var deck = map.View.You.Deck;
-        if (!ante) Assert.That(map.View.You, Is.EqualTo(new You("G", 16, 16, 30, 0, 0, 35, 0)));
+        if (!ante) Assert.That(map.View.You, Is.EqualTo(new You("G", 16, 16, 30, 0, 0, 35, 0, Rations: 10)));
         var view = map.View;
         // From town to town until somebody turns up.
         for (var i = 0; view.Met is null; i++)
         {
             Assert.That(i, Is.LessThan(5000));
             var town = map.Places.Where(p => p.Kind == "TOWN").ElementAt(i / 100 % 8);
-            if (view.Window is not null) await _game.ChooseAsync("leave");
+            // The last choice closes any window: leaving a town, or withdrawing from an attack on one.
+            if (view.Window is not null) await _game.ChooseAsync(view.Window.Choices[^1].Id);
             view = await _game.PassAsync(3, i % 100 == 0 ? new() { X = town.X + 0.5, Y = town.Y + 0.5 } : new());
         }
         view = await _game.ChooseAsync("fight");

@@ -19,6 +19,9 @@ public partial class Hud : CanvasLayer
     private readonly Label _status = Text(24, HorizontalAlignment.Center);
     private readonly Button _main = Action(26, new("a4481f"));
     private readonly Button _second = Action(19, new("3a3440"));
+    /// <summary>Untaps what the player tapped by hand.</summary>
+    private readonly Button _undo = Action(17, new("3f5a6b"));
+    private Action? _onUndo;
     private readonly TextureRect _preview = new() { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = Control.MouseFilterEnum.Ignore };
     /// <summary>The other side of a two-sided card, next to the preview and fading with it.</summary>
     private readonly TextureRect _otherSide = new() { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -86,7 +89,7 @@ public partial class Hud : CanvasLayer
     public bool PickingX => _picker.Visible;
     public int X => _value;
     /// <summary>The buttons in the corner that answer what the duel asks.</summary>
-    public IEnumerable<Button> Actions => [_main, _second];
+    public IEnumerable<Button> Actions => [_main, _second, _undo];
     /// <summary>How much of the right side of the screen those buttons take. The hand stays out of it.</summary>
     public const float ActionsWide = 268;
     /// <summary>How wide a button of a choice can get before its text wraps.</summary>
@@ -114,8 +117,16 @@ public partial class Hud : CanvasLayer
         _hurt.Material = _vignette.Kept();
         _vignette.Shader.Kept();
         Pin(root, _hurt, 0, 0, 1, 1, 0, 0, 0, 0);
-        Pin(root, _preview, 0, 0.5f, 0, 0.5f, 18, -236, 318, 184);
-        Pin(_preview, _otherSide, 0, 0, 0, 1, 312, 0, 612, 0);
+        // Under everything that follows. A loss is dark enough to hide a button below it.
+        Pin(root, _finale, 0, 0, 1, 1, 0, 0, 0, 0);
+        Pin(root, _preview, 0, 0.5f, 0, 0.5f, 18, -236, 398, 296);
+        Pin(_preview, _otherSide, 0, 0, 0, 1, 392, 0, 772, 0);
+        _mods.AddThemeStyleboxOverride("panel", Box(new("17121af0"), new("c39447"), 10, 12));
+        _modsText.AddThemeFontOverride("font", CardFaces.Body);
+        _modsText.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _modsText.CustomMinimumSize = new(ModsWide - 24, 0);
+        _mods.AddChild(_modsText);
+        Pin(root, _mods, 0, 0.5f, 0, 0.5f, 326, -236, 606, -236);
         Pin(root, Cursor, 0, 0, 1, 1, 0, 0, 0, 0);
         Pin(root, Damage, 0, 0, 1, 1, 0, 0, 0, 0);
         Pin(root, _settings, 0, 0, 0, 0, 24, 18, 128, 54);
@@ -138,11 +149,14 @@ public partial class Hud : CanvasLayer
         Pin(root, _spell, 1, 0, 1, 0, -620, 22, -28, 60);
         Pin(root, _second, 1, 1, 1, 1, -228, -176, -28, -130);
         Pin(root, _main, 1, 1, 1, 1, -ActionsWide, -118, -28, -44);
+        Pin(root, _undo, 1, 1, 1, 1, -228, -230, -28, -188);
+        _undo.Text = "Untap";
+        _undo.Visible = false;
+        _undo.Pressed += () => _onUndo?.Invoke();
         _finale.Material = new ShaderMaterial { Shader = Held.Load<Shader>("res://Shaders/finale.gdshader") }.Kept();
         _ribbon.Material = new ShaderMaterial { Shader = Held.Load<Shader>("res://Shaders/ribbon.gdshader") }.Kept();
         _finale.Material.Set("shader_parameter/amount", 0f);
         _ribbon.Material.Set("shader_parameter/open", 0f);
-        Pin(root, _finale, 0, 0, 1, 1, 0, 0, 0, 0);
         Pin(root, _ribbon, 0, 0.5f, 1, 0.5f, 0, -100, 0, 20);
         Pin(root, _banner, 0, 0.5f, 1, 0.5f, 0, -100, 0, 20);
         Pin(root, _spoils, 0, 0.5f, 1, 0.5f, 0, 28, 0, 300);
@@ -232,6 +246,23 @@ public partial class Hud : CanvasLayer
         (_main.Visible, _main.Text, _onMain) = (main is not null, main?.Text ?? "", main?.Do);
         (_second.Visible, _second.Text, _onSecond) = (second is not null, second?.Text ?? "", second?.Do);
         PadBadge.On(_second, _second.Text == "Cancel" ? JoyButton.B : JoyButton.Y);
+    }
+
+    public void Undo(Action? undo)
+    {
+        (_onUndo, _undo.Visible) = (undo, undo is not null);
+        _prompt.OffsetBottom = undo is null ? -180 : -236;
+        _prompt.OffsetTop = _prompt.OffsetBottom - 74;
+    }
+
+    /// <summary>Once a duel is over, the way on stands large in the middle, under what was won and lost.</summary>
+    public void Ending()
+    {
+        var both = _second.Visible;
+        (_main.AnchorLeft, _main.AnchorRight, _main.OffsetTop, _main.OffsetBottom) = (0.5f, 0.5f, -106, -36);
+        (_main.OffsetLeft, _main.OffsetRight) = both ? (-290, -10) : (-160, 160);
+        (_second.AnchorLeft, _second.AnchorRight, _second.OffsetTop, _second.OffsetBottom) = (0.5f, 0.5f, -106, -36);
+        (_second.OffsetLeft, _second.OffsetRight) = (10, 290);
     }
 
     /// <summary>Says what the gamepad's buttons do that no button on the screen stands for.</summary>
@@ -459,6 +490,9 @@ public partial class Hud : CanvasLayer
         _banner.Modulate = Colors.Transparent;
         _ribbon.Material.Set("shader_parameter/open", 0f);
         _finale.Hide();
+        // The buttons go back to their corner.
+        (_main.AnchorLeft, _main.AnchorRight, _main.OffsetLeft, _main.OffsetTop, _main.OffsetRight, _main.OffsetBottom) = (1, 1, -ActionsWide, -118, -28, -44);
+        (_second.AnchorLeft, _second.AnchorRight, _second.OffsetLeft, _second.OffsetTop, _second.OffsetRight, _second.OffsetBottom) = (1, 1, -228, -176, -28, -130);
         _falling?.QueueFree();
         _falling = null;
     }
@@ -510,7 +544,8 @@ public partial class Hud : CanvasLayer
 
     /// <param name="right">On the right side of the screen, for a card that it would cover on the left.</param>
     /// <param name="other">The other side of the card, if it has one.</param>
-    public void Preview(Texture2D? face, bool right = false, Texture2D? other = null)
+    /// <param name="mods">What changes the card from what is printed on it.</param>
+    public void Preview(Texture2D? face, bool right = false, Texture2D? other = null, string[]? mods = null)
     {
         if (face is not null)
         {
@@ -518,7 +553,7 @@ public partial class Hud : CanvasLayer
             _otherSide.Texture = other;
             _preview.AnchorLeft = _preview.AnchorRight = right ? 1 : 0;
             // Two sides are smaller, or they would reach the middle of the table.
-            var (width, height) = other is null ? (300, 420) : (260, 364);
+            var (width, height) = other is null ? (380, 532) : (280, 392);
             var both = other is null ? width : width * 2 + 8;
             _preview.OffsetLeft = right ? -18 - both : 18;
             _preview.OffsetRight = _preview.OffsetLeft + width;
@@ -526,9 +561,26 @@ public partial class Hud : CanvasLayer
             _preview.OffsetTop = right ? -326 : -236;
             _preview.OffsetBottom = _preview.OffsetTop + height;
             (_otherSide.OffsetLeft, _otherSide.OffsetRight) = (width + 8, width * 2 + 8);
+
+            var lines = string.Join("\n", mods ?? []);
+            _mods.Visible = lines.Length > 0;
+            if (_modsText.Text != lines)
+            {
+                _modsText.Text = lines;
+                _mods.ResetSize();
+            }
+            // Beside the card, on the side toward the middle. Under it where the other side is in the way.
+            var (x, y) = other is null ? (right ? _preview.OffsetLeft - ModsWide - 8 : _preview.OffsetRight + 8, _preview.OffsetTop) : (_preview.OffsetLeft, _preview.OffsetBottom + 8);
+            _mods.AnchorLeft = _mods.AnchorRight = _preview.AnchorLeft;
+            (_mods.OffsetLeft, _mods.OffsetRight, _mods.OffsetTop) = (x, x + ModsWide, y);
         }
         _preview.Modulate = _preview.Modulate with { A = Mathf.MoveToward(_preview.Modulate.A, face is null ? 0 : 1, (float)GetProcessDeltaTime() * 9) };
+        _mods.Modulate = _preview.Modulate;
     }
+
+    private const float ModsWide = 280;
+    private readonly PanelContainer _mods = new() { Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
+    private readonly Label _modsText = Text(18, HorizontalAlignment.Left);
 
     public void Hurt(int amount)
     {

@@ -147,7 +147,9 @@ public partial class WalkCheck : Node
 
     private static void Same(MapView left, MapView now)
     {
-        if (now.You != left.You || now.Task != left.Task || !now.Mages.SequenceEqual(left.Mages)) throw new InvalidOperationException($"{left.You} came back as {now.You}");
+        // A record compares the amulets as one object, so they are compared apart.
+        var amulets = (You you) => (you.Amulets ?? []).Where(a => a.Value > 0).OrderBy(a => a.Key);
+        if (now.You with { Amulets = null } != left.You with { Amulets = null } || !amulets(now.You).SequenceEqual(amulets(left.You)) || now.Task != left.Task || !now.Mages.SequenceEqual(left.Mages)) throw new InvalidOperationException($"{left.You} came back as {now.You}");
         if ((now.Time, now.Player.X, now.Player.Y) != (left.Time, left.Player.X, left.Player.Y)) throw new InvalidOperationException("Time or place changed while away");
         if (now.Window?.Title != left.Window?.Title) throw new InvalidOperationException($"{left.Window?.Title ?? "The map"} came back as {now.Window?.Title ?? "the map"}");
     }

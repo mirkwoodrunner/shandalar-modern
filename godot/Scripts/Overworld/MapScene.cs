@@ -96,6 +96,7 @@ public partial class MapScene : Node3D, IJourney
         _hud.Menu += OpenMenu;
         _hud.Page += id => _page = id;
         _hud.Defend += Defend;
+        _hud.Map += ToggleOverview;
         _hud.Window.Searched += () => _painter.Window();
         var check = Main.Argument("walk") == "check";
         try
@@ -144,7 +145,7 @@ public partial class MapScene : Node3D, IJourney
             // The back of the cards, which stands in for every face that isn't painted yet.
             await CardFaces.Shared.PrepareAsync(_home, [], _closing.Token);
             _stopped = false;
-            _hud.Hint(Pad.InUse || OS.HasFeature("steamdeck") ? "Walk with the left stick, zoom with the right one" : "Walk with WASD, the arrow keys, the left stick or a click");
+            _hud.Hint(Pad.InUse || OS.HasFeature("steamdeck") ? "Walk with the left stick, zoom with the right one" : "Walk with WASD, the arrow keys, the left stick or a click. Tab opens your deck, M the map");
             _hud.Show(_map.View);
             // It may have been saved with a window open, or a duel to fight.
             if (_map.View.Window is not null || _map.View.Duel is not null) Ask(() => Task.FromResult(_map.View));
@@ -278,7 +279,9 @@ public partial class MapScene : Node3D, IJourney
             var asks = view.Window is not null || view.Duel is not null || view.Over is not null;
             Remember(view);
             if (asks) _hud.CloseMenu();
-            _stopped = asks || _hud.MenuOpen;
+            // Something that was already on its way can arrive with the map up.
+            if (asks && _hud.Overview.Visible) ToggleOverview();
+            _stopped = asks || _hud.MenuOpen || _hud.Overview.Visible;
             if (!first || asks || view.Time - _savedAt > SaveEvery) await Save();
             if (!asks) return;
             _clock = view.Time;
@@ -444,9 +447,48 @@ public partial class MapScene : Node3D, IJourney
 
     // -- Mouse and buttons -------------------------------------------------------------------------------------
 
+    /// <summary>Tab opens the deck and closes it again. Before the buttons, which would take it to move along.</summary>
+    public override void _Input(InputEvent @event)
+    {
+        if (_map is null || @event is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Tab } || _hud.MenuOpen || _hud.Overview.Visible) return;
+        GetViewport().SetInputAsHandled();
+        // A town offers it itself, and leads back there.
+        if (Window.Open is { } window)
+        {
+            if (!Window.Locked && Window.Find(window.Kind == "deck" ? "leave" : "deck") is { Disabled: false } button) button.EmitSignal(BaseButton.SignalName.Pressed);
+        }
+        else if (!_stopped && View.Menu.Any(m => m.Id == "deck")) _page = "deck";
+    }
+
+    /// <summary>Shows the whole land, or goes back from it. Time stands still while it is up.</summary>
+    private void ToggleOverview()
+    {
+        if (_hud.Overview.Visible)
+        {
+            _hud.Overview.Close();
+            _scenery.FromAfar = false;
+            _stopped = false;
+        }
+        // Only out on the land: a dungeon and a town have no place on it.
+        else if (!_stopped && !_hud.MenuOpen && _cave is null && View.Act is null)
+        {
+            _stopped = true;
+            _click = null;
+            _scenery.FromAfar = true;
+            _hud.Overview.Open(_land, _air, _places, View);
+        }
+    }
+
     public override void _UnhandledInput(InputEvent @event)
     {
         if (_map is null) return;
+        var asks = @event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.M } || Pad.Pressed(@event, JoyButton.RightStick);
+        if (_hud.Overview.Visible)
+        {
+            if (asks || @event.IsActionPressed("ui_cancel") || Pad.Pressed(@event, JoyButton.Start)) ToggleOverview();
+            return;
+        }
+        if (asks) { ToggleOverview(); return; }
         if (@event.IsActionPressed("ui_cancel") || Pad.Pressed(@event, JoyButton.Start))
         {
             // B only goes back. Opening the menu has a button of its own.

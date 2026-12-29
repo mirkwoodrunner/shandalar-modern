@@ -37,7 +37,11 @@ public partial class MapHud : CanvasLayer
     public event Action<string>? Page;
     /// <summary>The player wants to walk to this attack.</summary>
     public event Action<Attack>? Defend;
+    /// <summary>The player wants to see the whole land.</summary>
+    public event Action? Map;
     public WindowPanel Window { get; } = new();
+    public MapOverview Overview { get; } = new();
+    private Button? _mapButton;
 
     public override void _Ready()
     {
@@ -51,7 +55,7 @@ public partial class MapHud : CanvasLayer
         root.AddChild(_tip);
         Hud.Pin(root, _place, 0, 0, 0, 0, 28, 18, 640, 56);
         Hud.Pin(root, _ground, 0, 0, 0, 0, 28, 56, 640, 82);
-        Hud.Pin(root, _hint, 0, 1, 1, 1, 0, -54, 0, -22);
+        Hud.Pin(root, _hint, 0, 1, 1, 1, 0, -112, 0, -80); // Above the buttons.
         Hud.Pin(root, _you, 1, 0, 1, 0, -800, 24, -150, 62);
         Hud.Pin(root, _task, 0, 0, 0, 0, 28, 84, 640, 112);
         Hud.Pin(root, _mages, 1, 0, 1, 0, -640, 76, -28, 106);
@@ -73,6 +77,7 @@ public partial class MapHud : CanvasLayer
         Hud.Pin(root, _news, 0, 1, 0, 1, 28, -400, 330, -40);
         Hud.Pin(root, _veil, 0, 0, 1, 1, 0, 0, 0, 0);
         Hud.Pin(root, _box, 0.5f, 0.5f, 0.5f, 0.5f, -170, -100, 170, 100);
+        Hud.Pin(root, Overview, 0, 0, 1, 1, 0, 0, 0, 0);
     }
 
     // The widest windows reach into its corner.
@@ -141,14 +146,17 @@ public partial class MapHud : CanvasLayer
     public void Show(MapView view)
     {
         var you = view.You;
+        var amulets = (view.You.Amulets ?? []).Append(new("R", you.RedAmulets)).Where(a => a.Value > 0)
+            .Select(a => $"{a.Value} {(a.Key switch { "W" => "white", "U" => "blue", "B" => "black", "R" => "red", _ => "green" })}").ToArray();
         _you.Text = string.Join("     ", new[]
         {
-            $"Life {you.Life} of {you.MaxLife}", $"Gold {you.Gold}",
-            you.Gems > 0 ? $"Gems {you.Gems}" : "", you.RedAmulets > 0 ? $"Red amulets {you.RedAmulets}" : "",
+            $"Life {you.Life} of {you.MaxLife}", $"Gold {you.Gold}", you.Rations is { } food ? $"Food {food}" : "",
+            you.Gems > 0 ? $"Gems {you.Gems}" : "", amulets.Length > 0 ? $"Amulets: {string.Join(", ", amulets)}" : "",
         }.Where(part => part.Length > 0));
         _task.Text = view.Task ?? "";
         if (!view.Mages.SequenceEqual(_shownMages)) ShowMages(view);
         if (!view.Menu.SequenceEqual(_entries)) ShowPages(view.Menu);
+        if (_mapButton is not null) _mapButton.Visible = view.Dungeon is null && view.Act is null;
         ShowAttacks(view.Attacks);
     }
 
@@ -183,6 +191,11 @@ public partial class MapHud : CanvasLayer
             PadBadge.On(button, KeyOf(entry.Id));
             _pages.AddChild(button);
         }
+        _mapButton = Hud.Action(18, new("3f5a6b"));
+        (_mapButton.Text, _mapButton.FocusMode, _mapButton.CustomMinimumSize) = ("Map", Control.FocusModeEnum.None, new(90, 46));
+        _mapButton.Pressed += () => Map?.Invoke();
+        PadBadge.On(_mapButton, JoyButton.RightStick);
+        _pages.AddChild(_mapButton);
     }
 
     private static JoyButton? KeyOf(string page) => page switch { "place" => JoyButton.A, "deck" => JoyButton.X, "magic" or "relics" => JoyButton.RightShoulder, "scrolls" => JoyButton.LeftShoulder, "chronicle" => JoyButton.Back, _ => null };

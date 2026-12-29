@@ -33,7 +33,8 @@ public partial class Scenery : Node3D
     public void Build(Land land, Journey map, Func<Vector2, bool>? clear = null)
     {
         _land = land;
-        var taken = map.Places.Select(p => (p.X, p.Y)).ToHashSet();
+        // Nothing grows on a road either.
+        var taken = map.Places.Select(p => (p.X, p.Y)).Concat(map.Roads.Select(t => (t % map.Width, t / map.Width))).ToHashSet();
         var spots = new Dictionary<(string Kind, int, int), List<(Transform3D At, Color Tone)>>(); // In blocks, so only those in view are drawn.
         for (var y = 0; y < map.Height; y++)
         {
@@ -165,6 +166,19 @@ public partial class Scenery : Node3D
     }
 
     // -- Places ------------------------------------------------------------------------------------------------
+
+    /// <summary>For the view of the whole land: places are larger there, and their small names give way to large ones.</summary>
+    public bool FromAfar
+    {
+        set
+        {
+            foreach (var (_, node) in _places.Values)
+            {
+                node.Scale = Vector3.One * (value ? 2.2f : 1);
+                foreach (var name in node.GetChildren().OfType<Label3D>()) name.Visible = !value;
+            }
+        }
+    }
 
     /// <summary>Shows a place the first time it is seen, and again when it has changed.</summary>
     public void Show(Place place)
