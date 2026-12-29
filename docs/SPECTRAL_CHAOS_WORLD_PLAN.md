@@ -1,6 +1,6 @@
 # Spectral Chaos: a world of its own (proposal)
 
-Status: proposed on 2026-12-28. Only part 5 is built. It is the rest of step 2 in `docs/CARD_SETS_PLAN.md`: 426 of the
+Status: proposed on 2026-12-28. Parts 1 and 2 are built, and the pictures of part 5. It is the rest of step 2 in `docs/CARD_SETS_PLAN.md`: 426 of the
 429 cards work, but the set stays hidden until it has enemies, starting decks, themes and prizes of its own.
 
 The world stays the one of today: the same map, towns, dungeons, mages, figures and music. What changes is what everybody
@@ -33,6 +33,9 @@ Classic decks. The groups are about as strong as those of Classic. For a single 
 those results are a hint and no more. Machines (0 of 4) and Xylos's Agent (2 of 7) look too weak and get another look when
 the decks are built. Arzakon won 2 of 6, and his Classic deck 1 of 7.
 
+When the decks were built, Machines and Xylos's Agent got other cards, after 401 and 282 more duels: the old ones won 31%
+and 50%. Machines has burn spells now and wins 55%. The tables have the decks as built.
+
 ### On the map
 
 | Enemy | Deck | Colors | Cards |
@@ -42,7 +45,7 @@ the decks are built. Arzakon won 2 of 6, and his Classic deck 1 of 7.
 | Holy Crusader | Wards and Wings | white | 4 Ghost Rider, 3 Telmarian Ambassador, 2 Ebony Acolyte, 3 Telmarian Acolyte, 3 Northern Ranger, 4 Pegasus Rider, 2 Fallen Angel, 2 Archangel, 1 Great Cat Armand, 2 Colorless Ward, 2 White Cloak, 2 Halo, 4 Swords to Plowshares, 2 Disenchant, 24 Plains |
 | Reef Dancer | Dolphin Tide | blue | 4 White Dolphin, 3 Dolphin King, 4 Tadpole, 4 Ravenous Shark, 3 Refraction Beast, 3 Blue Whale, 1 Kraken, 3 Rapid Flight, 3 Phantasmal Terrain, 2 Spell Blast, 4 Psionic Surge, 2 Mass Unsummon, 24 Island |
 | Tidal Sorcerer | Frozen Shore | blue, white | 4 Ice Maiden, 4 Catoni Walrus, 3 Mystic Spirit, 3 Psychic Leech, 4 Ravenous Shark, 4 Ghost Rider, 2 Pegasus Rider, 3 Convert Creature, 2 Power Sink, 3 Psionic Surge, 1 Gybe's Spell Freeze, 3 Swords to Plowshares, 13 Island, 11 Plains |
-| Xylos's Agent | Borrowed Faces | blue, white | 4 Telmarian Ambassador, 4 Catoni Walrus, 3 Ice Maiden, 4 Ghost Rider, 4 Ravenous Shark, 1 Mimic, 2 Copy Enchantment, 4 Convert Creature, 3 Mystic Spirit, 3 Psionic Surge, 3 Swords to Plowshares, 13 Island, 12 Plains |
+| Xylos's Agent | Borrowed Faces | blue, white | 4 Telmarian Ambassador, 4 Catoni Walrus, 3 Ice Maiden, 4 Ghost Rider, 4 Ravenous Shark, 1 Mimic, 4 Convert Creature, 3 Pegasus Rider, 2 Mystic Spirit, 3 Psionic Surge, 4 Swords to Plowshares, 12 Island, 12 Plains |
 | Risen Zombie | Things from the Bog | black | 4 Shadow, 4 Vampire Bat, 4 Slimeballs, 2 Floating Skull, 3 Giant Bat, 2 Medusa, 3 Graveyard Vulture, 4 Injury, 2 Hand of Anubis, 2 Nightfall, 2 Pteryx, 2 Wall of Death, 1 Black Widow, 2 Vile Incantation, 23 Swamp |
 | Shadow Specter | Midnight Bargains | black, blue | 4 Fidget, 4 Vampire Bat, 3 Shadow, 3 Giant Bat, 1 Soul Sucker, 3 Demon of Air & Darkness, 3 Corrupt Sorcerer, 2 Arsonist, 4 Gybe's Psychic Crush, 3 Injury, 2 Virus, 3 Floating Skull, 14 Swamp, 11 Island |
 | Mortis's Shade | Demon Court | black | 4 Vampire Bat, 4 Shadow, 3 Slimeballs, 4 Giant Bat, 3 Graveyard Vulture, 2 Lesser Black Demon, 2 Groaning Demon, 2 Soul Sucker, 1 Black Widow, 2 Medusa, 2 Wall of Death, 3 Injury, 2 Deathshriek, 1 Hand of Anubis, 25 Swamp |
@@ -67,7 +70,7 @@ the decks are built. Arzakon won 2 of 6, and his Classic deck 1 of 7.
 
 | Enemy | Deck | Colors | Cards |
 |---|---|---|---|
-| Iron Sentinel, Clockwork Guardian | Machines | none | 4 Ethereal Shifter, 4 Lifegiver, 4 Jaccartel, 3 Felice of Many Colors, 2 Kaleidescope Beast, 2 Viscous Blob, 4 Faded Mox, 2 Shylock's Mazer, 4 The Hill, 2 Gymnasium, 4 Symbol of Pain, 3 Paxin's Gauntlets, 2 Village in the Clouds, 4 Plains, 4 Island, 4 Swamp, 4 Mountain, 4 Forest |
+| Iron Sentinel, Clockwork Guardian | Machines | none | 4 Jaccartel, 3 Felice of Many Colors, 2 Segalasaurus, 3 Ethereal Shifter, 3 Lifegiver, 2 Kaleidescope Beast, 4 Faded Mox, 4 Symbol of Pain, 2 Paxin's Sword, 4 Fireblast, 4 Plasma Balls, 17 Mountain, 2 Plains, 2 Island, 2 Swamp, 2 Forest |
 | any guard | Creeping Rot | black, green | 4 Night Walker, 4 Shadow, 3 Spider Monkey, 2 Python, 4 Spitting Cobra, 2 Voodoo Doll, 2 Screeching Meemies, 1 Acid Rain, 3 Punishment, 4 Craw Chameleon, 3 Giant Bat, 3 Injury, 13 Swamp, 12 Forest |
 | any guard | Shifting Tides | green, blue | 4 Gremlin, 4 Lemming, 4 Spider Monkey, 3 Craw Chameleon, 2 Changeling, 1 Shift, 4 Frinn-Jee Archer, 4 Ravenous Shark, 4 Psionic Surge, 2 Power Sink, 1 Frenzy, 2 Pax Oliphant, 1 Coral Reef, 13 Forest, 11 Island |
 | any guard | Loose Lightning | blue, red | 4 Dragon Pup, 3 Novice Swordsman, 3 Acid Dragon, 3 Distracting Imp, 1 Entropy's Little Helper, 4 Ravenous Shark, 4 Apprentice Swordsman, 1 Chain Reaction, 4 Fireblast, 3 Plasma Balls, 3 Psionic Surge, 3 Flame Strike, 14 Mountain, 10 Island |
@@ -167,26 +170,22 @@ shorter of lands, and shops have the two-color land of the pair if the set has o
 
 ## 7. Pictures
 
-The rules in `docs/CARD_SETS_PLAN.md` stay: no pictures in the repository or in a release, unless RagingRiver agrees.
+Built on 2026-12-28. RagingRiver gave permission to use the pictures (confirmed by the owner that day).
 
-- The game looks for pictures in a folder of its own on the player's computer, `card-pictures/spectral-chaos`. Settings has a
-  line that says where it is and how many cards were found there, and a button that opens it.
-- A picture belongs to a card by the number in its file name. The files on the page are named like
-  `bog-orcs-21-realized-by-ragingriver.jpg`, and every card in the game already has its number.
-- The game cuts out the art once and keeps it. The originals stay as they are. A card without a picture shows its text, as now.
+- The art is cut out of the full pictures by `scripts/chaos-art.py`, into `godot/ChaosArt`. It is not in the repository, and
+  ships with every release, so the player does nothing to get it, on Windows or on the Steam Deck.
+- Three cards have no picture and show their text: Caterpillar, Tadpole and Orcish Canal.
 - Cards of this set don't name the artist, and neither do the credits (the owner's decision, 2026-12-28).
-- **Credits** get a part for the set: Barry Reich for the design, and RagingRiver for the reconstruction and the look of the
-  cards. It can be there from the first version with the set, with or without pictures.
-- The game itself never downloads anything from the page.
+- **Credits** name Barry Reich for the design, and RagingRiver for the reconstruction and the look of the cards.
 
 ## 8. How it gets built
 
-1. The decks, their place on the map, in dungeons and in the Ascent, with tests in the engine. This needs two small changes in
+1. Built. The decks, their place on the map, in dungeons and in the Ascent, with tests in the engine. This needs two small changes in
    the protected `src/data/cards.js`, so that the game knows the new decks. They are in a file of their own.
 2. Lands for more than one color, in Classic as well. Built.
 3. Starting decks, themes, the second color and prizes. Then whole campaigns and Ascents that play themselves, for each color.
 4. The question for single duels and the sandbox.
-5. Pictures and credits.
+5. Pictures and credits (both built).
 6. The set becomes visible to players.
 
 Each part is checked before the next one starts, and the set stays hidden until the last one.

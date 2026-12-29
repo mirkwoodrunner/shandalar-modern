@@ -91,7 +91,7 @@ public partial class DuelScene : Node3D
                 await PlaySandbox(seed);
                 return;
             }
-            var decks = await _game!.DecksAsync();
+            DeckInfo[] decks = [.. (await _game!.DecksAsync()).Where(d => d.Set is null || CardArt.HasShipped).Select(d => d.Set is null ? d : d with { Name = $"{d.Name} (Chaos)" })];
             var (you, opponent) = (Argument("you"), Argument("opponent"));
             while (true)
             {
@@ -271,7 +271,7 @@ public partial class DuelScene : Node3D
     {
         // Nobody walks to a free duel, so it is fought where the opponent's deck is at home.
         var (field, owner) = setup.Field is not null || Setup is not null ? (setup.Field, setup.FieldColor ?? "")
-            : Battlefield.HomeOf(setup.Opponent, (await _game!.DecksAsync()).First(d => d.Id == setup.Opponent).Color);
+            : Battlefield.HomeOf(setup.Opponent, (await _game!.DecksAsync()).FirstOrDefault(d => d.Id == setup.Opponent)?.Color ?? "");
         if (Argument("field")?.Split(':') is { } wanted) (field, owner) = (wanted[0], wanted.ElementAtOrDefault(1) ?? "");
         _ambience.Table = Lay(field, owner);
         var board = new Board { Faces = CardFaces.Shared, Camera = _camera };

@@ -8,6 +8,7 @@
 
 import { checkLOS, generateDungeon } from '../engine/DungeonGenerator.js';
 import { ARCHETYPES } from '../data/cards.js';
+import { CHAOTIC } from '../data/decksSpectralChaos.js';
 import { ARRIVE, REACH, SLICE, createWalking, tileAt } from './walking.js';
 
 /** How slow the floor is, 1 being a plain. */
@@ -59,6 +60,10 @@ export function createDungeon(campaign, { reached }) {
     return tiles.map((row, y) => row.map((cell, x) => (seen(x, y) ? '.' : !isFloor(cell) && beside(x, y) ? '#' : ' ')).join(''));
   }
 
+  /** With the cards of Spectral Chaos, every third guard has a Chaotic deck, but no machine does (docs/SYSTEMS.md, Section 8.5). */
+  const chaotic = (deck, i, seed) => (campaign.run.cards === 'SPECTRAL_CHAOS' && deck !== 'ARTIFACT_CONTROL' && (seed + i) % 3 === 0
+    ? CHAOTIC[(Math.floor(seed / 3) + i) % CHAOTIC.length] : null);
+
   const figure = ({ id, x, y, name, color }) => {
     const { player } = here();
     // They stay where they are, but they watch you.
@@ -75,8 +80,8 @@ export function createDungeon(campaign, { reached }) {
         .map((entity, id) => ({ ...entity, id }));
       campaign.run.dungeon = {
         id: seed, name: tile.dungeonData.name, rule: tile.dungeonData.mod?.id ?? null, tiles: grid,
-        foes: all.filter(e => e.type === 'ENEMY').map(({ id, x, y, name, tier, archKey, roomIndex }) => ({
-          id, x, y, name, tier, deck: archKey, room: roomIndex, color: ARCHETYPES[archKey].color[0] ?? '',
+        foes: all.filter(e => e.type === 'ENEMY').map(({ id, x, y, name, tier, archKey, roomIndex }, i) => ({
+          id, x, y, name, tier, deck: chaotic(archKey, i, seed) ?? archKey, room: roomIndex, color: ARCHETYPES[archKey].color[0] ?? '',
         })),
         things: all.filter(e => e.type !== 'ENEMY').map(({ id, x, y, type, roomIndex, gold, cardRarity }) => ({
           id, x, y, kind: type === 'TREASURE' ? 'CHEST' : type, room: roomIndex, gold, rarity: cardRarity,

@@ -9,6 +9,7 @@
 
 import KEYWORDS from './keywords.js';
 import { CARD_DB_SPECTRAL_CHAOS } from './cardsSpectralChaos.js';
+import { DECKS_SPECTRAL_CHAOS } from './decksSpectralChaos.js';
 
 // What the five mana batteries do. Which color comes out is the card's own `batteryColor`.
 const MANA_BATTERY = [
@@ -1447,6 +1448,7 @@ SUMMONER: { name: "Forces of Nature", color: "G", strategy: "midrange", profileI
   birds_of_paradise: 4, colossus_of_sardia: 1, craw_wurm: 3, force_of_nature: 3, llanowar_elves: 4, radjan_spirit: 1, serra_angel: 4, cockatrice: 3,
   war_mammoth: 4, disenchant: 1, swords_to_plowshares: 2, lifelace: 2, circle_of_protection_green: 2, channel: 1, sol_ring: 1, hurricane: 2, forest: 15,
   plains: 7 }) },
+...DECKS_SPECTRAL_CHAOS,
 };
 
 /** A deck from the number of copies of each card. */

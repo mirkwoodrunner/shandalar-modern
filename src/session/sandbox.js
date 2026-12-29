@@ -40,7 +40,8 @@ export function createSandbox() {
   let page = 'table';
   let duel = null;
 
-  const decks = deckList();
+  // Its cards are those of Classic.
+  const decks = deckList().filter(d => !d.set);
   const nameOf = id => decks.find(d => d.id === id).name;
   /** Every Classic card a hosted duel can play, lands too. Ante cards only do anything when something is at stake. */
   const pools = Object.fromEntries([true, false].map(ante => [ante, [...CARDS.values()].filter(c => CARD_SETS.CLASSIC.has(c) && !unsupportedCards([c], ante).length && (ante || !c.anteOnly))]));

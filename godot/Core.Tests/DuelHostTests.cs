@@ -33,7 +33,7 @@ public class ParityTests
     }
 
     [Test]
-    public void Covers_every_AI_deck() => Assert.AreEqual(35, Games.Count);
+    public void Covers_every_AI_deck() => Assert.AreEqual(37, Games.Count); // 35 of Classic, and two of Spectral Chaos
 }
 
 public class DuelHostTests

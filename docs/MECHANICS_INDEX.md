@@ -7726,3 +7726,19 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | Balance lands in the Ascent | `balanced`, `balanceChoice` in `lands.js`; `deck` in `ascent.js` |
 
 - **Tests:** `src/session/__tests__/lands.test.js`.
+
+---
+
+## Spectral Chaos enemies and pictures -- 2026-12-28 (SC-WORLD-1)
+
+`docs/SYSTEMS.md`, Section 8.5.
+
+| What | Where |
+|---|---|
+| The decks, and who plays which | `decksSpectralChaos.js`: `DECKS`, `deckIn`, `CHAOTIC` |
+| On the map, in the Ascent, in dungeons | `challenge` in `campaign.js`; `land` in `ascent.js`; `chaotic` in `dungeon.js` |
+| Picking cards for a card shop trade | `trade`, `TRADES` in `campaignPlaces.js` |
+| Card art that ships | `scripts/chaos-art.py`, `godot-export.mjs`, `CardArt.cs`; credits in `CreditsPanel.cs` |
+| Decks for a single duel | `deckList` in `duelView.js`; `DuelScene.cs` |
+
+- **Tests:** `src/session/__tests__/cardSets.test.js`, `campaignPlaces.test.js`.

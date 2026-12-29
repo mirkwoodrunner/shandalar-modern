@@ -90,14 +90,21 @@ describe('@engine @overworld Campaign places', () => {
       expect(run().binder).toEqual(['lightning_bolt']);
     });
 
-    it('trades commons and uncommons up', () => {
+    it('trades commons and uncommons up, those the player picks', () => {
       visit(town());
       expect(choose('shop').window.choices.find(c => c.id === 'commons').off).toBe(true);
       const commons = poolFor(false).filter(c => c.rarity === 'C').slice(0, 4).map(c => c.id);
       run().binder = ['forest', ...commons];
       choose('commons');
+      for (const id of [commons[0], commons[1], commons[2]]) choose(`in:${id}`);
+      choose(`out:${commons[1]}`);
+      expect(() => choose('trade')).toThrow('can be chosen');
+      const { window } = choose(`in:${commons[3]}`);
+      expect(window.cards.map(c => c.id)).not.toContain('in:forest');
+      expect(window.cards.find(c => c.id === `in:${commons[1]}`).off).toBe(true);
+      expect(choose('trade').window.kind).toBe('shop');
       expect(run().binder).toHaveLength(3);
-      expect(run().binder.slice(0, 2)).toEqual(['forest', commons[3]]);
+      expect(run().binder.slice(0, 2)).toEqual(['forest', commons[1]]);
       expect(CARDS.get(run().binder[2]).rarity).toBe('U');
     });
 

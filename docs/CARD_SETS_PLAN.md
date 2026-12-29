@@ -249,9 +249,8 @@ every effect. With scripts the numbers are data. So the three are a good test of
   decision, 2026-12-28).
 - The page allows downloads that keep to Wizards' Fan Content Policy. It does not say that others may pass the pictures
   on. This repository and the releases are public, so putting the pictures in either one passes them on to everyone.
-- Until RagingRiver has agreed, and has said whether the artists' terms allow it, the pictures stay out of both. The game
-  reads them from a folder on the player's own computer and cuts out the art, which sits in the same place on the cards
-  looked at. Without them, a card shows its text without art.
+- RagingRiver gave permission (confirmed by the owner, 2026-12-28). The art ships with every release and stays out of the
+  repository (`godot/ChaosArt/SOURCES.md`). Nobody has said anything about the artists' terms.
 
 ## What changes in the game
 

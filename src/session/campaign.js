@@ -21,6 +21,7 @@
 import { COLORS, MAGE_NAMES, dungeonRule } from '../engine/MapGenerator.js';
 import { ARCHETYPES, POWERED_NINE_IDS } from '../data/cards.js';
 import { CARD_SETS } from '../data/cardSets.js';
+import { deckIn } from '../data/decksSpectralChaos.js';
 import DIFFICULTIES from '../data/difficulties.js';
 import { createOverworld } from './overworld.js';
 import { CARDS, poolFor } from './cardPool.js';
@@ -186,9 +187,11 @@ export function createCampaign() {
    * around it. flee: the name and arguments of what buying them off does, or [] if that is nothing.
    */
   function challenge(foe, outcome, flee = null) {
-    const { deck, tier } = foe;
+    const { tier } = foe;
+    const deck = deckIn(run.cards, foe.deck);
     const met = {
       ...foe,
+      deck,
       life: foe.life ?? campaign.life(tier),
       price: flee ? Math.max(5, tier * 15 + roll(10)) : 0,
       flavor: foe.flavor ?? FLAVOR[ARCHETYPES[deck].strategy] ?? 'A dangerous adversary.',

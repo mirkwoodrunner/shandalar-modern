@@ -56,6 +56,10 @@ export const COPIES = 4;
 export const cardPrice = c => Math.round((c.cmc || 1) * 8 + (c.rarity === 'R' ? 32 : c.rarity === 'U' ? 12 : 0));
 export const sellPrice = c => Math.max(1, Math.round(cardPrice(c) * 0.4));
 
+/** What a card shop takes for a card of the next rarity. */
+const TRADES = { commons: { count: 3, from: 'C', to: 'U' }, uncommons: { count: 5, from: 'U', to: 'R' } };
+const RARITIES = { C: 'common', U: 'uncommon', R: 'rare' };
+
 /** What a guest at an inn plays for, in gold. */
 export const BETS = [10, 20, 30];
 /** How much cheaper a card shop sells cards of its land's color, and how much more it pays for them. */
@@ -140,30 +144,50 @@ export function createPlaces(campaign, threats) {
   const special = (tile, card) => card.color === specialtyOf(tile);
   const priceIn = tile => card => Math.round(cardPrice(card) * (special(tile, card) ? 1 - SPECIAL : 1));
   const paysIn = tile => card => (special(tile, card) ? Math.max(1, Math.round(cardPrice(card) * 0.4 * (1 + SPECIAL))) : sellPrice(card));
-  const trade = tile => COLOR_NAMES[specialtyOf(tile)];
+  const deals = tile => COLOR_NAMES[specialtyOf(tile)];
 
   const wares = (cards, price) => cards.map((card, i) => ({
     id: `buy${i}`, card: card.id, label: `${price(card)} gold`, off: you().gold < price(card),
     do() { spend(price(card)); collect(card, `${card.name} is yours for ${price(card)} gold.`); },
   }));
 
+  /** What can be given for a better card. Lands were bought for a deck, so nobody takes them. */
+  const tradable = id => run().binder.filter(card => CARDS.get(card).rarity === TRADES[id].from && !isLand(CARDS.get(card)));
+
+  /** The player picks what they give. given: the ids so far. */
+  const trade = (tile, id, given) => {
+    const { count, from, to } = TRADES[id];
+    const left = given.reduce(without, tradable(id));
+    const wares = (cards, group, side, off, next) => stacks(cards).map(({ card, copies }) => ({
+      id: `${side}:${card.id}`, card: card.id, copies, group, off, about: aboutOf(card), do: () => show('trade', tile, id, next(card.id)),
+    }));
+    return {
+      kind: 'trade', title: `${count} ${RARITIES[from]}s for ${to === 'U' ? 'an' : 'a'} ${RARITIES[to]}`, town: scene(tile, 'shop'),
+      lines: [`Pick ${count} cards to give away. You have picked ${given.length}. Which ${RARITIES[to]} you get is a surprise.`],
+      cards: [
+        ...wares(given, 'You give', 'out', false, card => without(given, card)),
+        ...wares(left, 'Your collection', 'in', given.length >= count, card => [...given, card]),
+      ],
+      choices: [
+        { id: 'trade', label: 'Trade', off: given.length < count, do() {
+          run().binder = given.reduce(without, run().binder);
+          collect(pick(ofRarity(to)));
+          show('shop', tile);
+        } },
+        back('shop', tile),
+      ],
+    };
+  };
+
   const shop = tile => {
-    // Lands were bought for a deck, so no trade takes them.
-    const owned = rarity => run().binder.filter(id => CARDS.get(id).rarity === rarity && !isLand(CARDS.get(id)));
-    const swap = (id, count, from, to, label) => ({
-      id, label, off: owned(from).length < count,
-      do() {
-        for (const card of owned(from).slice(0, count)) run().binder = without(run().binder, card);
-        collect(pick(ofRarity(to)));
-      },
-    });
+    const swap = (id, label) => ({ id, label, off: tradable(id).length < TRADES[id].count, do: () => show('trade', tile, id, []) });
     return {
       kind: 'shop', title: `${tile.townData.name}, card shop`, town: scene(tile, 'shop'),
-      lines: [greeting(tile, 'shop'), `You have ${you().gold} gold. ${cap(trade(tile))} cards cost ${SPECIAL * 100}% less here.`],
+      lines: [greeting(tile, 'shop'), `You have ${you().gold} gold. ${cap(deals(tile))} cards cost ${SPECIAL * 100}% less here.`],
       cards: wares(shelf(tile), priceIn(tile)),
       choices: [
-        swap('commons', 3, 'C', 'U', 'Trade 3 commons for an uncommon'),
-        swap('uncommons', 5, 'U', 'R', 'Trade 5 uncommons for a rare'),
+        swap('commons', 'Trade 3 commons for an uncommon'),
+        swap('uncommons', 'Trade 5 uncommons for a rare'),
         back('town', tile),
       ],
     };
@@ -181,7 +205,7 @@ export function createPlaces(campaign, threats) {
 
   const sell = tile => ({
     kind: 'sell', title: 'Sell cards', town: scene(tile, 'sell'),
-    lines: [greeting(tile, 'sell'), run().binder.length ? `You have ${you().gold} gold. Only cards outside your deck are for sale. ${cap(trade(tile))} cards sell for ${SPECIAL * 100}% more here.` : 'Every card you own is in your deck.'],
+    lines: [greeting(tile, 'sell'), run().binder.length ? `You have ${you().gold} gold. Only cards outside your deck are for sale. ${cap(deals(tile))} cards sell for ${SPECIAL * 100}% more here.` : 'Every card you own is in your deck.'],
     cards: stacks(run().binder).map(({ card, copies }) => ({
       id: card.id, card: card.id, copies, label: `${paysIn(tile)(card)} gold`, about: aboutOf(card),
       do() {
@@ -761,7 +785,7 @@ export function createPlaces(campaign, threats) {
     arrive,
     find,
     take,
-    pages: { town, shop, market, sell, inn, guest, thief, gems, sage, guild, conquered, castle, victory, arzakon, ruin, dungeon, chest, stairs, deck, magic },
+    pages: { town, shop, trade, market, sell, inn, guest, thief, gems, sage, guild, conquered, castle, victory, arzakon, ruin, dungeon, chest, stairs, deck, magic },
     outcomes,
 
     /** Decides what each guild hall offers, and who waits at the inns. A town has a guild hall if the map gave it a quest. */

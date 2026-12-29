@@ -47,7 +47,7 @@ public sealed record SandboxStep(MapWindow? Window, SandboxDuel? Duel);
 public sealed record SandboxDuel(string PlayerArchetype, string Opponent, bool Ante, string[]? Hand = null);
 
 /// <param name="Color">The deck's colors as letters from WUBRG. Empty for artifacts.</param>
-public sealed record DeckInfo(string Id, string Name, string Color);
+public sealed record DeckInfo(string Id, string Name, string Color, string? Set = null);
 
 /// <param name="Log">What has happened since the last step, in words.</param>
 public sealed record DuelStep(DuelEvent[] Events, DuelView View, Waiting? Waiting, LogLine[] Log);

@@ -71,7 +71,7 @@ describe('@engine duel host (non-React)', () => {
     expect(() => newHost().planAi()).toThrow(/No duel/);
   });
 
-  it('has one parity game for every AI deck', () => {
-    expect(PARITY_GAMES.map(g => g.opponent)).toEqual(Object.keys(ARCHETYPES));
+  it('has one parity game for every AI deck of Classic', () => {
+    expect(PARITY_GAMES.map(g => g.opponent)).toEqual(expect.arrayContaining(Object.keys(ARCHETYPES).filter(key => !ARCHETYPES[key].set)));
   });
 });

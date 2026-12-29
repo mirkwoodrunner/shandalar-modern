@@ -12,6 +12,7 @@ import { CASTLE_NAMES, COLORS, MAGE_NAMES, MAGE_TITLES, pickMonster } from '../e
 import { isCre, isLand } from '../engine/DuelCore.js';
 import DIFFICULTIES, { COLOR_LAND, RARITY_WEIGHTS } from '../data/difficulties.js';
 import { ARCHETYPES } from '../data/cards.js';
+import { deckIn } from '../data/decksSpectralChaos.js';
 import { CARD_SETS } from '../data/cardSets.js';
 import { LEVELS, numbersAt } from './ascentLevels.js';
 import { balanceChoice, colorLine } from './lands.js';
@@ -74,7 +75,7 @@ const SIGHTS = {
 };
 
 /** The cards of the decks that aren't after an original one. Most of the thousand others do little on their own. */
-const proven = new Set(Object.values(ARCHETYPES).filter(a => !a.from).flatMap(a => a.deck));
+const proven = new Set(Object.values(ARCHETYPES).filter(a => !a.from && !a.set).flatMap(a => a.deck));
 const PROVEN = poolFor(false).filter(c => proven.has(c.id));
 /** What the first deck is drawn from: without cards that often have nothing to do, and with more for the colors that lack choice. */
 const IDLE = ['disenchant', 'holy_armor', 'tranquility', 'dark_ritual', 'animate_dead', 'pestilence'];
@@ -288,7 +289,7 @@ export function createAscent() {
   function faceArzakon() {
     run.final = true;
     const life = changed(lifeAt(rules(), ACTS, 'castle'), 'castle');
-    show('encounter', { name: 'Arzakon', deck: 'FIVE_COLOR_BOMB', seed: roll(2 ** 31), life, flavor: 'He commands all five colors, and he has watched you all the way.' });
+    show('encounter', { name: 'Arzakon', deck: deckIn(run.cards, 'FIVE_COLOR_BOMB'), seed: roll(2 ** 31), life, flavor: 'He commands all five colors, and he has watched you all the way.' });
   }
 
   /** Cards to take one of, after a duel or from a chest. then: the page that follows, if any. */
@@ -537,7 +538,7 @@ export function createAscent() {
         // From now on this stop is a fight like any other, also after a defeat.
         const stop = here();
         const { name, archKey } = pickMonster(3, run.random);
-        Object.assign(stop, { kind: 'fight', foe: { name, deck: archKey, tier: 2, prize: true } });
+        Object.assign(stop, { kind: 'fight', foe: { name, deck: deckIn(run.cards, archKey), tier: 2, prize: true } });
         run.done = run.done.filter(id => id !== stop.id);
         challenge(stop);
       } }, away],
@@ -615,6 +616,7 @@ export function createAscent() {
   /** Makes the land of this act and puts the player on its shore. */
   function land() {
     run.act = createAct(run.number, run.order[run.number], run.random, rules());
+    for (const { foe } of run.act.stops) if (foe) foe.deck = deckIn(run.cards, foe.deck);
     run.at = 0;
     run.done = [0];
   }

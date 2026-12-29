@@ -3,6 +3,8 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-28)
+- **Spectral Chaos has enemies and pictures** -- approved by the owner, with `cards.js`. 32 decks, Chaotic ones for every third dungeon guard, and card art that ships with the game, with RagingRiver's permission. Single duels offer the decks. SYSTEMS Section 8.5.
+- **The player picks what to trade** -- card shops take the commons or uncommons the player chooses, not the first ones.
 - **Lands to collect** -- asked for by the owner. Card shops sell the basic land of their town, and one time in three a land for two colors. Such lands are also one in ten rewards on the map. In the Ascent, "Balance lands" is free. SYSTEMS Sections 34.6 and 35.3.
 - **The first 418 cards of Spectral Chaos** -- with the rules that several cards share, such as Chaotic and creatures that need a certain land to attack. The owner approved `cards.js` and `DuelCore.js` for it. The set stays hidden until it has enemy decks. SYSTEMS Section 8.5.
   - The AI plays all of them, but has little use for Copy Spell and Wild Joker. It copies only spells that draw cards, take a turn or make the other side discard, and the set has none of those so far. 290 duels with random decks of the set ran to their end without an error or a refused action.

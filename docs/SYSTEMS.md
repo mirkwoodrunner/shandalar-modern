@@ -706,14 +706,27 @@ rulesets may modify:
 - Shops, rewards, starting decks, the themes of the Ascent, the sandbox and the enemies' decks have only cards of the set.
 - `CARD_DB` has 7 cards that belong to no set yet. Journeys from before card sets keep those they own, and the ruleset
   the player had chosen. What a town had in stock stays there too.
-- A set can be `hidden` while it isn't finished. Nobody gets to choose it then.
+- A set can be `hidden` while it isn't finished. Nobody gets to choose it for a journey then. Section 8.5 has one exception.
 
 ## 8.5 Spectral Chaos
 
 The set that was never released. 418 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
-in Classic. It is hidden (Section 8.4) until it has enemy decks. Its cards aren't in `CARD_DB`, because the web version
+in Classic. It is hidden (Section 8.4) until it has starting decks, themes and prizes too. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
+
+Its enemies (`src/data/decksSpectralChaos.js`, `docs/SPECTRAL_CHAOS_WORLD_PLAN.md`):
+
+- 32 decks, each with the key of the Classic deck of the same enemy, after `SC_`. 60 cards, or 40 for a mage. `deckIn` gives
+  the deck for a journey. Who has no deck of their own, such as a guest at an inn, plays that of somebody else.
+- Every third guard of a dungeon plays one of 5 Chaotic decks, in two colors that are enemies. Machines don't.
+
+A single duel offers these decks too, marked "(Chaos)", in a game that has the set's art. Without it they
+aren't offered, because the set is still hidden.
+
+The art of these cards ships with every release, with RagingRiver's permission, and is not in the repository
+(`godot/ChaosArt/SOURCES.md`). These cards name no artist. Basic lands, and the other cards that Classic has too, keep
+their Classic art.
 
 Rules that only this set has:
 

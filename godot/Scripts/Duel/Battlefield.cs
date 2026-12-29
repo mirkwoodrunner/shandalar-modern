@@ -53,7 +53,7 @@ public partial class Battlefield : Node3D
     /// <summary>The land where this color is at home, or a castle for the deck of a mage.</summary>
     public static (string? Kind, string Color) HomeOf(string deck, string color) => color switch
     {
-        _ when deck.StartsWith("BOSS_") => ("CASTLE", color),
+        _ when deck.Contains("BOSS_") => ("CASTLE", color),
         "W" => ("PLAINS", ""), "U" => ("ISLAND", ""), "B" => ("SWAMP", ""), "R" => ("MOUNTAIN", ""), "G" => ("FOREST", ""),
         _ => (null, ""),
     };

@@ -25,7 +25,7 @@ public partial class Opponent : Node3D
     {
         ["BOSS_WHITE"] = "Delenia", ["BOSS_BLUE"] = "Xylos", ["BOSS_BLACK"] = "Mortis", ["BOSS_RED"] = "Karag", ["BOSS_GREEN"] = "Sylvara", ["FIVE_COLOR_BOMB"] = "Arzakon",
         ["WHITE_WEENIE"] = "High Priest", ["BLUE_CONTROL"] = "Thought Invoker", ["BLUE_TEMPO"] = "Tidal Sorcerer", ["BLACK_REANIMATOR"] = "Necromancer", ["BLACK_CONTROL"] = "Shadow Specter",
-        ["RED_BURN"] = "War Mage", ["RED_AGGRO"] = "Goblin Raider", ["GREEN_STOMPY"] = "Summoner", ["ARTIFACT_CONTROL"] = "Iron Sentinel",
+        ["MACHINES"] = "Iron Sentinel", ["RED_BURN"] = "War Mage", ["RED_AGGRO"] = "Goblin Raider", ["GREEN_STOMPY"] = "Summoner", ["ARTIFACT_CONTROL"] = "Iron Sentinel",
         ["PEGASUS_CAVALRY"] = "Pegasus Cavalry", ["KNIGHT_OF_THE_KEEP"] = "Knight of the Keep", ["HOLY_CRUSADER"] = "Holy Crusader", ["HIGH_PRIEST"] = "High Priest",
         ["REEF_DANCER"] = "Reef Dancer", ["TIDAL_SORCERER"] = "Tidal Sorcerer", ["XYLOSS_AGENT"] = "Xylos's Agent", ["THOUGHT_INVOKER"] = "Thought Invoker",
         ["RISEN_ZOMBIE"] = "Risen Zombie", ["SHADOW_SPECTER"] = "Shadow Specter", ["MORTISS_SHADE"] = "Mortis's Shade", ["NECROMANCER"] = "Necromancer",
@@ -53,7 +53,7 @@ public partial class Opponent : Node3D
     public static string NameOf(string? foe, string deck)
     {
         foe = foe?.Replace("'s Garrison", "'s Guard").Replace("'s minion", "'s Guard");
-        return foe is not null && Known.Contains(foe) ? foe : Players.GetValueOrDefault(deck, "High Priest");
+        return foe is not null && Known.Contains(foe) ? foe : Players.GetValueOrDefault(deck.Replace("SC_", ""), "High Priest");
     }
 
     public override void _Ready()
