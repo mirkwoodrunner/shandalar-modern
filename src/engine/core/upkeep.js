@@ -2,7 +2,8 @@
 // Upkeep: what happens then, what it costs, and what the player is asked.
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
-import { addCounters, applyOvergrowthTap, askLater, attachKudzu, auraCard, changeControl, checkControlGrants, checkDeath, createPendingChoice, destroyLand, destroyPermanent, discardCard, dlog, duelReducer, foeOf, gainsLife, getBF, getPow, getTou, hurt, hurtCreature, hurtEveryone, isProtectedFromSource, kudzuHosts, loseLife, makesNoMana, noteDestroyed, recolorAtRandom, recomputeTypeEffects, settled, shuffle, sleepsBy, stacksTriggers, tapPermanent, tawnosCoffinReturn, trigger, withoutAuraCard, worstLandToLose, zMove } from '../DuelCore.js';
+import { applyOvergrowthTap, askLater, attachKudzu, auraCard, createPendingChoice, duelReducer, foeOf, gainsLife, kudzuHosts, makesNoMana, recolorAtRandom, shuffle, sleepsBy, stacksTriggers, tawnosCoffinReturn, trigger, worstLandToLose } from '../DuelCore.js';
+import { addCounters, changeControl, checkControlGrants, checkDeath, destroyLand, destroyPermanent, discardCard, dlog, getBF, getPow, getTou, hurt, hurtCreature, hurtEveryone, isProtectedFromSource, loseLife, noteDestroyed, recomputeTypeEffects, settled, tapPermanent, withoutAuraCard, zMove } from './state.js';
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isLand, isLandOf } from './cardTypes.js';
 import KEYWORDS from '../../data/keywords.js';
 import { canPay, parseMana, payMana, reflectedColor } from './mana.js';
