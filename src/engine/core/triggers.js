@@ -9,7 +9,6 @@ import { payMana } from './mana.js';
 import { BASIC_LAND_TYPES, COPIERS, altered, applyPermanentCopy, askLater, attachKudzu, counterSpell, createToken, exchangeAtRandom, flipCoin, kudzuHosts, makeId, pickRandom, worstLandToLose } from '../DuelCore.js';
 import { queueUpkeepChoice, resolveUpkeep } from './upkeep.js';
 import KEYWORDS from '../../data/keywords.js';
-import { SECOND_RUNS } from './questions.js';
 import { getCardById } from '../../data/cards.js';
 
 // --- TRIGGERED ABILITY PIPELINE ----------------------------------------------
@@ -1349,7 +1348,6 @@ export const TRIGGER_RUNS = {
     if (!card) return s;
     return dlog(zMove(s, iid, who, who, "bf"), "Nether Shadow returns to the battlefield.", "effect");
   },
-  ...SECOND_RUNS,
 };
 
 // Sets off one of the TRIGGER_RUNS: at once, or on the stack under triggersOnStack. card is what the
