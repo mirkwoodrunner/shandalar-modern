@@ -2,6 +2,9 @@
 
 ## Focus (priority order)
 
+## Completed (2026-12-29)
+- **DuelCore.js is being split** -- card type checks, mana and upkeep are now in `src/engine/core/`. No behavior changes. The owner approved stages 1 and 2 of `docs/DUELCORE_SPLIT_PLAN.md`.
+
 ## Completed (2026-12-28)
 - **Spectral Chaos has enemies and pictures** -- approved by the owner, with `cards.js`. 32 decks, Chaotic ones for every third dungeon guard, and card art that ships with the game, with RagingRiver's permission. Single duels offer the decks. SYSTEMS Section 8.5.
 - **The player picks what to trade** -- card shops take the commons or uncommons the player chooses, not the first ones.

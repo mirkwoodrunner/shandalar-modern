@@ -1,6 +1,7 @@
 # Splitting DuelCore.js (proposal)
 
-Status: proposed. Nothing here is approved. The owner answers section 7 before any engine file changes.
+Status: stages 1 and 2 are done (2026-12-29). The owner approved them, and moving code with a script for this
+work. Stages 3 to 5 are not approved.
 Date: 2026-12-29. Measured on `claude/small-fixes-2026-12-28` at `a6f4d35`, which `origin/main` has since merged
 (`bd71335`).
 
@@ -114,6 +115,16 @@ The action handler stays in `DuelCore.js`. Splitting it can be proposed later.
   working from stage 3 on. It belongs to Learn Mode, which won't be kept, so this plan doesn't fix it.
 
 The Godot bundle follows imports, so it needs no change.
+
+## Results of stages 1 and 2
+
+- `DuelCore.js` went from 16,709 to 14,751 lines. `core/cardTypes.js` has 99, `core/mana.js` 209 and
+  `core/upkeep.js` 1,707.
+- The parity games end identically after every move. The `@engine` tests, one audit and `npm run godot:test` pass.
+- Upkeep also took 12 helpers that only it used. Nothing in how upkeep works had to change.
+- `DuelCore.js` now exports about 40 more names, which `upkeep.js` takes from it. That list should shrink as
+  stage 4 moves the state helpers.
+- Before the move, tests answered 34 of the 36 upkeep choices. The other two have tests now.
 
 ## 7. Decisions for the owner
 
