@@ -3,6 +3,7 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-28)
+- **Lands to collect** -- asked for by the owner. Card shops sell the basic land of their town, and one time in three a land for two colors. Such lands are also one in ten rewards on the map. In the Ascent, "Balance lands" is free. SYSTEMS Sections 34.6 and 35.3.
 - **The first 418 cards of Spectral Chaos** -- with the rules that several cards share, such as Chaotic and creatures that need a certain land to attack. The owner approved `cards.js` and `DuelCore.js` for it. The set stays hidden until it has enemy decks. SYSTEMS Section 8.5.
   - The AI plays all of them, but has little use for Copy Spell and Wild Joker. It copies only spells that draw cards, take a turn or make the other side discard, and the set has none of those so far. 290 duels with random decks of the set ran to their end without an error or a refused action.
   - They have no pictures yet, and never get one from Scryfall, where another card may have the same name.

@@ -14,6 +14,7 @@ import DIFFICULTIES, { COLOR_LAND, RARITY_WEIGHTS } from '../data/difficulties.j
 import { ARCHETYPES } from '../data/cards.js';
 import { CARD_SETS } from '../data/cardSets.js';
 import { LEVELS, numbersAt } from './ascentLevels.js';
+import { balanceChoice, colorLine } from './lands.js';
 import { HEIGHT, LANDS, WIDTH, createAct } from './ascentMap.js';
 import { THEMES } from './ascentThemes.js';
 import { aboutOf, cardPrice, modifierOf, stacks } from './campaignPlaces.js';
@@ -562,8 +563,8 @@ export function createAscent() {
   const deck = () => {
     const lands = run.deck.filter(id => isLand(CARDS.get(id))).length;
     return {
-      kind: 'deck', title: 'Your deck', lines: [`${run.deck.length} cards, ${lands} of them lands.`, Object.keys(themes()).map(name => `${name}: ${inTheme(name)}`).join('   ')],
-      cards: spread(), choices: [{ id: 'leave', label: 'Done', tone: 'leave', do: close }],
+      kind: 'deck', title: 'Your deck', lines: [`${run.deck.length} cards, ${lands} of them lands.`, colorLine(run.deck), Object.keys(themes()).map(name => `${name}: ${inTheme(name)}`).join('   ')],
+      cards: spread(), choices: [balanceChoice(run.deck, run.you.color, better => { run.deck = better; }, run.curse), { id: 'leave', label: 'Done', tone: 'leave', do: close }],
     };
   };
   const relics = () => ({

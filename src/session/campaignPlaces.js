@@ -10,6 +10,7 @@ import {
 import { isArt, isCre, isEnch, isInst, isLand } from '../engine/DuelCore.js';
 import { CARDS } from './cardPool.js';
 import { TRUCE } from './campaignThreats.js';
+import { LAND_CHANCE, basicOf, colorLine, isBasic, mixedLands } from './lands.js';
 import { createSeededRandom } from './seededRandom.js';
 import { EVENTS, GUESTS, THIEF, keeperOf, townLines } from './townFolk.js';
 
@@ -51,7 +52,6 @@ export const modifierOf = color => (color === 'W'
 
 /** Copies of one card a deck may hold, unless the player knows the Tome of Enlightenment. */
 export const COPIES = 4;
-const isBasic = card => /basic/i.test(`${card.type} ${card.subtype}`) || /^(Plains|Island|Swamp|Mountain|Forest)$/.test(card.name);
 
 export const cardPrice = c => Math.round((c.cmc || 1) * 8 + (c.rarity === 'R' ? 32 : c.rarity === 'U' ? 12 : 0));
 export const sellPrice = c => Math.max(1, Math.round(cardPrice(c) * 0.4));
@@ -110,6 +110,8 @@ export function createPlaces(campaign, threats) {
 
   /** What is going on in a town. Nobody celebrates under a mage. */
   const happening = tile => (tile.manaLink ? null : tile.townData.event ?? null);
+  /** The land for two colors that its card shop has now, if it has one. */
+  const landIn = tile => (tile.manaLink ? null : tile.townData.mixed ?? null);
 
   /** For hosts that show the town itself: which one it is, and who the player is talking to, if anybody. */
   const scene = (tile, service, visitor) => ({
@@ -127,6 +129,9 @@ export function createPlaces(campaign, threats) {
       const seed = [...name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
       for (const offset of [0, 1]) goods.push(pool()[(seed * 31 + offset * 17) % pool().length]);
     }
+    // Every shop has the basic land of its own land, and now and then one for two colors.
+    if (specialtyOf(tile) !== tile.manaLink) goods.push(basicOf(specialtyOf(tile)));
+    if (landIn(tile)) goods.push(landIn(tile));
     if (happening(tile)?.kind === 'market') goods.push(...tile.townData.event.cards.filter(c => run().ante || !c.anteOnly));
     return goods;
   }
@@ -143,7 +148,8 @@ export function createPlaces(campaign, threats) {
   }));
 
   const shop = tile => {
-    const owned = rarity => run().binder.filter(id => CARDS.get(id).rarity === rarity);
+    // Lands were bought for a deck, so no trade takes them.
+    const owned = rarity => run().binder.filter(id => CARDS.get(id).rarity === rarity && !isLand(CARDS.get(id)));
     const swap = (id, count, from, to, label) => ({
       id, label, off: owned(from).length < count,
       do() {
@@ -282,6 +288,10 @@ export function createPlaces(campaign, threats) {
     if (tile.manaLink || time < (data.settled ?? 0)) return;
     data.settled = time + EVENT.lasts;
     data.event = null;
+    // Drawn on the side, so that the rest of the journey stays as its seed has it.
+    const aside = createSeededRandom(run().random.state() ^ 0x3c6ef372);
+    const lands = mixedLands(run().cards, specialtyOf(tile));
+    data.mixed = aside() < LAND_CHANCE.shop ? lands[Math.floor(aside() * lands.length)] : null;
     if (campaign.run.random() >= EVENT.chance) return;
     const kind = pick(['market', 'feast', ...(you().gold >= EVENT.stolen ? ['thief'] : [])]);
     data.event = { kind };
@@ -394,6 +404,7 @@ export function createPlaces(campaign, threats) {
         ...townLines(tile),
         ...(held ? [`${MAGE_NAMES[held]} controls this town. Prices are up and wares are missing.`] : []),
         ...(EVENTS[happening(tile)?.kind] ? [EVENTS[happening(tile).kind]] : []),
+        ...(landIn(tile) ? [`The card shop has a land for more than one color: ${landIn(tile).name}.`] : []),
         `You have ${gold} gold and ${life} of ${maxLife} life.`,
       ],
       choices: [
@@ -648,14 +659,14 @@ export function createPlaces(campaign, threats) {
     };
     return {
       kind: 'deck', title: 'Your deck',
-      lines: [`${count(isLand)} lands, ${count(isCre)} creatures, ${count(c => !isLand(c) && !isCre(c))} other spells. ${free ? 'Any number' : `Up to ${COPIES}`} of a card.`],
+      lines: [`${count(isLand)} lands, ${count(isCre)} creatures, ${count(c => !isLand(c) && !isCre(c))} other spells. ${free ? 'Any number' : `Up to ${COPIES}`} of a card.`, colorLine(run().deck)].filter(Boolean),
       cards: [
         ...stacks(run().deck).map(({ card, copies }) => ({
           id: `out:${card.id}`, card: card.id, copies, group: heading('Deck', run().deck), about: { ...aboutOf(card), pile: 'deck' }, do: () => move('deck', 'binder', card.id),
         })),
         ...stacks(run().binder).map(({ card, copies }) => ({
           id: `in:${card.id}`, card: card.id, copies, group: heading('Collection', run().binder), about: { ...aboutOf(card), pile: 'collection' },
-          off: !free && !isBasic(card) && run().deck.filter(id => id === card.id).length >= COPIES,
+          off: !free && !isBasic(card.id) && run().deck.filter(id => id === card.id).length >= COPIES,
           do: () => move('binder', 'deck', card.id),
         })),
       ],

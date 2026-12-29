@@ -4019,6 +4019,15 @@ These points differ or were open. The inn, specialties and town events exist onl
   theirs when they are opened. A duel that breaks down leaves bet and guest as they were.
 - Specialty (`SPECIAL`). A shop sells cards of one color, that of its land, for 20% less, and pays 20% more for them. Cards
   of several colors, artifacts and lands have the usual price.
+- Lands (`src/session/lands.js`, the owner's decision, 2026-12-28). Lands are cards to collect like any other.
+  - Every card shop sells the basic land of the land it lies in, for 8 gold, any number of times. A shop held by the mage of
+    that color doesn't.
+  - When the player comes to a town, there is a 1 in 3 chance that its shop has a land for two colors as well, one of them
+    the town's. It stays as long as a town event would, 120 seconds, and the town says so. A town under a mage has none.
+  - One in ten rewards after a duel on the map is such a land, with the color of the enemy.
+  - They are the lands of the card set that make exactly two colors, and City of Brass. Classic has 11, Spectral Chaos 5.
+  - Trading commons or uncommons up never takes a land.
+  - The deck page counts the cards and lands of each color.
 - Town events (`EVENT`). On arrival there is a 20% chance for one, all equally likely. Then the town stays as it is for
   120 seconds, whether something happened or not. A town under a mage has none.
   - Market day: the card shop has two extra cards.
@@ -4170,6 +4179,9 @@ in `src/session/ascent.js`. The numbers are in `src/session/ascentLevels.js`, fi
   only turns up in the player's color. Four in five are cards that opponents have in their own decks. This is what holds for
   the 55% of cards that don't come from a theme (Section 35.6).
 - A choice is one of three cards, or none. If lands fall below 40% of the deck, a basic land comes with the new card.
+- **"Balance lands"** on the deck page is free, at any time between stops. It sets the basic lands to 40% of the deck and splits
+  them by the colored mana in the costs of the cards. A color that is needed gets at least one if there is room, and a land
+  for two colors counts for both. The land of ascension level 10 stays.
 
 ## 35.4 Relics and scrolls
 

@@ -27,6 +27,7 @@ import { CARDS, poolFor } from './cardPool.js';
 import { createDungeon } from './dungeon.js';
 import { RELICS, createPlaces } from './campaignPlaces.js';
 import { FOOD, createThreats } from './campaignThreats.js';
+import { LAND_CHANCE, mixedLands } from './lands.js';
 import { readSave, writeSave } from './campaignSave.js';
 import { stakesOf } from './duelHost.js';
 import { tileAt } from './walking.js';
@@ -276,7 +277,11 @@ export function createCampaign() {
     const amulet = color === 'R';
     if (amulet) run.you.redAmulets++;
     say(`Victory. You find ${gold} gold${amulet ? ' and a red amulet' : ''}.`, 'good');
-    show('reward', pick(pool().filter(c => c.color === color)), campaign.clue());
+    const card = pick(pool().filter(c => c.color === color));
+    // Now and then a land for two colors. Drawn on the side, so that the rest of the journey stays as its seed has it.
+    const aside = createSeededRandom(run.random.state() ^ 0x1f83d9ab);
+    const lands = mixedLands(run.cards, color);
+    show('reward', aside() < LAND_CHANCE.reward && lands.length ? lands[Math.floor(aside() * lands.length)] : card, campaign.clue());
     threats.newcomer();
   }
 

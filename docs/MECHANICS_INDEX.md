@@ -7711,3 +7711,18 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | The question at the start | `SET_CHOICES` in `rules.js`, through `start.json` to `NewJourney` in `Main.cs` |
 
 - **Tests:** `src/session/__tests__/cardSets.test.js` compares Classic with `scryfall/Shandalar Cardpool.txt`.
+
+---
+
+## Lands to collect -- 2026-12-28 (LANDS-1)
+
+`docs/SYSTEMS.md`, Sections 34.6 and 35.3.
+
+| What | Where |
+|---|---|
+| Which lands there are, and the chances | `mixedLands`, `basicOf`, `LAND_CHANCE` in `src/session/lands.js` |
+| Lands in shops | `look`, `landIn`, `shelf` in `campaignPlaces.js` |
+| Lands as rewards | `road` in `campaign.js` |
+| Balance lands in the Ascent | `balanced`, `balanceChoice` in `lands.js`; `deck` in `ascent.js` |
+
+- **Tests:** `src/session/__tests__/lands.test.js`.

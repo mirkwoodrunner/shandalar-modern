@@ -245,8 +245,8 @@ every effect. With scripts the numbers are data. So the three are a good test of
 ### Pictures
 
 - Every picture names its own artist, for example "Art by A. Petruk" and "Art by fotokostic". RagingRiver designed the
-  cards around them. So the credits need the artist of each card, as well as RagingRiver and Barry Reich, who designed
-  the set.
+  cards around them. The game names RagingRiver and Barry Reich, who designed the set, but not the artists (the owner's
+  decision, 2026-12-28).
 - The page allows downloads that keep to Wizards' Fan Content Policy. It does not say that others may pass the pictures
   on. This repository and the releases are public, so putting the pictures in either one passes them on to everyone.
 - Until RagingRiver has agreed, and has said whether the artists' terms allow it, the pictures stay out of both. The game
@@ -270,6 +270,7 @@ every effect. With scripts the numbers are data. So the three are a good test of
    sets have no decks. They come with step 2.
 2. **Spectral Chaos.** First the easy cards and the mechanics that several cards share (done: 418 cards, SYSTEMS Section
    8.5, hidden from players), then the rest by color, with enemy decks. The 29 hard ones last.
+   The decks, starting decks, themes, prizes and pictures are proposed in `docs/SPECTRAL_CHAOS_WORLD_PLAN.md`.
 3. **A test of card scripts** (`docs/CARD_SCRIPT_LAYER_PROPOSAL.md`), decided by the owner: after Spectral Chaos and
    before Premodern.
 4. **Premodern**, starting with Tempest, then block by block.

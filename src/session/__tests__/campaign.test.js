@@ -303,7 +303,7 @@ describe('@overworld What the player can change on the way', () => {
     expect(shown()).toContain('contract_from_below');
     campaign.current().page = null;
     rules('ante');
-    expect(shown()).toEqual(['serra_angel']);
+    expect(shown()).toEqual(['serra_angel', 'forest']);
   });
 
   it('keeps the rules and the cards of an old campaign that played by other rules', () => {
