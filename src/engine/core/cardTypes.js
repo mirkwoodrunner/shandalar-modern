@@ -97,3 +97,7 @@ export function hasKw(c, kw, state = null) {
 }
 
 export const everyone = state => [...state.p.bf, ...state.o.bf];
+
+export const isOfType = (c, type) => (c.subtypeEff ?? c.subtype ?? "").split(" ").includes(type);
+
+export const isWall = c => isCre(c) && isOfType(c, "Wall");

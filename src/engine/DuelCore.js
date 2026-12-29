@@ -17,6 +17,7 @@ import { computeCharacteristics } from './layers.js';
 import { everyone, hasColor, hasKw, homeLand, homeMissing, homesGained, inferSourceType, isArt, isChaotic, isColorless, isCre, isEnch, isInst, isLand, isLandOf, isLandOfKind, isLegendary, isOneTooMany, isPerm, isQuick, isSort } from './core/cardTypes.js';
 import { applyCostTax, canPay, cheaperAbility, isColorBlind, moonGift, moonsOver, parseMana, payMana, payersOf, reflectedColor, withColorBlindness, xLimitsOf, xManaOf, xSymbols, xToPay } from './core/mana.js';
 import { UPKEEP_CHOICE_HANDLERS, abyssTargets, erhnamTargets, pitVictims, queueUpkeepChoice, resolveUpkeep, upkeepAbilities } from './core/upkeep.js';
+import { isOfType, isWall } from './core/cardTypes.js';
 export { abyssTargets, erhnamTargets, pitVictims };
 export { applyCostTax, canPay, cheaperAbility, isColorBlind, moonGift, parseMana, payMana, payersOf, reflectedColor, xLimitsOf, xManaOf, xSymbols, xToPay };
 export { hasColor, hasKw, homesGained, inferSourceType, isArt, isChaotic, isColorless, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isOneTooMany, isPerm, isQuick, isSort };
@@ -2669,8 +2670,6 @@ function openPandorasBox(state) {
   return checkLegendRule(recomputeTypeEffects(ns));
 }
 
-const isOfType = (c, type) => (c.subtypeEff ?? c.subtype ?? "").split(" ").includes(type);
-
 // --- THE CARDS THAT WERE STILL MISSING ----------------------------------------
 // Their rules, text by text. resolveEff looks here for an effect that it has no case for.
 
@@ -2896,7 +2895,6 @@ const fizzles = (state, card) => dlog(state, `${card.name} fizzles -- no legal t
 const toCreature = (fits, what) => (ns, use) => (use.target && isCre(use.target) && fits(use.target, ns) ? what(ns, use) : fizzles(ns, use.card));
 const anyCreature = what => toCreature(() => true, what);
 export const foeOf = who => (who === "p" ? "o" : "p");
-const isWall = c => isCre(c) && isOfType(c, "Wall");
 /** The tokens of The Hill, which are named Ant. */
 export const isAnt = c => isCre(c) && c.name === "Ant";
 /** Whether this permanent belongs to that player, whoever controls it. */
