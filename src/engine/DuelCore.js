@@ -5927,8 +5927,9 @@ case "RESOLVE_STACK": {
       };
       s = { ...s, layerClock: pArr.enterTs, [top.caster]: { ...s[top.caster], bf: [...s[top.caster].bf, pArr] } };
     }
-    if (!lostHost && CARD_HANDLERS[top.card.name]?.onResolve) {
-      const pOnBf = s[top.caster].bf.find(x => x.iid === top.card.iid) || pArr;
+    // A permanent that didn't arrive leaves its handler nothing to act on.
+    const pOnBf = s[top.caster].bf.find(x => x.iid === top.card.iid);
+    if (pOnBf && !lostHost && CARD_HANDLERS[top.card.name]?.onResolve) {
       const result = CARD_HANDLERS[top.card.name].onResolve(s, pOnBf, top.targets || [], top.xVal);
       if (result) s = result;
     }
