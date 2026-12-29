@@ -8,7 +8,7 @@
 
 import {
   CAN_COUNTER, abilityManaWith, burnsOf, allBlocks, hasKilled, spiteOf, castableNow, colorWordsOf, counterColorOf, foesOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isAnt, isTimeFor, ownsIt, isChaotic, isColorless, isQuick,
-  hasRod, isPerm, isProtectedFromSource, isSort, isUsedUp, ownAbility, payersFor, blockedByWall, canBeTarget, getBF, inCombat, canReflect, hasBandsWithOther, mostToEnter, hackPlaces, newHostsFor, partnersFor, swapsFor,
+  hasRod, retargets, isPerm, isProtectedFromSource, isSort, isUsedUp, ownAbility, payersFor, blockedByWall, canBeTarget, getBF, inCombat, canReflect, hasBandsWithOther, mostToEnter, hackPlaces, newHostsFor, partnersFor, swapsFor,
 } from '../engine/DuelCore.js';
 import { PHASE, PHASE_SEQUENCE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { KEYWORDS } from '../data/keywords.js';
@@ -99,6 +99,12 @@ const TARGETS = {
   // Avenger, Wall of Death and Martyr.
   killer: (s, card) => ['o', 'p', ...creatures(s, card)].filter(id => hasKilled(s, id)),
   anyOther: (s, card) => ['o', 'p', ...creatures(s, card, c => c.iid !== card.iid)],
+  // Pipe: a spell with a target that something else could be instead.
+  retargetable: s => s.stack.filter(i => !i.isAbility && retargets(s, i).length > 0).map(i => i.card.iid),
+  // Semaphore only chooses them.
+  untappedPermanent: s => iids(both(s).filter(c => !c.tapped)),
+  // Battle Swap: a blocker, or one of several attackers.
+  swappable: inFight((c, s) => (attacks(c, s) ? s.attackers.length > 1 : blocks(c, s))),
   // Lightning Rod: "target source". Not the same one twice.
   rodSource: (s, card) => [...permanents(s, card), ...onStack(i => !i.isAbility)(s)].filter(iid => !hasRod(s, card.iid, iid, 'p')),
   ownOtherCreature: (s, card) => creatures(s, card, c => isMine(c) && c.iid !== card.iid),
@@ -254,7 +260,7 @@ const TARGETS = {
   // Energy Boost: a red creature, or anybody's red spell.
   boostable: (s, card) => [...creatures(s, card, c => hasColor(c, 'R')), ...s.stack.filter(i => !i.isAbility && hasColor(i.card, 'R')).map(i => i.card.iid)],
 };
-const STACK_KINDS = new Set(['spell', 'creatureSpell', 'artifactSpell', 'sorcerySpell', 'ownArtifactSpell', 'artifactAbility', 'counterable', 'instantOrSorcery', 'coloredSpell', 'landBreaker', 'reflectable']);
+const STACK_KINDS = new Set(['spell', 'creatureSpell', 'artifactSpell', 'sorcerySpell', 'ownArtifactSpell', 'artifactAbility', 'counterable', 'instantOrSorcery', 'coloredSpell', 'landBreaker', 'reflectable', 'retargetable']);
 
 // -- What each effect needs -----------------------------------------------------
 
@@ -302,6 +308,15 @@ const SPELLS = {
   copyChaos: 'copyableChaotic',
   imprisonCreature: 'creature',
   spectralShift: 'none',
+  // -- The hard cards of Spectral Chaos --
+  highTreason: 'attacker a',
+  battleSwap: 'swappable bn',
+  pipe: 'retargetable s',
+  semaphore: 'untappedPermanent',
+  maneuvers: 'none am',
+  ...each(['rearrange', 'mindTwister'], 'none'),
+  brainwash: 'opponentsCreature',
+  unnaturalSelection: 'none e',
   colorHack: 'hackable abnse',
   magicMarker: 'counted',
   phoenix: 'none',
@@ -458,6 +473,7 @@ const ABILITIES = {
   possess: 'ownArtifact',
   jamArtifact: 'artifactAbility s',
   exileAwhile: 'otherCreature ae',
+  instigate: 'none u',
   liftAndDoom: 'ownOtherCreature',
   brick: 'creature ue',
   rod: 'rodSource s',
@@ -872,7 +888,7 @@ export function unsupportedCards(cards, ante = false) {
 export const EXTRA_COSTS = { sacrificeCreature: s => s.p.bf.filter(isCre), sacrificeLand: s => s.p.bf.filter(isLand), exileCreature: s => s.p.gy.filter(isCre) };
 
 /** Spells that exile two things. */
-export const TWO_TARGETS = new Set(['ashesToAshes', 'exileTwoArtifacts']);
+export const TWO_TARGETS = new Set(['ashesToAshes', 'exileTwoArtifacts', 'semaphore']);
 
 /** Word of Command: what a spell of the opponent's could be aimed at, seen from their side. */
 export const commandTargets = (card, state) => {
@@ -1041,6 +1057,7 @@ function sideAbility(card, ab, state, sorcerySpeed) {
     }
   }
   if ((ab.cost?.tap || ab.effect === 'safeHavenExile') && !canTap(card, state)) return null;
+  if (ab.cost?.untap && !card.tapped) return null; // Discovered Country
   if (ab.cost === 'counter' && !(card.counters?.DREAM > 0)) return null;
   if (!isTimely(card, ab, state)) return null;
   // A mana battery gives one mana even when it is empty.
@@ -1060,7 +1077,7 @@ export function abilitiesOf(card, state, sorcerySpeed) {
   if (card.abilitiesLost) return [];
   // What Forbidden Lore lends to it stays.
   if (card.landTypeOverride) card = { ...card, activatedAbilities: undefined, ...(!card.activated?.fromLord && { activated: undefined }) };
-  const open = ab => isMine(card) || ab?.anyPlayer;
+  const open = ab => (isMine(card) ? !ab?.foesOnly : ab?.anyPlayer);
   return [open(card.activated) && mainAbility(card, state), isMine(card) && givenAbility(card, state),
     ...(card.activatedAbilities ?? []).filter(open).map(ab => sideAbility(card, ab, state, sorcerySpeed))]
     .filter(ability => ability && ability.mostX !== 0)

@@ -7,7 +7,7 @@
 // iid in every zone, which is what makes the comparison reliable.
 
 import { computeCharacteristics } from '../engine/layers.js';
-import { blocksOf, hasKw, homesGained, getBF, isCre, isLand, isRevealed, topIsRevealed } from '../engine/DuelCore.js';
+import { blocksOf, hasKw, homesGained, getBF, isCre, isLand, isRevealed, lentCards, topIsRevealed } from '../engine/DuelCore.js';
 import { dungeonRule } from '../engine/MapGenerator.js';
 import { ALL_CARDS, ARCHETYPES, getCardById } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
@@ -173,7 +173,9 @@ export function duelView(state) {
       mana: Object.entries(state.p.mana).map(([color, n]) => color.repeat(n)).join(''),
       hand: state.p.hand.map(c => cardView(c, state)),
       // Mana Beetle can be used from there, so it lies beside the hand.
-      graveyard: state.p.gy.map(c => (c.graveMana ? { ...cardView(c, state), text: `${c.text}\n(It is in your graveyard.)`, besideHand: true } : cardView(c, state))),
+      // So can what Brainwash or Graveyard Waltz lets the player play from exile.
+      graveyard: [...state.p.gy.map(c => (c.graveMana ? { ...cardView(c, state), text: `${c.text}\n(It is in your graveyard.)`, besideHand: true } : cardView(c, state))),
+        ...lentCards(state, 'p').map(c => ({ ...cardView({ ...c, controller: 'p' }, state), text: `${c.text ?? ''}\n(It is in exile, and you can play it.)`, besideHand: true }))],
       top: top('p'),
     },
     opponent: {

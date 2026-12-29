@@ -399,4 +399,39 @@ describe('@engine Spectral Chaos in the duel', () => {
     play('lucky_number', { x: 2 });
     expect(mine('lucky_number').chosenNumber).toBe(2);
   });
+  it('Unnatural Selection asks for a target and for X, and lent cards are played from beside the hand', () => {
+    start({ p: { bf: ['bayou', 'bayou', 'mountain', 'mountain'], hand: ['unnatural_selection_spectral'], lib: cards(['fireball'], 'p') }, o: { bf: ['hill_giant'] } });
+    expect(play('unnatural_selection_spectral').options.map(o => o.id)).toEqual(['PLAY', 'NO']);
+    expect(choose('PLAY').options.map(o => o.label)).toContain('2');
+    expect(choose('2').options.map(o => o.id)).toEqual(expect.arrayContaining(['o', 'o-hill_giant']));
+    choose('o');
+    expect([now().o.life, now().p.lib.length]).toEqual([18, 0]);
+    const lent = start({ p: { bf: ['mountain', 'mountain', 'mountain', 'mountain'] }, o: { exile: cards(['hill_giant'], 'p').map(c => ({ ...c, playBy: 'p' })) } });
+    expect(offered(lent)).toContain('hill_giant');
+    expect(duelView(now()).you.graveyard).toEqual([expect.objectContaining({ besideHand: true })]);
+    play('hill_giant');
+    expect([mine('hill_giant').name, now().o.exile]).toEqual(['Hill Giant', []]);
+  });
+
+  it('Semaphore: offers only what it isn\'t paid with', () => {
+    const asked = start({ p: { bf: ['tundra', 'plains', 'island', 'forest'], hand: ['semaphore'] }, o: { bf: ['hill_giant'] } });
+    expect(targetsOf(asked, 'semaphore')).toEqual(['o-hill_giant', 'p-forest', 'p-island', 'p-plains', 'p-tundra']);
+    expect(play('semaphore', { target: 'p-island' }).options.map(o => o.id)).toEqual(['o-hill_giant', 'cancel']);
+    choose('o-hill_giant');
+    expect(now().p.bf.filter(c => !c.tapped).map(c => c.id)).toEqual(['island', 'semaphore']);
+  });
+
+  it('Pipe offers the targets the spell could have, and the opponent\'s Discovered Country gives mana', () => {
+    start({ o: { bf: ['discovered_country'] } });
+    const usable = asked => asked.playable.some(c => c.iid === 'o-discovered_country');
+    expect(usable(untilAsked())).toBe(false);
+    host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { o: { ...now().o, bf: now().o.bf.map(c => ({ ...c, tapped: true })) } } });
+    expect(usable(untilAsked())).toBe(true);
+    start({ p: { bf: ['volcanic_island', 'volcanic_island', 'volcanic_island', 'taiga', 'taiga', 'taiga'], hand: ['pipe'] }, o: { bf: ['hill_giant'] }, active: 'o',
+      stack: [{ id: 'x', card: real('lightning_bolt', 'o'), caster: 'o', targets: ['p'], xVal: 1 }], priorityWindow: true });
+    expect(targetsOf(untilAsked(), 'pipe')).toEqual(['o-lightning_bolt']);
+    expect(play('pipe', { target: 'o-lightning_bolt' }).options.map(o => o.id)).toContain('0:o-hill_giant');
+    choose('0:o-hill_giant');
+    expect([now().p.life, now().o.bf]).toEqual([20, []]);
+  });
 });

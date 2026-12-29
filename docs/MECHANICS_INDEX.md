@@ -10,7 +10,7 @@ Ban list (33 cards) stored as `legal:false` entries. See `docs/CURRENT_SPRINT.md
 
 ---
 
-## Spectral Chaos, first 392 cards (2026-12-28)
+## Spectral Chaos, first 408 cards (2026-12-28)
 
 Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tests/scenarios/spectral-chaos.test.js`,
 `src/session/__tests__/spectralChaos.test.js`.
@@ -126,6 +126,10 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 | Lucky Number, Weakstone | `sleepers`, `wake` in `DuelCore.js`; `luckOf` in `aiCards.js` |
 | Lightning Rod, Voodoo Doll, Distracting Imp | `drawnToRod`, `hexesIid` in `noteHit`, `backInUpkeepOf` in `DuelCore.js` |
 | Landfall, Antiredundancy Coil, Hot Potato, Unruly Summons | `landfallAim`, `redundant`, `potato`, `summons` in `DuelCore.js`; `landfallPlan` in `aiCards.js` |
+| Brainwash, Graveyard Waltz, Unnatural Selection | `lentCards`, `playedFromExile`, `freeCast`, `waltz` in `DuelCore.js`; `freeCastPlan` in `aiCards.js` |
+| High Treason, Battle Swap, Defensive Maneuvers, Instigator | `isTraitor`, `tradeBlockers`, `forcedBlocks`, `incited` in `DuelCore.js` |
+| Mirror, Manipulation, El Timtor's Tiny Staff | `mirrored`, `staffed` in `DuelCore.js`; `rearranged` in `aiCards.js` |
+| Pipe, Semaphore, Mind Twister, Efficiency, Moonstone, Discovered Country | `retargets`, `signaled`, `wastedOn`, `moonGift`, `foesOnly` in `DuelCore.js`; `pipePlan` in `aiCards.js` |
 | Other green cards | `tempest`, `regenerateRed`, `onlyWallsBlock`, `tapOrUntap`, `hardenAtACost` in `DuelCore.js` |
 | Other red cards | `twoMana`, `pumpPower2`, `grantFirstStrikeBlack`, `fireGreen`, `groundAndBurn`, `spontaneousCombustion`, `prometheus`, `demonToll`, `fixedXOf`, `whenCombatEnds` (Killer Bee) in `DuelCore.js` |
 | Other black cards | `deathshriek`, `satansReward`, `pumpAllBlack`, `eelCounter`, `flySelf`, `grantTrampleBlue`, `grantPlainswalkRed` in `DuelCore.js` |

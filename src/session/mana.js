@@ -5,7 +5,7 @@
 // Unspent mana hurts under the classic rules, so a source that makes two mana
 // is only tapped when both are needed, unless nothing else will do.
 
-import { dolphinHelp, explosionOf, hasKw, isColorBlind, isCre, isLand, isLandOf, isMad, isTimeFor, landColors, makesNoMana, manaPerTap, parseMana, payersOf, reflectedColor } from '../engine/DuelCore.js';
+import { dolphinHelp, moonGift, explosionOf, hasKw, isColorBlind, isCre, isLand, isLandOf, isMad, isTimeFor, landColors, makesNoMana, manaPerTap, parseMana, payersOf, reflectedColor } from '../engine/DuelCore.js';
 import { KEYWORDS } from '../data/keywords.js';
 
 const COLORS = ['W', 'U', 'B', 'R', 'G', 'C'];
@@ -51,12 +51,12 @@ function yieldsOf(card, state) {
   if (isLand(card)) return landYields(card, state);
   if (card.activated.effect === 'addManaAny') return ['W', 'U', 'B', 'R', 'G'].map(color => [color]);
   if (card.activated.effect === 'addManaReflected') return [[reflectedColor(state, 'p')]];
-  return [[...(card.activated.mana ?? 'C'), ...Array(dolphinHelp(card, state)).fill('C')]];
+  return [[...(card.activated.mana ?? 'C'), ...Array(dolphinHelp(card, state) + moonGift(card, card.activated, state)).fill('C')]];
 }
 
 function sourcesOf(state, exceptIid) {
   return state.p.bf
-    .filter(c => c.iid !== exceptIid && canTap(c, state) && ((isLand(c) && makesMana(c, state)) || (isManaAbility(c) && !isCostlyMana(c) && isTimeFor(c.activated, state, 'p'))))
+    .filter(c => ![exceptIid].flat().includes(c.iid) && canTap(c, state) && ((isLand(c) && makesMana(c, state)) || (isManaAbility(c) && !isCostlyMana(c) && isTimeFor(c.activated, state, 'p'))))
     .map(c => ({ iid: c.iid, mixes: isLand(c) && Boolean(c.mixes) && manaPerTap(c, state) === 2, kind: isLand(c) ? 'land' : c.activated.effect, creature: isCre(c), useful: Boolean(c.activatedAbilities), yields: yieldsOf(c, state) }))
     // Creatures have other work to do, and flexible sources are worth keeping. So is a Desert or a Mishra's Factory.
     .sort((a, b) => a.creature - b.creature || a.yields.length - b.yields.length || a.useful - b.useful);

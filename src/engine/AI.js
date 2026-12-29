@@ -21,7 +21,7 @@ import {
   hasColor, getBF, getPow, getTou, canBlockDuel, isMad, mostBlocks, getEffectiveBlockers, isBlocked,
   parseMana, reflectedColor, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
   applyCostTax, xToPay, spellTaxes, castableNow, isBottled, isOneTooMany, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
-  dolphinHelp, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, invertedColors, explosionOf,
+  dolphinHelp, moonGift, isTraitor, lentCards, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, invertedColors, explosionOf,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
 import { getBestMove } from './MCTS.js';
@@ -220,7 +220,7 @@ function manaFrom(card, state, color = 'C') {
     case 'addManaAny': return color;
     case 'addMana3Any': return color.repeat(3);
     case 'addManaReflected': return reflectedColor(state, 'o');
-    default: return (card.activated.mana || '') + 'C'.repeat(dolphinHelp(card, state));
+    default: return (card.activated.mana || '') + 'C'.repeat(dolphinHelp(card, state) + moonGift(card, card.activated, state));
   }
 }
 
@@ -1569,7 +1569,8 @@ function foreseeFight(att, blocker, state, attPower = getPow(att, state)) {
 export const totalPower = (creatures, state) => creatures.reduce((sum, c) => sum + getPow(c, state), 0);
 
 export const combats = state => (state.attackers || []).map(iid => getBF(state, iid)).filter(Boolean)
-  .map(att => ({ att, blockers: getEffectiveBlockers(state, att.iid), blocked: isBlocked(state, att.iid) }));
+  // High Treason: a traitor doesn't hurt the player that it was sent against, so it counts as blocked.
+  .map(att => ({ att, blockers: getEffectiveBlockers(state, att.iid), blocked: isBlocked(state, att.iid) || isTraitor(state, att.iid) }));
 
 // The AI's creatures that fight in this combat. Allies are the other creatures blocking the same attacker.
 export const ownFights = state => combats(state).filter(f => f.blockers.length).flatMap(({ att, blockers }) => (state.active === 'o'
@@ -1974,7 +1975,7 @@ function getBandRiskPower(att, state) {
 }
 
 function planBlock(state, profile) {
-  const incomingAttackerIds = state.attackers || [];
+  const incomingAttackerIds = (state.attackers || []).filter(iid => !isTraitor(state, iid));
   if (!incomingAttackerIds.length) return passPlan(PHASE.COMBAT_BLOCKERS);
 
   const available = state.o.bf.filter(c => isCre(c) && !c.tapped && !c.attacking);
@@ -2422,7 +2423,10 @@ function validateAction(action, state) {
  * @param {object} state - Current GameState (read-only snapshot)
  * @returns {object[]}   - Array of DuelCore GameAction objects
  */
-export function aiDecide(state) {
+export function aiDecide(table) {
+  // What Brainwash or Graveyard Waltz lets the AI play from exile is as good as in its hand. DuelCore finds it there.
+  const lent = table.phase === PHASE.CLEANUP ? [] : lentCards(table, 'o');
+  const state = lent.length ? { ...table, o: { ...table.o, hand: [...table.o.hand, ...lent.map(c => ({ ...c, controller: 'o' }))] } } : table;
   if (shouldMulligan(state)) {
     return [{ type: 'MULLIGAN', who: 'o' }];
   }

@@ -3,7 +3,7 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-28)
-- **The first 392 cards of Spectral Chaos** -- with the rules that several cards share, such as Chaotic and creatures that need a certain land to attack. The owner approved `cards.js` and `DuelCore.js` for it. The set stays hidden until it has enemy decks. SYSTEMS Section 8.5.
+- **The first 408 cards of Spectral Chaos** -- with the rules that several cards share, such as Chaotic and creatures that need a certain land to attack. The owner approved `cards.js` and `DuelCore.js` for it. The set stays hidden until it has enemy decks. SYSTEMS Section 8.5.
   - The AI plays all of them, but has little use for Copy Spell and Wild Joker. It copies only spells that draw cards, take a turn or make the other side discard, and the set has none of those so far. 290 duels with random decks of the set ran to their end without an error or a refused action.
   - They have no pictures yet, and never get one from Scryfall, where another card may have the same name.
   - Recurring Nightmare and Homesickness came second, once the owner had approved `layers.js`, `AI.js` and `DuelCore.js` for them. The AI now also counts the mana of Wildfire, and plays another land when it controls a Fen already.
@@ -14,7 +14,7 @@
   - Of the 36 red cards that were missing, 25 are built. The owner approved `DuelCore.js`, `layers.js` and `AI.js` for them. The owner agreed to the rules proposed for 10 more, and they are built too. Only Polymorph is missing, which comes with the hard ones. 342 duels with random red decks ran to their end without an error or a refused action.
   - Of the 31 green cards that were missing, 21 are built. The owner approved `DuelCore.js`, `layers.js` and `AI.js` for them. The owner agreed to the rules proposed for 9 more, and they are built too. Only Some Enchanted Evening is missing, which comes with the hard ones. 132 duels with random green decks ran to their end without an error or a refused action.
   - Of the 120 multicolor cards that were missing, the 47 that fit the existing rules are built. The owner approved `DuelCore.js`, `layers.js` and `AI.js` for them. 233 duels with random decks of two colors ran to their end without an error or a refused action.
-  - The owner agreed to the rules for the last 136 cards, and to changes in `DuelCore.js`, `layers.js` and `AI.js` for them. The 56 that need no decision are built, and 51 that change the rules for everybody or ask for a choice. 361 duels with random decks of two colors ran to their end without an error or a refused action.
+  - The owner agreed to the rules for the last 136 cards, and to changes in `DuelCore.js`, `layers.js` and `AI.js` for them. The 56 that need no decision are built, 51 that change the rules for everybody or ask for a choice, and 16 of the 26 hard ones. 487 duels with random decks of two or three colors ran to their end without an error or a refused action.
   - Fixed: the AI didn't know that Arbez lets its white lands make black mana, and the other way round (`colorsOf` in `AI.js`).
   - Fixed: if a spell such as Earthquake or Psionic Blast killed both players, the first one to be hit lost. The duel is a draw now, for every card that hits both at once (`allAtOnce` in `DuelCore.js`, approved by the owner).
   - Fixed: a "Chaotic Sorcery" didn't count as a sorcery. Chaotic is a supertype like Legendary. The duel view had the same mistake with lands, so playing a legendary land such as Karakas didn't show as a land drop.

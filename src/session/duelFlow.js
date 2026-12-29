@@ -17,9 +17,9 @@
 import AI, {
   aiDecide, buildTapActions, chooseBandingDamageOrder, chooseCopyTarget, chooseGYCardReturn, chooseLegendRuleKeep, chooseRiverDivide, chooseRiverSides, evaluateCreatureValue,
 } from '../engine/AI.js';
-import { chooseOption, commandPlan, transmutePlan } from '../engine/aiCards.js';
+import { chooseOption, commandPlan, freeCastPlan, transmutePlan } from '../engine/aiCards.js';
 import {
-  abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, bandGroups, canBlockDuel, mostBlocks, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, isQuick, mirrorCost, pitVictims, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, xToPay,
+  lentCards, abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, bandGroups, canBlockDuel, mostBlocks, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, isQuick, mirrorCost, pitVictims, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, xToPay,
 } from '../engine/DuelCore.js';
 import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { ALL_CARDS } from '../data/cards.js';
@@ -305,6 +305,8 @@ export function createDuelFlow(host) {
   function spellOption(card, s) {
     const cost = spellCost(card);
     let targets = spellTargets(card, s);
+    // Semaphore: what is tapped to pay for it can't be chosen.
+    if (card.effect === 'semaphore') targets = targets.filter(iid => signalsWith(iid, targets, cost).length > 0);
     if (targets?.length === 0 || !affords(cost)) return null;
     let maxX = null;
     const fixedX = fixedXOf(card, s, 'p');
@@ -322,6 +324,9 @@ export function createDuelFlow(host) {
     }
     return { iid: card.iid, kind: 'spell', targets, maxX, uses: [{ card, effect: card.effect, moments: spellMoments(card), targets }] };
   }
+
+  /** What Semaphore could choose together with this permanent. */
+  const signalsWith = (iid, targets, cost) => targets.filter(id => id !== iid && affords(cost, 0, [iid, id]));
 
   /** The X that Reflecting Mirror needs for this spell. */
   const mirrorOf = iid => mirrorCost(state().stack.find(i => i.card.iid === iid));
@@ -361,7 +366,7 @@ export function createDuelFlow(host) {
     // Xylos allows the player one spell each turn.
     const locked = s.castleMod?.name === 'Tidal Lock' && s.spellsThisTurn >= 1;
     const found = [];
-    for (const card of s.p.hand) {
+    for (const card of [...s.p.hand, ...lentCards(s, 'p').map(c => ({ ...c, controller: 'p' }))]) {
       if (isLand(card)) {
         if (sorcerySpeed && landsAllowed && !isBottled(card, s) && !isOneTooMany(card, s, 'p')) found.push({ iid: card.iid, kind: 'land', uses: [] });
       } else if (!locked && (sorcerySpeed || isQuick(card))) found.push(spellOption(card, s));
@@ -539,6 +544,11 @@ export function createDuelFlow(host) {
       return apply({ type: 'RESOLVE_CHOICE', optionId: affordable ? chooseCopyTarget(choice, s) : 'NO' });
     }
     if (choice.kind === 'command') return apply({ type: 'RESOLVE_CHOICE', ...commandPlan(choice, s, card => spellTargets(card, s)) });
+    if (choice.kind === 'freeCast') {
+      const { taps, ...answer } = freeCastPlan(choice, s, card => commandTargets(card, { ...s, pendingChoice: null }));
+      taps.forEach(apply);
+      return apply({ type: 'RESOLVE_CHOICE', ...answer });
+    }
     // The AI weighs these itself, and the engine takes the price from the pool.
     if (choice.kind === 'toll' || choice.kind === 'ransom') {
       const optionId = chooseOption(choice, s);
@@ -762,6 +772,8 @@ export function createDuelFlow(host) {
         apply({ type: 'RESOLVE_CHOICE', optionId });
       };
       if (kind === 'command') return wordOfCommand(s, options);
+      if (kind === 'freeCast') return freeCast(s, options);
+      if (kind === 'pipe') return newTarget(s, options);
       if (options.length === 1) return { answer: () => settle(options[0].id) };
       const cards = new Map([...s.p.bf, ...s.o.bf, ...s.p.hand, ...s.p.gy, ...s.o.gy, ...s.p.lib, ...s.o.lib].map(c => [c.iid, c]));
       if (s.pendingChoice.handlerKey === 'mindBombDiscard') return mindBomb(options);
@@ -786,6 +798,40 @@ export function createDuelFlow(host) {
         const targets = options.find(o => o.id === id).unable || isLand(inHand(id)) ? null : commandTargets(inHand(id), s);
         if (targets?.length) ask(`${inHand(id).name}: aimed at what?`, targets.map(targetOption), settle);
         else settle(null);
+      },
+    };
+  }
+
+  /** Pipe: the new targets that the spell could have been cast with. */
+  function newTarget(s, options) {
+    const { card, caster } = s.stack.find(i => i.id === s.pendingChoice.itemId);
+    const fair = caster === 'p' ? spellTargets(card, s) : commandTargets(card, s);
+    const aim = o => { const id = o.id.slice(o.id.indexOf(':') + 1); return s.stack.find(i => i.id === id)?.card.iid ?? id; };
+    const legal = options.filter(o => fair?.includes(aim(o)));
+    return { title: s.pendingChoice.prompt, options: (legal.length ? legal : options).map(o => ({ ...targetOption(aim(o)), id: o.id })), answer: optionId => apply({ type: 'RESOLVE_CHOICE', optionId }) };
+  }
+
+  /** Unnatural Selection: the player casts the top card of their library for free, and may pay for X. */
+  function freeCast(s, options) {
+    const card = s.p.lib.find(c => c.iid === s.pendingChoice.iid);
+    const targets = spellTargets(card, s);
+    const settle = (x, tgt, tgt2) => {
+      if (x) pay(...spellWithX(card, '', xToPay(card, state(), x)));
+      apply({ type: 'RESOLVE_CHOICE', optionId: 'PLAY', ...(tgt && { tgt: aimedAt(tgt, card.effect, false) }), ...(tgt2 && { tgt2 }), ...(hasX(card) && { xVal: x }) });
+    };
+    // Without a target it can't be played, and the engine puts it into the graveyard.
+    if (targets?.length === 0) return { answer: () => settle(0) };
+    const aim = x => {
+      if (!targets) return settle(x);
+      return ask(`${card.name}: aimed at what?`, targets.map(targetOption), tgt => (TWO_TARGETS.has(card.effect)
+        ? ask(`${card.name}: and at what else?`, targets.filter(id => id !== tgt).map(targetOption), tgt2 => settle(x, tgt, tgt2)) : settle(x, tgt)));
+    };
+    return {
+      title: s.pendingChoice.prompt, options: options.map(o => option(o.id, o.label, o.id === 'PLAY' ? card : undefined)),
+      answer(id) {
+        if (id !== 'PLAY') return apply({ type: 'RESOLVE_CHOICE', optionId: id });
+        const most = hasX(card) ? mostXFor(card, 'X', Math.min(20, mostXOf(card, state()))) : 0;
+        return most ? ask(`${card.name}: how much do you pay for X?`, Array.from({ length: most + 1 }, (_, n) => option(String(n), String(n))), n => aim(Number(n))) : aim(0);
       },
     };
   }
@@ -1134,7 +1180,7 @@ export function createDuelFlow(host) {
       return pick(`${from} becomes`, BASIC_TYPES.filter(type => type !== from).map(type => option(type, type)), to => ({ hack: { from, to } }));
     }
     if (TWO_TARGETS.has(card.effect) && !known.tgt2) {
-      return pick(`${card.name}: exile which other ${card.effect === 'ashesToAshes' ? 'creature' : 'artifact'}?`, spellTargets(card, state()).filter(id => id !== target).map(targetOption), tgt2 => ({ tgt2 }));
+      return pick(card.effect === 'semaphore' ? `${card.name}: and which other permanent?` : `${card.name}: exile which other ${card.effect === 'ashesToAshes' ? 'creature' : 'artifact'}?`, (card.effect === 'semaphore' ? signalsWith(target, spellTargets(card, state()), cost) : spellTargets(card, state()).filter(id => id !== target)).map(targetOption), tgt2 => ({ tgt2 }));
     }
     const [full, rest] = spellWithX(card, cost, xToPay(card, state(), x));
     const spheres = mostX(full, rest + spheresFor(card).length) - rest;
@@ -1148,7 +1194,7 @@ export function createDuelFlow(host) {
   function cast(card, target, x, cost, { spheres = 0, enough: _, place: __, ...extra }) {
     const tgt = aimedAt(target, card.effect, false);
     const [full, rest] = spellWithX(card, cost, xToPay(card, state(), x));
-    pay(full, rest + spheres);
+    pay(full, rest + spheres, card.effect === 'semaphore' ? [target, extra.tgt2] : null);
     sphereMana = spheres;
     apply({ type: 'CAST_SPELL', who: 'p', iid: card.iid, tgt, ...(hasX(card) && { xVal: x }), ...extra });
     // Paying can kill, with Manabarbs in play.

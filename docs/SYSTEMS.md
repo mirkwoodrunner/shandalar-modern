@@ -710,7 +710,7 @@ rulesets may modify:
 
 ## 8.5 Spectral Chaos
 
-The set that was never released. 392 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
+The set that was never released. 408 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
 in Classic. It is hidden (Section 8.4) until it has enemy decks. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
@@ -958,6 +958,24 @@ Rules that only this set has:
 - **Antiredundancy Coil**: goes by the name. The player isn't asked about the copy of each that has the most to lose.
 - **Hot Potato** and **Unruly Summons** work as they are printed. The creature that a player gets is theirs from then on only
   as long as it stays on the battlefield, and goes to its owner's graveyard.
+- **Playing a card from exile** (`playBy`, `lentCards`): Brainwash and Graveyard Waltz let a player play a card that lies in
+  exile, for its cost and at the times it could be played from the hand. Graveyard Waltz ends with the turn, and its card is
+  exiled again afterwards. A card still goes to its owner's graveyard.
+- **High Treason** (`turnState.traitors`): the attacker's own controller may name one creature that doesn't attack to block
+  it. If nobody does, it damages them. The other player can't block it and takes nothing from it.
+- **Battle Swap**: a blocker leaves combat or blocks another attacker that it can block, and two attackers trade blockers.
+  An attacker that was blocked stays blocked.
+- **Defensive Maneuvers** (`noEvasion`, `mustBlock`): flying and the like stop nobody from blocking this turn. The chosen
+  creatures are assigned to an attacker if the defender leaves them out.
+- **Mirror**: moves Auras once blocks are final. The defender chooses, and only among hosts that the Aura can enchant.
+- **Pipe** (`retargets`): SIMPLIFICATION: it changes one target. The duel screen offers those that the spell could have had.
+- **Semaphore**: what is tapped to pay for it can't be chosen, since both have to be untapped once the mana is paid.
+- **El Timtor's Tiny Staff** (`quiet`): the Auras on creatures give +1/+1 and nothing else while it is on the battlefield.
+- **Moonstone** (`moonGift`): an artifact's ability that already costs less than {1} gives its controller {C}.
+  SIMPLIFICATION: {X} isn't made cheaper.
+- **Efficiency** (`wastedOn`): the damage beyond what killed a creature goes to its source, or to the player who cast it.
+- **Unnatural Selection** (`free`): the spell costs nothing but the X that the player chooses. Targets are chosen first, so a
+  spell without one goes to the graveyard.
 
 ---
 
