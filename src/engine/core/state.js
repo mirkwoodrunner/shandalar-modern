@@ -5,7 +5,8 @@
 import { computeCharacteristics } from '../layers.js';
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isColorless, isCre, isLand, isLandOf, isLandOfKind, isLegendary, isWall } from './cardTypes.js';
 import KEYWORDS from '../../data/keywords.js';
-import { COPIERS, altered, askLater, askWhatToCopy, createToken, drawnToRod, enterEffect, foeOf, gearOf, getEffectiveBlockers, getLifeFloor, isBlocked, kismetTaps, neverBack, printedOf, randomTraits, ruinsOver, sylvanReturn, turnUp, whenCreatureDies, whenPermanentEnters, whenPermanentLeaves, withoutPrinted } from '../DuelCore.js';
+import { COPIERS, altered, askLater, askWhatToCopy, createToken, drawnToRod, enterEffect, foeOf, gearOf, getLifeFloor, kismetTaps, neverBack, printedOf, randomTraits, ruinsOver, sylvanReturn, turnUp, whenCreatureDies, whenPermanentEnters, whenPermanentLeaves, withoutPrinted } from '../DuelCore.js';
+import { getEffectiveBlockers, isBlocked } from './combat.js';
 import { NO_PRIORITY_AFTER, auraCard, createPendingChoice, emitEvent, processTriggerQueue, stacksTriggers, takklemaggotDeathTrigger, trigger, triggerDamage } from './triggers.js';
 import { counters, toCreature } from './effects.js';
 import { PHASE } from '../phases.js';
