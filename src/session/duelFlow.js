@@ -1044,8 +1044,9 @@ export function createDuelFlow(host) {
     const giveUp = use.price === 'cardFromHand' ? 'discard' : /^untapped/.test(use.price) ? 'tap' : /^(exile|graveyard)/.test(use.price) ? 'exile' : 'sacrifice';
     if (lost && !known.sacIid) return pick(`${card.name}: ${giveUp} which one?`, lost.map(cardOption), sacIid => ({ sacIid }));
     if (use.costWith) cost = priced(known.sacIid);
-    if (effect === 'paidMana' && card.activated.mana === 'any' && !known.chosenColor) {
-      const kinds = [...Object.entries(COLOR_NAMES), ...(card.activated.orColorless ? [['C', 'Colorless']] : [])];
+    const act = abilityId === 'second' ? card.secondAbility : card.activated;
+    if (effect === 'paidMana' && act.mana === 'any' && !known.chosenColor) {
+      const kinds = [...Object.entries(COLOR_NAMES), ...(act.orColorless ? [['C', 'Colorless']] : [])];
       return pick('One mana of which color?', kinds.map(([id, label]) => option(id, label)), chosenColor => ({ chosenColor }));
     }
     if (effect === 'twoMana' && !known.chosenColor) {
@@ -1180,7 +1181,9 @@ export function createDuelFlow(host) {
       return pick(`${from} becomes`, BASIC_TYPES.filter(type => type !== from).map(type => option(type, type)), to => ({ hack: { from, to } }));
     }
     if (TWO_TARGETS.has(card.effect) && !known.tgt2) {
-      return pick(card.effect === 'semaphore' ? `${card.name}: and which other permanent?` : `${card.name}: exile which other ${card.effect === 'ashesToAshes' ? 'creature' : 'artifact'}?`, (card.effect === 'semaphore' ? signalsWith(target, spellTargets(card, state()), cost) : spellTargets(card, state()).filter(id => id !== target)).map(targetOption), tgt2 => ({ tgt2 }));
+      const title = { semaphore: 'and which other permanent?', fusion: 'and which other creature of the same player?' }[card.effect];
+      const others = spellTargets(card, state()).filter(id => id !== target && (card.effect !== 'fusion' || getBF(state(), id).controller === getBF(state(), target).controller));
+      return pick(title ? `${card.name}: ${title}` : `${card.name}: exile which other ${card.effect === 'ashesToAshes' ? 'creature' : 'artifact'}?`, (card.effect === 'semaphore' ? signalsWith(target, others, cost) : others).map(targetOption), tgt2 => ({ tgt2 }));
     }
     const [full, rest] = spellWithX(card, cost, xToPay(card, state(), x));
     const spheres = mostX(full, rest + spheresFor(card).length) - rest;

@@ -21,7 +21,7 @@ import {
   hasColor, getBF, getPow, getTou, canBlockDuel, isMad, mostBlocks, getEffectiveBlockers, isBlocked,
   parseMana, reflectedColor, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
   applyCostTax, xToPay, spellTaxes, castableNow, isBottled, isOneTooMany, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
-  dolphinHelp, moonGift, isTraitor, lentCards, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, invertedColors, explosionOf,
+  dolphinHelp, halfPairs, makesHalf, moonGift, isTraitor, lentCards, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, invertedColors, explosionOf,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
 import { getBestMove } from './MCTS.js';
@@ -235,7 +235,7 @@ const extraFrom = (land, mana, state) => [...state.p.bf, ...state.o.bf].filter(c
 const colorsOf = (land, state) => (invertedColors(land, state) || land.bleached ||land.landTypeOverride || state.o.deepWater || state.o.swapsWhiteAndRed || state.o.bf.some(c => c.swapsWhiteAndBlack) || land.enchantments?.some(e => e.mod?.makesInstead || e.mod?.makesAny) ? landColors({ ...land, controller: 'o' }, state) : land.produces ?? []);
 // `color` is two letters for Dale and Moor, if they make two different ones.
 function landTaps(land, color, state) {
-  const own = makesNoMana(land) ? '' : color.length > 1 ? color : color.repeat(manaPerTap(land, state));
+  const own = makesNoMana(land) || makesHalf(land) ? '' : color.length > 1 ? color : color.repeat(manaPerTap(land, state));
   return own && own + extraFrom(land, color[0], state);
 }
 
@@ -256,6 +256,7 @@ export function computeAvailableMana(state) {
       }
     }
   }
+  pool.C = (pool.C || 0) + halfPairs(state, 'o').length;
   return pool;
 }
 
@@ -348,6 +349,13 @@ function planTaps(state, cost, skip = new Set()) {
       tapActions.push({ type: 'TAP_LAND', who: 'o', iid: l.iid, mana: m });
       for (const ch of landTaps(l, m, state)) vPool[ch] = (vPool[ch] || 0) + 1;
     }
+  }
+  // Undiscovered Country and Mox Diamond: two of them for one mana of a color that is still missing.
+  for (const { cards: pair, color } of halfPairs(state, 'o', c => skip.has(c.iid))) {
+    if (vCanPay()) break;
+    const mana = color ?? colorForAny();
+    for (const c of pair) tapActions.push({ type: isLand(c) ? 'TAP_LAND' : 'TAP_ART_MANA', who: 'o', iid: c.iid, mana });
+    vPool[mana] = (vPool[mana] || 0) + 1;
   }
 
   const total = pool => Object.values(pool).reduce((a, v) => a + v, 0);

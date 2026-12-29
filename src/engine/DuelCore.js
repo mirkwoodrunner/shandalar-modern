@@ -1066,6 +1066,8 @@ if (drawn) return drawn;
 if (amt > 0 && meta?.sourceIid && !meta.isLifeLoss && !(amt = softened(s, amt))) return dlog(s, `Ion Storm: the damage to ${who} is prevented.`, 'effect');
 // Lifebringer: "Until end of turn, whenever you would gain life, you gain twice that much life instead." Each use doubles again.
 if (amt < 0) amt *= 2 ** (s.turnState.lifeDoubled?.[who] ?? 0);
+// Elric's Oath: "You can't gain life."
+if (amt < 0 && s[who].bf.some(c => c.noLifeGain && !c.abilitiesLost)) return dlog(s, `${who} can't gain life (Elric's Oath).`, "effect");
 // Lich: "If you would gain life, draw that many cards instead."
 // Adapted from Card-Forge/forge (l/lich.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 if (amt < 0 && s[who].lichActive) {
@@ -1248,6 +1250,9 @@ if (amt > 0 && ns[who].lichActive && !meta?.isLifeLoss) {
     ns = dlog(ns, `${who}'s Lich: sacrifices ${amt} permanent(s).`, "effect");
   }
 }
+// Elric's Oath: "Whenever you're dealt damage, sacrifice that many non-token permanents. If you can't, you lose the game."
+const oath = amt > 0 && !ns.over && !meta?.isLifeLoss && ns[who].bf.find(c => c.paysInPermanents && !c.abilitiesLost);
+if (oath) ns = askLater(ns, 'oathPrice', { source: oath, who, left: amt });
 // Backfire: "Whenever enchanted creature deals damage to you, this Aura deals
 // that much damage to that creature's controller." Its own damage names the
 // Aura as the source, so it can't set itself off.
@@ -1420,11 +1425,52 @@ export function drawD(s, who, n = 1) {
 const FORGOTTEN_ON_LEAVING = [
   "abilitiesLost", "attackedLastTurn", "bandId", "beganTurnUntapped", "berserked", "bleached", "blocksAllAttackers", "canAttackDespiteDefender", "cantAttackTurn", "cantBlockThisTurn", "cantPreventOrRedirectDamage",
   "cantRegenerateThisTurn", "damageSeen", "damageShield", "destroyAtNextEnd", "destroyIfIdleAtEnd", "ebonyHorsed", "exileOnDeathThisTurn", "forestWhile",
-  "hasDamagedPlayers", "holdsIids", "shieldsIid", "equipsIid", "hexesIid", "preyOf", "backInUpkeepOf", "lockedByIid", "mustAttack", "mustBlock", "signals", "quieted", "paralyzed", "parched", "preventAllDamageByThisTurn", "preventAllDamageToThisTurn", "preventCombatDamageDealt",
+  "hasDamagedPlayers", "holdsIids", "shieldsIid", "equipsIid", "hexesIid", "preyOf", "backInUpkeepOf", "lockedByIid", "mustAttack", "mustBlock", "signals", "quieted", "standsInFor", "fusedWith", "secondAbility", "paralyzed", "parched", "preventAllDamageByThisTurn", "preventAllDamageToThisTurn", "preventCombatDamageDealt",
   "animatedFrom", "isNow", "ophionMark", "regenerating", "returnToHandNextEnd", "skipNextUntap", "swampFor", "untapStepsSkipRemaining", "vaultIids",
 ];
 
+/** What Fusion makes of two creatures: the first one, with all that the second one has. */
+export function meldedOf(a, b) {
+  const words = key => [...new Set(`${a[key] ?? ""} ${b[key] ?? ""}`.split(" ").filter(Boolean))].join(" ");
+  const both = key => [...(a[key] ?? []), ...(b[key] ?? []).filter(x => !(a[key] ?? []).some(y => y === x || (y.id && y.id === x.id)))];
+  const lists = ["keywords", "triggeredAbilities", "activatedAbilities", "protection"].filter(key => a[key]?.length || b[key]?.length);
+  const counters = Object.fromEntries([...new Set([...Object.keys(a.counters ?? {}), ...Object.keys(b.counters ?? {})])].map(k => [k, (a.counters?.[k] ?? 0) + (b.counters?.[k] ?? 0)]));
+  return {
+    ...b, ...Object.fromEntries(Object.entries(a).filter(([, x]) => x !== undefined)), owner: a.owner, isToken: a.isToken, ownCard: a.ownCard, copyValues: a.copyValues,
+    name: `${a.name} + ${b.name}`, type: words("type"), subtype: words("subtype"), color: [...new Set(`${a.color ?? ""}${b.color ?? ""}`)].join(""), cmc: (a.cmc ?? 0) + (b.cmc ?? 0),
+    power: a.power + b.power, toughness: a.toughness + b.toughness, text: [a.text, b.text].filter(Boolean).join("\n"), ...Object.fromEntries(lists.map(key => [key, both(key)])),
+    activated: a.activated ?? b.activated, ...(a.activated && b.activated && { secondAbility: b.activated }),
+    counters, damage: (a.damage ?? 0) + (b.damage ?? 0), tapped: a.tapped || b.tapped, summoningSick: a.summoningSick || b.summoningSick,
+    enchantments: [...(a.enchantments ?? []), ...(b.enchantments ?? [])], eotBuffs: [...(a.eotBuffs ?? []), ...(b.eotBuffs ?? [])], fusedWith: { own: a, other: b },
+  };
+}
+function melded(state, a, b) {
+  const { controller: who } = a;
+  const to = c => ({ ...(c.enchantedCreatureIid === b.iid && { enchantedCreatureIid: a.iid }), ...Object.fromEntries(["equipsIid", "hexesIid", "preyOf"].filter(k => c[k] === b.iid).map(k => [k, a.iid])) });
+  const ns = everyone(state).reduce((s, c) => altered(s, c.iid, to), state);
+  return recomputeTypeEffects({ ...ns, [who]: { ...ns[who], bf: ns[who].bf.filter(c => c.iid !== b.iid).map(c => (c.iid === a.iid ? meldedOf(getBF(ns, a.iid), getBF(ns, b.iid)) : c)) } });
+}
+/** Fusion is gone, or its creature is about to leave: they are two again. SIMPLIFICATION: Auras, damage and later counters stay on the first. */
+function parted(state, iid) {
+  const c = getBF(state, iid);
+  if (!c?.fusedWith) return state;
+  const { own, other } = c.fusedWith;
+  const { tapped, damage, enchantments, eotBuffs, attacking, blocking, controller, owner } = c;
+  const counters = Object.fromEntries(Object.entries(c.counters ?? {}).map(([k, n]) => [k, n - (other.counters?.[k] ?? 0)]).filter(([, n]) => n > 0));
+  const first = { ...own, tapped, damage, enchantments, eotBuffs, attacking, blocking, controller, owner, counters };
+  const lord = other.owner ?? other.controller;
+  const second = { ...other, tapped, damage: 0, enchantments: [], eotBuffs: [], attacking: false, blocking: null, controller, owner: lord === controller ? undefined : lord };
+  const ns = { ...state, [controller]: { ...state[controller], bf: [...state[controller].bf.map(x => (x.iid === iid ? first : x)), second] } };
+  return recomputeTypeEffects(dlog(ns, `${own.name} and ${other.name} come apart.`, "effect"));
+}
+
 export function zMove(s, iid, fw, tw, tz, opts = {}) {
+const melt = tz !== "bf" && getBF(s, iid)?.fusedWith;
+if (melt) {
+  // Fusion: both cards go where the creature goes. The Auras fall off the first one.
+  const { iid: otherIid } = melt.other;
+  return zMove(zMove(parted(s, iid), iid, fw, tw, tz, opts), otherIid, fw, tw, tz, opts);
+}
 // Worms of the Earth: "Lands can't enter the battlefield." zMove is the
 // single choke point for every zone move, so this one check (alongside the
 // PLAY_LAND gate in the reducer, which blocks the *other* half of the
@@ -1604,6 +1650,8 @@ if (fromZone === 'bf' && tz !== 'bf' && !opts.suppressLeaveEvent) {
       { iid: freedHost.iid, message: `${freedHost.name} is sacrificed, because ${card.name} is gone.` });
   }
   if (card.id === "goblin_shrine") moved = shrineFalls(moved, card, fw);
+  if (freedHost?.enchantments.some(e => e.iid === iid && e.mod?.fuses)) moved = parted(moved, freedHost.iid);
+  if (card.standsInFor) moved = neverBack(moved, card.standsInFor);
   moved = emitEvent(moved, { type: 'ON_PERMANENT_LEAVES_BF', leaver: card, payload: {
     cardIid: iid,
     previousController: fw,
@@ -2015,10 +2063,10 @@ export function checkLegendRule(state) {
 }
 
 export function burnMana(s, who, ruleset) {
-const { surge, ...side } = s[who];
+const { surge, half, ...side } = s[who];
 const emptied = { ...s, [who]: { ...side, mana: { W:0,U:0,B:0,R:0,G:0,C:0 } } };
 if (!ruleset.manaBurn || side.bf.some(c => c.noBurn && !c.abilitiesLost)) return emptied; // Mana Magnet
-const u = Object.values(side.mana).reduce((a, b) => a + b, 0) - (surge ? Math.min(1, side.mana.C) : 0);
+const u = Object.values(side.mana).reduce((a, b) => a + b, 0) - (surge ? Math.min(1, side.mana.C) : 0) + (half ? 1 : 0);
 return u > 0 ? hurt(emptied, who, u, "mana burn") : emptied;
 }
 
@@ -2291,6 +2339,30 @@ export const manaPerTap = (land, state) => (land.enchantments?.some(e => e.mod?.
 // Orcish Canal: "Activate this ability only if there is no tide counter on Orcish Canal."
 export const makesNoMana = land => isMad(land) || Boolean((land.noMana || (land.tides && land.counters?.TIDE > 0)) && !land.landTypeOverride && !land.enchantments?.some(e => e.mod?.makes || e.mod?.makesAny));
 
+/** Undiscovered Country and Mox Diamond, unless a land has become another one. */
+export const makesHalf = card => Boolean(card.halfMana) && !card.landTypeOverride && !card.abilitiesLost && !card.enchantments?.some(e => e.mod?.makesInstead); // Waterfall
+/** Half a mana: two halves of a color are one mana of it, and two of different colors are {C}. What is left over burns for 1. See burnMana. */
+function withHalf(state, who, color, source) {
+  const { half, ...side } = state[who];
+  const ns = who === "p" ? { ...state, manaTapSnapshot: null } : state; // It can't be undone.
+  if (!half) return dlog({ ...ns, [who]: { ...side, half: color } }, `${who} taps ${source.name} for half a mana.`, "mana");
+  const made = half === color ? color : "C";
+  return dlog({ ...ns, [who]: { ...side, mana: { ...side.mana, [made]: (side.mana[made] || 0) + 1 } } }, `${who} taps ${source.name}, and two halves make one mana.`, "mana");
+}
+/** What `who` can tap for one whole mana in halves, as { cards, color }. `color` is null if it can be any color. */
+export function halfPairs(state, who, skip = () => false) {
+  const able = state[who].bf.filter(c => makesHalf(c) && !c.tapped && !isMad(c) && !(isCre(c) && c.summoningSick) && !skip(c));
+  const { half } = state[who];
+  const pairs = half && able.length ? [{ cards: able.splice(0, 1), color: half }] : [];
+  // Something can make all lands give one color. The other half follows it.
+  const bound = cards => cards.filter(isLand).map(c => landColors({ ...c, controller: who }, state)).find(colors => colors.length === 1)?.[0] ?? null;
+  while (able.length > 1) {
+    const cards = able.splice(0, 2);
+    pairs.push({ cards, color: bound(cards) });
+  }
+  return pairs;
+}
+
 export function applyOvergrowthTap(s, who, iid, mana) {
 const c = s[who].bf.find(x => x.iid === iid);
 if (!c || c.tapped || !isLand(c) || makesNoMana(c)) return s;
@@ -2306,9 +2378,10 @@ const m = mix ? mix[0] : colors.includes(mana) || (mana?.length === 1 && !c.rand
 const amount = manaPerTap(c, s);
 let ns = tapPermanent(s, who, iid);
 const pool = { ...ns[who].mana };
-for (const color of mix ?? m.repeat(amount)) pool[color] = (pool[color] || 0) + 1;
+const halved = makesHalf(c);
+for (const color of halved ? "" : mix ?? m.repeat(amount)) pool[color] = (pool[color] || 0) + 1;
 ns = { ...ns, [who]: { ...ns[who], mana: pool } };
-ns = dlog(ns, `${who} taps ${c.name} → +${mix ?? `${amount}${m}`}${amount > 1 && !c.mixes ? " (Overgrowth)" : ""}.`, "mana");
+ns = halved ? withHalf(ns, who, m, c) : dlog(ns, `${who} taps ${c.name} → +${mix ?? `${amount}${m}`}${amount > 1 && !c.mixes ? " (Overgrowth)" : ""}.`, "mana");
 if (c.tides && !c.landTypeOverride) {
   // Orcish Canal: "Put a tide counter on" it. That can't be undone.
   ns = { ...addCounters(ns, iid, "TIDE", 1), ...(who === "p" && { manaTapSnapshot: null }) };
@@ -2533,7 +2606,7 @@ const withPrintedWords = (card, was) => ({ ...card, printedWords: { ...Object.fr
 // `targetCard` must already be a legality-validated target (isArt/isCre, etc.)
 // -- that check is the caller's job, not this helper's.
 function applyPermanentCopy(state, sourceCardIid, targetCard, opts = {}) {
-  const { typeSuffix, colorOverride, ownAbilities = [] } = opts;
+  const { typeSuffix, colorOverride, ownAbilities = [], change } = opts;
   // Not pool-aware: copy effects still resolve against ALL_CARDS and TOKEN_DB only, per L4a's
   // engine-prompt scope. Deliberate, not an oversight.
   const staticDef = printedOf(targetCard);
@@ -2545,14 +2618,16 @@ function applyPermanentCopy(state, sourceCardIid, targetCard, opts = {}) {
     : baseType;
   const color = colorOverride !== undefined ? colorOverride : original.color;
   const triggeredAbilities = [...(original.triggeredAbilities ?? []).filter(a => !ownAbilities.some(own => own.id === a.id)), ...ownAbilities];
+  const changed = change?.(original, targetCard) ?? {};
   const copyValues = {
     ...targetCard.copyValues,
     ...(typeSuffix && { type: newType }),
     ...(colorOverride !== undefined && { color }),
     ...(ownAbilities.length > 0 && { triggeredAbilities }),
+    ...changed,
   };
   const copied = {
-    ...original, color, type: newType, keywords: [...(original.keywords ?? [])], triggeredAbilities,
+    ...original, color, type: newType, keywords: [...(original.keywords ?? [])], triggeredAbilities, ...changed,
     ...(Object.keys(copyValues).length > 0 && { copyValues }),
   };
   for (const who of ['p', 'o']) {
@@ -2603,8 +2678,26 @@ const VESUVAN_RECOPY_ABILITY = {
   effect: { type: 'vesuvanRecopy' },
 };
 
+// Changeling and Mimic become a copy of something else in each of their controller's upkeeps. See QUESTIONS.reform.
+const reformAs = as => [{ id: `${as}_reform`, trigger: { event: 'ON_UPKEEP_START', scope: 'controller' }, effect: { type: 'reform', as } }];
+// "It has all abilities granted by any auras attached to that creature."
+function auraGifts(original, host) {
+  const mods = (host.enchantments ?? []).filter(e => !e.quiet).map(e => e.mod ?? {});
+  const regeneration = mods.find(m => m.regenerationAura);
+  const lent = regeneration ? { ...regenerationFrom(regeneration), fromAura: undefined } : mods.map(m => m.lends ?? m.layerDef?.addAbility).find(Boolean);
+  const protection = [...new Set([...(original.protection ?? []), ...mods.flatMap(m => m.protection ?? [])])];
+  return {
+    keywords: [...new Set([...(original.keywords ?? []), ...mods.flatMap(m => m.keywords ?? [])])], ...(protection.length > 0 && { protection }),
+    ...(!original.activated && lent && { activated: lent }), // SIMPLIFICATION: not if the creature has an ability of its own.
+  };
+}
+const asMimic = original => ({ type: `${original.type} Creature`, subtype: [original.subtype, 'Shapeshifter'].filter(Boolean).join(' '), power: 2, toughness: 4 });
+const creatureTypes = c => (c.subtypeEff ?? c.subtype ?? '').split(' ').sort().join(' ');
+
 // The cards that may enter as a copy, by their effect: what they can copy, and how the copy differs.
 const COPIERS = {
+  changeling: { legal: isCre, colorOverride: 'GU', ownAbilities: reformAs('changeling'), change: auraGifts },
+  mimic: { legal: c => !isCre(c) && (isLand(c) || isArt(c)), colorOverride: 'U', ownAbilities: reformAs('mimic'), change: asMimic },
   clone: { legal: isCre },
   vesuvanEtbCopy: { legal: isCre, colorOverride: VESUVAN_DOPPELGANGER_COLOR, ownAbilities: [VESUVAN_RECOPY_ABILITY] },
   copyPermanentCharacteristics: { legal: isArt, typeSuffix: 'Enchantment' },
@@ -2658,7 +2751,7 @@ export function hostsFor(state, card) {
 // What a creature does as it enters. For one that was cast, RESOLVE_STACK does it. This is for one that
 // is on the battlefield already: a copy (CR 707.5), or a creature that came back without being cast.
 // Counters, entering tapped and random traits are in enteringCopy and zMove.
-const ENTER_EFFECTS = new Set(['tapAllLegends', 'hazezonTamarEtb', 'moldDemonETB', 'primalClayChoice', 'shapeshifterETB', 'payLifeToEnter', 'fellForests', 'drawOnEnter', 'solarFlare', 'chooseSize', 'guardOne', 'equip', 'aimDoll']);
+const ENTER_EFFECTS = new Set(['tapAllLegends', 'hazezonTamarEtb', 'moldDemonETB', 'primalClayChoice', 'shapeshifterETB', 'payLifeToEnter', 'fellForests', 'drawOnEnter', 'solarFlare', 'chooseSize', 'guardOne', 'equip', 'aimDoll', 'enqueue', 'elricsOath']);
 const ASKS_ON_ENTERING = new Set(['primalClayChoice', 'shapeshifterETB']);
 function enterEffect(state, card) {
   // There is room for one question at a time.
@@ -2920,7 +3013,7 @@ const CAST_ONLY = {
   foesAttack: (state, who) => state.active !== who && CAST_ONLY.attackersDeclared(state),
 };
 export const castableNow = (card, state, who) => (!card.castOnly || CAST_ONLY[card.castOnly](state, who))
-  && !state[who].grounded?.includes(card.iid) && !isBottled(card, state)
+  && !state[who].grounded?.includes(card.iid) && !isBottled(card, state) && !waitsInLine(card, state, who)
   // Silence, a rule of some dungeons (docs/SYSTEMS.md S9.5): nobody can cast instants.
   && !(state.dungeonMod === "SILENCE" && isInst(card));
 
@@ -3497,6 +3590,18 @@ const MORE_EFFECTS = {
   rearrange: (ns, { card, caster }) => askLater(ns, 'rearrange', { source: card, who: caster }),
   pipe: (ns, { card, caster, tgt }) => (ns.stack.some(i => i.id === tgt) ? askLater(ns, 'pipe', { source: card, who: caster, itemId: tgt }) : fizzles(ns, card)),
   semaphore: (ns, { card, item }) => onceThere(ns, 'setSignals', { iid: card.iid, iids: item.targets }),
+  // Fusion: "Enchant two creatures under the same player's control. Enchanted creatures are melded."
+  fusion(ns, { card, caster, item }) {
+    const [a, b] = (item.targets ?? []).map(id => getBF(ns, id));
+    if (!a || !b || a === b || !isCre(a) || !isCre(b) || a.controller !== b.controller) return auraWithoutHost(ns, card, caster);
+    return dlog(attachAura(melded(ns, a, b), a.iid, card, caster, { fuses: true }), `${card.name} melds ${a.name} and ${b.name}.`, "effect");
+  },
+  stuntDouble: (ns, { card, caster, target }) => (target && isCre(target) && ns[caster].hand.some(isCre) ? askLater(ns, 'stunt', { source: card, who: caster, iid: target.iid }) : fizzles(ns, card)),
+  polymorph: (ns, { card, caster, target }) => (target ? askLater(ns, 'polymorph', { source: card, who: caster, iid: target.iid }) : fizzles(ns, card)),
+  enqueue: (ns, { card }) => onceThere(ns, 'enqueue', { source: card, players: [ns.active, foeOf(ns.active)] }),
+  elricsOath: (ns, { card, caster }) => onceThere(ns, 'swearOath', { iid: card.iid, who: caster }),
+  // Once the card itself is in the graveyard.
+  spectralChaos: (ns, { card }) => onceThere(ns, 'trade', { source: card }),
   // Mind Twister: "Randomly assign control of all non-enchanted creatures, and tap them."
   mindTwister(ns, { card }) {
     const bare = everyone(ns).filter(c => isCre(c) && !c.enchantments?.length);
@@ -4046,7 +4151,7 @@ function auraOn(state, iid) {
 /** Where Enchantment Alteration can put this Aura. SIMPLIFICATION: an Aura that raised the dead (Animate Dead) stays where it is. */
 export function newHostsFor(state, iid) {
   const { host, record } = auraOn(state, iid) ?? {};
-  if (!host || record?.mod?.raisedHost) return [];
+  if (!host || record?.mod?.raisedHost || record?.mod?.fuses) return [];
   const aura = getBF(state, iid) ?? auraCard(record);
   const fits = isLand(host) && (!isCre(host) || /^Enchant land/i.test(aura.text ?? "")) ? isLand : isCre;
   if (!fits(host)) return [];
@@ -4056,11 +4161,15 @@ export function newHostsFor(state, iid) {
 }
 // What Regeneration ({G}) and Resummon ({U}) give to the creature.
 const regenerationFrom = (mod, iid) => ({ cost: typeof mod.regenerationAura === 'string' ? mod.regenerationAura : 'G', effect: 'regenerate', fromAura: iid });
+/** The Aura stops affecting what it is on. Its card stays where it is. */
+function letGo(state, host, iid) {
+  const ns = altered(state, host.iid, c => ({ enchantments: c.enchantments.filter(e => e.iid !== iid), ...(c.activated?.fromAura === iid && { activated: undefined }) }));
+  return getBF(ns, host.iid).controlGrant?.grantorIid === iid ? revertControlGrant(ns, host.iid) : ns;
+}
 function moveAuraTo(state, iid, toIid) {
   const { host, record } = auraOn(state, iid);
   if (!record) return altered(state, iid, c => (c.enchantedLandIid ? { enchantedLandIid: toIid } : { enchantedCreatureIid: toIid }));
-  let ns = altered(state, host.iid, c => ({ enchantments: c.enchantments.filter(e => e.iid !== iid), ...(c.activated?.fromAura === iid && { activated: undefined }) }));
-  if (getBF(ns, host.iid).controlGrant?.grantorIid === iid) ns = revertControlGrant(ns, host.iid);
+  let ns = letGo(state, host, iid);
   const [falling, mod] = [record.mod?.noOtherAuras ? getBF(ns, toIid).enchantments ?? [] : [], record.mod ?? {}];
   ns = altered(ns, toIid, c => ({ enchantments: [...(c.enchantments ?? []), record],
     ...(mod.regenerationAura && { activated: ownAbility(c) || regenerationFrom(mod, iid) }) }));
@@ -4178,6 +4287,43 @@ const QUESTIONS = {
   },
   // Sayers' Influence: "Put one card on top of their library and the rest in their graveyard."
   sayers: (ns, { source, who, owner }) => (ns[owner].lib.length ? askWhich(ns, 'sayers', who, source, "put which card on top of the library? The rest goes to the graveyard", ns[owner].lib.slice(0, 5), { owner }) : ns),
+  // -- The last cards of Spectral Chaos --
+  reform(ns, { iid, as }) {
+    const self = getBF(ns, iid);
+    if (!self) return ns;
+    const { controller: who } = self;
+    const models = everyone(ns).filter(c => c.iid !== iid && COPIERS[as].legal(c) && canBeTarget(c, self, ns) && (as === 'mimic' || creatureTypes(c) !== creatureTypes(self)));
+    if (models.length) return askWhich(ns, 'reform', who, self, "become a copy of which one?", models, { iid, as }, as === 'mimic' ? "Stay as it is" : null);
+    return as === 'mimic' ? ns : dlog(zMove(ns, iid, who, who, "gy"), `${self.name} finds nothing else to become, and is sacrificed.`, "death");
+  },
+  polymorph(ns, { source, who, iid }) {
+    const self = getBF(ns, iid);
+    const fits = c => c.iid !== iid && printedOf(c) && (!c.subtype?.includes("Aura") || hostsFor(ns, { ...printedOf(c), iid, controller: self.controller }).some(h => h.iid !== iid));
+    const models = self ? everyone(ns).filter(fits) : [];
+    return models.length ? askWhich(ns, 'polymorph', who, source, `${self.name} becomes a copy of which one?`, models, { iid }) : ns;
+  },
+  stunt: (ns, { source, who, iid }) => (getBF(ns, iid) && ns[who].hand.some(isCre)
+    ? askWhich(ns, 'stunt', who, source, `which creature takes the place of ${getBF(ns, iid).name}?`, ns[who].hand.filter(isCre), { iid }) : ns),
+  enqueue(ns, { source, players: [who, ...next], order = [] }) {
+    if (!who) return ns;
+    const { hand } = ns[who];
+    const rest = hand.filter(c => inLine(c) && !order.includes(c.iid));
+    if (rest.length > 1) return askWhich(ns, 'enqueue', who, source, order.length ? "which card comes next?" : "which card comes first?", rest, { players: [who, ...next], order });
+    const line = [...order.map(id => hand.find(c => c.iid === id)), ...rest];
+    return QUESTIONS.enqueue({ ...ns, [who]: { ...ns[who], hand: [...line, ...hand.filter(c => !line.includes(c))] } }, { source, players: next });
+  },
+  swearOath(ns, { iid, who }) {
+    const oath = getBF(ns, iid);
+    const { life } = ns[who];
+    return oath && life > 0 ? drawD(loseLife(ns, who, life, oath.name), who, life) : ns;
+  },
+  oathPrice(ns, { source, who, left }) {
+    const pool = ns[who].bf.filter(c => !c.isToken);
+    if (pool.length < left) return { ...ns, over: { winner: foeOf(who), reason: `${who} could not sacrifice enough permanents (${source.name})` } };
+    return left ? askWhich(ns, 'oathPrice', who, source, `sacrifice which permanent? (${left} to go)`, pool, { left }) : ns;
+  },
+  // The turn ends for the seat that cast it, which the other player sits on now. So the next one belongs to whoever cast it.
+  trade: (ns, { source }) => advPhase({ ...dlog(tradedPlaces({ ...ns, stack: [], attackers: [], blockers: {} }), `${source.name}: the players switch places, and the turn ends.`, "effect"), phase: PHASE.END }),
   // Copy Enchantment has become an Aura, or an enchantment that takes a creature.
   copyHost(ns, { iid }) {
     const copy = getBF(ns, iid);
@@ -4662,6 +4808,16 @@ const SECOND_ANSWERS = {
     return dlog({ ...ns, [owner]: { ...ns[owner], lib: [...seen.filter(c => c.iid === id), ...ns[owner].lib.filter(c => !seen.includes(c))], gy: [...ns[owner].gy, ...rest] } },
       `${source.name} puts ${rest.length} card(s) from ${owner}'s library into the graveyard.`, "effect");
   },
+  reform(ns, { iid, as }, id) {
+    const model = getBF(ns, id);
+    if (!model || !getBF(ns, iid)) return ns;
+    const turned = applyPermanentCopy(ns, iid, model, COPIERS[as]).state;
+    return checkLegendRule(checkDeath(recomputeTypeEffects(dlog(turned, `${getBF(ns, iid).name} becomes a copy of ${model.name}.`, "effect"))));
+  },
+  polymorph: (ns, { source, iid }, id) => (getBF(ns, iid) && getBF(ns, id) ? polymorphed(ns, source, iid, getBF(ns, id)) : ns),
+  stunt: (ns, { source, controller: who, iid }, id) => (getBF(ns, iid) ? doubled(ns, source, who, iid, id) : ns),
+  enqueue: (ns, { source, players, order }, id) => askLater(ns, 'enqueue', { source, players, order: [...order, id] }),
+  oathPrice: (ns, { source, controller: who, left }, id) => askLater(dlog(zMove(ns, id, who, who, "gy"), `${source.name}: ${who} sacrifices ${getBF(ns, id).name}.`, "effect"), 'oathPrice', { source, who, left: left - 1 }),
   copyHost(ns, { iid }, id) {
     const copy = getBF(ns, iid);
     return copy ? playedAnew(ns, copy, [id]) : ns;
@@ -5196,6 +5352,13 @@ function whenCombatEnds(state) {
 
 // What those triggers do. See TRIGGER_RUNS, which has these too.
 const SECOND_RUNS = {
+  // Stunt Double, at the end of the turn. The first creature comes back as it was.
+  standDown(s, { iid }) {
+    const { standsInFor, controller: who, name } = getBF(s, iid) ?? {};
+    if (!standsInFor) return s;
+    const gone = dlog(zMove(altered(s, iid, () => ({ standsInFor: undefined })), iid, who, who, "gy"), `${name} is sacrificed (Stunt Double).`, "death");
+    return altered(tawnosCoffinReturn(gone, { name: "Stunt Double", iid: null, ...standsInFor }), standsInFor.exiledCreatureIid, () => ({ tapped: false }));
+  },
   passOn(s, { iid }) {
     const hot = getBF(s, iid);
     if (!hot) return s;
@@ -6951,6 +7114,8 @@ case "copyPermanentCharacteristics":
 case "copyEnchantment":
 case "copyChaos":
 case "clone":
+case "changeling":
+case "mimic":
 case "vesuvanEtbCopy": {
   // Declined, or nothing legal to copy: it enters as itself. Copy Artifact stays inert, and a 0/0
   // Shapeshifter dies to state-based actions.
@@ -9906,6 +10071,9 @@ if (next === PHASE.END) {
     for (const c of [...ns[w].bf].filter(x => x.returnToHandNextEnd)) {
       ns = trigger(ns, { card: c, controller: w, run: 'returnToHand', text: "It returns to its owner's hand at the beginning of the end step." }, { iid: c.iid });
     }
+    for (const c of ns[w].bf.filter(x => x.standsInFor)) {
+      ns = trigger(ns, { card: c, controller: w, run: 'standDown', text: "It is sacrificed at the beginning of the end step, and the creature it stands in for returns." }, { iid: c.iid });
+    }
     // Glyph of Destruction: "destroy it at the beginning of the next end step."
     for (const c of [...ns[w].bf].filter(x => x.destroyAtNextEnd)) {
       ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(x => x.iid === c.iid ? { ...x, destroyAtNextEnd: false } : x) } };
@@ -11861,6 +12029,8 @@ function emitEvent(state, event) {
 // byte-identical to shipped behavior); Oubliette passes true (phasing fires
 // no leave triggers). See docs/ENGINE_CONTRACT_SPEC.md.
 function snapshotAndExileCreature(state, tgtC, { suppressLeaveEvent = false } = {}) {
+  // SIMPLIFICATION: only the first of two fused creatures goes, with the Auras.
+  if (tgtC.fusedWith) return snapshotAndExileCreature(...(s => [s, getBF(s, tgtC.iid)])(parted(state, tgtC.iid)), { suppressLeaveEvent });
   const tgtOwner = tgtC.controller;
   const counters = { ...tgtC.counters };
   // An Aura is a record on its creature and a card of its own. Both go, and both come back.
@@ -12505,6 +12675,9 @@ function resolveTriggeredEffect(state, sourceCard, effect, payload) {
       // As or no longer as Zombie Master, it changes what other permanents can do.
       return dlog(recomputeTypeEffects(ns), `${sourceCard.name} becomes a copy of ${copied.name}.`, 'effect');
     }
+    // Changeling and Mimic
+    case 'reform':
+      return askLater(state, 'reform', { iid: sourceCard.iid, as: effect.as });
     // Battering Ram: "at the beginning of combat on your turn, this creature
     // gains banding until end of combat." Stored as a scope:'combat' eotBuff
     // so it's stripped at PHASE.COMBAT_END rather than lingering to CLEANUP
@@ -13916,6 +14089,64 @@ function staffed(state) {
   return checkDeath(recomputeTypeEffects(ns));
 }
 
+/** Stunt Double: `newIid` from `who`'s hand takes the place of a creature, in combat and as a target too. */
+function doubled(state, source, who, iid, newIid) {
+  const old = getBF(state, iid);
+  const swap = id => (id === iid ? newIid : id);
+  const rekeyed = blocks => blocks && Object.fromEntries(Object.entries(blocks).map(([k, v]) => [swap(k), Array.isArray(v) ? v.map(swap) : swap(v)]));
+  const { state: gone, tracking } = snapshotAndExileCreature(state, old);
+  let ns = zMove(gone, newIid, who, old.controller, "bf");
+  const fresh = getBF(ns, newIid);
+  if (!fresh) return ns;
+  ns = altered(ns, newIid, c => ({ standsInFor: tracking, tapped: c.tapped || Boolean(old.tapped) }));
+  ns = { ...ns, stack: ns.stack.map(i => (i.targets?.includes(iid) ? { ...i, targets: i.targets.map(swap) } : i)) };
+  // "If able": a Wall doesn't attack, and nobody blocks what they can't.
+  const able = old.attacking ? !hasKw(fresh, KEYWORDS.DEFENDER.id, ns) : Boolean(old.blocking && getBF(ns, old.blocking) && canBlockDuel(fresh, getBF(ns, old.blocking), ns[old.controller].bf, ns));
+  if (able) {
+    for (const foe of everyone(state).filter(c => c.blocking === iid)) ns = altered(ns, foe.iid, () => ({ blocking: newIid }));
+    const { fights, stayBlocked } = state.turnState;
+    ns = { ...altered(ns, newIid, () => ({ attacking: old.attacking, blocking: old.blocking })), attackers: state.attackers.map(swap), blockers: rekeyed(state.blockers), ...(state.alsoBlocks && { alsoBlocks: rekeyed(state.alsoBlocks) }),
+      turnState: { ...ns.turnState, ...(fights && { fights: fights.map(f => ({ ...f, attId: swap(f.attId), blId: swap(f.blId) })) }), ...(stayBlocked && { stayBlocked: stayBlocked.map(swap) }) } };
+  }
+  return checkDeath(recomputeTypeEffects(dlog(ns, `${source.name}: ${fresh.name} takes the place of ${old.name}.`, "effect")));
+}
+/** The stand-in has left before the end of the turn: what it stood in for goes to the graveyard with its Auras. */
+function neverBack(state, { exiledCreatureIid: iid, exiledCreatureOwner: who, exiledAuraRecords }) {
+  return exiledAuraRecords.reduce((s, aura) => (aura.kind === "kudzu" ? zMove(s, aura.iid, aura.controller, aura.controller, "gy")
+    : aura.card ? { ...s, [aura.card.controller]: { ...s[aura.card.controller], gy: [...s[aura.card.controller].gy, aura.card.ownCard ?? aura.card] } } : s), zMove(state, iid, who, who, "gy"));
+}
+/** Enqueue: whether a card in `who`'s hand has to wait for another one. Lands and instants never do. */
+const inLine = c => !isLand(c) && !isInst(c);
+export const waitsInLine = (card, state, who) => inLine(card) && state[who].hand.some(c => c.iid === card.iid) && state[who].hand.find(inLine).iid !== card.iid
+  && everyone(state).some(c => c.id === "enqueue" && !c.abilitiesLost);
+/** Polymorph: `iid` is a copy of `model` from now on, for as long as it stays. */
+function polymorphed(state, source, iid, model) {
+  const self = getBF(state, iid);
+  const on = auraOn(state, iid);
+  let ns = on?.record ? letGo(state, on.host, iid) : altered(state, iid, () => ({ enchantedLandIid: undefined, enchantedCreatureIid: undefined }));
+  ns = applyPermanentCopy(ns, iid, model).state;
+  if (!self.isToken) ns = altered(ns, iid, () => ({ ownCard: self.ownCard ?? { ...printedOf(self), iid } }));
+  ns = recomputeTypeEffects(dlog(ns, `${source.name}: ${self.name} becomes a copy of ${model.name}.`, "effect"));
+  if (!isCre(getBF(ns, iid))) ns = outOfCombat(ns, iid);
+  // An Aura on it stays only if it could go there.
+  for (const aura of getBF(ns, iid).enchantments ?? []) {
+    const fits = ENCHANTABLE[/^Enchant (\w+)/im.exec(auraCard(aura).text ?? "")?.[1].toLowerCase()] ?? isCre;
+    if (!fits(getBF(ns, iid))) ns = destroyAura(ns, getBF(ns, iid), aura);
+  }
+  if (getBF(ns, iid)?.subtype?.includes("Aura")) ns = askLater(ns, 'copyHost', { iid });
+  return checkLegendRule(checkDeath(checkControlGrants(ns)));
+}
+/** Spectral Chaos: every "p" of the duel becomes an "o" and the other way round, except what is about the people and not about the game. */
+const KEPT_BY_PLAYERS = ["handBonus", "binderIds", "mulls", "mulliganDecided"];
+const KEPT_BY_DUEL = new Set(["log", "ruleset", "oppArch", "castleMod", "dungeonMod", "over", "anteP", "anteO", "anteExtraP", "anteExtraO", "ownershipChanges", "manaTapSnapshot", "additionalCostSnapshot"]);
+export function tradedPlaces(state) {
+  const other = { p: "o", o: "p" };
+  const turned = x => (typeof x === "string" ? other[x] ?? x : Array.isArray(x) ? x.map(turned) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [other[k] ?? k, turned(v)])) : x);
+  const ns = Object.fromEntries(Object.entries(state).map(([k, v]) => [other[k] ?? k, KEPT_BY_DUEL.has(k) ? v : turned(v)]));
+  for (const who of ["p", "o"]) ns[who] = { ...ns[who], ...Object.fromEntries(KEPT_BY_PLAYERS.map(key => [key, state[who][key]])) };
+  return { ...ns, manaTapSnapshot: null, additionalCostSnapshot: null };
+}
+
 /** Semaphore, whenever state-based actions are checked: destroys its two permanents if both are tapped, and goes once one of them has left. */
 function signaled(state) {
   return everyone(state).filter(c => c.signals && !c.abilitiesLost).reduce((s, source) => {
@@ -13971,6 +14202,7 @@ case "TAP_ART_MANA": {
   const ms = { addManaAny: asked, addMana3Any: asked.repeat(3), addManaReflected: reflectedColor(s, w) }[c.activated.effect]
     ?? (c.activated.mana || "");
   ns = tapPermanent(ns, w, action.iid);
+  if (makesHalf(c)) return withHalf(ns, w, asked || "W", c); // Mox Diamond
   if (c.activated.effect === "addMana3Any" && asked) {
     ns = zMove(ns, c.iid, w, w, "gy");
     if (w === 'p') ns = { ...ns, manaTapSnapshot: null }; // A sacrifice can't be undone.
@@ -14761,6 +14993,11 @@ case "ACTIVATE_ABILITY": {
   if (DECLARE_ONLY_PHASES.has(s.phase)) return dlog(s, "Cannot activate abilities during declare phase.", "rule");
   const { iid, tgt, chosenColor, abilityId } = action;
   const w = action.who || 'p';
+  // Fusion: the main ability of the second creature. It works once the two abilities have traded places.
+  if (abilityId === "second") {
+    const turned = state => altered(state, iid, c => ({ activated: c.secondAbility, secondAbility: c.activated }));
+    return getBF(s, iid)?.secondAbility ? turned(reduceAction(turned(s), { ...action, abilityId: undefined })) : s;
+  }
   // "Exile Mana Beetle from your graveyard: Add {B}{B}{R}."
   const spent = s[w].gy.find(c => c.iid === iid && c.graveMana);
   if (spent) {

@@ -99,6 +99,14 @@ const TARGETS = {
   // Avenger, Wall of Death and Martyr.
   killer: (s, card) => ['o', 'p', ...creatures(s, card)].filter(id => hasKilled(s, id)),
   anyOther: (s, card) => ['o', 'p', ...creatures(s, card, c => c.iid !== card.iid)],
+  // Mimic chooses it.
+  copyableThing: s => iids(both(s).filter(c => !isCre(c) && (isArt(c) || isLand(c)))),
+  // Fusion: a creature whose controller has another one.
+  fusable: (s, card) => creatures(s, card, c => creatures(s, card, x => x !== c && x.controller === c.controller).length > 0),
+  // Stunt Double needs somebody to take its place.
+  replaceable: (s, card) => (s.p.hand.some(isCre) ? creatures(s, card) : []),
+  // Polymorph
+  changeable: (s, card) => (both(s).length > 1 ? permanents(s, card, () => true) : []),
   // Pipe: a spell with a target that something else could be instead.
   retargetable: s => s.stack.filter(i => !i.isAbility && retargets(s, i).length > 0).map(i => i.card.iid),
   // Semaphore only chooses them.
@@ -309,6 +317,12 @@ const SPELLS = {
   imprisonCreature: 'creature',
   spectralShift: 'none',
   // -- The hard cards of Spectral Chaos --
+  changeling: 'copyable',
+  mimic: 'copyableThing',
+  polymorph: 'changeable abnse',
+  fusion: 'fusable',
+  stuntDouble: 'replaceable abns',
+  ...each(['enqueue', 'elricsOath', 'spectralChaos'], 'none'),
   highTreason: 'attacker a',
   battleSwap: 'swappable bn',
   pipe: 'retargetable s',
@@ -670,7 +684,7 @@ const ABILITIES = {
   swapBlockers: 'swapBlocker n',
   ...each(['drawCardSacArt', 'gainLifeSacrificedToughness', 'exchangeLifeTotals', 'shuffleGYIntoLibrary', 'extraTurn'], 'none'),
   ...each([
-    'addMana', 'addManaAny', 'addMana3Any', 'addManaReflected', 'addMana3Red', 'addManaWithSelfDamage', 'addBBySacrificedCmc', 'rasputinAddMana', 'sacrificeForMana',
+    'addMana', 'addManaHalf', 'addManaAny', 'addMana3Any', 'addManaReflected', 'addMana3Red', 'addManaWithSelfDamage', 'addBBySacrificedCmc', 'rasputinAddMana', 'sacrificeForMana',
     'paidMana', 'batteryMana',
   ], 'none'),
 };
@@ -888,7 +902,7 @@ export function unsupportedCards(cards, ante = false) {
 export const EXTRA_COSTS = { sacrificeCreature: s => s.p.bf.filter(isCre), sacrificeLand: s => s.p.bf.filter(isLand), exileCreature: s => s.p.gy.filter(isCre) };
 
 /** Spells that exile two things. */
-export const TWO_TARGETS = new Set(['ashesToAshes', 'exileTwoArtifacts', 'semaphore']);
+export const TWO_TARGETS = new Set(['ashesToAshes', 'exileTwoArtifacts', 'semaphore', 'fusion']);
 
 /** Word of Command: what a spell of the opponent's could be aimed at, seen from their side. */
 export const commandTargets = (card, state) => {
@@ -971,8 +985,8 @@ export function sacrificesFor(card, state, target, use) {
   // Land's Edge does nothing with a nonland card.
   if (use.price === 'cardFromHand') return payersFor(card, use, state, 'p').filter(isLand);
   if (use.price) return payersFor(card, use, state, 'p').sort((a, b) => Boolean(b.tapped) - Boolean(a.tapped));
-  if (use.abilityId) return null;
-  const kind = /sac(Art|Cre)/.exec(card.activated?.cost ?? '')?.[1];
+  if (use.abilityId && use.abilityId !== 'second') return null;
+  const kind = /sac(Art|Cre)/.exec((use.abilityId ? card.secondAbility : card.activated)?.cost ?? '')?.[1];
   if (!kind) return null;
   const able = state.p.bf.filter(kind === 'Art' ? isArt : isCre);
   const others = able.filter(c => c.iid !== target);
@@ -987,7 +1001,10 @@ const walksFor = (card, state) => payersFor(card, { price: 'untappedBasic' }, st
 function labelOf(card, act) {
   // An Aura or a lord may have given these two, so the card's own text doesn't have them.
   const given = { regenerate: `${act.cost}: Regenerate this creature`, matrixRegen: 'Remove a matrix counter: Regenerate this creature' }[act.effect];
-  return (act.description ?? given ?? card.text?.split('\n').find(line => line.includes(': ')) ?? card.name).replace(/[{}]/g, '');
+  // Fusion: the text of the creature that brought the ability.
+  const { own, other } = card.fusedWith ?? {};
+  const { text } = own ? [own, other].find(c => c.activated?.effect === act.effect && c.activated.cost === act.cost) ?? card : card;
+  return (act.description ?? given ?? text?.split('\n').find(line => line.includes(': ')) ?? card.name).replace(/[{}]/g, '');
 }
 
 /** The main ability of this permanent, or null if it can't be used now. */
@@ -1078,7 +1095,9 @@ export function abilitiesOf(card, state, sorcerySpeed) {
   // What Forbidden Lore lends to it stays.
   if (card.landTypeOverride) card = { ...card, activatedAbilities: undefined, ...(!card.activated?.fromLord && { activated: undefined }) };
   const open = ab => (isMine(card) ? !ab?.foesOnly : ab?.anyPlayer);
-  return [open(card.activated) && mainAbility(card, state), isMine(card) && givenAbility(card, state),
+  // Fusion: the creature that was melded into this one has an ability of its own.
+  const second = isMine(card) && card.secondAbility && mainAbility({ ...card, activated: card.secondAbility }, state);
+  return [open(card.activated) && mainAbility(card, state), second && { ...second, abilityId: 'second' }, isMine(card) && givenAbility(card, state),
     ...(card.activatedAbilities ?? []).filter(open).map(ab => sideAbility(card, ab, state, sorcerySpeed))]
     .filter(ability => ability && ability.mostX !== 0)
     .map(ability => ({ ...ability, targets: TARGETS[kindOf(ABILITIES, ability.effect)](state, card) }))

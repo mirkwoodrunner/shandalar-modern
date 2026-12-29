@@ -434,4 +434,25 @@ describe('@engine Spectral Chaos in the duel', () => {
     choose('0:o-hill_giant');
     expect([now().p.life, now().o.bf]).toEqual([20, []]);
   });
+  it('Half mana is tapped in pairs, and Fusion asks for a second creature of the same player', () => {
+    const asked = start({ p: { bf: ['undiscovered_country', 'mox_diamond_spectral', 'forest'], hand: ['grizzly_bears'] } });
+    expect(offered(asked)).toContain('grizzly_bears');
+    play('grizzly_bears');
+    expect([mine('grizzly_bears').name, now().p.bf.filter(c => c.tapped).length, now().p.life]).toEqual(['Grizzly Bears', 3, 20]);
+    expect(offered(start({ p: { bf: ['undiscovered_country', 'forest'], hand: ['grizzly_bears'] } }))).toEqual([]);
+    const fuse = start({ p: { bf: ['volcanic_island', 'volcanic_island', 'volcanic_island', 'volcanic_island', 'volcanic_island', 'prodigal_sorcerer', 'samite_healer'], hand: ['fusion'] }, o: { bf: ['hill_giant'] } });
+    expect(targetsOf(fuse, 'fusion')).toEqual(['p-prodigal_sorcerer', 'p-samite_healer']);
+    expect(play('fusion', { target: 'p-samite_healer' }).options.map(o => o.id)).toEqual(['p-prodigal_sorcerer', 'cancel']);
+    const after = choose('p-prodigal_sorcerer');
+    expect(now().p.bf.some(c => c.name === 'Samite Healer + Prodigal Sorcerer')).toBe(true);
+    play('samite_healer', { target: 'o' });
+    choose(untilAsked().options.find(o => /deals 1 damage/.test(o.label)).id);
+    expect([after.kind, now().o.life]).toEqual(['main', 19]);
+  });
+
+  it('Spectral Chaos: the player goes on with what the opponent had', () => {
+    start({ p: { bf: ['tundra', 'tundra', 'tundra', 'tundra', 'badlands', 'badlands', 'badlands', 'badlands', 'forest', 'forest'], hand: ['spectral_chaos'], life: 2 }, o: { bf: ['craw_wurm'], life: 15 } });
+    const asked = play('spectral_chaos');
+    expect([now().p.life, now().active, asked.kind, duelView(now()).battlefield.find(c => c.id === 'craw_wurm').controller]).toEqual([15, 'p', 'main', 'p']);
+  });
 });

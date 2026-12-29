@@ -710,7 +710,7 @@ rulesets may modify:
 
 ## 8.5 Spectral Chaos
 
-The set that was never released. 408 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
+The set that was never released. 418 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
 in Classic. It is hidden (Section 8.4) until it has enemy decks. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
@@ -976,6 +976,26 @@ Rules that only this set has:
 - **Efficiency** (`wastedOn`): the damage beyond what killed a creature goes to its source, or to the player who cast it.
 - **Unnatural Selection** (`free`): the spell costs nothing but the X that the player chooses. Targets are chosen first, so a
   spell without one goes to the graveyard.
+- **Half mana** (`halfMana`, Undiscovered Country and Mox Diamond): `side.half` is the color of the half that floats. The next
+  half makes one mana of that color, or {C} if its color is another one. A half that is left over burns for 1 where unused
+  mana burns. A tap for half a mana can't be undone. The AI and the automatic payment tap them in pairs (`halfPairs`).
+- **Changeling** and **Mimic** (`COPIERS`): they copy as Clone does, and ask again in each upkeep. Changeling stays green and
+  blue, keeps what Auras gave its model, and is sacrificed if no creature of another type can be targeted. Mimic is a blue 2/4
+  creature besides whatever it copies.
+- **Polymorph**: a copy for as long as the permanent stays. Counters stay on it, and Auras stay if they could go there. If it
+  becomes an Aura, the caster chooses where it goes. In any other zone it is its own card again.
+- **Fusion** (`meldedOf`, `fusedWith`): the second creature leaves the battlefield without leaving triggers, and the first one
+  has all of both. Its second main ability is `secondAbility`, used with `abilityId: 'second'`. Without Fusion they come apart:
+  Auras, damage and later counters stay on the first one. If the creature itself leaves, both cards go where it goes.
+- **Stunt Double** (`standsInFor`): the creature from the hand takes over attack, block and spells aimed at the first one, if it
+  is able to. At the end step it is sacrificed and the first one returns untapped. If it is gone before that, the first one and its
+  Auras go to the graveyard.
+- **Enqueue** (`waitsInLine`): each player orders their cards other than lands and instants once, the active player first. Only
+  the first of them can be cast. New cards go to the end, and hands are open.
+- **Elric's Oath** (`paysInPermanents`): life goes to 0, that many cards are drawn, and each damage costs one permanent that isn't
+  a token. A player who has too few loses. There is no life gain, no hand limit, and no loss for having no life.
+- **Spectral Chaos** (`tradedPlaces`): everything in the duel changes sides, except what belongs to the people: the stakes, the
+  bonuses from the map and the castle or dungeon rule. Then the turn ends, and the next one is the caster's.
 
 ---
 

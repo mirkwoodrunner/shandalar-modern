@@ -39,6 +39,9 @@ function notesOn(card, state) {
     card.huntsRandomType && `(Chosen type: ${card.chosenType ?? 'none'}.)`,
     card.swampFor?.length > 0 && '(Bog Orcs: a Swamp for now.)',
     card.ophionMark && '(Ophion: the next time it would die, a 2/2 Zombie takes its place.)',
+    card.standsInFor && '(Stunt Double: sacrificed at the end of the turn, and the creature it stands in for returns.)',
+    card.signals && `(${card.signals.map(iid => getBF(state, iid)?.name).filter(Boolean).join(' and ')} are destroyed if both are tapped.)`,
+    card.quieted && "(El Timtor's Tiny Staff: it gives +1/+1 and nothing else.)",
     given && `(${given.description}.)`,
     card.hexesIid && `(It hurts ${{ p: 'you', o: 'the opponent' }[card.hexesIid] ?? getBF(state, card.hexesIid)?.name}.)`,
     card.sleepers === 'number' && `(X is ${card.chosenNumber ?? 0}.)`,
@@ -338,7 +341,8 @@ export function duelEvents(prev, next) {
   // A card with two sides turned over.
   for (const [iid, at] of after) {
     const was = before.get(iid);
-    if (at.zone === 'bf' && was?.zone === 'bf' && at.card.faceId !== was.card.faceId) events.push({ type: 'transform', iid, card: show(iid) });
+    // A copy that turns into a copy of something else has no other side.
+    if (at.zone === 'bf' && was?.zone === 'bf' && at.card.faceId !== was.card.faceId && !at.card.ownCard) events.push({ type: 'transform', iid, card: show(iid) });
   }
 
   // A stolen permanent stays in play but changes sides.

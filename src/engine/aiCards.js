@@ -22,7 +22,7 @@ import {
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
   isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, counterColorOf, blockedByWall, willRegenerate,
   blocksOf, canReflect, castableNow, payMana, disguised, duelReducer, hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
-  isSort, retargets, xToPay, TRIBUTES, gearOf, hasRod, twinsOf, abilityManaWith, burnsOf, dearestArtifacts, recomputeTypeEffects, floats, fuelIn, hasKilled, inCombat, isAnt, isMad, isTimeFor, ownsIt, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, manaMade, parseMana,
+  isSort, retargets, xToPay, meldedOf, tradedPlaces, waitsInLine, TRIBUTES, gearOf, hasRod, twinsOf, abilityManaWith, burnsOf, dearestArtifacts, recomputeTypeEffects, floats, fuelIn, hasKilled, inCombat, isAnt, isMad, isTimeFor, ownsIt, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, manaMade, parseMana,
 } from './DuelCore.js';
 import { getCardById } from '../data/cards.js';
 import { PRINTED_IN } from '../data/printedIn.js';
@@ -345,6 +345,35 @@ function lured(state, without = null) {
 }
 /** The player's creatures that would lose to whichever attacker they block. */
 const drawnIn = state => creatures(state, 'p').filter(c => !c.tapped && raiders(state).length > 0 && raiders(state).every(a => combatOutcome(c, [a], [], state) <= -45));
+/** Fusion: the two creatures of one player that it should meld, as { pair, gain }. The player's best two do half as much as one. */
+function fusionPlan(card, state) {
+  const plans = ['o', 'p'].flatMap(who => {
+    const [a, b, c] = creatures(state, who).filter(x => canTarget(x, card, state) && !x.fusedWith).sort((x, y) => value(y, state) - value(x, state));
+    return [[a, b], [a, c]].filter(([, y]) => y).map(([x, y]) => {
+      const more = value(meldedOf(x, y), state) - value(x, state) - value(y, state);
+      return { pair: [x.iid, y.iid], gain: who === 'o' ? more : -more };
+    });
+  });
+  return bestBy(plans, p => p.gain);
+}
+/** Stunt Double: the player's creature in a fight that one from the AI's hand would lose, as { iid, stand, gain }. Then neither comes back. */
+function standInPlan(card, state, only = null) {
+  if (!blocksMade(state)) return null;
+  const plans = ownFights(state).flatMap(({ c, foes }) => foes.filter(f => (!only || f.iid === only) && canTarget(f, card, state)).flatMap(f => state.o.hand.filter(isCre)
+    .filter(x => (x.toughness ?? 0) > 0 && x.toughness <= getPow(c, state) && !/regenerat/i.test(x.text ?? ''))
+    .map(x => ({ iid: f.iid, stand: x.iid, gain: value(f, state) - value(x, state) - Math.max(0, combatOutcome(c, [f], [], state)) }))));
+  return bestBy(plans, p => p.gain);
+}
+/** Polymorph: what turns into what, as { iid, to, gain }. The best creature of the player's becomes a land, or a spare land of the AI's the best creature. */
+function polymorphPlan(card, state, only = null) {
+  const table = [...state.o.bf, ...state.p.bf].filter(c => c.id && !c.subtype?.includes('Aura') && c.effect !== 'polymorph');
+  // The most and the least that anything could turn into.
+  const byWorth = table.map(c => ({ c, worth: worthOf({ ...c, enchantments: [], counters: {} }, state) })).sort((a, b) => b.worth - a.worth).map(x => x.c);
+  const models = c => (c.controller === 'o' ? byWorth : [...byWorth].reverse()).filter(m => m !== c).slice(0, 1);
+  const plans = table.filter(c => (!only || c.iid === only) && canTarget(c, card, state) && !(isLand(c) && c.controller === 'o' && count(state, 'o', isLand) < 6)).flatMap(c => models(c)
+    .map(m => ({ iid: c.iid, to: m.iid, gain: (c.controller === 'o' ? 1 : -1) * (worthOf({ ...m, enchantments: c.enchantments, counters: c.counters }, state) - worthOf(c, state)) })));
+  return bestBy(plans, p => p.gain);
+}
 /** Pipe: what the AI gains if this spell is aimed at something else, as { id, gain }. It tries every option. */
 function pipePlan(state, item, options = retargets(state, item)) {
   const after = targets => {
@@ -373,6 +402,12 @@ const cursed = state => creatures(state, 'o').filter(c => !c.owner && !c.isToken
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
   // -- The hard cards of Spectral Chaos --
+  // Half a mana is worth nothing without another half.
+  mox_diamond_spectral: state => count(state, 'o', c => c.halfMana) % 2 === 1 || state.o.hand.filter(c => c.halfMana).length > 1,
+  // The player's hand has to wait for its first card, while the AI's is nearly empty.
+  enqueue: state => state.p.hand.length >= 3 && state.o.hand.length <= 3,
+  // A hand full of cards for a life that nothing threatens yet, or a last way out.
+  elrics_oath: state => state.o.lib.length > state.o.life + 8 && state.o.life >= 7 && powerOf(state, 'p') <= 2 + count(state, 'o', isCre) && count(state, 'o', c => !c.isToken) >= 5,
   graveyard_waltz: state => count({ o: { bf: state.o.gy } }, 'o', c => isInst(c) || isSort(c)) > count({ p: { bf: state.p.gy } }, 'p', c => isInst(c) || isSort(c)),
   mirror: state => aurasWorn(state).reduce((sum, a) => sum + (a.host.controller === 'p' ? 1 : -1) * a.good, 0) >= 20,
   el_timtors_tiny_staff: state => aurasWorn(state).filter(a => a.by === 'p').length > aurasWorn(state).filter(a => a.by === 'o').length,
@@ -788,6 +823,25 @@ const SPELLS = {
   // Mana for something blue. See planBoost.
   cremation: () => null,
   // -- The hard cards of Spectral Chaos --
+  changeling: (card, state) => bestCopy(state),
+  mimic(card, state) {
+    const best = bestBy([...state.o.bf, ...state.p.bf].filter(c => !isCre(c) && (isArt(c) || isLand(c))), c => (isArt(c) ? 10 : 0) + (c.cmc ?? 0));
+    return best ? [best.iid] : [];
+  },
+  polymorph(card, state) {
+    const plan = ownMain(state) || spareMana(state) ? polymorphPlan(card, state) : null;
+    return plan?.gain >= 70 ? [plan.iid] : null;
+  },
+  fusion(card, state) {
+    const plan = ownMain(state) ? fusionPlan(card, state) : null;
+    return plan?.gain >= 40 ? plan.pair : null;
+  },
+  stuntDouble(card, state) {
+    const plan = standInPlan(card, state);
+    return plan?.gain >= 40 ? [plan.iid] : null;
+  },
+  // Whoever has the worse seat wants the other one.
+  spectralChaos: (card, state) => (ownMain(state) && standing(tradedPlaces(state)) - standing(state) >= 150 ? [] : null),
   highTreason(card, state) {
     if (!theirPhase(state, PHASE.COMBAT_AFTER_ATTACKERS)) return null;
     const best = bestBy(combats(state).map(f => f.att).filter(c => canTarget(c, card, state)), c => getPow(c, state));
@@ -1438,7 +1492,7 @@ export function castExtras(card, targets, state) {
   const target = [...state.o.bf, ...state.p.bf].find(c => c.iid === targets?.[0]);
   if (!target) return {};
   if (card.moreTargets) return targets.length > 1 ? { moreTgts: targets.slice(1) } : {};
-  if (card.effect === 'exileTwoArtifacts' || card.effect === 'semaphore') return { tgt2: targets[1] };
+  if (['exileTwoArtifacts', 'semaphore', 'fusion'].includes(card.effect)) return { tgt2: targets[1] };
   if (card.effect === 'textSwapLandtype') return { fromKw: walkOf(target), toKw: usefulWalk(state) };
   if (card.effect === 'textSwapColor') return { fromColor: colorWordsOf(target)[0], toColor: theirColor(state) };
   if (card.effect === 'ashesToAshes') return { tgt2: exiled(card, state).find(c => c.iid !== target.iid)?.iid };
@@ -2335,7 +2389,8 @@ function preventOne(card, state) {
 export function planAbility(state) {
   if (top(state) && top(state).caster !== 'p') return null;
   for (const card of [...state.o.bf, ...state.p.bf]) {
-    for (const ability of [card.activated, card.lordAbilityGiven, ...(card.activatedAbilities ?? [])]) {
+    // The second creature that Fusion melded has its own ability.
+    for (const ability of [card.activated, card.lordAbilityGiven, card.secondAbility && { ...card.secondAbility, id: 'second' }, ...(card.activatedAbilities ?? [])]) {
       if (card.controller === 'p' && !ability?.anyPlayer) continue;
       const rule = ability && ABILITIES[ability.effect];
       if (!rule || !isUsable(card, ability, state)) continue;
@@ -2617,6 +2672,17 @@ const ANSWERS = {
   },
   // Shield Bearer: the best of the AI's own.
   // -- The hard cards of Spectral Chaos --
+  reform(choice, state, ids) {
+    const self = state.o.bf.find(c => c.iid === choice.iid);
+    const best = bestBy(inPlayOf(state, ids), c => (choice.as === 'mimic' ? (isArt(c) ? 10 : 0) + (c.cmc ?? 0) : value(c, state)));
+    return best && !(ids.includes('NONE') && (best.cmc ?? 0) <= (self?.cmc ?? 0)) ? best.iid : 'NONE';
+  },
+  polymorph: (choice, state) => polymorphPlan(choice.source, state, choice.iid)?.to,
+  stunt: (choice, state, ids) => standInPlan(choice.source, state, choice.iid)?.stand ?? bestBy(state.o.hand.filter(c => ids.includes(c.iid)), c => c.cmc ?? 0)?.iid,
+  // The cheapest first, so that nothing blocks the line.
+  enqueue: (choice, state, ids) => bestBy(state.o.hand.filter(c => ids.includes(c.iid)), c => -(c.cmc ?? 0))?.iid,
+  // Elric's Oath itself goes last.
+  oathPrice: (choice, state, ids) => bestBy(state.o.bf.filter(c => ids.includes(c.iid)), c => (c.paysInPermanents ? -1000 : 0) - worthOf(c, state) - (isLand(c) && !c.tapped ? 5 : 0))?.iid,
   // Two of the AI's own creatures would fight. That is only worth it if neither dies, or to survive.
   betrayed(choice, state, ids) {
     const traitor = state.o.bf.find(c => c.iid === choice.iid);

@@ -10,7 +10,7 @@ Ban list (33 cards) stored as `legal:false` entries. See `docs/CURRENT_SPRINT.md
 
 ---
 
-## Spectral Chaos, first 408 cards (2026-12-28)
+## Spectral Chaos, first 418 cards (2026-12-28)
 
 Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tests/scenarios/spectral-chaos.test.js`,
 `src/session/__tests__/spectralChaos.test.js`.
@@ -130,6 +130,10 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 | High Treason, Battle Swap, Defensive Maneuvers, Instigator | `isTraitor`, `tradeBlockers`, `forcedBlocks`, `incited` in `DuelCore.js` |
 | Mirror, Manipulation, El Timtor's Tiny Staff | `mirrored`, `staffed` in `DuelCore.js`; `rearranged` in `aiCards.js` |
 | Pipe, Semaphore, Mind Twister, Efficiency, Moonstone, Discovered Country | `retargets`, `signaled`, `wastedOn`, `moonGift`, `foesOnly` in `DuelCore.js`; `pipePlan` in `aiCards.js` |
+| Half mana | `makesHalf`, `withHalf`, `halfPairs`, `burnMana` in `DuelCore.js`; `sourcesOf` in `src/session/mana.js` |
+| Changeling, Mimic, Polymorph | `COPIERS`, `reformAs`, `polymorphed` in `DuelCore.js`; `polymorphPlan` in `aiCards.js` |
+| Fusion, Stunt Double | `meldedOf`, `parted`, `doubled`, `neverBack` in `DuelCore.js`; `fusionPlan`, `standInPlan` in `aiCards.js` |
+| Enqueue, Elric's Oath, Spectral Chaos | `waitsInLine`, `oathPrice`, `tradedPlaces` in `DuelCore.js` |
 | Other green cards | `tempest`, `regenerateRed`, `onlyWallsBlock`, `tapOrUntap`, `hardenAtACost` in `DuelCore.js` |
 | Other red cards | `twoMana`, `pumpPower2`, `grantFirstStrikeBlack`, `fireGreen`, `groundAndBurn`, `spontaneousCombustion`, `prometheus`, `demonToll`, `fixedXOf`, `whenCombatEnds` (Killer Bee) in `DuelCore.js` |
 | Other black cards | `deathshriek`, `satansReward`, `pumpAllBlack`, `eelCounter`, `flySelf`, `grantTrampleBlue`, `grantPlainswalkRed` in `DuelCore.js` |
