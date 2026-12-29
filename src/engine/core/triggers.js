@@ -6,7 +6,8 @@ import { everyone, hasKw, inferSourceType, isArt, isCre, isLand, isLandOf, isOfT
 import { addCounters, addShackleCounters, changeControl, checkDeath, checkLegendRule, destroyLand, destroyPermanent, discardCard, dlog, drawD, getBF, hurt, hurtCreatures, hurtEveryone, isProtectedFromSource, loseLife, noteDestroyed, parted, recomputeTypeEffects, regenerateNow, willRegenerate, withoutAuraCard, zMove } from './state.js';
 import { counters } from './effects.js';
 import { payMana } from './mana.js';
-import { BASIC_LAND_TYPES, COPIERS, altered, applyPermanentCopy, askLater, attachKudzu, counterSpell, createToken, exchangeAtRandom, flipCoin, kudzuHosts, makeId, pickRandom, worstLandToLose } from '../DuelCore.js';
+import { BASIC_LAND_TYPES, COPIERS, altered, applyPermanentCopy, askLater, attachKudzu, counterSpell, createToken, flipCoin, kudzuHosts, makeId, pickRandom, worstLandToLose } from '../DuelCore.js';
+import { exchangeAtRandom } from './turn.js';
 import { queueUpkeepChoice, resolveUpkeep } from './upkeep.js';
 import KEYWORDS from '../../data/keywords.js';
 import { getCardById } from '../../data/cards.js';

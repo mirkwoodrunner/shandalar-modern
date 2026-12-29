@@ -2,7 +2,8 @@
 // Upkeep: what happens then, what it costs, and what the player is asked.
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
-import { applyOvergrowthTap, askLater, attachKudzu, duelReducer, foeOf, gainsLife, kudzuHosts, makesNoMana, recolorAtRandom, shuffle, sleepsBy, worstLandToLose } from '../DuelCore.js';
+import { applyOvergrowthTap, askLater, attachKudzu, duelReducer, foeOf, gainsLife, kudzuHosts, makesNoMana, shuffle, worstLandToLose } from '../DuelCore.js';
+import { recolorAtRandom, sleepsBy } from './turn.js';
 import { auraCard, createPendingChoice, stacksTriggers, tawnosCoffinReturn, trigger } from './triggers.js';
 import { addCounters, changeControl, checkControlGrants, checkDeath, destroyLand, destroyPermanent, discardCard, dlog, getBF, getPow, getTou, hurt, hurtCreature, hurtEveryone, isProtectedFromSource, loseLife, noteDestroyed, recomputeTypeEffects, settled, tapPermanent, withoutAuraCard, zMove } from './state.js';
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isLand, isLandOf } from './cardTypes.js';
