@@ -1,7 +1,7 @@
 # Splitting DuelCore.js (proposal)
 
-Status: stages 1 and 2 are done (2026-12-29). The owner approved them, and moving code with a script for this
-work. Stages 3 to 5 are not approved.
+Status: stages 1 to 3 are done (2026-12-29). The owner approved them, and moving code with a script for this
+work. Stages 4 and 5 are not approved.
 Date: 2026-12-29. Measured on `claude/small-fixes-2026-12-28` at `a6f4d35`, which `origin/main` has since merged
 (`bd71335`).
 
@@ -58,9 +58,11 @@ src/engine/
 
 Rules:
 
-1. Code outside `src/engine/` keeps importing from `DuelCore.js` only. It re-exports what moves.
+1. Only `DuelCore.js` and the files in `core/` import from `core/`. Everything else imports from `DuelCore.js`,
+   which re-exports what moves. This is required, not a preference: a `core/` file that loads before
+   `DuelCore.js` crashes.
 2. Files in `core/` import each other directly, not through `DuelCore.js`.
-3. No file in `core/` uses an imported name while loading. A table that needs one builds it on first use.
+3. No file in `core/` uses a name from `DuelCore.js` while loading. A name from another `core/` file is fine.
 4. A comment that names a source, such as a Card-Forge adaptation, moves with its code.
 
 `core/phases.js` and `src/engine/phases.js` would share a name. Call the new one `turn.js` if that's confusing.
@@ -125,6 +127,19 @@ The Godot bundle follows imports, so it needs no change.
 - `DuelCore.js` now exports about 40 more names, which `upkeep.js` takes from it. That list should shrink as
   stage 4 moves the state helpers.
 - Before the move, tests answered 34 of the 36 upkeep choices. The other two have tests now.
+
+## Results of stage 3
+
+- `core/questions.js` has 1,073 lines and `core/effects.js` 998. `DuelCore.js` is down to 12,750.
+- The effect table builds some entries with four small factories, which moved with it. `isWall` moved to
+  `core/cardTypes.js`.
+- `effects.js` is one file, not the `effects/` folder of section 3. Grouping the entries by kind means rewriting
+  the table, not moving it.
+- `cardTypes.js`, `mana.js`, `questions.js` and `effects.js` crash if they load first, the first two since stage 1.
+  Nothing does that today. In stage 4, moving `landColors` and `makesNoMana` would let `layers.js` stop importing
+  from `DuelCore.js`, which may remove the problem for the type checks. That needs approval for `layers.js`.
+- A scan for undeclared names found one that predates the split: `pArr` in `DuelCore.js` is used outside the
+  block that declares it. It isn't fixed.
 
 ## 7. Decisions for the owner
 
