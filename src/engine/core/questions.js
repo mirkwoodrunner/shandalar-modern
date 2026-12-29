@@ -2,7 +2,8 @@
 // The questions that effects put to a player, and what each answer does.
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
-import { COLOR_WORDS, COPIERS, ENCHANTABLE, LAND_TYPE_MANA, ONLY_WHEN_CAST, TRIBUTES, altered, applyPermanentCopy, askCleansing, askLater, askRecall, attackBan, auraOn, buffed, buildDuelState, burn, canBeTarget, changedForGood, creatureAuras, destroyIfAble, doubled, emptyVault, foeOf, foesOf, gainsLife, heldAway, hostsFor, inLine, infected, isBasicLand, landColors, lentTo, mayBlockAll, newHostsFor, offered, outOfCombat, partnersFor, pickRandom, playedAnew, playedFrom, printedOf, reduceAction, regenerationFrom, sacrificePrintedIn, shuffle, summoned, swapsFor, whenBlocksAreFinal } from '../DuelCore.js';
+import { COLOR_WORDS, COPIERS, ENCHANTABLE, ONLY_WHEN_CAST, TRIBUTES, altered, applyPermanentCopy, askCleansing, askLater, askRecall, attackBan, auraOn, buffed, buildDuelState, burn, canBeTarget, changedForGood, creatureAuras, destroyIfAble, doubled, emptyVault, foeOf, foesOf, gainsLife, heldAway, hostsFor, inLine, infected, lentTo, mayBlockAll, newHostsFor, offered, outOfCombat, partnersFor, pickRandom, playedAnew, playedFrom, printedOf, reduceAction, regenerationFrom, sacrificePrintedIn, shuffle, summoned, swapsFor, whenBlocksAreFinal } from '../DuelCore.js';
+import { LAND_TYPE_MANA, isBasicLand, landColors } from './lands.js';
 import { advPhase, drawForTurn, maxHandSize, offerSylvan } from './turn.js';
 import { blocksOf, currentFights } from './combat.js';
 import { auraCard, createPendingChoice, tawnosCoffinReturn } from './triggers.js';

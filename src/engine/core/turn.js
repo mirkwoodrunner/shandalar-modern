@@ -4,7 +4,8 @@
 
 import { everyone, hasColor, hasKw, homeLand, homeMissing, isArt, isCre, isInst, isLand, isLandOf, isLegendary, isSort } from './cardTypes.js';
 import { burnMana, canBlockDuel, changeControl, checkDeath, checkLegendRule, checkWinConditions, destroyPermanent, discardCard, dlog, drawD, endBorrowing, getBF, getPow, getTou, hurt, isProtectedFromSource, manaSurge, performDraws, recomputeTypeEffects, shackle, tapPermanent, zMove } from './state.js';
-import { COLOR_WORDS, altered, askLater, attackBan, basicTypeOf, duelReducer, flipCoin, foeOf, isMad, pickRandom, randomColor, reduceAction, whenBlocksAreFinal, whenCombatEnds, whenImprisonedActs } from '../DuelCore.js';
+import { COLOR_WORDS, altered, askLater, attackBan, duelReducer, flipCoin, foeOf, pickRandom, randomColor, reduceAction, whenBlocksAreFinal, whenCombatEnds, whenImprisonedActs } from '../DuelCore.js';
+import { basicTypeOf, isMad } from './lands.js';
 import { createPendingChoice, delayedSource, emitEvent, processTriggerQueue, tawnosCoffinReturn, trigger, triggerDamage } from './triggers.js';
 import { PHASE, PHASE_SEQUENCE } from '../phases.js';
 import { allBlocks, blocksOf, finishCombatDamagePostSteps, isBlocked, resolveCombat } from './combat.js';

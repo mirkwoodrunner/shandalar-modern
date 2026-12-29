@@ -15,7 +15,8 @@
 //     By the time computeCharacteristics runs, the permanent is already under its current controller.
 //   - Layer 3 (text substitution): implemented -- textSwap field on permanents, applied below.
 
-import { hasColor, isLand, isCre, isArt, landColors, makesNoMana } from './DuelCore.js';
+import { hasColor, isLand, isCre, isArt } from './core/cardTypes.js';
+import { landColors, makesNoMana } from './core/lands.js';
 import KEYWORDS from '../data/keywords.js';
 
 // Map from color name to color char, used for lord target matching.
