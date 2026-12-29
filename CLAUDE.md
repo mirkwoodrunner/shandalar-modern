@@ -53,7 +53,7 @@ For rules verification during planning, see `docs/LVL5_MTG_JUDGE.md`.
 
 | System | Can Mutate GameState | Can Create Actions | Can Resolve Rules |
 |---|---|---|---|
-| `DuelCore.js` | YES | YES | YES |
+| `DuelCore.js` and `core/` | YES | YES | YES |
 | `AI.js` | NO | YES (read-only) | NO |
 | `useDuel.js` | NO | YES (player only) | NO |
 | `useDuelController.ts` | NO | NO | NO |
@@ -62,7 +62,9 @@ For rules verification during planning, see `docs/LVL5_MTG_JUDGE.md`.
 
 ### Hard Rules
 
-- `DuelCore.js` is the **sole authority** for all GameState mutation.
+- `DuelCore.js`, with the files in `src/engine/core/`, is the **sole authority** for all GameState mutation.
+- Code outside `src/engine/` imports from `DuelCore.js`, never from `core/`. A file in `core/` uses no imported
+  name while it loads, because the files import each other. See `docs/DUELCORE_SPLIT_PLAN.md`.
 - `AI.js` is **strictly read-only** — it produces `GameAction` objects only. It never mutates state.
 - UI components are **presentation-only** — no game logic.
 - `useDuel.js` dispatches `GameAction` objects to DuelCore only — no rule resolution.
@@ -93,6 +95,7 @@ window reopens if more items remain -> repeat until stack empty -> ADVANCE_PHASE
 Do not modify these files unless the prompt explicitly names them:
 
 - `src/engine/DuelCore.js`
+- `src/engine/core/` (every file)
 - `src/engine/layers.js`
 - `src/engine/AI.js`
 - `src/data/cards.js`
@@ -340,7 +343,8 @@ a trigger condition above is explicitly met.
 ## Key File Map
 ```
 
-src/engine/DuelCore.js       — sole GameState mutation authority
+src/engine/DuelCore.js       — sole GameState mutation authority, and the only entry point to it
+src/engine/core/             — parts of DuelCore, split by job
 src/engine/AI.js             — read-only AI planner; outputs GameAction[]
 src/engine/aiCards.js        — what the AI knows about each kind of card (read-only, used by AI.js)
 src/engine/cardHandlers.js   — card effect resolution (called by DuelCore)
@@ -443,7 +447,7 @@ A change often matches more than one row -- pass all matching tags.
 
 | Path pattern | Tag(s) |
 |---|---|
-| `src/engine/DuelCore.js`, `AI.js`, `aiCards.js`, `MCTS.js`, `cardHandlers.js`, `phases.js`, `layers.js` | `@engine` |
+| `src/engine/DuelCore.js`, `core/*`, `AI.js`, `aiCards.js`, `MCTS.js`, `cardHandlers.js`, `phases.js`, `layers.js` | `@engine` |
 | `src/session/*` | `@engine @overworld` |
 | `src/engine/MapGenerator.js`, `DungeonGenerator.js` | `@overworld` |
 | `src/data/cardsPremodern.js` | `@premodern` |

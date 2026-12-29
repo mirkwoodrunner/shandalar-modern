@@ -6,6 +6,8 @@ Their licenses are in the `licenses` folder of each build, put there by `scripts
 This project is GPL-3.0-or-later. The table below tracks every place code was
 adapted from a third-party GPL-3.0 source, per the policy in `CLAUDE.md`.
 
+Where an entry names `DuelCore.js`, the code may now be in a file under `src/engine/core/`, which is part of DuelCore.
+
 | Date | Component | Adapted From | Source Path | License |
 |------|-----------|--------------|--------------|---------|
 | 2026-07-01 | Ali Baba (`tapTargetWall`, DuelCore.js) | Card-Forge/forge | a/ali_baba.txt | GPL-3.0 |
