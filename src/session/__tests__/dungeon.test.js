@@ -95,9 +95,14 @@ describe('@engine @overworld Dungeons', () => {
   });
 
   it('count as a lair entered, however often they are gone into', () => {
-    enter();
+    visit();
+    campaign.current().lairs = ['a', 'b', 'c', 'd'];
+    world().enemies = [{ id: 900, x: 0.5, y: 0.5, dir: [0, 1], moving: false, goal: null, wait: 99, tier: 1, level: 1, name: 'Reef Dancer', archKey: 'REEF_DANCER', color: 'U', henchman: false }];
+    choose('enter');
     const { lairs } = campaign.current();
-    expect(lairs).toHaveLength(1);
+    expect(lairs).toHaveLength(5);
+    // Who is now too weak for the mix has made way.
+    expect(world().enemies[0].level).toBeGreaterThanOrEqual(5);
     campaign.current().dungeon = null;
     enter();
     expect(campaign.current().lairs).toEqual(lairs);

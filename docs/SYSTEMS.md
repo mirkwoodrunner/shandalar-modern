@@ -3992,12 +3992,20 @@ step rules in Sections 7, 23 and 27. Lives in `src/session/overworld.js`.
   wander tile by tile, with a 30% chance to wait 0.6 seconds instead.
 - They stand still for 1.5 seconds when a journey starts, and after each meeting.
 - An enemy meets the player at 0.6 tiles. It then leaves the map. A player on a structure can't be met.
-- Ramp (`RAMP` in `campaign.js`, the owner's decision, 2026-12-30). It goes by the lairs entered: dungeons and castles, each
-  counted once. Until 2, anybody with a strength (road enemies, minions, henchmen, dungeon and ruin guards) is met at
-  strength 1 at most: the deck and life of that strength in their color. From 2 lairs it is 2 at most, and from 5 there is
-  no limit. Duels won and towns don't count. The mages in their castles and Arzakon are as they were. Lairs count from when
-  a campaign first has this rule.
-- Minions, inn guests and the thief play the enemy decks of their color (`MONSTER_TABLE`), ramped the same way.
+- Levels (`roster.js`, the owner's decision, 2026-12-30). Who roams the land has one of the nine strengths of the 1997
+  game: 44 enemies, each with their own deck from that game (`decksOriginal.js`). Level 1 to 9: Weak, Aggro, Typical,
+  Lesser, Intermediate, Genies, Greater, Strong, Dragons. Their life is 10, 12, 14, 16, 18, 19, 20, 22 and 24, plus 2 for
+  each difficulty above Apprentice, then eased like any enemy's (`ENEMY_LIFE`).
+- The mix goes by the lairs entered (dungeons and castles, each counted once). The usual level is one more than the lairs,
+  up to 9. Half of the enemies have it, 30% the level below and 20% the one above. At the two ends the missing side goes
+  to the usual level. Duels won and towns don't count.
+- An enemy's level is drawn when they appear and stays. When a lair is entered for the first time, those on the land who
+  are now two or more levels below the usual one make way for others.
+- Dungeon guards, ruin guardians, minions, inn guests and the thief are drawn from the same mix, in their color. A color
+  without somebody at the level takes the nearest one.
+- Henchmen and the machines of the dungeons have no level. Before 2 lairs they are no stronger than the first strength,
+  before 5 the second (`RAMP`): a henchman then plays as somebody of the mix does. The mages in their castles and
+  Arzakon are as they were.
 
 ## 34.4 Timed events
 

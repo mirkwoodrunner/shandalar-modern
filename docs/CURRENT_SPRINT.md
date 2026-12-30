@@ -10,7 +10,8 @@
   - Enemy decks have about half as much burn, with creatures in its place (`cards.js`, approved by the owner).
   - Paying for a spell no longer taps a land with Wild Growth when a plain one will do.
   - Land Tax and Untamed Wilds let the player pick the basic land. With one kind left, Land Tax asks once.
-  - Enemies ramp up with the dungeons and castles entered. SYSTEMS Section 34.3.
+  - Enemies ramp up with the dungeons and castles entered, through the nine levels of the 1997 game. SYSTEMS Section 34.3.
+  - The four genies and five dragons of those levels have their own animated models.
   - Manual tapping works with the gamepad. `--by-hand` checks it.
   - Eight enemy decks follow their 1997 originals (the Reef Dancer the Seer, the Goblin Raider the Sorceress), and minions,
     inn guests and the thief play the enemy decks.

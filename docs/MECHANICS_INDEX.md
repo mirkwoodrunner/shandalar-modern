@@ -7784,5 +7784,6 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | Stock that runs out, the black market, space between towns | `sold`, `contraband` in `src/session/campaignPlaces.js`; `TOWNS_APART` in `MapGenerator.js` |
 | Which lands pay for a spell | `planPayment` in `src/session/mana.js` |
 | Land Tax and Untamed Wilds: the player picks the land | `searchLand` in `src/engine/core/questions.js` |
-| Enemies ramp up with the lairs entered | `RAMP`, `challenge` in `src/session/campaign.js` |
+| Enemies ramp up with the lairs entered, in nine levels | `src/data/roster.js`, `decksOriginal.js`; `draw`, `renew`, `challenge` in `src/session/campaign.js`; `Figure.Likenesses` |
+| Genies and dragons on the Godot map and in duels | `Genie`, `Dragon` in `godot/Scripts/Overworld/Figure.cs`; `Figure.Gestures.cs`; `Known`, `Heights` in `godot/Scripts/Duel/Opponent.cs`; `godot/Models/` |
 | Tapping for mana with the gamepad | `Use` in `godot/Scripts/Duel/PlayerInput.Pad.cs` |

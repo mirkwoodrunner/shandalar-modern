@@ -2,7 +2,7 @@
 // What time and distance do to the player: food, the mages' attacks on towns,
 // henchmen. docs/SYSTEMS.md, Section 34.4.
 
-import { HENCHMAN_TABLE, MAGE_NAMES, pickMonster } from '../engine/MapGenerator.js';
+import { HENCHMAN_TABLE, MAGE_NAMES } from '../engine/MapGenerator.js';
 
 /** Rations: what a pack costs and holds, the most one can carry and sets out with, and how long each lasts. */
 export const FOOD = { gold: 10, pack: 5, most: 30, start: 10, seconds: 7.5 };
@@ -212,8 +212,7 @@ export function createThreats(campaign) {
     /** Another enemy turns up somewhere nobody has looked yet. */
     newcomer() {
       const dark = world.current().tiles.flat().filter(t => !t.revealed && world.enemyMayStand(t));
-      const tier = 1 + roll(2);
-      if (dark.length) world.addEnemy(pick(dark), { tier, ...pickMonster(tier, campaign.run.random) });
+      if (dark.length) world.addEnemy(pick(dark), campaign.draw());
     },
 
     /** The player has stepped onto another tile. */

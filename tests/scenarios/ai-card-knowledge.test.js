@@ -8,7 +8,8 @@ import { duelReducer } from '../../src/engine/DuelCore.js';
 import { aiDecide } from '../../src/engine/AI.js';
 import { chooseOption, spellTargets } from '../../src/engine/aiCards.js';
 import { ARCHETYPES, getCardById } from '../../src/data/cards.js';
-import { HENCHMAN_TABLE, MONSTER_TABLE } from '../../src/engine/MapGenerator.js';
+import { HENCHMAN_TABLE } from '../../src/engine/MapGenerator.js';
+import { ROSTER } from '../../src/data/roster.js';
 import { unsupportedCards } from '../../src/session/cardSupport.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { makeState } from '../../src/engine/__tests__/_factory.js';
@@ -451,17 +452,18 @@ describe('@engine AI card knowledge: looking a turn ahead', () => {
 });
 
 describe('@engine Enemy decks', () => {
-  const enemies = [...Object.values(MONSTER_TABLE).flat(), ...HENCHMAN_TABLE];
+  const enemies = [...ROSTER, ...HENCHMAN_TABLE];
 
-  it('each of the 20 enemies has a deck of their own', () => {
-    expect(new Set(enemies.map(e => e.archKey)).size).toBe(20);
-    expect(Object.values(ARCHETYPES).filter(a => a.from)).toHaveLength(20);
+  it('each of the 49 enemies has a deck of their own', () => {
+    expect(new Set(enemies.map(e => e.archKey)).size).toBe(49);
+    expect(Object.values(ARCHETYPES).filter(a => a.from)).toHaveLength(49);
   });
 
-  it.each(enemies.map(e => [e.name, e.archKey]))('%s: 60 cards that the duel can handle, at most 4 of each', (_, key) => {
+  it.each(enemies.map(e => [e.name, e.archKey]))('%s: 60 cards or a few more that the duel can handle, at most 4 of each', (_, key) => {
     const { deck, from } = ARCHETYPES[key];
     expect(from.length).toBeGreaterThan(0);
-    expect(deck).toHaveLength(60);
+    expect(deck.length).toBeGreaterThanOrEqual(60);
+    expect(deck.length).toBeLessThanOrEqual(66);
     expect(deck.filter(id => !getCardById(id))).toEqual([]);
     expect(unsupportedCards(deck.map(getCardById))).toEqual([]);
     const basics = Object.values(BASICS);

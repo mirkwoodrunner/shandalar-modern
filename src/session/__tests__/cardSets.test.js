@@ -57,7 +57,7 @@ describe('the decks of Spectral Chaos', () => {
     for (let seed = 1; seed <= 12; seed++) {
       campaign.start(JSON.stringify({ seed, color: 'R', cards: 'SPECTRAL_CHAOS' }));
       for (const tile of of(campaign.world.current().tiles, 'DUNGEON')) {
-        createDungeon({ ...campaign, run: campaign.current(), roll: n => Math.floor(campaign.current().random() * n) }, {}).enter(tile);
+        createDungeon({ ...campaign, draw: () => ({ name: 'Guard', archKey: 'REEF_DANCER' }), run: campaign.current(), roll: n => Math.floor(campaign.current().random() * n) }, {}).enter(tile);
         for (const { name, deck } of campaign.current().dungeon.foes) {
           seen.guards++;
           if (!CHAOTIC.includes(deck)) continue;

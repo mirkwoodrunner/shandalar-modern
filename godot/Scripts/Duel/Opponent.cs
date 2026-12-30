@@ -18,7 +18,11 @@ public partial class Opponent : Node3D
     {
         ["Arzakon"] = 2.4f, ["Fire Giant"] = 2.4f, ["Mountain Ogre"] = 2.2f, ["Ancient Wurm"] = 2.2f, ["Sylvara"] = 2.35f, ["Mortis"] = 2.25f, ["Pegasus Cavalry"] = 1.7f,
         ["Forest Spider"] = 1.2f, ["Goblin Raider"] = 1.45f, ["Risen Zombie"] = 1.7f, ["Reef Dancer"] = 1.8f,
+        ["Queltosh"] = 2.3f, ["Alt-A-Kesh"] = 2.2f, ["Saltrem Tor"] = 2.35f, ["Aga Galneer"] = 2.4f, ["Kiska-Ra"] = 2.5f, ["Whim"] = 2.4f, ["Mandurang"] = 2.3f, ["Dracur"] = 2.4f, ["Prismat"] = 2.3f,
     };
+
+    /// <summary>A dragon's wings may reach further than others are wide.</summary>
+    private static readonly HashSet<string> Winged = ["Kiska-Ra", "Whim", "Mandurang", "Dracur", "Prismat"];
 
     /// <summary>Who stands for a deck when nobody with a figure of their own plays it.</summary>
     private static readonly Dictionary<string, string> Players = new()
@@ -31,6 +35,8 @@ public partial class Opponent : Node3D
         ["RISEN_ZOMBIE"] = "Risen Zombie", ["SHADOW_SPECTER"] = "Shadow Specter", ["MORTISS_SHADE"] = "Mortis's Shade", ["NECROMANCER"] = "Necromancer",
         ["GOBLIN_RAIDER"] = "Goblin Raider", ["MOUNTAIN_OGRE"] = "Mountain Ogre", ["FIRE_GIANT"] = "Fire Giant", ["WAR_MAGE"] = "War Mage",
         ["FOREST_SPIDER"] = "Forest Spider", ["ELDER_DRUID"] = "Elder Druid", ["ANCIENT_WURM"] = "Ancient Wurm", ["SUMMONER"] = "Summoner",
+        ["QUELTOSH"] = "Queltosh", ["ALT_A_KESH"] = "Alt-A-Kesh", ["SALTREM_TOR"] = "Saltrem Tor", ["AGA_GALNEER"] = "Aga Galneer",
+        ["KISKA_RA"] = "Kiska-Ra", ["WHIM"] = "Whim", ["MANDURANG"] = "Mandurang", ["DRACUR"] = "Dracur", ["PRISMAT"] = "Prismat",
     };
 
     /// <summary>Everybody with a model.</summary>
@@ -39,6 +45,7 @@ public partial class Opponent : Node3D
         "Delenia", "Xylos", "Mortis", "Karag", "Sylvara", "Arzakon", "High Priest", "Thought Invoker", "Necromancer", "War Mage", "Summoner", "Pegasus Cavalry", "Knight of the Keep",
         "Holy Crusader", "Forest Spider", "Elder Druid", "Ancient Wurm", "Risen Zombie", "Shadow Specter", "Mortis's Shade", "Goblin Raider", "Mountain Ogre", "Fire Giant", "Reef Dancer",
         "Tidal Sorcerer", "Xylos's Agent", "Iron Sentinel", "Clockwork Guardian",
+        "Queltosh", "Alt-A-Kesh", "Saltrem Tor", "Aga Galneer", "Kiska-Ra", "Whim", "Mandurang", "Dracur", "Prismat",
         // In the towns
         "Night Watchman", "Huntress", "Sea Captain", "Gravedigger", "Minstrel", "Blacksmith", "Cutpurse",
         "Delenia's Guard", "Xylos's Guard", "Mortis's Guard", "Karag's Guard", "Sylvara's Guard",
@@ -53,6 +60,7 @@ public partial class Opponent : Node3D
     public static string NameOf(string? foe, string deck)
     {
         foe = foe?.Replace("'s Garrison", "'s Guard").Replace("'s minion", "'s Guard");
+        if (foe is not null) foe = Figure.Alike(foe);
         return foe is not null && Known.Contains(foe) ? foe : Players.GetValueOrDefault(deck.Replace("SC_", ""), "High Priest");
     }
 
@@ -66,7 +74,7 @@ public partial class Opponent : Node3D
         _lean.AddChild(size);
         size.AddChild(figure);
         var box = Room(figure);
-        size.Scale = Vector3.One * Mathf.Min(Heights.GetValueOrDefault(Who, 2.1f) / box.End.Y, Widest / box.Size.X);
+        size.Scale = Vector3.One * Mathf.Min(Heights.GetValueOrDefault(Who, 2.1f) / box.End.Y, (Winged.Contains(Who) ? 3.4f : Widest) / box.Size.X);
     }
 
     /// <summary>The space a figure takes up, without what circles around it.</summary>

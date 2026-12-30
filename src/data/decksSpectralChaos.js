@@ -2,6 +2,8 @@
 // What everybody plays in a journey with the cards of Spectral Chaos. docs/SYSTEMS.md, Section 8.5.
 // The keys are those of the Classic decks of the same enemies, and in ARCHETYPES they start with SC_.
 
+import { ROSTER } from './roster.js';
+
 const DECKS = {
   // On the map, by land: Plains
   PEGASUS_CAVALRY: { name: 'Faithful Riders', color: 'W', strategy: 'aggro', profileId: 'DELENIA', cards: {
@@ -118,6 +120,14 @@ const LENT = {
   WHITE_WEENIE: 'PEGASUS_CAVALRY', BLUE_CONTROL: 'REEF_DANCER', BLUE_TEMPO: 'TIDAL_SORCERER', BLACK_REANIMATOR: 'MORTISS_SHADE', BLACK_CONTROL: 'RISEN_ZOMBIE',
   RED_BURN: 'WAR_MAGE', RED_AGGRO: 'GOBLIN_RAIDER', GREEN_STOMPY: 'FOREST_SPIDER', ARTIFACT_CONTROL: 'MACHINES',
 };
+
+// Whoever else roams the land plays the deck of one of the first three of their color there, the weak a weak one.
+const STEPS = {
+  W: ['PEGASUS_CAVALRY', 'KNIGHT_OF_THE_KEEP', 'HOLY_CRUSADER'], U: ['REEF_DANCER', 'TIDAL_SORCERER', 'XYLOSS_AGENT'],
+  B: ['RISEN_ZOMBIE', 'SHADOW_SPECTER', 'MORTISS_SHADE'], R: ['GOBLIN_RAIDER', 'MOUNTAIN_OGRE', 'FIRE_GIANT'],
+  G: ['FOREST_SPIDER', 'ELDER_DRUID', 'ANCIENT_WURM'],
+};
+for (const { archKey, color, level } of ROSTER) if (!DECKS[archKey]) LENT[archKey] = STEPS[color][Math.ceil(level / 3) - 1];
 
 /** As ARCHETYPES has them. set: only journeys with these cards have them. */
 export const DECKS_SPECTRAL_CHAOS = Object.fromEntries(Object.entries(DECKS).map(([key, { cards, ...deck }]) => [`SC_${key}`, {

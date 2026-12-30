@@ -6,8 +6,9 @@
 // in fixed slices with one seeded random stream, so the same seed and the same
 // input always give the same journey, on any machine at any frame rate.
 
-import { COLORS, MAGE_NAMES, generateMap, pickMonster, LARGE_LAND, MAP_W, MAP_H, SMALL_LAND, TERRAIN } from '../engine/MapGenerator.js';
+import { COLORS, MAGE_NAMES, generateMap, LARGE_LAND, MAP_W, MAP_H, SMALL_LAND, TERRAIN } from '../engine/MapGenerator.js';
 import { ARCHETYPES } from '../data/cards.js';
+import { pickEnemy } from '../data/roster.js';
 import { createSeededRandom } from './seededRandom.js';
 import { ARRIVE, REACH, SLICE, createWalking, step, tileAt as find } from './walking.js';
 
@@ -31,6 +32,7 @@ const DATA = { TOWN: 'townData', DUNGEON: 'dungeonData', CASTLE: 'castleData', R
  */
 const PLAIN = {
   shopPool: () => [],
+  choose: random => ({ ...pickEnemy(0, random), tier: 1 }), // Who roams: the mix of a new journey.
   cost: tile => tile.terrain.moveC,
   tick: () => false,
   entered: () => false,
@@ -159,16 +161,13 @@ export function createOverworld(campaign = {}) {
       [free[i], free[j]] = [free[j], free[i]];
     }
     for (const tile of free.slice(0, Math.min(width() > MAP_W ? MOST_ENEMIES_LARGE : MOST_ENEMIES, Math.floor(free.length * 0.06)))) {
-      // The further out, the stronger, however large the land is.
-      const far = (Math.abs(tile.x - width() / 2) + Math.abs(tile.y - height() / 2)) * (MAP_W / width());
-      const tier = far < 10 ? 1 : far < 20 ? (random() > 0.5 ? 2 : 1) : (random() > 0.7 ? 3 : 2);
-      addEnemy(tile, { tier, ...pickMonster(tier, random) });
+      addEnemy(tile, rules.choose(random));
     }
   }
 
-  function addEnemy(tile, { tier, name, archKey, henchman = false }) {
+  function addEnemy(tile, { tier, level, name, archKey, henchman = false }) {
     world.enemies.push({ id: world.nextId++, x: tile.x + 0.5, y: tile.y + 0.5, dir: [0, 1], moving: false, goal: null,
-      wait: world.random() * ENEMY_PACE, tier, name, archKey, henchman, color: ARCHETYPES[archKey].color[0] });
+      wait: world.random() * ENEMY_PACE, tier, level, name, archKey, henchman, color: ARCHETYPES[archKey].color[0] });
   }
 
   // -- Moving --------------------------------------------------------------------

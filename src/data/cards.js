@@ -9,6 +9,7 @@
 
 import KEYWORDS from './keywords.js';
 import { CARD_DB_SPECTRAL_CHAOS } from './cardsSpectralChaos.js';
+import { DECKS_ORIGINAL } from './decksOriginal.js';
 import { DECKS_SPECTRAL_CHAOS } from './decksSpectralChaos.js';
 
 // What the five mana batteries do. Which color comes out is the card's own `batteryColor`.
@@ -1380,76 +1381,30 @@ BOSS_GREEN: {
 },
 
 // --- ENEMY DECKS --------------------------------------------------------------
-// One deck for each enemy on the map, close to a deck of the 1997 game. `from`
-// names the originals. 60 cards. MONSTER_TABLE and HENCHMAN_TABLE say who plays which.
+// The enemies who roam the land play the decks of the 1997 game (decksOriginal.js, and
+// roster.js says who plays which). Here are those of the henchmen. `from` names the original.
 
 // White
-PEGASUS_CAVALRY: { name: "Blessed Cavalry", color: "W", strategy: "aggro", profileId: "DELENIA", from: ["Cleric"], deck: listed({
-  amrou_kithkin: 4, benalish_hero: 4, mesa_pegasus: 4, pikemen: 3, samite_healer: 2, savannah_lions: 4, tundra_wolves: 4, disenchant: 2,
-  swords_to_plowshares: 3, crusade: 1, tawnosss_weaponry: 2, holy_armor: 2, holy_strength: 4, plains: 21 }) },
-KNIGHT_OF_THE_KEEP: { name: "Castle Walls", color: "W", strategy: "midrange", profileId: "DELENIA", from: ["Priestess", "Crusader"], deck: listed({
-  white_knight: 4, pikemen: 4, moorish_cavalry: 2, mesa_pegasus: 2, elder_land_wurm: 1, wall_of_spears: 2, wall_of_swords: 4, disenchant: 2, healing_salve: 2,
-  swords_to_plowshares: 4, animate_wall: 2, blessing: 2, castle: 2, fortified_area: 1, crusade: 1, spirit_link: 3, plains: 22 }) },
-HOLY_CRUSADER: { name: "Holy Crusade", color: "W", strategy: "aggro", profileId: "DELENIA", from: ["Crusader", "Paladin"], deck: listed({
-  benalish_hero: 4, pikemen: 4, rainbow_knights: 3, white_knight: 4, northern_paladin: 4, savannah_lions: 2, serra_angel: 2, disenchant: 2, eye_for_an_eye: 1,
-  morale: 1, swords_to_plowshares: 4, castle: 1, crusade: 4, holy_strength: 2, plains: 22 }) },
 HIGH_PRIEST: { name: "Day of Judgment", color: "W", strategy: "aggro", profileId: "DELENIA", from: ["High Priest"], deck: listed({
   mesa_pegasus: 4, savannah_lions: 4, tundra_wolves: 4, white_knight: 4, disenchant: 2, healing_salve: 4, righteousness: 3, armageddon: 4,
   balance: 1, dingus_egg: 2, fellwar_stone: 2, white_mana_battery: 2, holy_strength: 2, plains: 22 }) },
 // Blue
-REEF_DANCER: { name: "Drifting Fleet", color: "U", strategy: "aggro", profileId: "XYLOS", from: ["Seer"], deck: listed({
-  ghost_ship: 4, ornithopter: 3, tetravus: 3, time_elemental: 2, triskelion: 3, zephyr_falcon: 4, counterspell: 2, hurkyls_recall: 2, unsummon: 4,
-  drain_power: 3, crystal_rod: 4, unstable_mutation: 4, island: 22 }) },
-TIDAL_SORCERER: { name: "Conjurer's Workshop", color: "U", strategy: "control", profileId: "XYLOS", from: ["Conjurer"], deck: listed({
-  apprentice_wizard: 2, giant_tortoise: 2, pirate_ship: 3, prodigal_sorcerer: 4, wall_of_air: 2, wall_of_water: 2, phantom_monster: 3, air_elemental: 2,
-  counterspell: 3, unsummon: 3, control_magic: 2, aladdinss_ring: 1, fellwar_stone: 2, jayemdae_tome: 2, rod_of_ruin: 3, animate_artifact: 1, steal_artifact: 1,
-  island: 22 }) },
-XYLOSS_AGENT: { name: "Shifting Shapes", color: "U", strategy: "midrange", profileId: "XYLOS", from: ["Shapeshifter", "Mind Stealer"], deck: listed({
-  apprentice_wizard: 1, primal_clay: 4, shapeshifter: 2, clone: 1, triskelion: 3, urzass_avenger: 2, phantom_monster: 3, air_elemental: 2, mahamoti_djinn: 1,
-  unsummon: 3, fellwar_stone: 2, ivory_tower: 1, mana_vault: 2, control_magic: 4, steal_artifact: 1, unstable_mutation: 4, island: 20,
-  mishrass_factory: 4 }) },
 THOUGHT_INVOKER: { name: "Stolen Thoughts", color: "U", strategy: "control", profileId: "XYLOS", from: ["The Thought Invoker"], deck: listed({
   ghost_ship: 4, giant_tortoise: 4, mahamoti_djinn: 1, phantom_monster: 4, time_elemental: 2, mana_short: 3, power_sink: 3, twiddle: 3,
   drain_power: 3, control_magic: 2, energy_flux: 2, power_leak: 3, psychic_venom: 4, island: 22 }) },
 // Black
-RISEN_ZOMBIE: { name: "Restless Bones", color: "B", strategy: "control", profileId: "MORTIS", from: ["Witch"], deck: listed({
-  clay_statue: 4, diabolic_machine: 3, drudge_skeletons: 4, scavenging_ghoul: 3, wall_of_bone: 2, will_o_the_wisp: 4, dark_ritual: 2, drain_life: 1,
-  nevinyrral_disk: 3, throne_of_bone: 3, greed: 2, unholy_strength: 4, weakness: 3, swamp: 22 }) },
-SHADOW_SPECTER: { name: "Dark Pacts", color: "B", strategy: "midrange", profileId: "MORTIS", from: ["Warlock"], deck: listed({
-  el_hajjaj: 4, frozen_shade: 4, hypnotic_specter: 4, murk_dwellers: 4, pit_scorpion: 4, dark_ritual: 4, howl_from_beyond: 3, terror: 2, drain_life: 2,
-  tawnosss_wand: 4, fear: 2, swamp: 23 }) },
-MORTISS_SHADE: { name: "Vampire Court", color: "B", strategy: "midrange", profileId: "MORTIS", from: ["Vampire Lord"], deck: listed({
-  carrion_ants: 4, sengir_vampire: 4, sorceress_queen: 4, uncle_istvan: 2, vampire_bats: 4, dark_ritual: 4, terror: 2, howling_mine: 3, mana_vault: 3,
-  animate_dead: 4, weakness: 4, swamp: 22 }) },
 NECROMANCER: { name: "Rise of the Dead", color: "B", strategy: "midrange", profileId: "MORTIS", from: ["Necromancer"], deck: listed({
   bog_wraith: 4, cosmic_horror: 2, lost_soul: 4, scathe_zombies: 4, wall_of_bone: 2, zombie_master: 4, dark_ritual: 2, drain_life: 2, raise_dead: 2,
   animate_dead: 2, bad_moon: 2, evil_presence: 4, necropolis_of_azar: 2, unholy_strength: 2, swamp: 22 }) },
 // Red
-GOBLIN_RAIDER: { name: "Hot Blood", color: "R", strategy: "aggro", profileId: "KARAG", from: ["Sorceress"], deck: listed({
-  ball_lightning: 3, bird_maiden: 4, dragon_whelp: 2, dwarven_warriors: 4, hurloon_minotaur: 2, hurr_jackal: 4, blood_lust: 4, shatter: 2, iron_star: 3,
-  meekstone: 2, firebreathing: 4, the_brute: 3, mountain: 23 }) },
-MOUNTAIN_OGRE: { name: "Stone and Fire", color: "R", strategy: "midrange", profileId: "KARAG", from: ["Troll Shaman"], deck: listed({
-  dancing_scimitar: 2, gray_ogre: 4, hill_giant: 4, hurloon_minotaur: 2, shivan_dragon: 1, stone_giant: 4, uthden_troll: 4, lightning_bolt: 1, shatter: 2,
-  fireball: 2, conservator: 2, eternal_warrior: 3, the_brute: 3, mountain: 22, oasis: 2, strip_mine: 2 }) },
-FIRE_GIANT: { name: "Elemental Fury", color: "R", strategy: "midrange", profileId: "KARAG", from: ["Elementalist", "Kyzz'n The Dragon Lord"], deck: listed({
-  earth_elemental: 4, fire_elemental: 4, dragon_whelp: 4, shivan_dragon: 3, dragon_engine: 3, wall_of_fire: 1, wall_of_stone: 1, hill_giant: 4,
-  lightning_bolt: 2, earthquake: 1, fireball: 2, winds_of_change: 1, fellwar_stone: 2, ivory_tower: 1, mana_vault: 2, mana_flare: 2, mountain: 23 }) },
 WAR_MAGE: { name: "Storm of Fire", color: "R", strategy: "burn", profileId: "KARAG", from: ["War Mage"], deck: listed({
   ball_lightning: 4, dragon_whelp: 4, shivan_dragon: 3, fire_elemental: 2, hill_giant: 4, gray_ogre: 3, lightning_bolt: 2, detonate: 1, disintegrate: 1, earthquake: 2, fireball: 2,
   wheel_of_fortune: 1, aladdinss_ring: 1, fellwar_stone: 2, sol_ring: 1, mana_vault: 2, mana_flare: 2, mountain: 23 }) },
 // Green
-FOREST_SPIDER: { name: "Webs and Fangs", color: "G", strategy: "midrange", profileId: "SYLVARA", from: ["Druid"], deck: listed({
-  durkwood_boars: 2, giant_spider: 4, grizzly_bears: 3, ironroot_treefolk: 2, ley_druid: 3, llanowar_elves: 2, nafs_asp: 3, wall_of_wood: 3, giant_growth: 3,
-  wooden_sphere: 4, instill_energy: 2, wanderlust: 3, web: 3, forest: 21, oasis: 2 }) },
-ELDER_DRUID: { name: "Elven Grove", color: "G", strategy: "midrange", profileId: "SYLVARA", from: ["Elvish Magi", "Enchantress"], deck: listed({
-  elven_riders: 4, elvish_archers: 4, giant_spider: 3, llanowar_elves: 4, killer_bees: 2, verduran_enchantress: 3, war_mammoth: 4, thicket_basilisk: 2,
-  hurricane: 2, stream_of_life: 1, giant_growth: 2, aspect_of_wolf: 4, instill_energy: 1, regeneration: 2, wild_growth: 1, forest: 21 }) },
-ANCIENT_WURM: { name: "Deadly Gaze", color: "G", strategy: "midrange", profileId: "SYLVARA", from: ["Forest Dragon"], deck: listed({
-  cockatrice: 4, craw_wurm: 4, llanowar_elves: 4, thicket_basilisk: 4, wall_of_brambles: 2, crumble: 1, sandstorm: 2, desert_twister: 3,
-  stream_of_life: 2, untamed_wilds: 3, living_lands: 3, lure: 4, regeneration: 2, forest: 22 }) },
 SUMMONER: { name: "Forces of Nature", color: "G", strategy: "midrange", profileId: "SYLVARA", from: ["Summoner"], deck: listed({
   birds_of_paradise: 4, colossus_of_sardia: 2, force_of_nature: 3, radjan_spirit: 4, war_mammoth: 4, disenchant: 2, giant_growth: 3, healing_salve: 2,
   lifelace: 4, channel: 1, hurricane: 4, circle_of_protection_green: 3, forest: 20, plains: 4 }) },
+...DECKS_ORIGINAL,
 ...DECKS_SPECTRAL_CHAOS,
 };
 

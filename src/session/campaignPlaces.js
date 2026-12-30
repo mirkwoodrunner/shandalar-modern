@@ -5,7 +5,7 @@
 
 import {
   CASTLE_MODIFIERS, CASTLE_NAMES, MAGE_BOSS_ARCHS, MAGE_NAMES, MAGE_TITLES,
-  WORLD_MAGICS, dungeonRule, pickMonster,
+  WORLD_MAGICS, dungeonRule,
 } from '../engine/MapGenerator.js';
 import { POWERED_NINE_IDS } from '../data/cards.js';
 import { isArt, isCre, isEnch, isInst, isLand } from '../engine/DuelCore.js';
@@ -112,7 +112,7 @@ function wayTo(from, to) {
 const without = (ids, id) => ids.filter((_, i) => i !== ids.indexOf(id));
 
 export function createPlaces(campaign, threats) {
-  const { world, roll, pick, say, has, owns, show, close, tilesOf, changed, pool, ofRarity, collect, challenge, enemy, lair, fight, progress } = campaign;
+  const { world, roll, pick, say, has, owns, show, close, tilesOf, changed, pool, ofRarity, collect, challenge, draw, drawAt, lair, fight, progress } = campaign;
   const run = () => campaign.run;
   const you = () => campaign.run.you;
 
@@ -341,9 +341,9 @@ export function createPlaces(campaign, threats) {
 
   /** A friendly game: both sides start fresh, and only gold changes hands. */
   const guest = tile => {
-    const { name, color, says, ...guest } = GUESTS[tile.townData.guest.who];
-    const { tier, deck } = enemy(color, guest.tier);
-    const foe = { deck, name, color, tier, life: campaign.life(tier), ownLife: you().maxLife, ante: false, field: 'INN' };
+    const { name, color, says } = GUESTS[tile.townData.guest.who];
+    const { deck, level, tier } = drawAt(color, `${name}|${tile.x},${tile.y}`);
+    const foe = { deck, name, color, level, tier, life: campaign.lifeOfLevel(level), ownLife: you().maxLife, ante: false, field: 'INN' };
     return {
       kind: 'guest', title: name, color, town: scene(tile, 'inn', name),
       lines: [
@@ -362,7 +362,8 @@ export function createPlaces(campaign, threats) {
   /** Somebody has taken the player's gold. They can be caught. */
   const thief = tile => {
     const { gold } = tile.townData.event;
-    const foe = { ...enemy('R', 1), name: THIEF, color: 'R', life: campaign.life(1), ante: false };
+    const drawn = drawAt('R', `${THIEF}|${tile.x},${tile.y}`);
+    const foe = { ...drawn, name: THIEF, life: campaign.lifeOfLevel(drawn.level), ante: false };
     return {
       kind: 'thief', title: 'Stop, thief!', color: 'R',
       lines: [
@@ -506,8 +507,8 @@ export function createPlaces(campaign, threats) {
     if (home) threats.link(home);
   }
 
-  /** A mage's minion plays as the strongest enemy of the color, as far as the ramp lets it. */
-  const minion = (tile, color, name) => ({ ...enemy(color, 3), name, color });
+  /** A mage's minion plays as somebody of the mix does, in the mage's color. */
+  const minion = (tile, color, name) => ({ ...drawAt(color, `${name}|${tile.x},${tile.y}`), name });
 
   const town = tile => {
     const { townData: data, manaLink: held } = tile;
@@ -721,8 +722,7 @@ export function createPlaces(campaign, threats) {
       choices: [
         data.hasGuardian
           ? { id: 'guardian', label: 'Fight the guardian', tone: 'fight', do() {
-            const { archKey } = pickMonster(2, run().random);
-            challenge({ deck: archKey, name: `${data.name} Guardian`, tier: 2, ante: false }, ['guardian', tile], []);
+            challenge({ ...draw(), name: `${data.name} Guardian`, ante: false }, ['guardian', tile], []);
           } }
           : { id: 'search', label: 'Search the ruins', do() {
             data.looted = true;

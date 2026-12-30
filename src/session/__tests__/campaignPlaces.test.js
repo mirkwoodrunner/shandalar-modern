@@ -624,7 +624,7 @@ describe('@engine @overworld Campaign places', () => {
       expect(choose('leave').window.kind).toBe('conquered');
       run().lairs = Array(5).fill('a'); // Or the minion would still be a weak one.
       expect(ids(choose('liberate').window)).toEqual(['fight']);
-      expect(choose('fight').duel.opponentLife).toBe(17);
+      expect([15, 16, 17]).toContain(choose('fight').duel.opponentLife); // Levels 5 to 7.
       expect(finish(true).mages.find(m => m.color === color).links).toBe(0);
       expect(tile).toMatchObject({ manaLink: null, townData: { conquered: false } });
       expect(visit(tile).window.kind).toBe('town');

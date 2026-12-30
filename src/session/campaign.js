@@ -18,8 +18,9 @@
 //
 // Cards the hosted duel can't play yet (cardSupport.js) never turn up here.
 
-import { COLORS, MAGE_NAMES, MONSTER_TABLE, dungeonRule } from '../engine/MapGenerator.js';
+import { COLORS, MAGE_NAMES, dungeonRule } from '../engine/MapGenerator.js';
 import { ARCHETYPES, POWERED_NINE_IDS } from '../data/cards.js';
+import { LEVELS, LEVEL_LIFE, pickEnemy, usualLevel } from '../data/roster.js';
 import { CARD_SETS } from '../data/cardSets.js';
 import { deckIn } from '../data/decksSpectralChaos.js';
 import DIFFICULTIES from '../data/difficulties.js';
@@ -38,15 +39,17 @@ import { startingDeck } from './startingDeck.js';
 import { riddle } from './riddles.js';
 
 /**
- * How strong an enemy of the road or of a town can be by now, by the lairs entered (dungeons
- * and castles, each counted once): the first strength of MONSTER_TABLE at the start, the second
- * from RAMP[0] lairs, any from RAMP[1]. The mages themselves are as strong as ever.
+ * Who roams the land has one of nine levels, from a mix that rises with the lairs entered
+ * (roster.js). The henchmen and the machines of the dungeons have no level of their own. Their
+ * strength is held down instead: to the first before RAMP[0] lairs, the second before RAMP[1].
  */
 export const RAMP = [2, 5];
 
-/** The deck of the enemy of this color and strength, if there is one. */
-const monsterDeck = (color, tier) =>
-  Object.values(MONSTER_TABLE).map(list => list[tier - 1]).find(m => ARCHETYPES[m.archKey].color === color)?.archKey;
+/** The level of an enemy, as the strength from 1 to 3 that gold and prices go by. */
+const strengthOf = level => Math.ceil(level / 3);
+
+/** What the roster says about somebody, as an enemy or a duel has it. */
+const fromRoster = ({ name, archKey, color, level }) => ({ name, archKey, deck: archKey, color, level, tier: strengthOf(level) });
 
 /** Of the life in difficulties.js, which the web game uses too, what enemies have here. */
 const ENEMY_LIFE = 0.85;
@@ -124,6 +127,7 @@ export function createCampaign() {
       // A road is quicker than whatever it crosses, and an empty pack slows everything.
       return land / (tile.road ? ROAD : 1) * (run.food && run.you.rations === 0 ? STARVING : 1);
     },
+    choose: random => draw(null, random),
     entered(tile, seen) { return threats.entered(tile, seen); },
     arrived(tile) { return places.arrive(tile); },
     tick(slice) { return threats.tick(slice); },
@@ -131,8 +135,9 @@ export function createCampaign() {
 
   const campaign = {
     get run() { return run; },
-    world, roll, pick, say, has, owns, show, close, tilesOf, changed, pool, ofRarity, collect, challenge, enemy, lair, fight, deckFor: foe => deckFor(foe), progress, finish,
+    world, roll, pick, say, has, owns, show, close, tilesOf, changed, pool, ofRarity, collect, challenge, draw, drawAt, lair, fight, deckFor: foe => deckFor(foe), progress, finish,
     life: tier => Math.round(DIFFICULTIES[run.difficulty].tierLife[Math.min(tier - 1, 2)] * ENEMY_LIFE),
+    lifeOfLevel: level => Math.round((LEVEL_LIFE[level - 1] + DIFFICULTIES[run.difficulty].tierLife[0] - DIFFICULTIES.APPRENTICE.tierLife[0]) * ENEMY_LIFE),
     bossLife: () => Math.round((DIFFICULTIES[run.difficulty].bossBase + run.defeated.length * DIFFICULTIES[run.difficulty].bossPerKill) * ENEMY_LIFE),
     alive: () => COLORS.filter(c => !run.defeated.includes(c)),
     threshold: () => (owns('ward') ? 5 : 3),
@@ -197,16 +202,39 @@ export function createCampaign() {
 
   // -- Meeting somebody ----------------------------------------------------------
 
-  /** The strongest an enemy, other than a mage, can be by now. */
-  const most = () => {
-    const lairs = run.lairs?.length ?? 0;
-    return lairs < RAMP[0] ? 1 : lairs < RAMP[1] ? 2 : Infinity;
-  };
+  const lairs = () => run.lairs?.length ?? 0;
+
+  /** The strongest somebody without a level can be by now. */
+  const most = () => (lairs() < RAMP[0] ? 1 : lairs() < RAMP[1] ? 2 : Infinity);
+
+  /** Somebody from the mix of this moment, of one color if asked. */
+  function draw(color = null, random = run.random) { return fromRoster(pickEnemy(lairs(), random, color)); }
+
+  /**
+   * The same for somebody a page tells about. The page is made anew at every look, so what is drawn depends only on who and
+   * where (`about`), and on the lairs entered.
+   */
+  function drawAt(color, about) {
+    let seed = 2166136261;
+    for (const c of `${run.seed ?? 0}|${lairs()}|${about}`) seed = Math.imul(seed ^ c.charCodeAt(0), 16777619);
+    return draw(color, createSeededRandom(seed >>> 0));
+  }
+
+  /** Whoever roams and is now further below the mix than it reaches makes way for somebody else. */
+  function renew() {
+    for (const enemy of world.current().enemies) {
+      if (enemy.henchman || enemy.level >= usualLevel(lairs()) - 1) continue;
+      const { name, archKey, color, level, tier } = draw();
+      Object.assign(enemy, { name, archKey, color, level, tier });
+    }
+  }
 
   /** The player goes into a dungeon or a castle. */
   function lair({ x, y }) {
     const place = `${x},${y}`;
-    if (!run.lairs?.includes(place)) (run.lairs ??= []).push(place);
+    if (run.lairs?.includes(place)) return;
+    (run.lairs ??= []).push(place);
+    renew();
   }
 
   /** The strength and the deck of somebody who plays as the enemies of a color do. */
@@ -223,14 +251,19 @@ export function createCampaign() {
    * around it. flee: the name and arguments of what buying them off does, or [] if that is nothing.
    */
   function challenge(foe, outcome, flee = null) {
-    const early = foe.tier > most();
-    const tier = early ? most() : foe.tier;
-    const deck = deckIn(run.cards, (early && monsterDeck(foe.color ?? ARCHETYPES[foe.deck].color, tier)) || foe.deck);
+    // Somebody too strong for now plays as one of the mix does. A machine, which has no color, only has less life.
+    const color = foe.color ?? ARCHETYPES[foe.deck].color[0];
+    const early = !foe.level && foe.tier > most();
+    const instead = early && color ? drawAt(color, foe.name) : null;
+    const tier = early ? (instead?.tier ?? most()) : foe.tier;
+    const level = instead?.level ?? foe.level;
+    const deck = deckIn(run.cards, instead?.deck ?? foe.deck);
     const met = {
       ...foe,
       tier,
       deck,
-      life: foe.life ?? campaign.life(tier),
+      level,
+      life: foe.life ?? (level ? campaign.lifeOfLevel(level) : campaign.life(tier)),
       price: flee ? Math.max(5, tier * 15 + roll(10)) : 0,
       flavor: foe.flavor ?? FLAVOR[ARCHETYPES[deck].strategy] ?? 'A dangerous adversary.',
       color: foe.color ?? ARCHETYPES[deck].color[0],
@@ -250,7 +283,7 @@ export function createCampaign() {
   const ruleHere = () => dungeonRule({ id: run.dungeon?.rule });
 
   function encounter(foe, outcome, flee) {
-    const { name, tier, price, flavor, color } = foe;
+    const { name, tier, level, price, flavor, color } = foe;
     const life = lifeOf(foe);
     const mod = foe.mod ?? ruleHere();
     return {
@@ -258,7 +291,7 @@ export function createCampaign() {
       lines: [
         flavor,
         ...(mod ? [`${mod.name}. ${mod.desc}`] : []),
-        ...(tier && has('orb_of_knowing') ? [`Tier ${tier}.`] : []),
+        ...(tier && has('orb_of_knowing') ? [level ? `Level ${level} of ${LEVELS}.` : `Tier ${tier}.`] : []),
         `You have ${foe.ownLife ?? run.you.life} life. They have ${life}.`,
         ...(boon().hand ? [`You start with ${Math.abs(boon().hand)} ${boon().hand > 0 ? 'more' : 'less'} ${Math.abs(boon().hand) === 1 ? 'card' : 'cards'}.`] : []),
         ...(foe.riddle ? [`"Answer, and you may pass." ${foe.riddle.question}`] : []),
@@ -329,7 +362,7 @@ export function createCampaign() {
   }
 
   function meet(enemy) {
-    challenge({ deck: enemy.archKey, name: enemy.name, tier: enemy.tier, color: enemy.color }, ['road', enemy.color, enemy.henchman], enemy.henchman ? null : []);
+    challenge({ deck: enemy.archKey, name: enemy.name, tier: enemy.tier, level: enemy.level, color: enemy.color }, ['road', enemy.color, enemy.henchman], enemy.henchman ? null : []);
   }
 
   function road(won, color, henchman) {
@@ -456,7 +489,7 @@ export function createCampaign() {
         you: { color, life, maxLife: life, gold: START_GOLD[color], gems: 0, redAmulets: 0, rations: FOOD.start },
         deck: [], binder: [], magics: [], relics: [], quest: null, delivery: null,
         defeated: [], saved: 0, cleared: 0, seized: 0, best, chronicle: [], links: { W: 0, U: 0, B: 0, R: 0, G: 0 },
-        page: null, duel: null, outcome: null, over: null, dungeon: null, below: 0, news: [], found: [],
+        page: null, duel: null, outcome: null, over: null, dungeon: null, below: 0, news: [], found: [], seed,
       };
       world.start(seed, land === 'LARGE');
       places.settle();
@@ -491,6 +524,8 @@ export function createCampaign() {
       run.seized ??= Object.values(run.links).reduce((sum, n) => sum + n, 0);
       run.chronicle ??= [];
       campaign.dungeon.resume();
+      // Saves from before enemies had levels.
+      if (world.current().enemies.some(e => !e.henchman && !e.level)) renew();
       return journey();
     },
 
@@ -502,7 +537,7 @@ export function createCampaign() {
         if (foe) {
           // The question comes from the dungeon and the guard, so that the rest of the campaign stays as its seed has it.
           const asked = foe.riddle ? riddle(pool(), createSeededRandom(run.dungeon.id ^ foe.id * 0x9e3779b1)) : undefined;
-          challenge({ deck: foe.deck, name: foe.name, tier: foe.tier, color: foe.color, riddle: asked }, ['descend', foe.id]);
+          challenge({ deck: foe.deck, name: foe.name, tier: foe.tier, level: foe.level, color: foe.color, riddle: asked }, ['descend', foe.id]);
         }
         return result(foe);
       }

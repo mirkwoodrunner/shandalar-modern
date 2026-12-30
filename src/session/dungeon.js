@@ -120,11 +120,17 @@ export function createDungeon(campaign, { reached }) {
         // Further out, what it holds is worth more.
         ring: campaign.world.ring(tile),
         id: seed, name: tile.dungeonData.name, rule: tile.dungeonData.mod?.id ?? null, tiles: grid,
-        foes: all.filter(e => e.type === 'ENEMY').map(({ id, x, y, name, tier, archKey, roomIndex }, i) => ({
-          id, x, y, name, tier, deck: chaotic(archKey, i, seed) ?? archKey, room: roomIndex, color: ARCHETYPES[archKey].color[0] ?? '',
-          // Every third guard has a question first.
-          riddle: (seed + i) % 3 === 1,
-        })),
+        foes: all.filter(e => e.type === 'ENEMY').map(({ id, x, y, name, tier, archKey, roomIndex }, i) => {
+          // The dungeon says which color stands where, and the mix says who of it. Machines have no color.
+          const color = ARCHETYPES[archKey].color[0] ?? '';
+          const drawn = color ? campaign.draw(color) : { name, tier, archKey };
+          return {
+            id, x, y, name: drawn.name, tier: drawn.tier, level: drawn.level, room: roomIndex, color,
+            deck: chaotic(drawn.archKey, i, seed) ?? drawn.archKey,
+            // Every third guard has a question first.
+            riddle: (seed + i) % 3 === 1,
+          };
+        }),
         things: all.filter(e => e.type !== 'ENEMY').map(({ id, x, y, type, roomIndex, gold, cardRarity }) => ({
           id, x, y, kind: type === 'TREASURE' ? 'CHEST' : type, room: roomIndex, gold, rarity: cardRarity,
         })),

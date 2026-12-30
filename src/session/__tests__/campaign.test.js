@@ -6,6 +6,7 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { isLand } from '../../engine/DuelCore.js';
+import { mixLevel } from '../../data/roster.js';
 import { RAMP, createCampaign } from '../campaign.js';
 import { CARDS } from '../cardPool.js';
 import { unsupportedCards } from '../cardSupport.js';
@@ -84,18 +85,34 @@ describe('@engine @overworld Campaign', () => {
       expect(world().time).toBe(time);
     });
 
-    it('meets only weak enemies until it has been into some lairs', () => {
+    const against = over => {
+      Object.assign(campaign.current(), { page: null, duel: null });
+      meet(over);
+      return choose('fight').duel;
+    };
+    const lairs = n => { campaign.current().lairs = Array(n).fill('a'); };
+
+    it('has only the two weakest levels roaming a new land, and each level its own life', () => {
       start(7);
-      const foe = () => {
-        Object.assign(campaign.current(), { page: null, duel: null });
-        meet({ tier: 3, archKey: 'MORTISS_SHADE', name: "Mortis's Shade", color: 'B' });
-        return choose('fight').duel.opponent;
-      };
-      expect(foe()).toBe('RISEN_ZOMBIE');
-      campaign.current().lairs = Array(RAMP[0]).fill('a');
-      expect(foe()).toBe('SHADOW_SPECTER');
-      campaign.current().lairs = Array(RAMP[1]).fill('a');
-      expect(foe()).toBe('MORTISS_SHADE');
+      expect(world().enemies.length).toBeGreaterThan(0);
+      for (const enemy of world().enemies) expect([1, 2]).toContain(enemy.level);
+      expect(against({ level: 9, tier: 3, archKey: 'MANDURANG', name: 'Mandurang', color: 'B' }))
+        .toMatchObject({ opponent: 'MANDURANG', opponentLife: 20 });
+    });
+
+    it('mixes in the level below and above the usual one, which rises with every lair', () => {
+      const at = (n, r) => mixLevel(n, () => r);
+      expect([at(0, 0), at(0, 0.5), at(0, 0.9)]).toEqual([1, 1, 2]);
+      expect([at(4, 0), at(4, 0.5), at(4, 0.9)]).toEqual([4, 5, 6]);
+      expect([at(12, 0), at(12, 0.5), at(12, 0.9)]).toEqual([8, 9, 9]);
+    });
+
+    it('holds a henchman down to the mix until it has been into some lairs', () => {
+      start(7);
+      const priest = { tier: 4, archKey: 'HIGH_PRIEST', name: 'High Priest', color: 'W', henchman: true };
+      expect(['PEGASUS_CAVALRY', 'PRIESTESS']).toContain(against(priest).opponent);
+      lairs(RAMP[1]);
+      expect(against(priest).opponent).toBe('HIGH_PRIEST');
     });
   });
 
