@@ -7781,3 +7781,8 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | Amulets of every color, and what towns give for them | `road` in `campaign.js`; `prize`, `forAmulets` in `campaignPlaces.js` |
 | Three decks | `take` on the deck page in `campaignPlaces.js` |
 | Creature share of the campaign's starting deck | `deckRole` and `generateStartingDeck` in `src/data/difficulties.js`; `src/session/startingDeck.js` |
+| Stock that runs out, the black market, space between towns | `sold`, `contraband` in `src/session/campaignPlaces.js`; `TOWNS_APART` in `MapGenerator.js` |
+| Which lands pay for a spell | `planPayment` in `src/session/mana.js` |
+| Land Tax and Untamed Wilds: the player picks the land | `searchLand` in `src/engine/core/questions.js` |
+| Enemies ramp up with the lairs entered | `RAMP`, `challenge` in `src/session/campaign.js` |
+| Tapping for mana with the gamepad | `Use` in `godot/Scripts/Duel/PlayerInput.Pad.cs` |

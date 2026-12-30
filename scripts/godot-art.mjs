@@ -26,12 +26,13 @@ function take(found) {
   for (const card of missing.filter(c => !known[c.id] && c.name.toLowerCase() === found.name.toLowerCase())) known[card.id] = [found.id, found.artist];
 }
 
-// The first printing there was on paper, so that no card shows the art of a later reissue.
+// The first printing there was on paper, so that no card shows the art of a later reissue. The cards of the 1997
+// computer game (set past) were never printed then. Extras, or Scryfall leaves out cards it has put a warning on.
 const tokens = new Set(TOKEN_DB.map(t => t.tokenId));
 const names = [...new Set(missing.filter(c => !tokens.has(c.id)).map(c => c.name))];
 for (let at = 0; at < names.length; at += MOST) {
-  const query = `(${names.slice(at, at + MOST).map(name => `!"${name}"`).join(' or ')}) game:paper`;
-  let page = `https://api.scryfall.com/cards/search?order=released&dir=asc&unique=prints&q=${encodeURIComponent(query)}`;
+  const query = `(${names.slice(at, at + MOST).map(name => `!"${name}"`).join(' or ')}) (game:paper or set:past)`;
+  let page = `https://api.scryfall.com/cards/search?order=released&dir=asc&unique=prints&include_extras=true&q=${encodeURIComponent(query)}`;
   while (page) {
     const answer = await fetch(page, { headers: HEADERS });
     if (answer.status === 404) break;

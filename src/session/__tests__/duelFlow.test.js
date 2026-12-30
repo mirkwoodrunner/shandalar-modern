@@ -579,6 +579,13 @@ describe('@engine Duel flow', () => {
       expect(planPayment(state, '3').map(t => t.iid)).toEqual(['sol_ring', 'U0']);
     });
 
+    it('keeps a land with Wild Growth for when both its mana are needed', () => {
+      const grown = bf('forest', { iid: 'grown', enchantments: [{ iid: 'wg', name: 'Wild Growth', mod: { wildGrowth: true } }] });
+      const state = { p: { bf: [grown, bf('forest')], mana: {} }, o: { bf: [] } };
+      expect(planPayment(state, 'G').map(t => t.iid)).toEqual(['forest']);
+      expect(planPayment(state, 'GG').map(t => t.iid)).toEqual(['grown']);
+    });
+
     it('leaves Black Lotus alone until the player asks, then asks for a color', () => {
       position({ p: { hand: [card('white_knight')], bf: [bf('black_lotus')] }, o: { hand: [], bf: [] } });
       const { waiting } = untilAsked();

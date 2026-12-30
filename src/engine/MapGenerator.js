@@ -345,6 +345,9 @@ function floodFillLand(tiles, sx, sy) {
 
 // --- MAP GENERATION -----------------------------------------------------------
 
+// The fewest tiles between two towns, counted along the grid.
+const TOWNS_APART = 6;
+
 /**
 
 - Generate a complete 32?22 world map deterministically from a seed.
@@ -442,12 +445,14 @@ const terrain = water[y][x] ? TERRAIN.WATER : biomeFor(field[y][x]);
 // -- Structure placement helpers ------------------------------------------
 const used = new Set();
 const claim = (x, y) => used.add(`${x},${y}`);
-const spot = (x1, x2, y1, y2, minDist = 3) => {
+// apart: places that need more room among themselves, and how much.
+const spot = (x1, x2, y1, y2, minDist = 3, apart = null) => {
 for (let attempt = 0; attempt < 200; attempt++) {
 const x = Math.floor(x1 + rng() * (x2 - x1));
 const y = Math.floor(y1 + rng() * (y2 - y1));
 if (!tiles[y]?.[x] || tiles[y][x].terrain === TERRAIN.WATER) continue;
 if (used.has(`${x},${y}`)) continue;
+if (apart?.from.some(o => Math.abs(o.x - x) + Math.abs(o.y - y) < apart.by)) continue;
 let ok = true;
 for (const key of used) {
 const [ox, oy] = key.split(",").map(Number);
@@ -461,10 +466,12 @@ return null;
 // -- Towns (18-22) --------------------------------------------------------
 const townNames = [...names(TOWN_POOL, MORE_TOWNS)].sort(() => rng() - 0.5);
 const townCount = (18 + Math.floor(rng() * 5)) * places;
+const towns = [];
 for (let i = 0; i < townCount; i++) {
-const p = spot(2, W - 2, 2, H - 2, 3);
+const p = spot(2, W - 2, 2, H - 2, 3, { from: towns, by: TOWNS_APART });
 if (!p) continue;
 claim(p.x, p.y);
+towns.push(p);
 const stock = shopCardPool.length
 ? [...shopCardPool].sort(() => rng() - 0.5).slice(0, 6 + Math.floor(rng() * 5))
 : [];

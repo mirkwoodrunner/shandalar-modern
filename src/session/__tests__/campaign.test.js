@@ -6,7 +6,7 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { isLand } from '../../engine/DuelCore.js';
-import { createCampaign } from '../campaign.js';
+import { RAMP, createCampaign } from '../campaign.js';
 import { CARDS } from '../cardPool.js';
 import { unsupportedCards } from '../cardSupport.js';
 
@@ -74,6 +74,7 @@ describe('@engine @overworld Campaign', () => {
     it('sets up the duel from what the player has', () => {
       start(7, { difficulty: 'MAGICIAN' });
       campaign.current().you.life = 9;
+      campaign.current().lairs = ['a', 'b']; // Far enough along to meet the second strength.
       meet({ tier: 2 });
       const { duel, window } = choose('fight');
       expect(window).toBeNull();
@@ -82,11 +83,25 @@ describe('@engine @overworld Campaign', () => {
       pass(30);
       expect(world().time).toBe(time);
     });
+
+    it('meets only weak enemies until it has been into some lairs', () => {
+      start(7);
+      const foe = () => {
+        Object.assign(campaign.current(), { page: null, duel: null });
+        meet({ tier: 3, archKey: 'MORTISS_SHADE', name: "Mortis's Shade", color: 'B' });
+        return choose('fight').duel.opponent;
+      };
+      expect(foe()).toBe('RISEN_ZOMBIE');
+      campaign.current().lairs = Array(RAMP[0]).fill('a');
+      expect(foe()).toBe('SHADOW_SPECTER');
+      campaign.current().lairs = Array(RAMP[1]).fill('a');
+      expect(foe()).toBe('MORTISS_SHADE');
+    });
   });
 
   describe('after the duel', () => {
     it('keeps the life left, pays gold, and offers a card or a clue', () => {
-      start(7);
+      start(8);
       meet();
       choose('fight');
       const { you, window } = finish(true, 13);

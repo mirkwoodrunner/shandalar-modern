@@ -6,7 +6,7 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createCampaign } from '../campaign.js';
-import { BETS, EVENT, QUESTS, cardPrice, sellPrice, specialtyOf } from '../campaignPlaces.js';
+import { MARKET, RESTOCK, BETS, EVENT, QUESTS, cardPrice, sellPrice, specialtyOf } from '../campaignPlaces.js';
 import { CARD_DB } from '../../data/cards.js';
 import { ATTACK, FOOD, TRUCE } from '../campaignThreats.js';
 import { CARDS, poolFor } from '../cardPool.js';
@@ -80,6 +80,30 @@ describe('@engine @overworld Campaign places', () => {
       expect(after.window.kind).toBe('shop');
       run().you.gold = 0;
       expect(() => choose('buy0')).toThrow('can be chosen');
+    });
+
+    it('sells each card once until it restocks, but basic lands for ever', () => {
+      const tile = town();
+      visit(tile);
+      run().you.gold = 1e6;
+      const { window } = choose('shop');
+      const land = window.cards.findIndex(c => CARDS.get(c.card).produces);
+      choose(`buy${land}`);
+      expect(choose(`buy${land}`).you.binder).toBe(2);
+      expect(choose('buy0').window.cards[0]).toMatchObject({ off: true, label: 'Sold out' });
+      world().time += RESTOCK;
+      choose('back');
+      expect(choose('shop').window.cards[0]).toMatchObject({ off: false });
+    });
+
+    it('has a black market with rares of its own, at three times the price', () => {
+      const tile = town({ hasBlackMarket: true });
+      visit(tile);
+      const { window } = choose('market');
+      expect(window.cards).toHaveLength(MARKET.cards);
+      const rares = window.cards.map(c => CARDS.get(c.card));
+      expect(rares.every(c => c.rarity === 'R' && !tile.townData.stock.includes(c))).toBe(true);
+      expect(window.cards[0].label).toBe(`${cardPrice(rares[0]) * MARKET.price} gold`);
     });
 
     it('buys only cards outside the deck, one at a time', () => {
@@ -214,7 +238,7 @@ describe('@engine @overworld Campaign places', () => {
           const { tile } = sit();
           Object.assign(run().you, { life: 4, gold: 35 });
           const { duel } = choose('bet20');
-          expect(duel).toMatchObject({ field: 'INN', foe: 'Huntress', opponent: 'GREEN_STOMPY', life: run().you.maxLife, ante: false });
+          expect(duel).toMatchObject({ field: 'INN', foe: 'Huntress', opponent: 'FOREST_SPIDER', life: run().you.maxLife, ante: false });
           const after = finish(won, won ? 13 : 0);
           expect(after.you).toMatchObject({ life: 4, gold: 35 + sign * 20 });
           expect(after.window.kind).toBe('inn');
@@ -598,6 +622,7 @@ describe('@engine @overworld Campaign places', () => {
       // The deck opened in a town leads back there.
       expect(choose('deck').window.kind).toBe('deck');
       expect(choose('leave').window.kind).toBe('conquered');
+      run().lairs = Array(5).fill('a'); // Or the minion would still be a weak one.
       expect(ids(choose('liberate').window)).toEqual(['fight']);
       expect(choose('fight').duel.opponentLife).toBe(17);
       expect(finish(true).mages.find(m => m.color === color).links).toBe(0);

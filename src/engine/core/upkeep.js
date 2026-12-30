@@ -680,6 +680,10 @@ case "landTax": {
   if (w !== ns.active) break;
   const ltOpp = w === "p" ? "o" : "p";
   if (ns[ltOpp].bf.filter(isLand).length > ns[w].bf.filter(isLand).length) {
+    if (w === "p") {
+      ns = askLater(ns, 'searchLand', { source: c, who: w, to: "hand", left: 3, may: true });
+      break;
+    }
     const basics = ns[w].lib.filter(lc => isLand(lc) && lc.subtype?.startsWith("Basic"));
     const fetched = basics.slice(0, 3);
     for (const land of fetched) ns = zMove(ns, land.iid, w, w, "hand");

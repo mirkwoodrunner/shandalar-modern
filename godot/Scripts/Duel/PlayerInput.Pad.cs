@@ -35,7 +35,11 @@ public partial class PlayerInput
     }
 
     /// <summary>Whether A does something there.</summary>
-    private bool Useful(string spot) => _aiming is not null || _blocker is not null || (Board.Find(spot) is { } card && GlowOf(card) is not null);
+    private bool Useful(string spot) => _aiming is not null || _blocker is not null
+        // A land doesn't glow, but whoever taps by hand has to get from one to the next.
+        || (Board.Find(spot) is { } card && (GlowOf(card) is not null || GameSettings.ManualMana && Taps(card)));
+
+    private bool Taps(CardNode card) => _ask.Kind is "main" or "reply" or "pay" && _ask.Taps.Contains(card.Iid);
 
     /// <summary>Lower comes first when the gamepad needs somewhere to start.</summary>
     private int Rank(string spot)
@@ -126,7 +130,13 @@ public partial class PlayerInput
             _spot = null; // On to the next blocker.
         }
         else if (_ask.Kind == "block" && _ask.Blocks.ContainsKey(spot)) PickUp(card);
-        else if (_ask.Kind is "main" or "reply" && Option(card) is { } option) Play(option, card);
+        // The same as a click: a land that also does something else asks which of the two.
+        else if (Taps(card))
+        {
+            if (Option(card) is { } ability) TapOrUse(ability, card);
+            else Answer(new("tap") { Iid = card.Iid });
+        }
+        else if (_ask.Kind is "main" or "reply" or "pay" && Option(card) is { } option) Play(option, card);
         else if (CanToggle(card)) Toggle(card);
         else LookThrough(card);
     }
@@ -140,9 +150,10 @@ public partial class PlayerInput
         var corners = here is null ? [] : Board.Find(here)?.Corners ?? Players[here].Rim;
         Hud.Cursor.Show([.. corners.Select(Board.Camera.UnprojectPosition)]);
         if (here is null) { Hud.Hint(); return; }
-        var use = !Useful(here) ? _aiming is null && _blocker is null && Board.Find(here) is { Zone: Zone.Graveyard } ? "Look through" : "" : _aiming is not null ? "Target" : _ask.Kind switch
+        var use = _aiming is null && _blocker is null && Board.Find(here) is { } land && Taps(land) ? "Tap for mana"
+            : !Useful(here) ? _aiming is null && _blocker is null && Board.Find(here) is { Zone: Zone.Graveyard } ? "Look through" : "" : _aiming is not null ? "Target" : _ask.Kind switch
         {
-            "main" or "reply" => Board.Find(here) is { Zone: Zone.Hand, Data.BesideHand: false } ? "Play" : "Use",
+            "main" or "reply" or "pay" => Board.Find(here) is { Zone: Zone.Hand, Data.BesideHand: false } ? "Play" : "Use",
             "block" when _blocker is null => "Block with this",
             "block" => "Block this",
             _ => _picked.Contains(here) ? "Put back" : "Pick",

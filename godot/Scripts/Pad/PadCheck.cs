@@ -69,7 +69,7 @@ public partial class PadCheck : MouseCheck
     {
         await Frames(2);
         MustConnect();
-        if (++_asked >= 25 && !_read)
+        if (++_asked >= 25 && !_read && !GameSettings.ManualMana) // By hand, the log is still short by now.
         {
             _read = true;
             await Press(this, JoyButton.Back);
@@ -86,6 +86,14 @@ public partial class PadCheck : MouseCheck
             await Frames(3);
             Must(Page<LogPanel>() is null, "B did not close the log");
         }
+        // Once by hand with nothing to pay for, as a player who likes to have the mana ready.
+        if (GameSettings.ManualMana && !_tapped && ask.Kind == "main" && ask.Taps.Length > 0)
+        {
+            _tapped = true;
+            await Tap(ask.Taps[0]);
+            GD.Print("Tapped a land ahead of time");
+            return true;
+        }
         var when = Main.Argument("give-up");
         if (_asked < 6 || when is null) return false;
         if (when == "busy" && ask.Kind == "main") { _ = GiveUp(); return false; }
@@ -95,6 +103,7 @@ public partial class PadCheck : MouseCheck
     }
 
     private bool _gone;
+    private bool _tapped;
 
     private async Task GiveUp()
     {

@@ -3992,6 +3992,12 @@ step rules in Sections 7, 23 and 27. Lives in `src/session/overworld.js`.
   wander tile by tile, with a 30% chance to wait 0.6 seconds instead.
 - They stand still for 1.5 seconds when a journey starts, and after each meeting.
 - An enemy meets the player at 0.6 tiles. It then leaves the map. A player on a structure can't be met.
+- Ramp (`RAMP` in `campaign.js`, the owner's decision, 2026-12-30). It goes by the lairs entered: dungeons and castles, each
+  counted once. Until 2, anybody with a strength (road enemies, minions, henchmen, dungeon and ruin guards) is met at
+  strength 1 at most: the deck and life of that strength in their color. From 2 lairs it is 2 at most, and from 5 there is
+  no limit. Duels won and towns don't count. The mages in their castles and Arzakon are as they were. Lairs count from when
+  a campaign first has this rule.
+- Minions, inn guests and the thief play the enemy decks of their color (`MONSTER_TABLE`), ramped the same way.
 
 ## 34.4 Timed events
 
@@ -4069,7 +4075,7 @@ These points differ or were open. The inn, specialties and town events exist onl
   next. Dungeons stay with the sage.
 - Guest. Each town has one guest who plays the player once, for a bet of 10, 20 or 30 gold. The winner gets the bet. The
   player starts with full life and afterwards has as much as before, so losing costs only the bet. It is never for ante.
-  Who the guest is, is drawn once per town (`GUESTS` in `townFolk.js`, one deck each, tier 1 or 2). Older saves get
+  Who the guest is, is drawn once per town (`GUESTS` in `townFolk.js`, a color and a tier of 1 or 2 each). Older saves get
   theirs when they are opened. A duel that breaks down leaves bet and guest as they were.
 - Specialty (`SPECIAL`). A shop sells cards of one color, that of its land, for 20% less, and pays 20% more for them. Cards
   of several colors, artifacts and lands have the usual price.
@@ -4082,6 +4088,12 @@ These points differ or were open. The inn, specialties and town events exist onl
   - They are the lands of the card set that make exactly two colors, and City of Brass. Classic has 11, Spectral Chaos 5.
   - Trading commons or uncommons up never takes a land.
   - The deck page counts the cards and lands of each color.
+- Stock (`RESTOCK`, the owner's decision, 2026-12-29). A town sells each card once. Sold cards are back 300 seconds on
+  the road after the first of them was bought. Basic lands don't run out.
+- Black market (`MARKET`, the owner's decision, 2026-12-29). It offers 20 rares that the town's card shop doesn't have, to
+  pick from, at 3 times the price, and the Power Nine at 500. Another 20 after each restock.
+- Towns lie at least 6 tiles apart, counted along the grid (`TOWNS_APART` in `MapGenerator.js`). Saved maps stay as
+  they are.
 - Town events (`EVENT`). On arrival there is a 20% chance for one, all equally likely. Then the town stays as it is for
   120 seconds, whether something happened or not. A town under a mage has none.
   - Market day: the card shop has two extra cards.

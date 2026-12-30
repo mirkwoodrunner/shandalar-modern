@@ -172,6 +172,8 @@ public partial class WindowPanel : Control
     {
         // Where a card can be taken, the first button turns them all down. One press too many must not do that.
         if (!again && Open!.Kind == "reward" && _faces.FirstOrDefault(f => !f.Card.Fixed && !f.Button.Disabled).Button is { } first) first.GrabFocus();
+        // A deck is there to be looked through, from the top.
+        else if (!again && Open!.Kind == "deck" && _faces.FirstOrDefault(f => !f.Button.Disabled).Button is { } top) top.GrabFocus();
         // The same goes for scrolls to read before a fight.
         else (again ? Next(at!, spot) : Find(Open!.Choices.FirstOrDefault(c => c.Tone == "fight" && !c.Off)?.Id ?? "") ?? _offered.FirstOrDefault(b => b.Visible && !b.Disabled))?.GrabFocus();
     }
@@ -254,6 +256,12 @@ public partial class WindowPanel : Control
     private Button? Next(string answer, int spot)
     {
         if (Find(answer) is { Disabled: false } same) return same;
+        // What was just sold out keeps the focus, where pressing again does nothing.
+        if (Find(answer) is { } sold && _faces.Any(f => f.Button == sold))
+        {
+            sold.FocusMode = FocusModeEnum.All;
+            return sold;
+        }
         if (Find(answer) is null && spot >= 0 && _faces.Count > 0 && _faces[Math.Min(spot, _faces.Count - 1)].Button is { Disabled: false } card) return card;
         return _offered.LastOrDefault(b => !b.Disabled);
     }

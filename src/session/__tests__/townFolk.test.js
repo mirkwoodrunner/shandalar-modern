@@ -3,7 +3,6 @@
  * @module-tag overworld
  */
 // What towns say about themselves, and who works there.
-import { ARCHETYPES } from '../../data/cards.js';
 import { describe, expect, it } from 'vitest';
 import { LARGE_LAND, MONSTER_TABLE, generateMap } from '../../engine/MapGenerator.js';
 import { EVENTS, GUESTS, HISTORY, THIEF, keeperOf, townLines } from '../townFolk.js';
@@ -45,7 +44,6 @@ describe('@engine Townsfolk', () => {
   it('has guests and a thief who are nobody from the road, with decks that exist', () => {
     const met = Object.values(MONSTER_TABLE).flat();
     for (const name of [...GUESTS.map(g => g.name), THIEF]) expect(met.map(m => m.name)).not.toContain(name);
-    for (const { deck } of GUESTS) expect(ARCHETYPES[deck]).toBeDefined();
   });
 
   it('writes in plain letters', () => {

@@ -94,6 +94,15 @@ describe('@engine @overworld Dungeons', () => {
     }
   });
 
+  it('count as a lair entered, however often they are gone into', () => {
+    enter();
+    const { lairs } = campaign.current();
+    expect(lairs).toHaveLength(1);
+    campaign.current().dungeon = null;
+    enter();
+    expect(campaign.current().lairs).toEqual(lairs);
+  });
+
   it('stop the clock of the land, but not the one the player sees', () => {
     const { time } = enter();
     here().foes = []; // Walking into one would stop both clocks.

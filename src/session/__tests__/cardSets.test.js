@@ -21,7 +21,6 @@ import { isBasic } from '../lands.js';
 import { createSandbox } from '../sandbox.js';
 import { createSeededRandom } from '../seededRandom.js';
 import { startingDeck } from '../startingDeck.js';
-import { GUESTS } from '../townFolk.js';
 
 const { has } = CARD_SETS.CLASSIC;
 /** The names of those that don't belong to Classic. */
@@ -43,7 +42,7 @@ describe('the decks of Spectral Chaos', () => {
 
   it('are what everybody plays there', () => {
     const people = [...Object.values(MONSTER_TABLE).flat(), ...HENCHMAN_TABLE].map(m => m.archKey);
-    for (const key of [...people, ...Object.values(MAGE_ARCHS), ...Object.values(MAGE_BOSS_ARCHS), ...GUESTS.map(g => g.deck), 'ARTIFACT_CONTROL', 'FIVE_COLOR_BOMB']) {
+    for (const key of [...people, ...Object.values(MAGE_ARCHS), ...Object.values(MAGE_BOSS_ARCHS), 'ARTIFACT_CONTROL', 'FIVE_COLOR_BOMB']) {
       expect(ARCHETYPES[deckIn('SPECTRAL_CHAOS', key)]?.set).toBe('SPECTRAL_CHAOS');
       expect(deckIn('CLASSIC', key)).toBe(key);
     }

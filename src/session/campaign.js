@@ -18,7 +18,7 @@
 //
 // Cards the hosted duel can't play yet (cardSupport.js) never turn up here.
 
-import { COLORS, MAGE_NAMES, dungeonRule } from '../engine/MapGenerator.js';
+import { COLORS, MAGE_NAMES, MONSTER_TABLE, dungeonRule } from '../engine/MapGenerator.js';
 import { ARCHETYPES, POWERED_NINE_IDS } from '../data/cards.js';
 import { CARD_SETS } from '../data/cardSets.js';
 import { deckIn } from '../data/decksSpectralChaos.js';
@@ -36,6 +36,17 @@ import { effectOf } from './rules.js';
 import { createSeededRandom } from './seededRandom.js';
 import { startingDeck } from './startingDeck.js';
 import { riddle } from './riddles.js';
+
+/**
+ * How strong an enemy of the road or of a town can be by now, by the lairs entered (dungeons
+ * and castles, each counted once): the first strength of MONSTER_TABLE at the start, the second
+ * from RAMP[0] lairs, any from RAMP[1]. The mages themselves are as strong as ever.
+ */
+export const RAMP = [2, 5];
+
+/** The deck of the enemy of this color and strength, if there is one. */
+const monsterDeck = (color, tier) =>
+  Object.values(MONSTER_TABLE).map(list => list[tier - 1]).find(m => ARCHETYPES[m.archKey].color === color)?.archKey;
 
 /** Of the life in difficulties.js, which the web game uses too, what enemies have here. */
 const ENEMY_LIFE = 0.85;
@@ -120,7 +131,7 @@ export function createCampaign() {
 
   const campaign = {
     get run() { return run; },
-    world, roll, pick, say, has, owns, show, close, tilesOf, changed, pool, ofRarity, collect, challenge, fight, deckFor: foe => deckFor(foe), progress, finish,
+    world, roll, pick, say, has, owns, show, close, tilesOf, changed, pool, ofRarity, collect, challenge, enemy, lair, fight, deckFor: foe => deckFor(foe), progress, finish,
     life: tier => Math.round(DIFFICULTIES[run.difficulty].tierLife[Math.min(tier - 1, 2)] * ENEMY_LIFE),
     bossLife: () => Math.round((DIFFICULTIES[run.difficulty].bossBase + run.defeated.length * DIFFICULTIES[run.difficulty].bossPerKill) * ENEMY_LIFE),
     alive: () => COLORS.filter(c => !run.defeated.includes(c)),
@@ -186,6 +197,24 @@ export function createCampaign() {
 
   // -- Meeting somebody ----------------------------------------------------------
 
+  /** The strongest an enemy, other than a mage, can be by now. */
+  const most = () => {
+    const lairs = run.lairs?.length ?? 0;
+    return lairs < RAMP[0] ? 1 : lairs < RAMP[1] ? 2 : Infinity;
+  };
+
+  /** The player goes into a dungeon or a castle. */
+  function lair({ x, y }) {
+    const place = `${x},${y}`;
+    if (!run.lairs?.includes(place)) (run.lairs ??= []).push(place);
+  }
+
+  /** The strength and the deck of somebody who plays as the enemies of a color do. */
+  function enemy(color, strength) {
+    const tier = Math.min(strength, most());
+    return { tier, deck: deckIn(run.cards, monsterDeck(color, tier)) };
+  }
+
   /**
    * Opens the window before a duel.
    * foe: { deck, name, tier or life, flavor?, color?, mod?, ownLife?, ante?, field? }. An ante of false means this
@@ -194,10 +223,12 @@ export function createCampaign() {
    * around it. flee: the name and arguments of what buying them off does, or [] if that is nothing.
    */
   function challenge(foe, outcome, flee = null) {
-    const { tier } = foe;
-    const deck = deckIn(run.cards, foe.deck);
+    const early = foe.tier > most();
+    const tier = early ? most() : foe.tier;
+    const deck = deckIn(run.cards, (early && monsterDeck(foe.color ?? ARCHETYPES[foe.deck].color, tier)) || foe.deck);
     const met = {
       ...foe,
+      tier,
       deck,
       life: foe.life ?? campaign.life(tier),
       price: flee ? Math.max(5, tier * 15 + roll(10)) : 0,

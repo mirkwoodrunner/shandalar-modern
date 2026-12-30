@@ -146,6 +146,20 @@ export function paidFor(state, { controller: who, options }, id) {
 
 /** The questions of the second batch, by kind. Each gets the state and its args. The answer goes to SECOND_ANSWERS. */
 export const QUESTIONS = {
+  // Land Tax and Untamed Wilds: which basic land, one at a time. `left` is how many more may be taken, `taken`
+  // how many were. Only the player is asked. `may`: they can stop before that.
+  searchLand(ns, { source, who, to, left, may, taken = 0 }) {
+    const basics = ns[who].lib.filter(c => isLand(c) && c.subtype?.startsWith("Basic"));
+    // One of each name. Which copy it is makes no difference.
+    const kinds = basics.filter((c, i) => basics.findIndex(o => o.name === c.name) === i);
+    if (!left || !kinds.length) {
+      return dlog({ ...ns, [who]: { ...ns[who], lib: shuffle(ns[who].lib) } }, `${source.name}: ${who} takes ${taken} basic land(s) and shuffles.`, "effect");
+    }
+    // With only one kind there is nothing to pick between, so one yes takes as many as there may be.
+    const all = may && kinds.length === 1 && left > 1;
+    const prompt = all ? `take ${Math.min(left, basics.length)} of this land?` : "take which land?";
+    return askWhich(ns, 'searchLand', who, source, prompt, kinds, { to, left, may, taken, all }, may ? (taken ? "No more" : "None") : null);
+  },
   halfdane(ns, { iid }) {
     const self = getBF(ns, iid);
     if (!self) return ns;
@@ -939,6 +953,14 @@ export const sworn = (state, who, iids) => ({ ...state, turnState: { ...state.tu
 
 /** What the answer to a question from above does, by the kind of the pendingChoice. The state no longer has the question. */
 export const MORE_ANSWERS = {
+  searchLand(ns, { controller: who, source, to, left, may, taken, all }, id) {
+    const next = { source, who, to, may };
+    if (id === "NONE") return askLater(ns, 'searchLand', { ...next, left: 0, taken });
+    const name = ns[who].lib.find(c => c.iid === id)?.name;
+    const ids = all ? ns[who].lib.filter(c => c.name === name).slice(0, left).map(c => c.iid) : [id];
+    const moved = ids.reduce((state, iid) => zMove(state, iid, who, who, to), ns);
+    return askLater(moved, 'searchLand', { ...next, left: all ? 0 : left - 1, taken: taken + ids.length });
+  },
   cleansing(ns, { controller: who, source, saved, waiting }, id) {
     if (id === "DONE") return askCleansing(ns, { source, saved, waiting: waiting.slice(1) });
     return askCleansing(loseLife(ns, who, 1, source.name), { source, saved: [...saved, id], waiting });

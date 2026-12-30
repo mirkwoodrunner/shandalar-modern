@@ -223,12 +223,22 @@ public partial class Figure : Node3D
                 {
                     _floats = true; // She swims just above the ground.
                     _body.GetChild<Node3D>(0).Position = new(0, 0.05f, 0);
-                    Sway("Tail", Vector3.Up, 1.9f, 0, 0.13f);
+                    Sway("Tail", Vector3.Up, 1.9f, 0, 0.26f);
+                    // She never holds still in the water: she looks about and turns her shoulders.
+                    Sway("Head", Vector3.Up, 0.9f, 1, 0.3f);
+                    Sway("Head", Vector3.Right, 1.7f, 0, 0.07f);
+                    Sway("Body", Vector3.Up, 1.3f, 0, 0.14f);
+                    // On the way her whole body weaves, and the tail swings against it.
+                    Sway("Body", Vector3.Up, 0, 0, 0.2f);
+                    Sway("Tail", Vector3.Up, 0, Mathf.Pi, 0.35f);
                     // To get ahead she beats her tail. Both hands hold the trident, so the arms must turn as one.
                     _swims = true;
-                    Sway("Tail", Vector3.Right, 0, 0, 0.22f);
-                    Sway("Arm_L", Vector3.Right, 0, 0.6f, 0.2f);
-                    Sway("Arm_R", Vector3.Right, 0, 0.6f, 0.2f);
+                    Sway("Tail", Vector3.Right, 0, 0, 0.34f);
+                    Sway("Arm_L", Vector3.Right, 0, 0.6f, 0.3f);
+                    Sway("Arm_R", Vector3.Right, 0, 0.6f, 0.3f);
+                    // Treading water, the trident rises and dips.
+                    Sway("Arm_L", Vector3.Right, 1.9f, 1.2f, 0.12f);
+                    Sway("Arm_R", Vector3.Right, 1.9f, 1.2f, 0.12f);
                     break;
                 }
                 Fighter(0.92f, new("3d8f95"), new("63b7ae"), new("2b5f86"), new("d7c98c"), fins: true);
@@ -339,9 +349,9 @@ public partial class Figure : Node3D
         _stride += dt * 11 * _pace;
         if (_pace > 0.5f && Mathf.FloorToInt(_stride / Mathf.Pi) != strides) Stepped?.Invoke();
         Rotation = new(0, Mathf.LerpAngle(Rotation.Y, Mathf.Atan2(Facing.X, Facing.Y), 1 - Mathf.Exp(-12 * dt)), 0);
-        var bob = _glides ? 0 : _floats ? Mathf.Sin(_time * 2.2f) * 0.03f : Mathf.Abs(Mathf.Sin(_stride)) * 0.03f * _pace + Mathf.Sin(_time * 2) * 0.004f;
+        var bob = _glides ? 0 : _floats ? Mathf.Sin(_time * 2.2f) * (_swims ? 0.055f : 0.03f) : Mathf.Abs(Mathf.Sin(_stride)) * 0.03f * _pace + Mathf.Sin(_time * 2) * 0.004f;
         _body.Position = new(0, bob, 0);
-        _body.Rotation = _glides ? Vector3.Zero : new(_pace * (_swims ? 0.3f : 0.09f), 0, Mathf.Sin(_stride) * 0.045f * _pace);
+        _body.Rotation = _glides ? Vector3.Zero : new(_pace * (_swims ? 0.3f : 0.09f), 0, Mathf.Sin(_stride) * 0.045f * _pace + (_swims ? Mathf.Sin(_time * 1.3f) * 0.07f : 0));
         foreach (var (part, _, _, _, _) in _sways) part.Rotation = Vector3.Zero;
         foreach (var (part, axis, speed, phase, reach) in _sways)
         {
