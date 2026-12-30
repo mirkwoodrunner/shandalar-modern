@@ -2428,7 +2428,7 @@ Boss duel life = `difficulty.bossBase + (magesDefeated.length x difficulty.bossP
 
 ## 33.5 Starting deck generation
 
-`generateStartingDeck(primaryColor, difficultyId, seed)` in `difficulties.js` produces a randomized deck. Color distribution follows `difficulty.colorWeights`. Card draw is weighted by rarity (C: 10, U: 4, R: 1) with an off-color multiplier per difficulty. Colorless artifacts are eligible at all difficulties but treated as one rarity step up; rare artifacts are excluded. Land count targets ~42.5% of deck size with per-difficulty variance. Land color split is proportional to spell color counts with per-difficulty shift variance.
+`generateStartingDeck(primaryColor, difficultyId, seed)` in `difficulties.js` produces a randomized deck. Color distribution follows `difficulty.colorWeights`. Of each color's spells, 55% are creatures that can attack (walls and 0-power creatures don't count), and at least two thirds of those cost 3 or less. A card that is swapped out (Section 34.9) is replaced by one with the same role. Card draw is weighted by rarity (C: 10, U: 4, R: 1) with an off-color multiplier per difficulty. About 10% of the spells are colorless artifacts, which take the place of spells that aren't creatures. Colorless artifacts are eligible at all difficulties but treated as one rarity step up; rare artifacts are excluded. Land count targets ~42.5% of deck size with per-difficulty variance. Land color split is proportional to spell color counts with per-difficulty shift variance.
 
 ---
 

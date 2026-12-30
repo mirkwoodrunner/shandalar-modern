@@ -3,6 +3,7 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-29)
+- **More creatures in campaign starting decks** (the owner's request) -- 55% of each color's spells are creatures that can attack, two thirds of them cheap. About 10% of the spells are artifacts, which before almost never came up. SYSTEMS Section 33.5. The Ascent's deck already had a fixed number.
 - **Fixed: a lost duel could not be left** (Godot) -- the darkness of the defeat was drawn over the button. The button now stands in the middle.
 - **Food to buy, roads, amulet trading and three decks** (Godot, the owner's request) -- SYSTEMS Section 34.5.
 - **Dungeon fortune spots and riddles** (Godot, the owner's request) -- SYSTEMS Section 34.8.

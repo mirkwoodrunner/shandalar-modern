@@ -7780,3 +7780,4 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | Roads | `layRoads` in `overworld.js`; `ROAD` in `campaign.js`; `Roads` in `Land.cs` |
 | Amulets of every color, and what towns give for them | `road` in `campaign.js`; `prize`, `forAmulets` in `campaignPlaces.js` |
 | Three decks | `take` on the deck page in `campaignPlaces.js` |
+| Creature share of the campaign's starting deck | `deckRole` and `generateStartingDeck` in `src/data/difficulties.js`; `src/session/startingDeck.js` |

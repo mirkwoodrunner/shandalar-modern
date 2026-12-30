@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ARCHETYPES, CARD_DB } from '../../data/cards.js';
 import { CARD_SETS } from '../../data/cardSets.js';
+import { deckRole } from '../../data/difficulties.js';
 import { CHAOTIC, deckIn } from '../../data/decksSpectralChaos.js';
 import { HENCHMAN_TABLE, MAGE_ARCHS, MAGE_BOSS_ARCHS, MONSTER_TABLE } from '../../engine/MapGenerator.js';
 import { createAscent } from '../ascent.js';
@@ -100,6 +101,23 @@ describe('the Classic cards', () => {
       }
     }
   });
+});
+
+it('a campaign deck has its share of creatures that can attack, most of them cheap, and some artifacts', () => {
+  for (const cards of ['CLASSIC', 'SPECTRAL_CHAOS']) {
+    for (let seed = 1; seed <= 20; seed++) {
+      for (const color of 'WUBRG') {
+        const deck = startingDeck({ color, difficulty: 'APPRENTICE', seed, ante: false, random: createSeededRandom(seed), cards })
+          .map(id => CARDS.get(id));
+        expect(deck.filter(c => !c.color && !c.type.includes('Land')).length).toBeGreaterThanOrEqual(2);
+        const roles = deck.map(deckRole);
+        const cheap = roles.filter(r => r === 'cheapCreature').length;
+        // 28 to 32 cards, of them 16 to 19 spells.
+        expect(cheap + roles.filter(r => r === 'bigCreature').length).toBeGreaterThanOrEqual(9);
+        expect(cheap).toBeGreaterThanOrEqual(6);
+      }
+    }
+  }
 });
 
 it('a journey only starts with a card set there is', () => {

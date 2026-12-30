@@ -4,6 +4,7 @@
 // DO NOT import from engine files here.
 
 import { CARD_DB } from './cards.js';
+import { KEYWORDS } from './keywords.js';
 
 export const DIFFICULTIES = {
   APPRENTICE: {
@@ -92,6 +93,23 @@ export const COLOR_LAND = { W: 'plains', U: 'island', B: 'swamp', R: 'mountain',
 
 export default DIFFICULTIES;
 
+// Share of each color's spells that are creatures that can attack, and the share
+// of those creatures that cost at most CHEAP_CREATURE_COST.
+const CREATURE_SHARE = 0.55;
+const CHEAP_CREATURE_SHARE = 2 / 3;
+const CHEAP_CREATURE_COST = 3;
+// Share of all spells that are colorless artifacts. They take the place of
+// non-creature spells, so CREATURE_SHARE counts against all the others.
+const ARTIFACT_SHARE = 0.10;
+
+/** 'cheapCreature', 'bigCreature' or 'other' (walls and 0-power creatures too). */
+export function deckRole(card) {
+  const attacks = card.type.includes('Creature') && card.power !== 0
+    && !card.keywords?.includes(KEYWORDS.DEFENDER.id);
+  if (!attacks) return 'other';
+  return card.cmc <= CHEAP_CREATURE_COST ? 'cheapCreature' : 'bigCreature';
+}
+
 /**
  * Generate a randomized starting deck for a new campaign.
  *
@@ -115,6 +133,8 @@ export function generateStartingDeck(primaryColor, difficultyId, seed, anteEnabl
   const landRatio = Math.min(0.55, Math.max(0.35, diff.landRatio + landRatioVariance));
   const landCount = Math.round(totalSize * landRatio);
   const spellCount = totalSize - landCount;
+  const artifactCount = Math.round(spellCount * ARTIFACT_SHARE);
+  const coloredCount = spellCount - artifactCount;
 
   // --- Determine active colors for this deck ---
   // colorWeights[0] = primary fraction, [1] = secondary, etc.
@@ -134,15 +154,15 @@ export function generateStartingDeck(primaryColor, difficultyId, seed, anteEnabl
   for (let i = 0; i < colorSlots.length; i++) {
     if (weights[i] <= 0) continue;
     const count = i < colorSlots.length - 1
-      ? Math.floor(spellCount * weights[i])
-      : spellCount - assigned; // last active color gets remainder
+      ? Math.floor(coloredCount * weights[i])
+      : coloredCount - assigned; // last active color gets remainder
     if (count > 0) {
       spellsPerColor[colorSlots[i]] = count;
       assigned += count;
     }
   }
   // Edge: if assigned < spellCount due to flooring, add remainder to primary
-  const remainder = spellCount - Object.values(spellsPerColor).reduce((a, b) => a + b, 0);
+  const remainder = coloredCount - Object.values(spellsPerColor).reduce((a, b) => a + b, 0);
   if (remainder > 0) spellsPerColor[primaryColor] = (spellsPerColor[primaryColor] || 0) + remainder;
 
   // --- Build weighted card pool ---
@@ -156,59 +176,58 @@ export function generateStartingDeck(primaryColor, difficultyId, seed, anteEnabl
     const eligible = CARD_DB.filter(c => !isBasicLand(c) && c.color === color && (anteEnabled || !c.anteOnly));
     const isOnColor = color === primaryColor;
 
-    // Build weighted pool entries: each card represented weight times
-    const pool = [];
-    for (const card of eligible) {
-      const baseWeight = RARITY_WEIGHTS[card.rarity] ?? 1;
-      const colorMult = isOnColor ? 1.0 : diff.offColorMultiplier;
-      const weight = Math.round(baseWeight * colorMult * 10);
-      for (let w = 0; w < weight; w++) pool.push(card.id);
-    }
-
-    // Draw `count` cards from pool with replacement (no 5-copy limit needed for starting deck)
-    // Cap at 4 copies of any single card
+    const colorMult = isOnColor ? 1.0 : diff.offColorMultiplier;
     const drawn = [];
     const localCopies = {};
-    let attemptsLeft = count * 30;
-    while (drawn.length < count && attemptsLeft-- > 0) {
-      if (pool.length === 0) break;
-      const pick = pool[Math.floor(Math.random() * pool.length)];
-      const copies = localCopies[pick] || 0;
-      if (copies < 4) {
-        drawn.push(pick);
-        localCopies[pick] = copies + 1;
+
+    // Draw `n` cards with replacement, weighted by rarity, at most 4 of any card
+    const draw = (cards, n) => {
+      const pool = [];
+      for (const card of cards) {
+        const weight = Math.round((RARITY_WEIGHTS[card.rarity] ?? 1) * colorMult * 10);
+        for (let w = 0; w < weight; w++) pool.push(card.id);
       }
-    }
+      const target = drawn.length + n;
+      let attemptsLeft = n * 30;
+      while (drawn.length < target && attemptsLeft-- > 0) {
+        if (pool.length === 0) break;
+        const pick = pool[Math.floor(Math.random() * pool.length)];
+        const copies = localCopies[pick] || 0;
+        if (copies < 4) {
+          drawn.push(pick);
+          localCopies[pick] = copies + 1;
+        }
+      }
+    };
+
+    const creatures = Math.round(count * CREATURE_SHARE * spellCount / coloredCount);
+    const cheap = Math.ceil(creatures * CHEAP_CREATURE_SHARE);
+    draw(eligible.filter(c => deckRole(c) === 'cheapCreature'), cheap);
+    draw(eligible.filter(c => deckRole(c) !== 'other'), creatures - drawn.length);
+    draw(eligible.filter(c => deckRole(c) === 'other'), count - drawn.length);
     // If we couldn't fill (very small pool), pad with basics -- handled in land section
     spellIds.push(...drawn);
   }
 
   // --- Colorless artifacts ---
-  // Available at all difficulties; treated as one rarity step up.
-  // Each color slot gets a proportional share of artifact slots (~10% of spell slots).
-  const artifactSlots = Math.max(0, spellCount - spellIds.length);
-  if (artifactSlots > 0 || Math.random() < 0.3) {
-    const artifactPool = [];
-    for (const card of CARD_DB.filter(c => !isBasicLand(c) && c.color === '' && (anteEnabled || !c.anteOnly))) {
-      const mappedRarity = ARTIFACT_RARITY_MAP[card.rarity];
-      if (mappedRarity === null) continue; // rare artifacts excluded
-      const weight = Math.round((RARITY_WEIGHTS[mappedRarity] ?? 1) * 10);
-      for (let w = 0; w < weight; w++) artifactPool.push(card.id);
-    }
-    const targetArtifacts = Math.min(
-      artifactSlots > 0 ? artifactSlots : Math.floor(spellCount * 0.10),
-      spellCount - spellIds.length > 0 ? spellCount - spellIds.length : 2
-    );
-    const artCopies = {};
-    let artAttempts = targetArtifacts * 20;
-    while (spellIds.length < spellCount && artAttempts-- > 0) {
-      if (artifactPool.length === 0) break;
-      const pick = artifactPool[Math.floor(Math.random() * artifactPool.length)];
-      const copies = artCopies[pick] || 0;
-      if (copies < 4) {
-        spellIds.push(pick);
-        artCopies[pick] = copies + 1;
-      }
+  // Available at all difficulties; treated as one rarity step up. They fill
+  // the slots left over. Nonbasic lands are colorless too, but aren't spells.
+  const artifactPool = [];
+  for (const card of CARD_DB.filter(c => !c.type.includes('Land') && c.color === '' && (anteEnabled || !c.anteOnly))) {
+    const mappedRarity = ARTIFACT_RARITY_MAP[card.rarity];
+    if (mappedRarity === null) continue; // rare artifacts excluded
+    const weight = Math.round((RARITY_WEIGHTS[mappedRarity] ?? 1) * 10);
+    for (let w = 0; w < weight; w++) artifactPool.push(card.id);
+  }
+  const artCopies = {};
+  let artAttempts = (spellCount - spellIds.length) * 20;
+  while (spellIds.length < spellCount && artAttempts-- > 0) {
+    if (artifactPool.length === 0) break;
+    const pick = artifactPool[Math.floor(Math.random() * artifactPool.length)];
+    const copies = artCopies[pick] || 0;
+    if (copies < 4) {
+      spellIds.push(pick);
+      artCopies[pick] = copies + 1;
     }
   }
 
