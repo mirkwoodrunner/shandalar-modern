@@ -50,6 +50,19 @@ describe('playtest fixes', () => {
     expect(act({ type: 'pass' }).view.stack).toHaveLength(0);
   });
 
+  it('lets a held spell be targeted', () => {
+    const { host, act } = duel({ hand: ['giant_growth', 'negate'], bf: ['grizzly_bears', 'forest', 'island'] });
+    act({ type: 'play', iid: 'giant_growth', target: 'grizzly_bears0', hold: true });
+    const step = act({ type: 'play', iid: 'negate', target: 'giant_growth', hold: false });
+    expect(step.waiting?.kind).toBeDefined();
+    for (let s = step, i = 0; i < 6 && (s.view.stack.length || s.waiting.kind === 'choice'); i++) {
+      s = act(s.waiting.kind === 'choice' ? { type: 'choose', id: s.waiting.options[0].id } : { type: 'pass' });
+    }
+    // +3/+3 with the first sign changed is -3/+3.
+    const bears = host.current().p.bf.find(c => c.iid === 'grizzly_bears0');
+    expect(bears.eotBuffs).toMatchObject([{ power: -3, toughness: 3 }]);
+  });
+
   it("stops in the opponent's upkeep for Mana Short", () => {
     const { next } = duel({ hand: ['mana_short'], bf: ['island', 'island', 'island'], foeBf: ['mountain'], phase: 'UPKEEP', active: 'o' });
     const step = next();

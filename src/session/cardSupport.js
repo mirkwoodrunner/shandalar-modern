@@ -39,7 +39,8 @@ export const hostOf = (card, state) => both(state).find(c => c.enchantments?.som
 const aurasOn = where => s => iids(both(s).filter(c => { const host = hostOf(c, s); return host && where(host); }));
 
 // Spells and abilities on the stack are named by their card. The flow turns that into the stack item DuelCore wants.
-const onStack = where => s => s.stack.filter(i => i.caster === 'o' && where(i)).map(i => i.card.iid);
+// The player's own too, which they can aim at while they hold priority.
+const onStack = where => s => s.stack.filter(i => where(i)).map(i => i.card.iid);
 const spells = (where = () => true) => onStack(i => !i.isAbility && where(i.card));
 /** A spell or a permanent, as the elemental blasts and the laces have it. */
 const either = where => (s, card) => [...spells(where)(s), ...permanents(s, card, where)];
