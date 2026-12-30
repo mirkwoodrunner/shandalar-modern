@@ -312,6 +312,8 @@ describe('@engine-banding-ante-2 Banding core (CR 702.22)', () => {
   // -- Any division will do (CR 702.22j/k), in each damage step (CR 510.4) ----
 
   const creature = (iid, controller, power, toughness, ...keywords) => makeCreature(iid, { name: iid, controller, power, toughness, keywords });
+  // First strike damage pauses the combat. This carries on to the second step.
+  const onward = s => (s.turnState.betweenStrikes ? duelReducer(s, { type: 'ADVANCE_PHASE' }) : s);
   /** Everybody of 'o' attacks, in a band if there is `band`. Stops at the first question about damage. */
   const fight = (attackers, blockers, blocks, band) => {
     let s = makeState({ phase: PHASE.COMBAT_ATTACKERS, active: 'o', oBf: attackers, pBf: blockers });
@@ -319,9 +321,9 @@ describe('@engine-banding-ante-2 Banding core (CR 702.22)', () => {
     if (band) s = duelReducer(s, { type: 'FORM_BAND', iids: attackers.map(c => c.iid) });
     s = toBlockersPhase(s);
     for (const [blId, attId] of blocks) s = duelReducer(s, { type: 'DECLARE_BLOCKER', attId, blId });
-    return duelReducer(duelReducer(s, { type: 'ADVANCE_PHASE' }), { type: 'ADVANCE_PHASE' });
+    return onward(duelReducer(duelReducer(s, { type: 'ADVANCE_PHASE' }), { type: 'ADVANCE_PHASE' }));
   };
-  const answer = (s, shares) => duelReducer(s, { type: 'RESOLVE_CHOICE', shares });
+  const answer = (s, shares) => onward(duelReducer(s, { type: 'RESOLVE_CHOICE', shares }));
   const find = (s, iid) => [...s.p.bf, ...s.o.bf].find(c => c.iid === iid);
 
   it('702.22k: a 1/1 can take all of the damage for the other one in its band', () => {

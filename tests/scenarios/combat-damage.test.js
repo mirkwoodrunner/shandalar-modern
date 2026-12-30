@@ -70,6 +70,23 @@ describe('@engine-combat-1 Combat damage', () => {
     expect(s1.attackers).not.toContain('c1');
   });
 
+  it('4c2: stops between first strike damage and the rest, and who struck first does not strike again', () => {
+    const attacker = makeCreature('att-1', { controller: 'o', power: 1, toughness: 3, keywords: ['FIRST_STRIKE'] });
+    let s = makeState({ phase: PHASE.COMBAT_BLOCKERS, active: 'o', oBf: [attacker], pBf: [makeCreature('bl-1', { controller: 'p' })] });
+    s = duelReducer({ ...s, attackers: ['att-1'] }, { type: 'DECLARE_BLOCKER', attId: 'att-1', blId: 'bl-1' });
+    s = duelReducer(s, { type: 'ADVANCE_PHASE' }); // -> COMBAT_AFTER_BLOCKERS
+    const first = duelReducer(s, { type: 'ADVANCE_PHASE' });
+    expect([first.phase, first.turnState.betweenStrikes, first.p.bf[0].damage, first.o.bf[0].damage])
+      .toEqual([PHASE.COMBAT_DAMAGE, true, 1, 0]);
+
+    // It loses first strike in between, and still deals no more damage.
+    const bare = { ...first, o: { ...first.o, bf: first.o.bf.map(c => ({ ...c, keywords: [] })) } };
+    const after = duelReducer(bare, { type: 'ADVANCE_PHASE' });
+    expect([after.phase, after.turnState.betweenStrikes, after.p.bf[0].damage, after.o.bf[0].damage])
+      .toEqual([PHASE.COMBAT_DAMAGE, false, 1, 2]);
+    expect(duelReducer(after, { type: 'ADVANCE_PHASE' }).phase).not.toBe(PHASE.COMBAT_DAMAGE);
+  });
+
   it('4d: first-strike attacker kills blocker before blocker can deal damage back', () => {
     // Opponent 2/2 first-strike attacks; player 2/2 (no first strike) blocks.
     // FS attacker deals 2 in the first-strike pass, killing the blocker.

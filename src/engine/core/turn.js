@@ -209,6 +209,11 @@ export function lemmingsJoin(state) {
 
 export function advPhase(s) {
 if (s.stack && s.stack.length > 0) return s;
+// The second combat damage step, after both could act since the first one. The phase stays.
+if (s.turnState?.betweenStrikes) {
+  const after = resolveCombat(s);
+  return after.pendingChoice ? after : finishCombatDamagePostSteps(after);
+}
 const idx = PHASE_SEQ.indexOf(s.phase);
 let next = PHASE_SEQ[(idx + 1) % PHASE_SEQ.length];
 

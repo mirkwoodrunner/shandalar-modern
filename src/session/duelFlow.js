@@ -389,8 +389,8 @@ export function createDuelFlow(host) {
   /** Everything the player could play now, each with what it would do: its `uses`, more than one if the card has a choice. */
   function options() {
     const s = state();
-    // A trigger that combat damage set off can be answered.
-    const answering = s.phase === PHASE.COMBAT_DAMAGE && s.stack.length > 0;
+    // A trigger that combat damage set off can be answered, and first strike damage can be followed up.
+    const answering = s.phase === PHASE.COMBAT_DAMAGE && (s.stack.length > 0 || s.turnState.betweenStrikes);
     if (s.over || (DECLARE_PHASES.has(s.phase) && !answering)) return [];
     const sorcerySpeed = s.active === 'p' && SORCERY_SPEED_PHASES.includes(s.phase) && !s.stack.length;
     const landsAllowed = (s.landsPlayed < landDrops(s, 'p') || s.p.bf.some(c => c.id === 'fastbond'))
@@ -975,7 +975,7 @@ export function createDuelFlow(host) {
   function leavePhase() {
     const s = state();
     const aiMayReply = s.o.hand.some(isQuick) || s.o.bf.some(c => c.activated || c.activatedAbilities);
-    if ((REPLY_PHASES.has(s.phase) && aiMayReply) || worthReply() || angelAsks()) openWindow();
+    if (((REPLY_PHASES.has(s.phase) || s.turnState.betweenStrikes) && aiMayReply) || worthReply() || angelAsks()) openWindow();
     else apply({ type: 'ADVANCE_PHASE' });
   }
 

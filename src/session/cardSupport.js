@@ -862,6 +862,8 @@ export function momentOf(s) {
     case PHASE.COMBAT_BEGIN: return mine ? 'c' : null;
     case PHASE.COMBAT_AFTER_ATTACKERS: return mine ? 'm' : 'a';
     case PHASE.COMBAT_AFTER_BLOCKERS: return mine ? 'n' : 'b';
+    // Between first strike damage and the rest, what could be used after blocks still can.
+    case PHASE.COMBAT_DAMAGE: return s.turnState.betweenStrikes ? (mine ? 'n' : 'b') : null;
     case PHASE.COMBAT_END: return mine ? null : 'd';
     case PHASE.END: return mine ? null : 'e';
     default: return null;

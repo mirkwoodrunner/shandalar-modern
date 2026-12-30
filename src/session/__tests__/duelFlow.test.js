@@ -65,6 +65,20 @@ describe('@engine Duel flow', () => {
     });
   });
 
+  it('stops after first strike damage, so that a survivor can still be bolted', () => {
+    const wurm = theirs('wurm', { name: 'Wurm', power: 3, toughness: 4 });
+    position({ phase: 'MAIN_1', active: 'p', stack: [], p: { bf: [mine('knight', { keywords: ['FIRST_STRIKE'] }), ...mountains(1)], hand: [{ ...bolt, controller: 'p' }] }, o: { bf: [wurm], hand: [] } });
+    untilAsked();
+    act({ type: 'toCombat' });
+    untilAsked();
+    act({ type: 'attack', iids: ['knight'] });
+    host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { phase: 'COMBAT_AFTER_BLOCKERS', blockers: { wurm: 'knight' }, priorityWindow: false, o: { ...host.current().o, bf: [{ ...wurm, blocking: 'knight' }] } } });
+    let asked = untilAsked();
+    while (asked.waiting.kind === 'reply' && asked.view.phase === 'COMBAT_AFTER_BLOCKERS') { act({ type: 'pass' }); asked = untilAsked(); }
+    expect([asked.waiting.kind, asked.view.phase, host.current().o.bf[0].damage]).toEqual(['reply', 'COMBAT_DAMAGE', 2]);
+    expect(asked.waiting.playable.map(o => o.iid)).toContain('bolt');
+  });
+
   describe('artifacts that stay tapped', () => {
     const card = (id, over) => ({ ...CARD_DB.find(c => c.id === id), iid: id, controller: 'p', tapped: true, summoningSick: false, counters: {}, enchantments: [], ...over });
     const upkeep = lands => {
@@ -143,7 +157,7 @@ describe('@engine Duel flow', () => {
     position({ p: { bf: [real('goblin_king', 'king'), raiders], hand: [] }, o: { hand: [] } });
     const shown = untilAsked().view.battlefield.find(c => c.iid === 'raiders');
     expect([shown.power, shown.counters]).toEqual([7, '+1/+1 x2']);
-    expect(shown.mods).toEqual(['2 +1/+1 counters', 'Goblin King: +1/+1, mountainwalk', 'For now: +3/+3']);
+    expect(shown.mods).toEqual(['2 +1/+1 counters', 'Goblin King: +1/+1, mountainwalk', 'Until end of turn: +3/+3']);
   });
 
   it('says who hit the player, when an attacker tramples over its blocker', () => {

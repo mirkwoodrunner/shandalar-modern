@@ -1887,6 +1887,17 @@ const staysHome = (c, state) => (hasKw(c, KEYWORDS.DEFENDER.id, state) && !c.can
   || Boolean(c.resting) || c.cantAttackTurn >= state.turn || !canPayToAttack(state, c) || Boolean(c.enchantments?.some(e => e.mod?.cantAttack || e.mod?.cantAttackUnlessPay))
   || (!hasKw(c, KEYWORDS.FLYING.id, state) && [...state.p.bf, ...state.o.bf].some(x => x.name === 'Moat'));
 
+/** Whether the mana that is open can give this creature more power, by its own ability. */
+function canPumpPower(c, state) {
+  return [c.activated, ...(c.activatedAbilities ?? [])].some(ability => {
+    if (!ability || /Host/.test(ability.effect)) return false;
+    const own = ability.by ?? ability.boost;
+    const cost = own ? ability.mana ?? '' : ability.cost;
+    return (own ?? selfPumpOf(ability) ?? PUMPS[ability.effect])?.power > 0
+      && !/[T,X]|sac|counter/.test(cost) && !isUsedUp(c, ability, state) && buildTapActions(state, cost).affordable;
+  });
+}
+
 function planAttack(state, profile) {
   // Dandan can only attack a player with an Island. The engine would refuse it, and the sums below would be wrong.
   const candidates = state.o.bf.filter(c => isCre(c) && isReady(c, state)
@@ -1897,9 +1908,9 @@ function planAttack(state, profile) {
   const attackerIds = [];
   const defenders = state.p.bf.filter(c => isCre(c) && !c.tapped);
   const blockersOf = att => defenders.filter(b => canBlockDuel(b, att, state.p.bf, state));
-  // Nothing to gain with 0 power, except for a card like Merchant Ship.
+  // Nothing to gain with 0 power, except for a card like Merchant Ship, or one like Pit Imp that can pay for some.
   const strongestFirst = (a, b) => getPow(b, state) - getPow(a, state);
-  let able = candidates.filter(c => getPow(c, state) > 0 || c.unblockedAttackGainLife);
+  let able = candidates.filter(c => getPow(c, state) > 0 || c.unblockedAttackGainLife || canPumpPower(c, state));
   // Caverns of Despair: no more than two on either side.
   const most = fightersAllowed(state);
   if (able.length > most) able = [...able].sort(strongestFirst).slice(0, most);

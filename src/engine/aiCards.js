@@ -743,17 +743,23 @@ function scriptSpell(card, state) {
   return [];
 }
 
+// How much more than itself a creature's victim has to be worth for it to give itself up.
+const WORTH_A_CREATURE = 40;
+
 /** One use of a scripted ability that is worth it now, or null. A pump of its own source is planPump's (AI.js). */
 function scriptAbility(card, state, ability) {
-  const doomed = dying(state).some(d => d.c.iid === card.iid);
   const costsItself = typeof ability.cost === 'string' && ability.cost.split(',').includes('sac');
+  // Damage will kill it, or the player has aimed something at it: what it gives up for the ability is lost anyway.
+  const aimed = costsItself && top(state)?.caster === 'p' && top(state).targets?.includes(card.iid);
+  const doomed = aimed || dying(state).some(d => d.c.iid === card.iid);
   const damage = stepOf(ability, 'damage');
   if (damage) {
     const targets = shoot(card, state, damage.amount, { players: ability.aim === 'any' });
     if (!targets) return null;
-    // One that costs the creature is for a kill that is worth more than it is, the last damage, or when it dies anyway.
+    // One that costs the creature is held for a kill that is worth much more than it is, the last damage,
+    // or when it is lost anyway. While it waits it keeps the player's small creatures in check.
     const prey = creatures(state, 'p').find(c => c.iid === targets[0]);
-    const worthIt = !costsItself || doomed || (prey ? value(prey, state) > value(card, state) : state.p.life <= damage.amount);
+    const worthIt = !costsItself || doomed || (prey ? value(prey, state) >= value(card, state) + WORTH_A_CREATURE : state.p.life <= damage.amount);
     if (worthIt) return { targets, urgent: doomed };
     return null;
   }

@@ -73,6 +73,20 @@ describe('card scripts', () => {
     expect(gone.log.some(l => l.text?.includes('fizzles'))).toBe(true);
   });
 
+  it('has the AI hold Mogg Fanatic until the kill is worth it or the Fanatic is lost anyway', () => {
+    const board = makeState({ pBf: [bear('p', { power: 1, toughness: 1 })], oBf: [real('mogg_fanatic', 'o')], active: 'o' });
+    expect(planAbility(board)).toBeNull();
+    const shot = { id: 's', caster: 'p', card: real('terror'), targets: ['mogg_fanatic_o'] };
+    expect(planAbility({ ...board, stack: [shot] })).toMatchObject({ type: 'ACTIVATE_ABILITY', targets: ['bear_p'] });
+  });
+
+  it('has the AI attack with Pit Imp when it can pay to give it power', () => {
+    const board = lands => makeState({ phase: 'COMBAT_ATTACKERS', active: 'o', oBf: [real('pit_imp', 'o'), ...lands] });
+    const attacks = s => aiDecide(s).filter(a => a.type === 'DECLARE_ATTACKER').map(a => a.iid);
+    expect(attacks(board([real('swamp', 'o')]))).toEqual(['pit_imp_o']);
+    expect(attacks(board([]))).toEqual([]);
+  });
+
   it('lets the AI aim, sweep and use them', () => {
     const theirs = makeState({ pBf: [bear('p', { power: 5, toughness: 1 })], oBf: [real('mogg_fanatic', 'o')], active: 'o' });
     expect(planAbility(theirs)).toMatchObject({ type: 'ACTIVATE_ABILITY', targets: ['bear_p'] });

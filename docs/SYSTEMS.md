@@ -270,8 +270,11 @@ Combat is resolved entirely by DuelCore:
 
 ## 5.3 Timing Rules
 
-- All combat steps are atomic within DuelCore
-- No external system may interrupt resolution
+- Each combat damage step is atomic within DuelCore: nothing interrupts it
+- With first or double strike in a fight there are two damage steps, and both players can act between them (CR 510.4).
+  `resolveCombat` returns after the first with `turnState.betweenStrikes` set, and the next `ADVANCE_PHASE` does the
+  second without leaving `COMBAT_DAMAGE`. Who dealt damage in the first step (`turnState.struckFirst`) deals none in the
+  second, whatever happens to its first strike. A hosted duel stops the player there as after blocks
 - AI decisions occur before execution only
 - A creature whose damage reaches its toughness, or whose toughness is 0 or less, dies after the action that caused it,
   also if it lost toughness without being dealt damage: a lord left, or a Forest was destroyed (`buryShrunken` in
