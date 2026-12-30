@@ -62,9 +62,12 @@ export function sourcesOf(state, exceptIid) {
     .filter(c => !makesHalf(c) && ![exceptIid].flat().includes(c.iid) && canTap(c, state) && ((isLand(c) && makesMana(c, state)) || (isManaAbility(c) && !isCostlyMana(c) && isTimeFor(c.activated, state, 'p'))))
     .map(c => ({ iid: c.iid, mixes: isLand(c) && Boolean(c.mixes) && manaPerTap(c, state) === 2, kind: isLand(c) ? 'land' : c.activated.effect, creature: isCre(c), useful: Boolean(c.activatedAbilities), yields: yieldsOf(c, state) }));
   return [...whole, ...pairs]
-    // Creatures have other work to do, and flexible sources are worth keeping. So is a Desert or a Mishra's Factory.
-    .sort((a, b) => a.creature - b.creature || a.yields.length - b.yields.length || a.useful - b.useful);
+    // Creatures have other work to do. A land that makes more than one mana, with Wild Growth say, is kept for when it
+    // is needed, and so are flexible sources, a Desert or a Mishra's Factory.
+    .sort((a, b) => a.creature - b.creature || size(a) - size(b) || a.yields.length - b.yields.length || a.useful - b.useful);
 }
+
+const size = source => source.yields[0].length;
 
 /** The mana part of an ability's cost, X included. The rest (tapping, sacrificing, counters) is DuelCore's to take. */
 export const abilityMana = cost => /^counter/.test(cost)
@@ -109,25 +112,35 @@ export function planPayment(state, cost, xVal = 0, exceptIid = null) {
     }
     return null;
   };
-  const placed = place(0, sourcesOf(state, exceptIid), []);
-  if (!placed) return null;
+  const solve = sources => {
+    const placed = place(0, sources, []);
+    if (!placed) return null;
 
-  const { free, chosen } = placed;
-  let owed = need.generic + xVal - sum(pool) - chosen.reduce((n, c) => n + c.rest.length, 0);
-  while (owed > 0) {
-    // Exact first, so nothing is left over to burn. Then whatever wastes least.
-    const fits = free.filter(s => s.yields[0].length <= owed);
-    const best = fits.length
-      ? fits.reduce((a, b) => (b.yields[0].length > a.yields[0].length ? b : a))
-      : free.reduce((a, b) => (a && a.yields[0].length <= b.yields[0].length ? a : b), null);
-    if (!best) return null;
-    free.splice(free.indexOf(best), 1);
-    chosen.push({ source: best, mana: best.yields[0] });
-    owed -= best.yields[0].length;
-  }
-  // A half that floats already gets its other half first. Otherwise it would join one of a pair.
-  const single = free.find(s => s.kind === 'half' && s.iids.length === 1);
-  if (single && chosen.some(c => c.source.kind === 'half')) chosen.push({ source: single, mana: single.yields[0] });
+    const { free, chosen } = placed;
+    let owed = need.generic + xVal - sum(pool) - chosen.reduce((n, c) => n + c.rest.length, 0);
+    while (owed > 0) {
+      // Exact first, so nothing is left over to burn. Then whatever wastes least.
+      const fits = free.filter(s => s.yields[0].length <= owed);
+      const best = fits.length
+        ? fits.reduce((a, b) => (b.yields[0].length > a.yields[0].length ? b : a))
+        : free.reduce((a, b) => (a && a.yields[0].length <= b.yields[0].length ? a : b), null);
+      if (!best) return null;
+      free.splice(free.indexOf(best), 1);
+      chosen.push({ source: best, mana: best.yields[0] });
+      owed -= best.yields[0].length;
+    }
+    // A half that floats already gets its other half first. Otherwise it would join one of a pair.
+    const single = free.find(s => s.kind === 'half' && s.iids.length === 1);
+    if (single && chosen.some(c => c.source.kind === 'half')) chosen.push({ source: single, mana: single.yields[0] });
+    return chosen;
+  };
+  // Small sources first can tap one too many: GG is one Forest with Wild Growth, not that one and another. So it is
+  // worked out with the big ones first as well, and the plan that makes less mana is taken.
+  const sources = sourcesOf(state, exceptIid);
+  const made = plan => plan.reduce((n, c) => n + c.mana.length, 0);
+  const [small, big] = [sources, [...sources].sort((a, b) => a.creature - b.creature || size(b) - size(a))].map(solve);
+  if (!small) return null;
+  const chosen = big && made(big) < made(small) ? big : small;
   chosen.sort((a, b) => (b.source.iids?.length === 1) - (a.source.iids?.length === 1));
   return chosen.map(({ source, mana }) => ({ iid: source.iid, ...(source.iids && { iids: source.iids }), kind: source.kind, mana: source.mixes ? mana.slice(0, 2).join('') : mana[0] }));
 }

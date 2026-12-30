@@ -67,6 +67,9 @@ public static class GameSettings
         set => Save("duel", "manual_mana", _manualMana = value);
     }
 
+    /// <summary>For a check. It isn't saved.</summary>
+    public static void TapByHand() => _manualMana = true;
+
     /// <summary>Which of the <see cref="Sounds.Volumes"/> the effects have.</summary>
     public static int SoundVolume
     {

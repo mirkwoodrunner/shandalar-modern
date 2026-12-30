@@ -2,6 +2,8 @@
 // What everybody plays in a journey with the cards of Spectral Chaos. docs/SYSTEMS.md, Section 8.5.
 // The keys are those of the Classic decks of the same enemies, and in ARCHETYPES they start with SC_.
 
+import { ROSTER } from './roster.js';
+
 const DECKS = {
   // On the map, by land: Plains
   PEGASUS_CAVALRY: { name: 'Faithful Riders', color: 'W', strategy: 'aggro', profileId: 'DELENIA', cards: {
@@ -47,17 +49,17 @@ const DECKS = {
     horned_devil: 2, rous_eel: 3, plasma_balls: 4, injury: 2, greater_demon: 1, madness: 1, swamp: 13, mountain: 12 } },
   // Mountain
   GOBLIN_RAIDER: { name: 'Orc Raiders', color: 'R', strategy: 'aggro', profileId: 'KARAG', cards: {
-    goblin_foresters: 4, novice_swordsman: 3, bog_orcs: 4, dead_orc_swordsman: 3, gahchgah_one_eye: 1, dragon_pup: 4, mana_beetle: 3, killer_bee: 3,
-    apprentice_swordsman: 4, fireblast_spectral: 3, plasma_balls: 3, air_turbulence: 1, energy_boost: 1, mountain: 23 } },
+    goblin_foresters: 4, novice_swordsman: 4, bog_orcs: 4, dead_orc_swordsman: 4, gahchgah_one_eye: 2, dragon_pup: 4, mana_beetle: 4, killer_bee: 3,
+    apprentice_swordsman: 4, fireblast_spectral: 2, plasma_balls: 1, air_turbulence: 1, mountain: 23 } },
   MOUNTAIN_OGRE: { name: 'Rolling Stones', color: 'RG', strategy: 'midrange', profileId: 'KARAG', cards: {
-    army_ants_spectral: 3, brown_fungus: 3, fiery_shrub: 3, treeline_wanderer: 3, mossy_rolling_stone: 3, thorgar_the_huge: 2, orange_elemental: 2,
-    frinn_jee_archer: 3, pax_oliphant: 2, moorish_general: 1, fireblast_spectral: 4, plasma_balls: 4, rampage: 2, mountain: 14, forest: 11 } },
+    army_ants_spectral: 4, brown_fungus: 4, fiery_shrub: 4, treeline_wanderer: 4, mossy_rolling_stone: 3, thorgar_the_huge: 2, orange_elemental: 2,
+    frinn_jee_archer: 3, pax_oliphant: 2, moorish_general: 1, fireblast_spectral: 2, plasma_balls: 2, rampage: 2, mountain: 14, forest: 11 } },
   FIRE_GIANT: { name: 'Dragonfire', color: 'R', strategy: 'midrange', profileId: 'KARAG', cards: {
-    dragon_pup: 4, dusk_gargoyle: 3, acid_dragon: 3, flying_sorceress: 3, lesser_red_demon: 1, master_swordsman: 3, thorgar_the_huge: 2,
-    swordsman_lord: 1, red_elemental: 1, koskite_wyvern: 1, fireblast_spectral: 4, plasma_balls: 3, flame_strike: 4, grenade: 2, mountain: 25 } },
+    dragon_pup: 4, dusk_gargoyle: 4, acid_dragon: 4, flying_sorceress: 4, lesser_red_demon: 1, master_swordsman: 4, thorgar_the_huge: 4,
+    swordsman_lord: 1, red_elemental: 1, koskite_wyvern: 1, fireblast_spectral: 2, plasma_balls: 2, flame_strike: 2, grenade: 1, mountain: 25 } },
   WAR_MAGE: { name: 'Storm of Embers', color: 'R', strategy: 'burn', profileId: 'KARAG', cards: {
-    novice_swordsman: 4, dragon_pup: 3, dead_orc_swordsman: 4, apprentice_swordsman: 4, master_swordsman: 3, swordsman_lord: 1, fireblast_spectral: 4,
-    plasma_balls: 4, flame_strike: 4, grenade: 2, orcish_flamethrower: 2, mountain: 25 } },
+    novice_swordsman: 4, dragon_pup: 4, dead_orc_swordsman: 4, apprentice_swordsman: 4, master_swordsman: 4, swordsman_lord: 2, fireblast_spectral: 2,
+    plasma_balls: 2, flame_strike: 2, grenade: 1, orcish_flamethrower: 1, goblin_foresters: 4, gahchgah_one_eye: 1, mountain: 25 } },
   // Forest
   FOREST_SPIDER: { name: 'Fangs in the Leaves', color: 'G', strategy: 'midrange', profileId: 'SYLVARA', cards: {
     lemming: 4, snapping_turtle: 3, spider_monkey: 4, frinn_jee_archer: 4, old_man_willow: 3, caterpillar: 3, tree_herder: 3, immense_spider: 3,
@@ -69,12 +71,12 @@ const DECKS = {
     lemming: 4, golden_fleece: 3, elvish_ranger_spectral: 3, craw_chameleon: 3, pax_oliphant: 4, yellow_elemental: 3, immense_spider: 2,
     eosian_stag: 2, swarm: 3, atlas: 1, natural_defenses: 2, swords_to_plowshares_spectral: 3, resurrection_spectral: 2, forest: 14, plains: 11 } },
   SUMMONER: { name: 'Queen of Lizards', color: 'GR', strategy: 'midrange', profileId: 'SYLVARA', cards: {
-    lemming: 4, army_ants_spectral: 4, fiery_shrub: 2, frinn_jee_archer: 3, treeline_wanderer: 3, mati_the_lizard_queen: 2, king_of_the_jungle: 2,
-    orange_elemental: 2, pax_oliphant: 3, green_elemental: 2, fireblast_spectral: 4, plasma_balls: 3, waterlog: 1, forest: 14, mountain: 11 } },
+    lemming: 4, army_ants_spectral: 4, fiery_shrub: 4, frinn_jee_archer: 3, treeline_wanderer: 3, mati_the_lizard_queen: 2, king_of_the_jungle: 3,
+    orange_elemental: 2, pax_oliphant: 3, green_elemental: 2, fireblast_spectral: 2, plasma_balls: 2, waterlog: 1, forest: 14, mountain: 11 } },
   // In dungeons. The five of two colors are the Chaotic ones
   MACHINES: { name: 'Machines', color: '', strategy: 'midrange', profileId: 'GENERIC', cards: {
-    jaccartel: 4, felice_of_many_colors: 3, segalasaurus: 2, ethereal_shifter: 3, lifegiver: 3, kaleidescope_beast: 2, faded_mox: 4,
-    symbol_of_pain: 4, paxins_sword: 2, fireblast_spectral: 4, plasma_balls: 4, mountain: 17, plains: 2, island: 2, swamp: 2, forest: 2 } },
+    jaccartel: 4, felice_of_many_colors: 4, segalasaurus: 4, ethereal_shifter: 3, lifegiver: 4, kaleidescope_beast: 2, faded_mox: 4,
+    symbol_of_pain: 4, paxins_sword: 2, fireblast_spectral: 2, plasma_balls: 2, mountain: 17, plains: 2, island: 2, swamp: 2, forest: 2 } },
   CHAOS_BG: { name: 'Creeping Rot', color: 'BG', strategy: 'midrange', profileId: 'MORTIS', cards: {
     night_walker: 4, shadow: 4, spider_monkey: 3, python_spectral: 2, spitting_cobra: 4, voodoo_doll_spectral: 2, screeching_meemies: 2,
     acid_rain_spectral: 1, punishment: 3, craw_chameleon: 4, giant_bat: 3, injury: 3, swamp: 13, forest: 12 } },
@@ -82,11 +84,11 @@ const DECKS = {
     gremlin: 4, lemming: 4, spider_monkey: 4, craw_chameleon: 3, changeling: 2, shift: 1, frinn_jee_archer: 4, ravenous_shark: 4, psionic_surge: 4,
     power_sink: 2, frenzy: 1, pax_oliphant: 2, coral_reef_spectral: 1, forest: 13, island: 11 } },
   CHAOS_UR: { name: 'Loose Lightning', color: 'UR', strategy: 'midrange', profileId: 'XYLOS', cards: {
-    dragon_pup: 4, novice_swordsman: 3, acid_dragon: 3, distracting_imp: 3, entropys_little_helper: 1, ravenous_shark: 4, apprentice_swordsman: 4,
-    chain_reaction: 1, fireblast_spectral: 4, plasma_balls: 3, psionic_surge: 3, flame_strike: 3, mountain: 14, island: 10 } },
+    dragon_pup: 4, novice_swordsman: 4, acid_dragon: 4, distracting_imp: 4, entropys_little_helper: 3, ravenous_shark: 4, apprentice_swordsman: 4,
+    chain_reaction: 1, fireblast_spectral: 2, plasma_balls: 2, psionic_surge: 3, flame_strike: 1, mountain: 14, island: 10 } },
   CHAOS_RW: { name: 'Broken Shields', color: 'RW', strategy: 'midrange', profileId: 'KARAG', cards: {
-    greisen_ibex: 4, novice_swordsman: 4, apprentice_swordsman: 4, bricklayer: 3, ghost_rider: 4, ion_storm: 1, pegasus_rider: 3, blood_purist: 3,
-    flame_strike: 3, fireblast_spectral: 3, swords_to_plowshares_spectral: 3, mountain: 13, plains: 12 } },
+    greisen_ibex: 4, novice_swordsman: 4, apprentice_swordsman: 4, bricklayer: 4, ghost_rider: 4, ion_storm: 1, pegasus_rider: 4, blood_purist: 4,
+    flame_strike: 2, fireblast_spectral: 1, swords_to_plowshares_spectral: 3, mountain: 13, plains: 12 } },
   CHAOS_WB: { name: 'Pale Riders', color: 'WB', strategy: 'midrange', profileId: 'DELENIA', cards: {
     werewolf: 4, ghost_rider: 4, shadow: 4, efficiency: 3, grim_reaper: 2, vampire_bat: 3, pegasus_rider: 3, giant_bat: 2,
     swords_to_plowshares_spectral: 4, injury: 3, vicarious_entity: 1, afterlife_spectral: 2, plains: 13, swamp: 12 } },
@@ -101,8 +103,8 @@ const DECKS = {
     shadow: 4, vampire_bat: 4, giant_bat: 4, graveyard_vulture: 2, groaning_demon: 1, lesser_black_demon: 2, soul_sucker: 2, black_widow: 1,
     injury: 3, deathshriek: 1, death_stone: 1, swamp: 15 } },
   BOSS_RED: { name: 'Inferno Sovereign', color: 'R', strategy: 'burn-aggro', profileId: 'KARAG', cards: {
-    novice_swordsman: 4, dragon_pup: 2, dead_orc_swordsman: 3, apprentice_swordsman: 3, master_swordsman: 2, swordsman_lord: 1, fireblast_spectral: 3,
-    plasma_balls: 3, flame_strike: 3, earth_stone: 1, mountain: 15 } },
+    novice_swordsman: 4, dragon_pup: 4, dead_orc_swordsman: 4, apprentice_swordsman: 3, master_swordsman: 3, swordsman_lord: 1, fireblast_spectral: 2,
+    plasma_balls: 1, flame_strike: 2, earth_stone: 1, mountain: 15 } },
   BOSS_GREEN: { name: 'Heart of the Wilds', color: 'G', strategy: 'ramp-stomp', profileId: 'SYLVARA', cards: {
     lemming: 4, spider_monkey: 3, frinn_jee_archer: 3, tree_herder: 2, craw_chameleon: 3, king_of_the_jungle: 2, mother_nature: 1, green_elemental: 2,
     immense_spider: 2, tempest: 1, life_stone: 1, atlas: 1, forest: 15 } },
@@ -113,11 +115,19 @@ const DECKS = {
     mountain: 3, forest: 2 } },
 };
 
-/** Who has no deck of their own there plays the one of somebody else: the guests at inns, and the mages' minions. */
+/** Who has no deck of their own there plays the one of somebody else: the older Classic decks of a color. */
 const LENT = {
   WHITE_WEENIE: 'PEGASUS_CAVALRY', BLUE_CONTROL: 'REEF_DANCER', BLUE_TEMPO: 'TIDAL_SORCERER', BLACK_REANIMATOR: 'MORTISS_SHADE', BLACK_CONTROL: 'RISEN_ZOMBIE',
   RED_BURN: 'WAR_MAGE', RED_AGGRO: 'GOBLIN_RAIDER', GREEN_STOMPY: 'FOREST_SPIDER', ARTIFACT_CONTROL: 'MACHINES',
 };
+
+// Whoever else roams the land plays the deck of one of the first three of their color there, the weak a weak one.
+const STEPS = {
+  W: ['PEGASUS_CAVALRY', 'KNIGHT_OF_THE_KEEP', 'HOLY_CRUSADER'], U: ['REEF_DANCER', 'TIDAL_SORCERER', 'XYLOSS_AGENT'],
+  B: ['RISEN_ZOMBIE', 'SHADOW_SPECTER', 'MORTISS_SHADE'], R: ['GOBLIN_RAIDER', 'MOUNTAIN_OGRE', 'FIRE_GIANT'],
+  G: ['FOREST_SPIDER', 'ELDER_DRUID', 'ANCIENT_WURM'],
+};
+for (const { archKey, color, level } of ROSTER) if (!DECKS[archKey]) LENT[archKey] = STEPS[color][Math.ceil(level / 3) - 1];
 
 /** As ARCHETYPES has them. set: only journeys with these cards have them. */
 export const DECKS_SPECTRAL_CHAOS = Object.fromEntries(Object.entries(DECKS).map(([key, { cards, ...deck }]) => [`SC_${key}`, {

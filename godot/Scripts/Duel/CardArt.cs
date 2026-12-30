@@ -174,9 +174,9 @@ public static class CardArt
         await Searches.WaitAsync();
         try
         {
-            // The first printing there was on paper.
-            var query = Uri.EscapeDataString($"!\"{name}\" game:paper");
-            return await FindAsync($"https://api.scryfall.com/cards/search?order=released&dir=asc&unique=prints&q={query}");
+            // The first printing there was on paper, or in the 1997 computer game (set past). As in scripts/godot-art.mjs.
+            var query = Uri.EscapeDataString($"!\"{name}\" (game:paper or set:past)");
+            return await FindAsync($"https://api.scryfall.com/cards/search?order=released&dir=asc&unique=prints&include_extras=true&q={query}");
         }
         finally { Searches.Release(); }
     }

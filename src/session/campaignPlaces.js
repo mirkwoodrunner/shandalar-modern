@@ -4,9 +4,10 @@
 // describes. docs/SYSTEMS.md, Sections 23 to 26 and 34.
 
 import {
-  CASTLE_MODIFIERS, CASTLE_NAMES, MAGE_ARCHS, MAGE_BOSS_ARCHS, MAGE_NAMES, MAGE_TITLES,
-  WORLD_MAGICS, dungeonRule, pickMonster,
+  CASTLE_MODIFIERS, CASTLE_NAMES, MAGE_BOSS_ARCHS, MAGE_NAMES, MAGE_TITLES,
+  WORLD_MAGICS, dungeonRule,
 } from '../engine/MapGenerator.js';
+import { POWERED_NINE_IDS } from '../data/cards.js';
 import { isArt, isCre, isEnch, isInst, isLand } from '../engine/DuelCore.js';
 import { CARDS } from './cardPool.js';
 import { DRAIN, FOOD, TRUCE } from './campaignThreats.js';
@@ -66,6 +67,11 @@ const RARITIES = { C: 'common', U: 'uncommon', R: 'rare' };
 
 /** What a guest at an inn plays for, in gold. */
 export const BETS = [10, 20, 30];
+/** How long until a town has sold cards again, in seconds on the road. */
+export const RESTOCK = 300;
+/** How many rares the black market offers, and how much more than a card shop it asks. */
+/** power: what one of the Power Nine costs there. Their mana costs would make them nearly free. */
+export const MARKET = { cards: 20, price: 3, power: 500 };
 /** How much cheaper a card shop sells cards of its land's color, and how much more it pays for them. */
 export const SPECIAL = 0.2;
 const COLOR_OF = { PLAINS: 'W', ISLAND: 'U', SWAMP: 'B', MOUNTAIN: 'R', FOREST: 'G' };
@@ -106,7 +112,7 @@ function wayTo(from, to) {
 const without = (ids, id) => ids.filter((_, i) => i !== ids.indexOf(id));
 
 export function createPlaces(campaign, threats) {
-  const { world, roll, pick, say, has, owns, show, close, tilesOf, changed, pool, ofRarity, collect, challenge, fight, progress } = campaign;
+  const { world, roll, pick, say, has, owns, show, close, tilesOf, changed, pool, ofRarity, collect, challenge, draw, drawAt, lair, fight, progress } = campaign;
   const run = () => campaign.run;
   const you = () => campaign.run.you;
 
@@ -128,6 +134,19 @@ export function createPlaces(campaign, threats) {
   /** What the keeper says, as the first line of their window. */
   const greeting = (tile, service) => { const { who, says } = keeperOf(tile, service); return `${who.split(',')[0]}: "${says}"`; };
 
+  /** What has been bought here since the shops were last filled. Basic lands don't run out. */
+  const soldIn = tile => (world.current().time < (tile.townData.restock ?? 0) ? tile.townData.sold : []);
+  function sold(tile, card) {
+    const { townData: data } = tile;
+    if (isBasic(card.id)) return;
+    if (!(world.current().time < (data.restock ?? 0))) {
+      data.sold = [];
+      data.restock = world.current().time + RESTOCK;
+      data.restocks = (data.restocks ?? 0) + 1;
+    }
+    data.sold.push(card.id);
+  }
+
   /** Everything this town sells, with the prices. */
   function shelf(tile) {
     const { stock, name } = tile.townData;
@@ -141,7 +160,7 @@ export function createPlaces(campaign, threats) {
     if (specialtyOf(tile) !== tile.manaLink) goods.push(basicOf(specialtyOf(tile)));
     if (landIn(tile)) goods.push(landIn(tile));
     if (happening(tile)?.kind === 'market') goods.push(...tile.townData.event.cards.filter(c => run().ante || !c.anteOnly));
-    return goods;
+    return [...new Set(goods)];
   }
 
   /** A shop deals in the color of its land, and only in cards of that color alone. */
@@ -150,10 +169,17 @@ export function createPlaces(campaign, threats) {
   const paysIn = tile => card => (special(tile, card) ? Math.max(1, Math.round(cardPrice(card) * 0.4 * (1 + SPECIAL))) : sellPrice(card));
   const deals = tile => COLOR_NAMES[specialtyOf(tile)];
 
-  const wares = (cards, price) => cards.map((card, i) => ({
-    id: `buy${i}`, card: card.id, label: `${price(card)} gold`, off: you().gold < price(card),
-    do() { spend(price(card)); collect(card, `${card.name} is yours for ${price(card)} gold.`); },
-  }));
+  const wares = (tile, cards, price) => cards.map((card, i) => {
+    const gone = soldIn(tile).includes(card.id);
+    return {
+      id: `buy${i}`, card: card.id, label: gone ? 'Sold out' : `${price(card)} gold`, off: gone || you().gold < price(card),
+      do() {
+        spend(price(card));
+        sold(tile, card);
+        collect(card, `${card.name} is yours for ${price(card)} gold.`);
+      },
+    };
+  });
 
   /** What can be given for a better card. Lands were bought for a deck, so nobody takes them. */
   const tradable = id => run().binder.filter(card => CARDS.get(card).rarity === TRADES[id].from && !isLand(CARDS.get(card)));
@@ -217,8 +243,9 @@ export function createPlaces(campaign, threats) {
     const swap = (id, label) => ({ id, label, off: tradable(id).length < TRADES[id].count, do: () => show('trade', tile, id, []) });
     return {
       kind: 'shop', title: `${tile.townData.name}, card shop`, town: scene(tile, 'shop'),
-      lines: [greeting(tile, 'shop'), `You have ${you().gold} gold. ${cap(deals(tile))} cards cost ${SPECIAL * 100}% less here.`],
-      cards: [...wares(shelf(tile), priceIn(tile)), ...forAmulets(tile)],
+      lines: [greeting(tile, 'shop'), `You have ${you().gold} gold. ${cap(deals(tile))} cards cost ${SPECIAL * 100}% less here.`,
+        'One of each card is for sale, except basic lands. The shop restocks after a while.'],
+      cards: [...wares(tile, shelf(tile), priceIn(tile)), ...forAmulets(tile)],
       choices: [
         swap('commons', 'Trade 3 commons for an uncommon'),
         swap('uncommons', 'Trade 5 uncommons for a rare'),
@@ -227,13 +254,23 @@ export function createPlaces(campaign, threats) {
     };
   };
 
+  /** Rares the card shop doesn't have, to choose from. Others after each restock. */
+  function contraband(tile) {
+    const restocks = (tile.townData.restocks ?? 0) - (soldIn(tile).length ? 1 : 0);
+    const random = createSeededRandom((tile.x * 92821) ^ (tile.y * 68917) ^ Math.imul(restocks + 1, 0x9e3779b1));
+    const stocked = new Set(tile.townData.stock.map(c => c.id));
+    const rares = ofRarity('R').filter(c => !stocked.has(c.id) && !isLand(c) && c.color !== tile.manaLink);
+    const picked = [];
+    while (picked.length < MARKET.cards && rares.length) picked.push(...rares.splice(Math.floor(random() * rares.length), 1));
+    return picked.sort(byCost);
+  }
+
   const market = tile => {
-    const price = card => Math.round(cardPrice(card) * 1.5);
-    const rares = tile.townData.stock.filter(c => c.rarity === 'R' && (run().ante || !c.anteOnly));
+    const price = card => (POWERED_NINE_IDS.includes(card.id) ? MARKET.power : Math.round(cardPrice(card) * MARKET.price));
     return {
       kind: 'shop', title: `${tile.townData.name}, black market`, town: scene(tile, 'market'),
-      lines: [greeting(tile, 'market'), rares.length ? `You have ${you().gold} gold.` : 'No rare goods today.'],
-      cards: wares(rares, price), choices: [back('town', tile)],
+      lines: [greeting(tile, 'market'), `You have ${you().gold} gold. Rares the card shop doesn't have, at ${MARKET.price} times the price.`],
+      cards: wares(tile, contraband(tile), price), choices: [back('town', tile)],
     };
   };
 
@@ -304,8 +341,9 @@ export function createPlaces(campaign, threats) {
 
   /** A friendly game: both sides start fresh, and only gold changes hands. */
   const guest = tile => {
-    const { name, deck, tier, color, says } = GUESTS[tile.townData.guest.who];
-    const foe = { deck, name, color, tier, life: campaign.life(tier), ownLife: you().maxLife, ante: false, field: 'INN' };
+    const { name, color, says } = GUESTS[tile.townData.guest.who];
+    const { deck, level, tier } = drawAt(color, `${name}|${tile.x},${tile.y}`);
+    const foe = { deck, name, color, level, tier, life: campaign.lifeOfLevel(level), ownLife: you().maxLife, ante: false, field: 'INN' };
     return {
       kind: 'guest', title: name, color, town: scene(tile, 'inn', name),
       lines: [
@@ -324,7 +362,8 @@ export function createPlaces(campaign, threats) {
   /** Somebody has taken the player's gold. They can be caught. */
   const thief = tile => {
     const { gold } = tile.townData.event;
-    const foe = { deck: 'RED_AGGRO', name: THIEF, color: 'R', tier: 1, life: campaign.life(1), ante: false };
+    const drawn = drawAt('R', `${THIEF}|${tile.x},${tile.y}`);
+    const foe = { ...drawn, name: THIEF, life: campaign.lifeOfLevel(drawn.level), ante: false };
     return {
       kind: 'thief', title: 'Stop, thief!', color: 'R',
       lines: [
@@ -468,7 +507,8 @@ export function createPlaces(campaign, threats) {
     if (home) threats.link(home);
   }
 
-  const minion = (tile, color, name) => ({ deck: MAGE_ARCHS[color], name, tier: 3, color });
+  /** A mage's minion plays as somebody of the mix does, in the mage's color. */
+  const minion = (tile, color, name) => ({ ...drawAt(color, `${name}|${tile.x},${tile.y}`), name });
 
   const town = tile => {
     const { townData: data, manaLink: held } = tile;
@@ -636,6 +676,7 @@ export function createPlaces(campaign, threats) {
 
   function siege(tile) {
     const { color } = tile.castleData;
+    lair(tile);
     challenge(
       { deck: MAGE_BOSS_ARCHS[color], name: MAGE_NAMES[color], flavor: MAGE_TITLES[color], color, life: threats.mageLife(color), mod: modifierOf(color) },
       ['siege', tile]);
@@ -681,8 +722,7 @@ export function createPlaces(campaign, threats) {
       choices: [
         data.hasGuardian
           ? { id: 'guardian', label: 'Fight the guardian', tone: 'fight', do() {
-            const { archKey } = pickMonster(2, run().random);
-            challenge({ deck: archKey, name: `${data.name} Guardian`, tier: 2, ante: false }, ['guardian', tile], []);
+            challenge({ ...draw(), name: `${data.name} Guardian`, ante: false }, ['guardian', tile], []);
           } }
           : { id: 'search', label: 'Search the ruins', do() {
             data.looted = true;
@@ -708,7 +748,7 @@ export function createPlaces(campaign, threats) {
       ...(rule ? [`${rule.name}. ${rule.desc}`] : []),
     ],
     choices: [
-      { id: 'enter', label: 'Enter', tone: 'fight', do() { close(); campaign.dungeon.enter(tile); } },
+      { id: 'enter', label: 'Enter', tone: 'fight', do() { close(); lair(tile); campaign.dungeon.enter(tile); } },
       leave(),
     ],
   });

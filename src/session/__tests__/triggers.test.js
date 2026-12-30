@@ -257,6 +257,27 @@ describe('@engine Cards that had a trigger in their text only', () => {
     expect(asked.playable.find(o => o.iid === 'terror').targets).not.toContain('whirling_dervish');
   });
 
+  it('Land Tax: the player picks each basic land, and can stop early', () => {
+    const asked = upkeep({ p: { bf: ['land_tax'], lib: ['plains', 'island', 'forest', 'forest'].map(id => card(id, 'p')) }, o: { bf: ['mountain'] } });
+    expect(asked).toMatchObject({ kind: 'choice' });
+    expect(asked.options.map(o => o.label)).toEqual(['Plains', 'Island', 'Forest', 'None']);
+    act({ type: 'choose', id: asked.options[2].id });
+    const again = untilAsked();
+    expect(again.options.map(o => o.label)).toEqual(['Plains', 'Island', 'Forest', 'No more']);
+    act({ type: 'choose', id: 'NONE' });
+    untilAsked();
+    expect(now().p.hand.map(c => c.name)).toContain('Forest');
+    expect(now().p.lib.length + now().p.hand.length).toBe(4);
+  });
+
+  it('Land Tax: asks once when there is only one kind of land', () => {
+    const asked = upkeep({ p: { bf: ['land_tax'], lib: ['forest', 'forest', 'forest', 'forest'].map(id => card(id, 'p')) }, o: { bf: ['mountain'] } });
+    act({ type: 'choose', id: asked.options[0].id });
+    untilAsked();
+    expect(now().p.hand.filter(c => c.name === 'Forest').length).toBeGreaterThanOrEqual(3);
+    expect(now().p.lib.length).toBeLessThanOrEqual(1);
+  });
+
   it('Verduran Enchantress: offers a card for each enchantment you cast', () => {
     start({ p: { bf: ['verduran_enchantress', 'forest', 'forest'], hand: ['wild_growth', 'giant_growth'] } });
     const { events } = act({ type: 'play', iid: 'wild_growth', target: 'forest' });

@@ -18,11 +18,11 @@ public class DuelGameTests
 
     /// <summary>Each deck of Classic once in the player's hands and once in the opponent's. Those of other sets are only started, in duelFlow.test.js.</summary>
     [Test]
-    public async Task A_whole_duel_plays_through_with_every_deck([Range(0, 34)] int index)
+    public async Task A_whole_duel_plays_through_with_every_deck([Range(0, 63)] int index)
     {
         var decks = (await _game.DecksAsync()).Where(d => d.Set is null).ToArray();
-        Assert.That(decks, Has.Length.EqualTo(35), "Widen the range above to cover every deck.");
-        var step = await _game.BeginAsync(new() { Seed = index + 1, PlayerArchetype = decks[index].Id, Opponent = decks[(index + 4) % 35].Id });
+        Assert.That(decks, Has.Length.EqualTo(64), "Widen the range above to cover every deck.");
+        var step = await _game.BeginAsync(new() { Seed = index + 1, PlayerArchetype = decks[index].Id, Opponent = decks[(index + 4) % 64].Id });
         await PlayOut(step);
     }
 
@@ -103,13 +103,17 @@ public class DuelGameTests
         return seen;
     }
 
+    private static string[] Copies(params (string Card, int Count)[] cards) => [.. cards.SelectMany(c => Enumerable.Repeat(c.Card, c.Count))];
+
     [Test]
     public async Task A_two_headed_giant_blocks_two_attackers()
     {
         const string giant = "two_headed_giant_of_foriys";
         var step = await _game.BeginAsync(new()
         {
-            Seed = 7, PlayerArchetype = "RED_BURN", Opponent = "WHITE_WEENIE", Hand = [giant, "mountain", "mountain", "mountain", "mountain", "mountain"],
+            // A deck of its own, as this game only comes about with these cards in this order.
+            Seed = 7, PlayerDeck = Copies(("lightning_bolt", 2), ("chain_lightning", 2), ("fireball", 3), ("disintegrate", 2), ("pyrotechnics", 2), ("earthquake", 2), ("monss_goblin_raiders", 3), ("goblin_balloon_brigade", 2), ("goblin_king", 2), ("ironclaw_orcs", 2), ("hurloon_minotaur", 2), ("hill_giant", 2), ("dragon_whelp", 2), ("shivan_dragon", 1), ("mountain", 19)),
+            Opponent = "WHITE_WEENIE", Hand = [giant, "mountain", "mountain", "mountain", "mountain", "mountain"],
         });
         PlayerAction? twice = null;
         while (twice is null && step.Waiting?.Kind != "over")

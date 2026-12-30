@@ -2428,7 +2428,7 @@ Boss duel life = `difficulty.bossBase + (magesDefeated.length x difficulty.bossP
 
 ## 33.5 Starting deck generation
 
-`generateStartingDeck(primaryColor, difficultyId, seed)` in `difficulties.js` produces a randomized deck. Color distribution follows `difficulty.colorWeights`. Card draw is weighted by rarity (C: 10, U: 4, R: 1) with an off-color multiplier per difficulty. Colorless artifacts are eligible at all difficulties but treated as one rarity step up; rare artifacts are excluded. Land count targets ~42.5% of deck size with per-difficulty variance. Land color split is proportional to spell color counts with per-difficulty shift variance.
+`generateStartingDeck(primaryColor, difficultyId, seed)` in `difficulties.js` produces a randomized deck. Color distribution follows `difficulty.colorWeights`. Of each color's spells, 55% are creatures that can attack (walls and 0-power creatures don't count), and at least two thirds of those cost 3 or less. A card that is swapped out (Section 34.9) is replaced by one with the same role. Card draw is weighted by rarity (C: 10, U: 4, R: 1) with an off-color multiplier per difficulty. About 10% of the spells are colorless artifacts, which take the place of spells that aren't creatures. Colorless artifacts are eligible at all difficulties but treated as one rarity step up; rare artifacts are excluded. Land count targets ~42.5% of deck size with per-difficulty variance. Land color split is proportional to spell color counts with per-difficulty shift variance.
 
 ---
 
@@ -3992,6 +3992,20 @@ step rules in Sections 7, 23 and 27. Lives in `src/session/overworld.js`.
   wander tile by tile, with a 30% chance to wait 0.6 seconds instead.
 - They stand still for 1.5 seconds when a journey starts, and after each meeting.
 - An enemy meets the player at 0.6 tiles. It then leaves the map. A player on a structure can't be met.
+- Levels (`roster.js`, the owner's decision, 2026-12-30). Who roams the land has one of the nine strengths of the 1997
+  game: 44 enemies, each with their own deck from that game (`decksOriginal.js`). Level 1 to 9: Weak, Aggro, Typical,
+  Lesser, Intermediate, Genies, Greater, Strong, Dragons. Their life is 10, 12, 14, 16, 18, 19, 20, 22 and 24, plus 2 for
+  each difficulty above Apprentice, then eased like any enemy's (`ENEMY_LIFE`).
+- The mix goes by the lairs entered (dungeons and castles, each counted once). The usual level is one more than the lairs,
+  up to 9. Half of the enemies have it, 30% the level below and 20% the one above. At the two ends the missing side goes
+  to the usual level. Duels won and towns don't count.
+- An enemy's level is drawn when they appear and stays. When a lair is entered for the first time, those on the land who
+  are now two or more levels below the usual one make way for others.
+- Dungeon guards, ruin guardians, minions, inn guests and the thief are drawn from the same mix, in their color. A color
+  without somebody at the level takes the nearest one.
+- Henchmen and the machines of the dungeons have no level. Before 2 lairs they are no stronger than the first strength,
+  before 5 the second (`RAMP`): a henchman then plays as somebody of the mix does. The mages in their castles and
+  Arzakon are as they were.
 
 ## 34.4 Timed events
 
@@ -4069,7 +4083,7 @@ These points differ or were open. The inn, specialties and town events exist onl
   next. Dungeons stay with the sage.
 - Guest. Each town has one guest who plays the player once, for a bet of 10, 20 or 30 gold. The winner gets the bet. The
   player starts with full life and afterwards has as much as before, so losing costs only the bet. It is never for ante.
-  Who the guest is, is drawn once per town (`GUESTS` in `townFolk.js`, one deck each, tier 1 or 2). Older saves get
+  Who the guest is, is drawn once per town (`GUESTS` in `townFolk.js`, a color and a tier of 1 or 2 each). Older saves get
   theirs when they are opened. A duel that breaks down leaves bet and guest as they were.
 - Specialty (`SPECIAL`). A shop sells cards of one color, that of its land, for 20% less, and pays 20% more for them. Cards
   of several colors, artifacts and lands have the usual price.
@@ -4082,6 +4096,12 @@ These points differ or were open. The inn, specialties and town events exist onl
   - They are the lands of the card set that make exactly two colors, and City of Brass. Classic has 11, Spectral Chaos 5.
   - Trading commons or uncommons up never takes a land.
   - The deck page counts the cards and lands of each color.
+- Stock (`RESTOCK`, the owner's decision, 2026-12-29). A town sells each card once. Sold cards are back 300 seconds on
+  the road after the first of them was bought. Basic lands don't run out.
+- Black market (`MARKET`, the owner's decision, 2026-12-29). It offers 20 rares that the town's card shop doesn't have, to
+  pick from, at 3 times the price, and the Power Nine at 500. Another 20 after each restock.
+- Towns lie at least 6 tiles apart, counted along the grid (`TOWNS_APART` in `MapGenerator.js`). Saved maps stay as
+  they are.
 - Town events (`EVENT`). On arrival there is a 20% chance for one, all equally likely. Then the town stays as it is for
   120 seconds, whether something happened or not. A town under a mage has none.
   - Market day: the card shop has two extra cards.

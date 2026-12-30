@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ARCHETYPES, CARD_DB } from '../../data/cards.js';
 import { CARD_SETS } from '../../data/cardSets.js';
+import { deckRole } from '../../data/difficulties.js';
 import { CHAOTIC, deckIn } from '../../data/decksSpectralChaos.js';
 import { HENCHMAN_TABLE, MAGE_ARCHS, MAGE_BOSS_ARCHS, MONSTER_TABLE } from '../../engine/MapGenerator.js';
 import { createAscent } from '../ascent.js';
@@ -20,7 +21,6 @@ import { isBasic } from '../lands.js';
 import { createSandbox } from '../sandbox.js';
 import { createSeededRandom } from '../seededRandom.js';
 import { startingDeck } from '../startingDeck.js';
-import { GUESTS } from '../townFolk.js';
 
 const { has } = CARD_SETS.CLASSIC;
 /** The names of those that don't belong to Classic. */
@@ -42,7 +42,7 @@ describe('the decks of Spectral Chaos', () => {
 
   it('are what everybody plays there', () => {
     const people = [...Object.values(MONSTER_TABLE).flat(), ...HENCHMAN_TABLE].map(m => m.archKey);
-    for (const key of [...people, ...Object.values(MAGE_ARCHS), ...Object.values(MAGE_BOSS_ARCHS), ...GUESTS.map(g => g.deck), 'ARTIFACT_CONTROL', 'FIVE_COLOR_BOMB']) {
+    for (const key of [...people, ...Object.values(MAGE_ARCHS), ...Object.values(MAGE_BOSS_ARCHS), 'ARTIFACT_CONTROL', 'FIVE_COLOR_BOMB']) {
       expect(ARCHETYPES[deckIn('SPECTRAL_CHAOS', key)]?.set).toBe('SPECTRAL_CHAOS');
       expect(deckIn('CLASSIC', key)).toBe(key);
     }
@@ -57,7 +57,7 @@ describe('the decks of Spectral Chaos', () => {
     for (let seed = 1; seed <= 12; seed++) {
       campaign.start(JSON.stringify({ seed, color: 'R', cards: 'SPECTRAL_CHAOS' }));
       for (const tile of of(campaign.world.current().tiles, 'DUNGEON')) {
-        createDungeon({ ...campaign, run: campaign.current(), roll: n => Math.floor(campaign.current().random() * n) }, {}).enter(tile);
+        createDungeon({ ...campaign, draw: () => ({ name: 'Guard', archKey: 'REEF_DANCER' }), run: campaign.current(), roll: n => Math.floor(campaign.current().random() * n) }, {}).enter(tile);
         for (const { name, deck } of campaign.current().dungeon.foes) {
           seen.guards++;
           if (!CHAOTIC.includes(deck)) continue;
@@ -100,6 +100,23 @@ describe('the Classic cards', () => {
       }
     }
   });
+});
+
+it('a campaign deck has its share of creatures that can attack, most of them cheap, and some artifacts', () => {
+  for (const cards of ['CLASSIC', 'SPECTRAL_CHAOS']) {
+    for (let seed = 1; seed <= 20; seed++) {
+      for (const color of 'WUBRG') {
+        const deck = startingDeck({ color, difficulty: 'APPRENTICE', seed, ante: false, random: createSeededRandom(seed), cards })
+          .map(id => CARDS.get(id));
+        expect(deck.filter(c => !c.color && !c.type.includes('Land')).length).toBeGreaterThanOrEqual(2);
+        const roles = deck.map(deckRole);
+        const cheap = roles.filter(r => r === 'cheapCreature').length;
+        // 28 to 32 cards, of them 16 to 19 spells.
+        expect(cheap + roles.filter(r => r === 'bigCreature').length).toBeGreaterThanOrEqual(9);
+        expect(cheap).toBeGreaterThanOrEqual(6);
+      }
+    }
+  }
 });
 
 it('a journey only starts with a card set there is', () => {

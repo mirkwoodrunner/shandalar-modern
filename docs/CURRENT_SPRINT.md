@@ -3,6 +3,20 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-29)
+- **Third round of playtest requests** (Godot, the owner's reports) --
+  - Crusade, Call from the Grave, Aswan Jaguar, Cleanse and Pradesh Gypsies have the art of their first printing.
+  - The Reef Dancer looks about, weaves and beats her tail harder. The deck page starts on its first card.
+  - Towns sell each card once until they restock, the black market has rares of its own, and towns lie further apart. SYSTEMS Section 34.6.
+  - Enemy decks have about half as much burn, with creatures in its place (`cards.js`, approved by the owner).
+  - Paying for a spell no longer taps a land with Wild Growth when a plain one will do.
+  - Land Tax and Untamed Wilds let the player pick the basic land. With one kind left, Land Tax asks once.
+  - Enemies ramp up with the dungeons and castles entered, through the nine levels of the 1997 game. SYSTEMS Section 34.3.
+  - The four genies and five dragons of those levels have their own animated models.
+  - Manual tapping works with the gamepad. `--by-hand` checks it.
+  - Eight enemy decks follow their 1997 originals (the Reef Dancer the Seer, the Goblin Raider the Sorceress), and minions,
+    inn guests and the thief play the enemy decks.
+  - The Power Nine cost 500 on the black market. Spectral Chaos enemy decks have half as much burn too.
+- **More creatures in campaign starting decks** (the owner's request) -- 55% of each color's spells are creatures that can attack, two thirds of them cheap. About 10% of the spells are artifacts, which before almost never came up. SYSTEMS Section 33.5. The Ascent's deck already had a fixed number.
 - **Fixed: a lost duel could not be left** (Godot) -- the darkness of the defeat was drawn over the button. The button now stands in the middle.
 - **Food to buy, roads, amulet trading and three decks** (Godot, the owner's request) -- SYSTEMS Section 34.5.
 - **Dungeon fortune spots and riddles** (Godot, the owner's request) -- SYSTEMS Section 34.8.

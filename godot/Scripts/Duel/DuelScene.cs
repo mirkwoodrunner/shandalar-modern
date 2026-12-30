@@ -16,6 +16,7 @@ namespace ShandalarModern;
 /// -- --autoplay=mouse play it by really moving, clicking and dragging the mouse
 /// -- --autoplay=pad   play it by really pressing the buttons of a gamepad
 /// -- --shots=folder   with --autoplay=pad, save a picture of every kind of decision
+/// -- --by-hand        with --autoplay, tap for mana by hand
 /// -- --shape=1422x800 with --autoplay=mouse or pad, a screen of this shape, or else a Steam Deck's
 /// -- --seed=7         play a particular duel
 /// -- --give-up=main  with --autoplay=pad, give up at a decision of this kind, or busy for when there is none
@@ -74,6 +75,7 @@ public partial class DuelScene : Node3D
         try
         {
             await Prepare();
+            if (_autoplay && Argument("by-hand") is not null) GameSettings.TapByHand();
             if (Sounds.Prepare() is { Length: > 0 } silent && _autoplay) throw new InvalidOperationException($"No sound for {string.Join(", ", silent)}");
             if (Argument("autoplay") == "mouse") AddChild(_mouse = new() { Hud = _hud, Players = _players });
             if (Argument("autoplay") == "pad") AddChild(_mouse = new PadCheck { Hud = _hud, Players = _players });

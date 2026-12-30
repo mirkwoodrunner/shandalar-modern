@@ -3819,7 +3819,10 @@ case "setAttackerPower0EOT": {
 case "fetchBasicToBf": {
   // Adapted from Card-Forge/forge (u/untamed_wilds.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   const basic = ns[caster].lib.find(c => isLand(c) && c.subtype?.startsWith("Basic"));
-  if (basic) {
+  // With more than one kind of them, the player picks.
+  if (caster === "p" && ns.p.lib.some(c => isLand(c) && c.subtype?.startsWith("Basic") && c.name !== basic.name)) {
+    ns = askLater(ns, 'searchLand', { source: card, who: caster, to: "bf", left: 1 });
+  } else if (basic) {
     ns = zMove(ns, basic.iid, caster, caster, "bf");
     ns = { ...ns, [caster]: { ...ns[caster], lib: shuffle(ns[caster].lib) } };
     ns = dlog(ns, `${card.name}: ${caster} fetches ${basic.name} onto the battlefield.`, "effect");

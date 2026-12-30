@@ -50,7 +50,7 @@ public partial class Figure
         _shield = Holds(_free, "Shield");
         // These two do magic with what they hold: a rune over the hand, and an orb.
         if (Who == "Summoner") (_free, _armed) = ("Arm_R", "Arm_L");
-        if (Who == "Thought Invoker") (_free, _armed) = ("Arm_L", "Arm_R");
+        if (Who is "Thought Invoker" or "Alt-A-Kesh") (_free, _armed) = ("Arm_L", "Arm_R");
     }
 
     /// <summary>Starts a gesture, in the place of any other. The last two are kept, because the duel is over.</summary>
@@ -82,6 +82,10 @@ public partial class Figure
                 return ([new("Whole", (0.3f, V(-0.3f)), (0.6f, V(-0.26f))), new("Leg_FR", (0.3f, V(-0.8f)), (0.6f, V(-0.5f))), new("Leg_FL", (0.3f, V(-0.5f)), (0.6f, V(-0.8f))),
                     new("Wing_R", (0.2f, V(0, 0, -0.35f)), (0.4f, V(0, 0, 0.25f)), (0.6f, V(0, 0, -0.35f))), new("Wing_L", (0.2f, V(0, 0, 0.35f)), (0.4f, V(0, 0, -0.25f)), (0.6f, V(0, 0, 0.35f))),
                     new("Head", (0.3f, V(0.2f)), (0.6f, V(0.12f)))], 1.4f);
+            case ("Kiska-Ra" or "Whim" or "Mandurang" or "Dracur" or "Prismat", Gesture.Cast or Gesture.Strike or Gesture.Triumph):
+                // Rears, throws its wings wide and snaps forward.
+                return ([new("Whole", (0.3f, V(-0.16f)), (0.55f, V(0.07f))), new("Head", (0.3f, V(-0.3f)), (0.55f, V(0.28f)), (0.75f, V(0.18f))),
+                    new("Wing_R", (0.3f, V(0, 0, -0.4f)), (0.55f, V(0, 0, 0.25f))), new("Wing_L", (0.3f, V(0, 0, 0.4f)), (0.55f, V(0, 0, -0.25f))), new("Tail", (0.3f, V(0, 0.3f)), (0.6f, V(0, -0.3f)))], 1.4f);
             case ("Arzakon", Gesture.Cast or Gesture.Triumph):
                 // Both hands rise, and the crystals race.
                 return ([new("Arm_R", (0.35f, V(-0.75f, 0, -0.35f)), (0.75f, V(-0.7f, 0, -0.35f))), new("Arm_L", (0.35f, V(-0.55f, 0, 0.4f)), (0.75f, V(-0.5f, 0, 0.4f))),

@@ -109,16 +109,16 @@ const KEEPERS = {
 };
 
 /**
- * Who may be waiting at an inn. People with a trade of their own, and none of those who roam the land. They play decks
- * of the tier they are listed with.
+ * Who may be waiting at an inn. People with a trade of their own, and none of those who roam the land. They play as the
+ * enemies of their color and tier do.
  */
 export const GUESTS = [
-  { name: 'Night Watchman', deck: 'WHITE_WEENIE', tier: 2, color: 'W', says: 'My shift is over and my cards are not.' },
-  { name: 'Huntress', deck: 'GREEN_STOMPY', tier: 2, color: 'G', says: 'The forest is patient. I am not, so sit down.' },
-  { name: 'Sea Captain', deck: 'BLUE_CONTROL', tier: 2, color: 'U', says: 'The tide always turns. Mostly my way.' },
-  { name: 'Gravedigger', deck: 'BLACK_REANIMATOR', tier: 2, color: 'B', says: 'I only bury them. What they do afterwards is their business.' },
-  { name: 'Minstrel', deck: 'RED_AGGRO', tier: 1, color: 'R', says: 'I play fast, loud and a little out of tune. Cards too.' },
-  { name: 'Blacksmith', deck: 'RED_BURN', tier: 2, color: 'R', says: 'Strike while it is hot. That goes for iron and for cards.' },
+  { name: 'Night Watchman', tier: 2, color: 'W', says: 'My shift is over and my cards are not.' },
+  { name: 'Huntress', tier: 2, color: 'G', says: 'The forest is patient. I am not, so sit down.' },
+  { name: 'Sea Captain', tier: 2, color: 'U', says: 'The tide always turns. Mostly my way.' },
+  { name: 'Gravedigger', tier: 2, color: 'B', says: 'I only bury them. What they do afterwards is their business.' },
+  { name: 'Minstrel', tier: 1, color: 'R', says: 'I play fast, loud and a little out of tune. Cards too.' },
+  { name: 'Blacksmith', tier: 2, color: 'R', says: 'Strike while it is hot. That goes for iron and for cards.' },
 ];
 
 /** Who steals in the towns. */

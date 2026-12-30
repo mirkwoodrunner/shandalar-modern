@@ -6,7 +6,8 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { isLand } from '../../engine/DuelCore.js';
-import { createCampaign } from '../campaign.js';
+import { mixLevel } from '../../data/roster.js';
+import { RAMP, createCampaign } from '../campaign.js';
 import { CARDS } from '../cardPool.js';
 import { unsupportedCards } from '../cardSupport.js';
 
@@ -74,6 +75,7 @@ describe('@engine @overworld Campaign', () => {
     it('sets up the duel from what the player has', () => {
       start(7, { difficulty: 'MAGICIAN' });
       campaign.current().you.life = 9;
+      campaign.current().lairs = ['a', 'b']; // Far enough along to meet the second strength.
       meet({ tier: 2 });
       const { duel, window } = choose('fight');
       expect(window).toBeNull();
@@ -82,11 +84,41 @@ describe('@engine @overworld Campaign', () => {
       pass(30);
       expect(world().time).toBe(time);
     });
+
+    const against = over => {
+      Object.assign(campaign.current(), { page: null, duel: null });
+      meet(over);
+      return choose('fight').duel;
+    };
+    const lairs = n => { campaign.current().lairs = Array(n).fill('a'); };
+
+    it('has only the two weakest levels roaming a new land, and each level its own life', () => {
+      start(7);
+      expect(world().enemies.length).toBeGreaterThan(0);
+      for (const enemy of world().enemies) expect([1, 2]).toContain(enemy.level);
+      expect(against({ level: 9, tier: 3, archKey: 'MANDURANG', name: 'Mandurang', color: 'B' }))
+        .toMatchObject({ opponent: 'MANDURANG', opponentLife: 20 });
+    });
+
+    it('mixes in the level below and above the usual one, which rises with every lair', () => {
+      const at = (n, r) => mixLevel(n, () => r);
+      expect([at(0, 0), at(0, 0.5), at(0, 0.9)]).toEqual([1, 1, 2]);
+      expect([at(4, 0), at(4, 0.5), at(4, 0.9)]).toEqual([4, 5, 6]);
+      expect([at(12, 0), at(12, 0.5), at(12, 0.9)]).toEqual([8, 9, 9]);
+    });
+
+    it('holds a henchman down to the mix until it has been into some lairs', () => {
+      start(7);
+      const priest = { tier: 4, archKey: 'HIGH_PRIEST', name: 'High Priest', color: 'W', henchman: true };
+      expect(['PEGASUS_CAVALRY', 'PRIESTESS']).toContain(against(priest).opponent);
+      lairs(RAMP[1]);
+      expect(against(priest).opponent).toBe('HIGH_PRIEST');
+    });
   });
 
   describe('after the duel', () => {
     it('keeps the life left, pays gold, and offers a card or a clue', () => {
-      start(7);
+      start(8);
       meet();
       choose('fight');
       const { you, window } = finish(true, 13);

@@ -21,7 +21,21 @@ public partial class Figure : Node3D
     private float _pace;
     private float _time;
 
-    public required string Who { get; init; }
+    private readonly string _who = "";
+    public required string Who { get => _who; init => _who = Alike(value); }
+
+    /// <summary>Enemies without a model of their own look like somebody else of their color.</summary>
+    private static readonly System.Collections.Generic.Dictionary<string, string> Likenesses = new()
+    {
+        ["Priestess"] = "Knight of the Keep", ["Tusk Guardian"] = "Holy Crusader", ["Lord of Fate"] = "Holy Crusader", ["Arch Angel"] = "Pegasus Cavalry",
+        ["Merfolk Shaman"] = "Reef Dancer", ["Sea Dragon"] = "Ancient Wurm", ["Winged Stallion"] = "Pegasus Cavalry",
+        ["Undead Knight"] = "Risen Zombie", ["Mind Stealer"] = "Shadow Specter", ["Sedge Beast"] = "Mortis's Shade", ["Centaur Shaman"] = "Elder Druid",
+        ["Nether Fiend"] = "Mortis's Shade",
+        ["Sorcerer"] = "Goblin Raider", ["Goblin Warlord"] = "Goblin Raider", ["Centaur Warchief"] = "Mountain Ogre", ["Crag Hydra"] = "Ancient Wurm",
+        ["Enchantress"] = "Elder Druid", ["Fungus Master"] = "Elder Druid", ["Beast Master"] = "Forest Spider", ["Ape Lord"] = "Mountain Ogre",
+    };
+
+    public static string Alike(string who) => System.Collections.Generic.CollectionExtensions.GetValueOrDefault(Likenesses, who, who);
     /// <summary>The figure's own color, for robes and shields.</summary>
     public required Color Color { get; init; }
     public bool Walking { get; set; }
@@ -203,6 +217,12 @@ public partial class Figure : Node3D
                 if (!Model("war_mage", Steps(0.08f, 0.06f, 0.25f, 0.12f, -0.02f))) goto default;
                 Sway("Fire", Vector3.Up, 6, 0, 0.3f);
                 break;
+            case "Queltosh" or "Alt-A-Kesh" or "Saltrem Tor" or "Aga Galneer":
+                Genie();
+                break;
+            case "Kiska-Ra" or "Whim" or "Mandurang" or "Dracur" or "Prismat":
+                Dragon();
+                break;
             case "Delenia" or "Xylos" or "Mortis":
                 if (!Model(Who.ToLowerInvariant(), Steps(0.04f, 0.04f))) goto default;
                 Boots();
@@ -223,12 +243,22 @@ public partial class Figure : Node3D
                 {
                     _floats = true; // She swims just above the ground.
                     _body.GetChild<Node3D>(0).Position = new(0, 0.05f, 0);
-                    Sway("Tail", Vector3.Up, 1.9f, 0, 0.13f);
+                    Sway("Tail", Vector3.Up, 1.9f, 0, 0.26f);
+                    // She never holds still in the water: she looks about and turns her shoulders.
+                    Sway("Head", Vector3.Up, 0.9f, 1, 0.3f);
+                    Sway("Head", Vector3.Right, 1.7f, 0, 0.07f);
+                    Sway("Body", Vector3.Up, 1.3f, 0, 0.14f);
+                    // On the way her whole body weaves, and the tail swings against it.
+                    Sway("Body", Vector3.Up, 0, 0, 0.2f);
+                    Sway("Tail", Vector3.Up, 0, Mathf.Pi, 0.35f);
                     // To get ahead she beats her tail. Both hands hold the trident, so the arms must turn as one.
                     _swims = true;
-                    Sway("Tail", Vector3.Right, 0, 0, 0.22f);
-                    Sway("Arm_L", Vector3.Right, 0, 0.6f, 0.2f);
-                    Sway("Arm_R", Vector3.Right, 0, 0.6f, 0.2f);
+                    Sway("Tail", Vector3.Right, 0, 0, 0.34f);
+                    Sway("Arm_L", Vector3.Right, 0, 0.6f, 0.3f);
+                    Sway("Arm_R", Vector3.Right, 0, 0.6f, 0.3f);
+                    // Treading water, the trident rises and dips.
+                    Sway("Arm_L", Vector3.Right, 1.9f, 1.2f, 0.12f);
+                    Sway("Arm_R", Vector3.Right, 1.9f, 1.2f, 0.12f);
                     break;
                 }
                 Fighter(0.92f, new("3d8f95"), new("63b7ae"), new("2b5f86"), new("d7c98c"), fins: true);
@@ -267,6 +297,38 @@ public partial class Figure : Node3D
     private void Sway(string part, Vector3 axis, float speed, float phase, float reach)
     {
         if (_body.FindChild($"*_{part}", owned: false) is Node3D node) _sways.Add((node, axis, speed, phase, reach));
+    }
+
+    /// <summary>A genie hangs in the air on a column of smoke that winds to and fro, and is never quite still.</summary>
+    private void Genie()
+    {
+        // His fists are on his hips, so Saltrem Tor's arms hardly move.
+        var arms = Who == "Saltrem Tor" ? 0.02f : 0.11f;
+        if (!Model(Who.ToLowerInvariant().Replace('-', '_').Replace(' ', '_'), Steps(arms, arms))) { Robe(Color, Color, null, new("7fe3ff"), floats: true); return; }
+        _floats = _swims = true;
+        _body.GetChild<Node3D>(0).Position = new(0, 0.05f, 0);
+        Sway("Tail", Vector3.Up, 1.6f, 0, 0.34f);
+        Sway("Tail", Vector3.Back, 1.1f, 1, 0.07f);
+        Sway("Tail", Vector3.Up, 0, 0, 0.3f);
+        Sway("Head", Vector3.Up, 0.8f, 1, 0.24f);
+        Sway("Arm_R", Vector3.Back, 1.3f, 0, arms);
+        Sway("Arm_L", Vector3.Back, 1.3f, Mathf.Pi, arms);
+        foreach (var fire in new[] { "Glow", "Fire" }) Sway(fire, Vector3.Up, Who == "Queltosh" ? 3 : 1.4f, fire == "Fire" ? 2 : 0, 0.35f);
+    }
+
+    /// <summary>A dragon walks on four legs, with wings that beat and a tail that swings.</summary>
+    private void Dragon()
+    {
+        (string, float, float, float)[] legs = [("Leg_FR", 0, 0.28f, 0), ("Leg_HL", 0, 0.28f, 0), ("Leg_FL", Mathf.Pi, 0.28f, 0), ("Leg_HR", Mathf.Pi, 0.28f, 0)];
+        if (!Model(Who.ToLowerInvariant().Replace('-', '_'), legs)) { Fighter(1.5f, Color, Color, Color.Darkened(0.3f), null, ears: true, wide: 1.3f); return; }
+        // Slow beats at rest. The white one's feathers are long, so its beat is the smallest.
+        var beat = Who == "Kiska-Ra" ? 0.13f : 0.2f;
+        Sway("Wing_R", Vector3.Back, 2.1f, 0, beat);
+        Sway("Wing_L", Vector3.Back, 2.1f, Mathf.Pi, beat);
+        Sway("Head", Vector3.Up, 0.7f, 1, 0.2f);
+        Sway("Head", Vector3.Right, 1.3f, 0, 0.05f);
+        Sway("Tail", Vector3.Up, 1.4f, 0, 0.22f);
+        Sway("Tail", Vector3.Up, 0, Mathf.Pi / 2, 0.2f);
     }
 
     /// <summary>The steps of somebody whose robe reaches the ground.</summary>
@@ -339,9 +401,9 @@ public partial class Figure : Node3D
         _stride += dt * 11 * _pace;
         if (_pace > 0.5f && Mathf.FloorToInt(_stride / Mathf.Pi) != strides) Stepped?.Invoke();
         Rotation = new(0, Mathf.LerpAngle(Rotation.Y, Mathf.Atan2(Facing.X, Facing.Y), 1 - Mathf.Exp(-12 * dt)), 0);
-        var bob = _glides ? 0 : _floats ? Mathf.Sin(_time * 2.2f) * 0.03f : Mathf.Abs(Mathf.Sin(_stride)) * 0.03f * _pace + Mathf.Sin(_time * 2) * 0.004f;
+        var bob = _glides ? 0 : _floats ? Mathf.Sin(_time * 2.2f) * (_swims ? 0.055f : 0.03f) : Mathf.Abs(Mathf.Sin(_stride)) * 0.03f * _pace + Mathf.Sin(_time * 2) * 0.004f;
         _body.Position = new(0, bob, 0);
-        _body.Rotation = _glides ? Vector3.Zero : new(_pace * (_swims ? 0.3f : 0.09f), 0, Mathf.Sin(_stride) * 0.045f * _pace);
+        _body.Rotation = _glides ? Vector3.Zero : new(_pace * (_swims ? 0.3f : 0.09f), 0, Mathf.Sin(_stride) * 0.045f * _pace + (_swims ? Mathf.Sin(_time * 1.3f) * 0.07f : 0));
         foreach (var (part, _, _, _, _) in _sways) part.Rotation = Vector3.Zero;
         foreach (var (part, axis, speed, phase, reach) in _sways)
         {
