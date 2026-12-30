@@ -19,6 +19,7 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 |---|---|
 | Chaotic, landhome, chaotic landwalk, one of each | `isChaotic`, `isLandOfKind`, `isOneTooMany`, `attackBan`, `canBlockDuel` in `DuelCore.js` |
 | The stop between first strike damage and the rest | `resolveCombat`, `finishCombatDamagePostSteps` in `core/combat.js`, `advPhase` in `core/turn.js`, `momentOf` in `cardSupport.js`; SYSTEMS 5.3 |
+| Negate, Numerical Hack, Some Enchanted Evening | `core/numbers.js`, `hackPlaces`, `hackWord`, `colorHack` in `core/effects.js`, `bestNumber`, `doubleText` in `aiCards.js`; SYSTEMS 37 |
 | Homesickness | `walksToHomes`, `landhomes`, `homesick` in `layers.js`, `homeMissing`, `homesGained` in `DuelCore.js` |
 | Protection from colorless | `isProtectedFromSource`, `canBlockDuel`, `DECLARE_BLOCKER` in `DuelCore.js` |
 | Acolytes, Latonian Cleric | `grantProtection`, `grantBandingBlue` in `DuelCore.js`, `protectFrom` in `aiCards.js`, `bandLeader` in `AI.js` |

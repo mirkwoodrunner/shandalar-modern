@@ -1330,3 +1330,24 @@ describe('@engine Battle Swap', () => {
     expect(spellTargets(card('battle_swap'), state)).toEqual(['craw_wurm']);
   });
 });
+
+describe('@engine Negate', () => {
+  beforeEach(() => {
+    made = {};
+    host = createDuelHost();
+    flow = createDuelFlow(host);
+    flow.begin(JSON.stringify({ seed: 7, playerArchetype: 'BLUE_TEMPO', opponent: 'WHITE_WEENIE' }));
+    untilAsked();
+    act({ type: 'keep' });
+    untilAsked();
+  });
+  afterEach(() => host.end());
+
+  it('asks which sign to change', () => {
+    const s = host.current();
+    host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { phase: 'MAIN_1', active: 'p', stack: [],
+      p: { ...s.p, hand: [card('negate')], bf: [card('crusade'), card('island')] }, o: { ...s.o, hand: [], bf: [] } } });
+    const asked = play('negate', { target: 'crusade' });
+    expect(asked.options.map(o => o.label)).toEqual(['+1 in +1/+1 (power)', '+1 in +1/+1 (toughness)', 'Never mind']);
+  });
+});

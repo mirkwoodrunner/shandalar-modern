@@ -3,6 +3,8 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-30)
+- **Negate, Numerical Hack and Some Enchanted Evening**, stage 1 of 3 -- they change the numbers that are data, among
+  them 27 of the 125 enchantments with numbers (SYSTEMS Section 37). Battle Swap aims at the right creatures again.
 - **Card scripts, the pilot** (`CARD_SCRIPT_LAYER_PROPOSAL.md`, Phase 1) -- spells and abilities can be written as
   steps in the card's data (SYSTEMS Section 36). Eleven new Premodern cards need only data. No card set deals them yet.
 - **Card tests and the first notes from them** (Godot) -- the sandbox has tests of chosen cards. Both players can act

@@ -1170,9 +1170,11 @@ export function createDuelFlow(host) {
     }
     if (card.effect === 'colorHack') {
       const aim = getBF(state(), target) ?? state().stack.find(i => i.card.iid === target)?.card;
-      const places = hackPlaces(aim);
+      const places = hackPlaces(aim, card.textChange);
       const place = places.length === 1 ? places[0] : places.find(p => p.id === known.place);
       if (!place) return pick(`${card.name}: change what on ${aim.name}?`, places.map(p => option(p.id, p.label)), id => ({ place: id }));
+      // A sign or a number can only become one thing.
+      if (!known.hack && place.kind === 'number') return again({ hack: { place: place.id, to: place.to } });
       const name = to => (place.kind === 'land' ? to : place.kind === 'color' ? COLOR_NAMES[to] : `{${to}}`);
       if (!known.hack) return pick(`${place.label} becomes`, hackChoices(place).map(to => option(to, name(to))), to => ({ hack: { place: place.id, to } }));
     }

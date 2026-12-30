@@ -20,6 +20,8 @@ import { UPKEEP_CHOICE_HANDLERS, abyssTargets, erhnamTargets, pitVictims, queueU
 import { isOfType, isWall } from './core/cardTypes.js';
 import { MORE_ANSWERS, QUESTIONS, SECOND_RUNS, eurekaFits, isRevealed, knownNames, mostToEnter, playCommanded, retargets, tradedPlaces, twinsOf } from './core/questions.js';
 import { MORE_EFFECTS, blockedByWall, colorWordsOf, counters, floats, fuelIn, hackChoices, hackPlaces, hackWord, hasKilled, hasRod, isAnt, manaMade, meldedOf, toCreature } from './core/effects.js';
+import { changeNumber, eveningFalls, rewritten } from './core/numbers.js';
+export { changeNumber, eveningFalls, rewritten };
 import { DISCARD_REPLACEMENTS, UNTIL_END_OF_TURN, addCounters, addShackleCounters, allAtOnce, attachAura, auraWithoutHost, boostOf, boosted, burnMana, buryShrunken, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, checkWinConditions, checkWorldRule, consumeCreatureDamageShields, cursed, destroyAura, destroyLand, destroyPermanent, discardCard, dlog, dmgWithShield, drawD, endBorrowing, entered, getBF, getDisplayPT, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, isTraitor, isUntargetable, isUsedUp, loseLife, manaSurge, noteDestroyed, noteHit, noteKillers, notedDeed, outOfLife, ownAbility, parted, performDraws, recomputeTypeEffects, regenerateNow, resolveDamageShieldChoice, revertControlGrant, settled, shackle, shouldPromptPlayerForResponse, spiritLinkGain, spiteOf, storeShield, survivesZero, takesNoDamage, tapPermanent, usedAs, willRegenerate, withCounter, withoutAuraCard, zMove } from './core/state.js';
 import { NO_PRIORITY_AFTER, applyHellsCaretakerReturn, applyRegrowthCreatureReturn, applyRegrowthReturn, askLibraryOrder, auraCard, balanceFrom, createPendingChoice, delayedSource, emitEvent, offerCopy, processTriggerQueue, resolveTriggeredEffect, snapshotAndExileCreature, stackTriggers, stacksTriggers, takklemaggotDeathTrigger, tawnosCoffinReturn, trigger, triggerDamage, TRIGGER_RUNS } from './core/triggers.js';
 import { allBlocks, bandGroups, blocksOf, currentFights, finishCombatDamagePostSteps, getEffectiveBlockers, hasBandsWithOther, isBlocked, isDivision, mostBlocks, resolveCombat } from './core/combat.js';
@@ -5370,7 +5372,7 @@ const withoutSpent = state => ['reflections', 'boosts'].reduce((ns, kind) => (ns
 
 export function duelReducer(before, action) {
   const state = withColorBlindness(before);
-  const ns = withColorBlindness(afterSubgame(unmasked(state, outOfLife(dryAcidRain(raiseShadows(buryShrunken(signaled(staffed(askWaiting(whenUntapped(state, cured(withoutSpent(moonlit(state, reduceAction(state, action), action))), action)))), action)))))));
+  const ns = withColorBlindness(afterSubgame(unmasked(state, outOfLife(dryAcidRain(raiseShadows(buryShrunken(eveningFalls(signaled(staffed(askWaiting(whenUntapped(state, cured(withoutSpent(moonlit(state, reduceAction(state, action), action))), action))))), action)))))));
   if (!stacksTriggers(ns) || NO_PRIORITY_AFTER.has(action.type)) return ns;
   // An ability that resolved without the stack was for mana.
   if (action.type === 'ACTIVATE_ABILITY' && ns.stack.length <= state.stack.length) return ns;

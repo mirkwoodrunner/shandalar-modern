@@ -4377,4 +4377,21 @@ An `amount` is a number, or `"x"` for the X that was paid. The set of ops is clo
 | The AI | `src/engine/aiCards.js`, `AI.js` |
 | What the Godot duel offers, and when it stops for it | `src/session/cardSupport.js` |
 
+# 37. Numbers in texts
+
+Negate, Numerical Hack and Some Enchanted Evening change signs and numbers in the texts of other cards
+(`src/engine/core/numbers.js`). A number can change only if the engine reads it from the card's data. The others stay as
+printed, both in the text and in play, so a text never says what the game won't do.
+
+- **Read from data today:** a power and toughness pair in `mod`, `mod.boostsGoblins`, `activated`, an ability's `by` or a
+  `pump` step, and the `amount` or `count` of a script step. Widening this is stages 2 and 3 of the plan below.
+- **Negate** (`textChange: "sign"`) swaps one sign. **Numerical Hack** (`textChange: "raise"`) adds 1 to every copy of one
+  number, and is offered only for a number that the engine reads in every place. Both go the way of Color Hack
+  (`effect: "colorHack"`): the change is chosen as the spell is cast, and lasts until the card leaves.
+- **Some Enchanted Evening** doubles the numbers of every enchantment while one is out, once however many there are.
+  `eveningFalls` applies and undoes this after each action.
+- SIMPLIFICATION: all three change only the numbers listed above.
+- Stages: 1 is the mechanism and the three cards. 2 moves the numbers of the other enchantments into data. 3 does the same
+  for common spells: damage, cards drawn, life and boosts.
+
 # End of SYSTEMS v1.12

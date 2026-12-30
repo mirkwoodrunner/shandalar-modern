@@ -22,7 +22,7 @@ import {
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
   isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, counterColorOf, blockedByWall, willRegenerate,
   blocksOf, canReflect, castableNow, payMana, disguised, duelReducer, hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
-  isSort, retargets, xToPay, meldedOf, tradedPlaces, waitsInLine, TRIBUTES, gearOf, hasRod, twinsOf, abilityManaWith, burnsOf, dearestArtifacts, recomputeTypeEffects, floats, fuelIn, hasKilled, inCombat, isAnt, isMad, isTimeFor, ownsIt, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, manaMade, parseMana,
+  isSort, retargets, xToPay, meldedOf, tradedPlaces, waitsInLine, TRIBUTES, gearOf, hasRod, twinsOf, abilityManaWith, burnsOf, dearestArtifacts, recomputeTypeEffects, floats, fuelIn, hasKilled, inCombat, isAnt, isMad, isTimeFor, ownsIt, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, changeNumber, eveningFalls, rewritten, manaMade, parseMana,
 } from './DuelCore.js';
 import { getCardById } from '../data/cards.js';
 import { PRINTED_IN } from '../data/printedIn.js';
@@ -1013,6 +1013,9 @@ const SPELLS = {
   // Only planBoost has a use for it.
   spectralShift: () => null,
   colorHack: (card, state) => first(bestHack(card, state)),
+  // Some Enchanted Evening: when doubling every enchantment is good for the AI's side.
+  doubleText: (card, state) => (ownMain(state) && !inPlay(state, 'o', card.id) && !inPlay(state, 'p', card.id)
+    && boardLead(eveningFalls(withCard(card.id, state))) - boardLead(state) >= 30 ? [] : null),
   magicMarker: (card, state) => (ownMain(state) ? first(bestMark(card, state)) : null),
   // A body worth exiling, of those the one it would miss the least.
   phoenix: (card, state) => (sizeFrom(phoenixFuel(state) ?? { power: 0 }) >= 3 ? [] : null),
@@ -1395,7 +1398,24 @@ const copiesWanted = (card, state) => [...state.o.bf, ...state.p.bf].filter(c =>
  * Color Hack: the word that does the most for the AI, as { iid, place, to, gain }, or null. One of the player's creatures
  * walks past it no more or can't pay for its ability, or one of its own gets past the player or is safe from them.
  */
+// How far ahead the AI's creatures are.
+const boardLead = state => ['o', 'p'].reduce((sum, who) => sum + (who === 'o' ? 1 : -1) * total(creatures(state, who).map(c => ({ damage: value(c, state) }))), 0);
+
+/** Negate and Numerical Hack: the permanent and the place in its text that help the AI the most. */
+function bestNumber(card, state) {
+  const plans = [];
+  for (const c of [...state.o.bf, ...state.p.bf].filter(x => canTarget(x, card, state))) {
+    for (const { id, to } of hackPlaces(c, card.textChange)) {
+      const changed = recomputeTypeEffects(rewritten(state, changeNumber(c, id)));
+      plans.push({ iid: c.iid, place: id, to, gain: boardLead(changed) - boardLead(state) });
+    }
+  }
+  const best = ownMain(state) ? bestBy(plans, p => p.gain) : null;
+  return best?.gain >= 30 ? best : null;
+}
+
 function bestHack(card, state) {
+  if (card.textChange) return bestNumber(card, state);
   const lands = (who, type) => landsOf(state, who, type) > 0;
   const makes = color => state.p.bf.some(c => isLand(c) && landColors(c, state).includes(color));
   const plans = [];

@@ -260,7 +260,8 @@ const TARGETS = {
   // What to copy is chosen, not targeted.
   copyableEnchantment: s => iids(both(s).filter(isEnch)),
   copyableChaotic: s => iids(both(s).filter(isChaotic)),
-  hackable: either(c => hackPlaces(c).length > 0),
+  // Color Hack, Negate and Numerical Hack: only what has something for the spell to change.
+  hackable: (s, card) => either(c => hackPlaces(c, card.textChange).length > 0)(s, card),
   counted: (s, card) => permanents(s, card, c => Object.values(c.counters ?? {}).some(n => n > 0)),
   redPermanent: (s, card) => permanents(s, card, c => hasColor(c, 'R')),
   redThing: either(c => hasColor(c, 'R')),
@@ -333,6 +334,7 @@ const SPELLS = {
   brainwash: 'opponentsCreature',
   unnaturalSelection: 'none e',
   colorHack: 'hackable abnse',
+  doubleText: 'none',
   magicMarker: 'counted',
   phoenix: 'none',
   ...each(['drawOnEnter', 'daydream', 'greatFlood', 'massUnsummon', 'massTwiddle'], 'none'),
