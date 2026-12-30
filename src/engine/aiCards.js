@@ -720,7 +720,58 @@ export function transmutePlan(state, given = null, cost = '') {
   return bestBy(plans, p => p.gain) ?? null;
 }
 
+// Card scripts (data/cardScripts.js): what the AI does with one is read from its steps.
+const SCRIPT_AIMS = { land: isLand, creature: isCre, artifact: isArt, enchantment: isEnch };
+const stepOf = (thing, op) => thing.steps.find(s => s.op === op);
+
+/** Where to cast a scripted spell, null to keep it. A creature is always worth casting. */
+function scriptSpell(card, state) {
+  if (isCre(card)) return [];
+  const damage = stepOf(card, 'damage');
+  if (damage?.to?.each) {
+    const { each, keyword } = damage.to;
+    return each === 'creature' && sweepGain(state, damage.amount, c => !keyword || hasKw(c, keyword, state)) >= MIN_SWEEP_GAIN ? [] : null;
+  }
+  if (card.aim === 'land') {
+    const land = selectLandToDestroy(state);
+    return land ? [land.iid] : null;
+  }
+  if (card.aim) {
+    if (damage) return shoot(card, state, damage.amount, { players: card.aim === 'any' });
+    return destroys(SCRIPT_AIMS[card.aim])(card, state)?.targets ?? null;
+  }
+  return [];
+}
+
+// How much more than itself a creature's victim has to be worth for it to give itself up.
+const WORTH_A_CREATURE = 40;
+
+/** One use of a scripted ability that is worth it now, or null. A pump of its own source is planPump's (AI.js). */
+function scriptAbility(card, state, ability) {
+  const costsItself = typeof ability.cost === 'string' && ability.cost.split(',').includes('sac');
+  // Damage will kill it, or the player has aimed something at it: what it gives up for the ability is lost anyway.
+  const aimed = costsItself && top(state)?.caster === 'p' && top(state).targets?.includes(card.iid);
+  const doomed = aimed || dying(state).some(d => d.c.iid === card.iid);
+  const damage = stepOf(ability, 'damage');
+  if (damage) {
+    const targets = shoot(card, state, damage.amount, { players: ability.aim === 'any' });
+    if (!targets) return null;
+    // One that costs the creature is held for a kill that is worth much more than it is, the last damage,
+    // or when it is lost anyway. While it waits it keeps the player's small creatures in check.
+    const prey = creatures(state, 'p').find(c => c.iid === targets[0]);
+    const worthIt = !costsItself || doomed || (prey ? value(prey, state) >= value(card, state) + WORTH_A_CREATURE : state.p.life <= damage.amount);
+    if (worthIt) return { targets, urgent: doomed };
+    return null;
+  }
+  if (stepOf(ability, 'gainLife')) return !costsItself || doomed || total(incoming(state)) >= state.o.life ? { urgent: true } : null;
+  const grant = stepOf(ability, 'grantKeyword');
+  if (grant) return at(trickTarget(card, state, () => ({ keywords: [grant.keyword] })));
+  if (stepOf(ability, 'pump')) return null;
+  return !ability.aim && !costsItself && spareMana(state) ? {} : null;
+}
+
 const SPELLS = {
+  script: scriptSpell,
   // In combat
   bloodLust: (card, state) => trickTarget(card, state, c => ({ power: 4, toughness: -Math.min(4, getTou(c, state) - 1) }), { hits: () => state.p.life <= 12 }),
   pumpXEOT: (card, state, x) => trickTarget(card, state, () => ({ power: x }), { hits: extra => extra >= 4 && state.p.life - extra <= 8 }),
@@ -1614,6 +1665,7 @@ function protectFrom(color, card, state, may = () => true) {
 }
 
 const ABILITIES = {
+  script: scriptAbility,
   // Instigator sends the player's creatures into the AI's guards.
   instigate: (card, state) => (theirPhase(state, PHASE.UPKEEP) && lured(state, card.iid).length ? {} : null),
   // Distracting Imp keeps an attacker away for good, or somebody out of the way of the AI's own attack.

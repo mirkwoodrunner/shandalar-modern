@@ -1,0 +1,58 @@
+// src/data/cardScripts.js
+// What a card script may say (docs/SYSTEMS.md S36). The engine runs it (engine/core/scripts.js);
+// everything else only reads it.
+
+/** What a spell or ability with a script may be aimed at: its `aim`. */
+export const AIMS = ['any', 'player', 'creature', 'land', 'artifact', 'enchantment'];
+
+/** Each op, with the fields it needs and the ones it may have. */
+export const OPS = {
+  damage: { needs: ['to', 'amount'] },
+  draw: { needs: ['amount'], may: ['who'] },
+  gainLife: { needs: ['amount'], may: ['who'] },
+  destroy: { needs: ['to'] },
+  pump: { needs: ['to'], may: ['power', 'toughness'] },
+  grantKeyword: { needs: ['to', 'keyword'] },
+  addCounters: { needs: ['to', 'counter', 'amount'] },
+  addMana: { needs: ['mana'] },
+  createToken: { needs: ['token', 'amount'] },
+};
+
+const WHO = ['caster', 'opponent', 'target'];
+
+/** Every list of steps on a card: [{ where, steps, aim }]. */
+export function scriptsOf(card) {
+  return [
+    card.effect === 'script' && { where: 'spell', steps: card.steps, aim: card.aim },
+    ...[card.activated, ...(card.activatedAbilities ?? [])].map(a => a?.effect === 'script' && { where: 'ability', steps: a.steps, aim: a.aim }),
+    ...(card.triggeredAbilities ?? []).map(t => t.effect?.type === 'script' && { where: 'trigger', steps: t.effect.steps }),
+  ].filter(Boolean);
+}
+
+/** What is wrong with a card's scripts, as sentences. Empty if nothing is. */
+export function scriptErrors(card) {
+  const errors = [];
+  for (const { where, steps, aim } of scriptsOf(card)) {
+    const bad = text => errors.push(`${card.id}: ${where}: ${text}`);
+    if (aim !== undefined && !AIMS.includes(aim)) bad(`unknown aim ${aim}`);
+    if (!Array.isArray(steps) || !steps.length) { bad('no steps'); continue; }
+    for (const step of steps) {
+      const op = OPS[step.op];
+      if (!op) { bad(`unknown op ${step.op}`); continue; }
+      const known = ['op', ...op.needs, ...(op.may ?? [])];
+      for (const field of Object.keys(step)) if (!known.includes(field)) bad(`${step.op} has no field ${field}`);
+      for (const field of op.needs) if (step[field] === undefined) bad(`${step.op} needs ${field}`);
+      if (step.amount !== undefined && step.amount !== 'x' && !Number.isInteger(step.amount)) bad(`amount ${step.amount}`);
+      if (step.who !== undefined && !WHO.includes(step.who)) bad(`who ${step.who}`);
+      const usesTarget = step.to === 'target' || step.who === 'target';
+      if (usesTarget && !aim) bad(`${step.op} uses a target, but there is no aim`);
+    }
+  }
+  return errors;
+}
+
+/** What one use of this ability adds to its own source, or null if it does anything else. */
+export function selfPumpOf(ability) {
+  if (ability?.effect !== 'script' || !ability.steps.every(s => s.op === 'pump' && s.to === 'self')) return null;
+  return ability.steps.reduce((sum, s) => ({ power: sum.power + (s.power ?? 0), toughness: sum.toughness + (s.toughness ?? 0) }), { power: 0, toughness: 0 });
+}

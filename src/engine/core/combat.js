@@ -183,7 +183,8 @@ export const bandGroups = (creatures, state) => Object.entries(BAND_QUALITIES)
 //   702.22k  A blocker that blocks a creature with banding: the active player does.
 //   510.1d   Any other blocker of several creatures (Blaze of Glory, Two-Headed Giant): its own controller does.
 export function getNextDamageChoice(ns, firstStrike) {
-  const deals = c => isCre(c) && getPow(c, ns) > 0 && !dealsNone(c) && Boolean(hasKw(c, KEYWORDS.FIRST_STRIKE.id, ns)) === firstStrike;
+  const strikesFirst = c => (firstStrike ? Boolean(hasKw(c, KEYWORDS.FIRST_STRIKE.id, ns)) : Boolean(ns.turnState?.struckFirst?.includes(c.iid)));
+  const deals = c => isCre(c) && getPow(c, ns) > 0 && !dealsNone(c) && strikesFirst(c) === firstStrike;
   // With "bands with other", it takes two of the kind.
   const shareDamage = list => list.some(c => hasKw(c, KEYWORDS.BANDING.id, ns)) || bandGroups(list, ns).length > 0;
   const tramples = c => Boolean(hasKw(c, KEYWORDS.TRAMPLE.id, ns));
@@ -224,9 +225,15 @@ export const currentFights = ns => everyone(ns).filter(isCre).flatMap(bl => getB
 
 export function resolveCombat(s) {
 let ns = s;
-if (!ns.attackers.length) return ns;
+// Carrying on after the pause between the two damage steps.
+if (ns.turnState?.betweenStrikes) ns = { ...ns, turnState: { ...ns.turnState, betweenStrikes: false } };
+if (!ns.attackers.length) {
+  if (ns.turnState?.firstStrikeDealt) ns = { ...ns, turnState: { ...ns.turnState, firstStrikeDealt: false, struckFirst: undefined } };
+  return ns;
+}
 
 if (ns.fogActive) {
+ns = { ...ns, turnState: { ...ns.turnState, firstStrikeDealt: false, struckFirst: undefined } };
 ns = dlog(ns, "Fog prevents all combat damage!", "effect");
 ns = { ...ns, turnState: { ...ns.turnState, lastBlocks: currentFights(ns), foughtIids: [...(ns.turnState.foughtIids ?? []), ...ns.attackers, ...Object.keys(ns.blockers)], lastAttackers: ns.attackers }, attackers:[], blockers:{}, ...(ns.alsoBlocks && { alsoBlocks: {} }), fogActive:false };
 for (const w of ["p","o"]) ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => ({ ...c, attacking:false, blocking:null })) } };
@@ -254,6 +261,11 @@ const anyFirstStrike = !firstStepOver && ns.attackers.some(attId => {
   return getEffectiveBlockers(ns, attId).some(bl => hasKw(bl, KEYWORDS.FIRST_STRIKE.id, ns));
 });
 if (anyFirstStrike) ns = dlog(ns, "First strike damage.", "combat");
+// Who strikes now doesn't strike again, whatever happens to first strike before the second step (CR 702.7c).
+const struckFirst = !anyFirstStrike ? ns.turnState.struckFirst ?? []
+  : ns.attackers.flatMap(attId => [getBF(ns, attId), ...getEffectiveBlockers(ns, attId)])
+    .filter(c => c && hasKw(c, KEYWORDS.FIRST_STRIKE.id, ns)).map(c => c.iid);
+if (anyFirstStrike) ns = { ...ns, turnState: { ...ns.turnState, struckFirst } };
 // Bricklayer: "prevent all combat damage it would deal and instead its controller removes up to one brick counter from it
 // for each point of combat damage prevented this way."
 for (const c of ns.attackers.map(iid => getBF(ns, iid)).filter(x => x?.counters?.BRICK && !x.preventCombatDamageDealt && getPow(x, ns) > 0)) {
@@ -344,6 +356,8 @@ if (!isBlocked(ns, attId)) {
 // State-based actions between first-strike and regular damage passes.
 ns = checkDeath(ns);
 if (!firstStepOver) ns = { ...ns, turnState: { ...ns.turnState, combatDamageShares: {} } };
+// Both players can act between the two damage steps (CR 510.4). The next ADVANCE_PHASE carries on.
+if (anyFirstStrike) return { ...ns, turnState: { ...ns.turnState, firstStrikeDealt: true, betweenStrikes: true } };
 
 // Whoever died to first strike takes no part in the second division (CR 510.4).
 const secondChoice = getNextDamageChoice(ns, false);
@@ -365,7 +379,7 @@ const defW = isTraitor(ns, attId) ? actrl : foeOf(actrl);
 const hasLifelink = hasKw(att, KEYWORDS.LIFELINK.id, ns) || (ns.castleMod?.name === "Death's Embrace" && actrl === "o");
 const blockers = orderBlockersForDamage(ns, getEffectiveBlockers(ns, attId));
 const tramples = hasKw(att, KEYWORDS.TRAMPLE.id, ns);
-const attFS = hasKw(att, KEYWORDS.FIRST_STRIKE.id, ns);
+const attFS = struckFirst.includes(att.iid);
 
 if (!isBlocked(ns, attId)) {
   if (!dealsNone(att) && !attFS) {
@@ -381,7 +395,7 @@ if (!isBlocked(ns, attId)) {
   for (const bl of blockers) {
     const bpForAtt = regBlockerShares[bl.iid]?.[attId] ?? 0;
     const dbl = shares[bl.iid] ?? 0;
-    const blFS = hasKw(bl, KEYWORDS.FIRST_STRIKE.id, ns);
+    const blFS = struckFirst.includes(bl.iid);
 
     // S17.6.3: protection enforced inline, no trigger queue
     const blockerProtectsFromAtt = isProtectedFromSource(bl, att, ns);
@@ -408,7 +422,7 @@ if (!isBlocked(ns, attId)) {
 
 ns = checkDeath(ns);
 // The end of combat still has to know who fought (Clockwork Beast) and who attacked (Desert).
-ns = { ...ns, turnState: { ...ns.turnState, lastBlocks: currentFights(ns), combatDamageShares: {}, firstStrikeDealt: false, foughtIids: [...(ns.turnState.foughtIids ?? []), ...ns.attackers, ...Object.keys(ns.blockers)], lastAttackers: ns.attackers }, attackers:[], blockers:{}, ...(ns.alsoBlocks && { alsoBlocks: {} }) };
+ns = { ...ns, turnState: { ...ns.turnState, lastBlocks: currentFights(ns), combatDamageShares: {}, firstStrikeDealt: false, struckFirst: undefined, foughtIids: [...(ns.turnState.foughtIids ?? []), ...ns.attackers, ...Object.keys(ns.blockers)], lastAttackers: ns.attackers }, attackers:[], blockers:{}, ...(ns.alsoBlocks && { alsoBlocks: {} }) };
 for (const w of ["p","o"]) ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => ({ ...c, attacking:false, blocking:null })) } };
 return ns;
 }
@@ -426,6 +440,11 @@ export function finishCombatDamagePostSteps(ns) {
   // pre-existing triggeredAbilities entry keys off ON_DAMAGE_DEALT (Sengir
   // Vampire's counter uses a separate hardcoded ON_CREATURE_DIES path).
   ns = processTriggerQueue(ns);
+  // Between the two damage steps combat isn't over. The first one can still have ended the duel.
+  if (ns.turnState.betweenStrikes) {
+    const win = checkWinConditions(ns);
+    return win && !ns.over ? { ...ns, over: { winner: win.winner, reason: win.reason } } : ns;
+  }
   for (const iid of ns.turnState.mustAttackEligible ?? []) {
     if (!ns.turnState.attackedThisCombat.includes(iid)) {
       const who = ['p','o'].find(w => ns[w].bf.some(c => c.iid === iid));

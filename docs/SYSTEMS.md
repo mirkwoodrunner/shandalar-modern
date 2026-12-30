@@ -270,8 +270,11 @@ Combat is resolved entirely by DuelCore:
 
 ## 5.3 Timing Rules
 
-- All combat steps are atomic within DuelCore
-- No external system may interrupt resolution
+- Each combat damage step is atomic within DuelCore: nothing interrupts it
+- With first or double strike in a fight there are two damage steps, and both players can act between them (CR 510.4).
+  `resolveCombat` returns after the first with `turnState.betweenStrikes` set, and the next `ADVANCE_PHASE` does the
+  second without leaving `COMBAT_DAMAGE`. Who dealt damage in the first step (`turnState.struckFirst`) deals none in the
+  second, whatever happens to its first strike. A hosted duel stops the player there as after blocks
 - AI decisions occur before execution only
 - A creature whose damage reaches its toughness, or whose toughness is 0 or less, dies after the action that caused it,
   also if it lost toughness without being dealt damage: a lord left, or a Forest was destroyed (`buryShrunken` in
@@ -4212,6 +4215,10 @@ A single duel for trying cards out, as on the web. Lives in `src/session/sandbox
 opening hand, their deck, the opponent and whether it is for ante. The picked cards come on top of the deck, with lands to cast
 them. Cards from the deck fill the hand up to 7. There is no mulligan. Ends where it began, with the same choices.
 
+**Card tests.** `src/session/testDecks.js` lists sets of cards for the owner to check by hand: what to look for, both decks,
+the player's starting hand and, if the test needs it, the opponent's. A test's hand has no limit of 7 and gets no lands added.
+The sandbox offers them as "Card tests", and `--test=<id>` goes straight to one.
+
 # Section 35 -- Ascent (Godot)
 
 A short campaign along paths, asked for by the owner on 2026-12-24 as a first attempt. Applies to the Godot version only. Lives
@@ -4325,5 +4332,49 @@ Asked for by the owner, after Slay the Spire. They take the place of the campaig
 - 45% of the cards on offer come from a theme. Each theme counts once, and once more for every card of it in the deck, so a deck tends
   to get more of what it has. The name of the theme is written below the card, and the deck page counts them.
 - Only cards whose text the engine carries out are in a theme.
+
+# Section 36 -- Card scripts
+
+A card script is a list of steps in a card's data, for a spell or ability that only combines known actions. It was
+approved by the owner on 2026-12-30 (`CARD_SCRIPT_LAYER_PROPOSAL.md`). A new card that the ops can describe is written
+as a script, not as engine code.
+
+## 36.1 Where a script sits
+
+| On | Written as |
+|---|---|
+| A spell, or a creature entering | `effect: "script"`, `steps`, and `aim` if it has a target |
+| An ability | `activated: { cost, effect: "script", steps, aim }`, or the same in `activatedAbilities` |
+| A trigger | `effect: { type: "script", steps }` in `triggeredAbilities` |
+
+Costs, limits, timing, the stack and countering are those of any other spell or ability. A trigger can't pick a target.
+
+## 36.2 Aim and steps
+
+`aim` is one of `any` (a creature or a player), `player`, `creature`, `land`, `artifact`, `enchantment`. If the target
+no longer fits it, or is protected from the source, the whole script does nothing.
+
+| Op | Fields |
+|---|---|
+| `damage` | `to`: `target`, `caster`, `opponent`, or `{ each: "creature", keyword? }`; `amount` |
+| `draw`, `gainLife` | `amount`; `who`: `caster` (default), `opponent`, `target` |
+| `destroy` | `to: "target"` |
+| `pump` | `to`: `self` or `target`; `power`, `toughness`, until end of turn |
+| `grantKeyword` | `to`; `keyword`, until end of turn |
+| `addCounters` | `to`; `counter`; `amount` |
+| `addMana` | `mana` |
+| `createToken` | `token`; `amount` |
+
+An `amount` is a number, or `"x"` for the X that was paid. The set of ops is closed: adding one changes this table and
+`src/data/cardScripts.js`. A card that needs something the ops can't say stays in code.
+
+## 36.3 Who reads a script
+
+| What | File |
+|---|---|
+| The list of ops, and the check that every card's scripts are well formed | `src/data/cardScripts.js` |
+| Running it | `src/engine/core/scripts.js` |
+| The AI | `src/engine/aiCards.js`, `AI.js` |
+| What the Godot duel offers, and when it stops for it | `src/session/cardSupport.js` |
 
 # End of SYSTEMS v1.12

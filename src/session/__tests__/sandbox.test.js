@@ -5,6 +5,10 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MOST, createSandbox, landsFor } from '../sandbox.js';
+import { TEST_DECKS } from '../testDecks.js';
+import { createDuelHost } from '../duelHost.js';
+import { CARDS } from '../cardPool.js';
+import { unsupportedCards } from '../cardSupport.js';
 import { createDuelFlow } from '../duelFlow.js';
 import { createDuelHost } from '../duelHost.js';
 
@@ -73,5 +77,16 @@ describe('@engine The sandbox', () => {
     const flow = createDuelFlow(createDuelHost());
     flow.begin(JSON.stringify({ ...choose('play').duel, seed: 3 }));
     expect(JSON.parse(flow.next()).waiting.kind).toBe('mulligan');
+  });
+
+  it('starts every card test with its cards in both hands', () => {
+    for (const test of TEST_DECKS) {
+      expect(unsupportedCards([...test.hand, ...(test.foeHand ?? [])].map(id => CARDS.get(id)))).toEqual([]);
+      const host = createDuelHost();
+      host.start(JSON.stringify({ seed: 1, ...choose(`run:${test.id}`).duel }));
+      expect(host.current().p.hand.map(c => c.id)).toEqual(expect.arrayContaining(test.hand));
+      expect(host.current().o.hand.map(c => c.id)).toEqual(expect.arrayContaining(test.foeHand ?? []));
+      host.end();
+    }
   });
 });

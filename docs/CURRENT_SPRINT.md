@@ -2,6 +2,13 @@
 
 ## Focus (priority order)
 
+## Completed (2026-12-30)
+- **Card scripts, the pilot** (`CARD_SCRIPT_LAYER_PROPOSAL.md`, Phase 1) -- spells and abilities can be written as
+  steps in the card's data (SYSTEMS Section 36). Eleven new Premodern cards need only data. No card set deals them yet.
+- **Card tests and the first notes from them** (Godot) -- the sandbox has tests of chosen cards. Both players can act
+  between first strike damage and the rest (SYSTEMS 5.3). A boost says how long it lasts. The AI attacks with Pit Imp
+  when it can pay to give it power, and holds Mogg Fanatic for a better moment.
+
 ## Completed (2026-12-29)
 - **Third round of playtest requests** (Godot, the owner's reports) --
   - Crusade, Call from the Grave, Aswan Jaguar, Cleanse and Pradesh Gypsies have the art of their first printing.

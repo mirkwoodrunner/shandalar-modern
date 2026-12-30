@@ -355,7 +355,7 @@ describe('@engine-combat-2 Scenario: dmgWithShield sites -- combat (regular and 
     const s3 = duelReducer(s2, { type: 'ADVANCE_PHASE' });
     const s4 = duelReducer(s3, { type: 'DECLARE_BLOCKER', attId: 'att-1', blId: 'bl-1' });
     const s5 = duelReducer(s4, { type: 'ADVANCE_PHASE' });
-    const s6 = duelReducer(s5, { type: 'ADVANCE_PHASE' });
+    const s6 = duelReducer(duelReducer(s5, { type: 'ADVANCE_PHASE' }), { type: 'ADVANCE_PHASE' }); // both damage steps
 
     expect(s6.p.bf.find(c => c.iid === 'bl-1').damage).toBe(2); // 3 - 1 redirected (first-strike pass)
     expect(s6.p.life).toBe(19);
@@ -373,7 +373,7 @@ describe('@engine-combat-2 Scenario: dmgWithShield sites -- combat (regular and 
     const s3 = duelReducer(s2, { type: 'ADVANCE_PHASE' });
     const s4 = duelReducer(s3, { type: 'DECLARE_BLOCKER', attId: 'att-1', blId: 'bl-1' });
     const s5 = duelReducer(s4, { type: 'ADVANCE_PHASE' });
-    const s6 = duelReducer(s5, { type: 'ADVANCE_PHASE' });
+    const s6 = duelReducer(duelReducer(s5, { type: 'ADVANCE_PHASE' }), { type: 'ADVANCE_PHASE' }); // both damage steps
 
     expect(s6.o.bf.find(c => c.iid === 'att-1').damage).toBe(2); // 3 - 1 redirected (first-strike pass)
     expect(s6.o.life).toBe(19);

@@ -92,6 +92,14 @@ function givenBy(card, state) {
   return [...lines].map(([line, n]) => (n > 1 ? `${n} x ${line} each` : line));
 }
 
+/** How long a boost that sits on a permanent lasts, as the engine drops it. */
+function lasting(buff) {
+  if (buff.scope === 'combat') return 'Until end of combat';
+  if (buff.until === 'p') return 'Until your next upkeep';
+  if (buff.until === 'o') return "Until your opponent's next upkeep";
+  return buff.until ? 'While it lasts' : 'Until end of turn';
+}
+
 /** Everything that changes this permanent from what is printed on it, in words. */
 function modsOf(card, state) {
   const counters = countersOn(card).map(([kind, n]) => `${n} ${counterName(kind)} counter${n > 1 ? 's' : ''}`);
@@ -100,7 +108,7 @@ function modsOf(card, state) {
       ...(b.power || b.toughness ? [`${signed(b.power ?? 0)}/${signed(b.toughness ?? 0)}`] : []),
       ...(b.keywords ?? []).filter(k => KEYWORDS[k]).map(keywordName),
     ].join(', ');
-    return does && `For now: ${does}`;
+    return does && `${lasting(b)}: ${does}`;
   });
   const others = isCre(card) ? givenBy(card, state) : [];
   // An Aura that changes no number still has to be named.

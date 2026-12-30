@@ -17,6 +17,7 @@ namespace ShandalarModern;
 /// -- --walk           go straight to the map (see MapScene)
 /// -- --continue       go on with the saved campaign
 /// -- --duel           go straight to the duel, or with --duel=sandbox to the sandbox. Any argument of DuelScene does the same
+/// -- --test=<id>      go straight to a card test of the sandbox (src/session/testDecks.js)
 /// -- --ascent         go straight to an Ascent (see AscentScene)
 /// -- --tour           go through the menus and the map with a gamepad (see PadTour). Needs --save
 /// -- --update=check   update the game unattended (see UpdatePanel)
@@ -87,7 +88,7 @@ public partial class Main : Node
         if (Argument("continue") is not null && _store is not null) Walk(null);
         else if (walk) Walk(new(Seed(), Argument("color") ?? "R", Argument("difficulty") ?? "APPRENTICE", Argument("ante") is not null));
         else if (ascent) Climb(new(Seed(), Argument("color") ?? "R", Mode: "ascent", Level: (Argument("level") ?? "0").ToInt()));
-        else if (Argument("duel") == "sandbox") Duel(sandbox: true);
+        else if (Argument("duel") == "sandbox" || Argument("test") is not null) Duel(sandbox: true);
         else if (new[] { "duel", "autoplay", "you", "opponent", "from-turn" }.Any(a => Argument(a) is not null)) Duel();
         else Menu();
         // Nothing may be loaded any more once an update is in place, and painting loads fonts and shaders.

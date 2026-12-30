@@ -47,7 +47,7 @@ function openingOf(setup) {
     // Cards from the deck fill the hand up, if there is still room beside the chosen ones.
     (setup.handBonus ?? 0) - Math.min(ruleset.startingHandSize, hand.length), setup.dungeonMod ?? null,
   );
-  return hand.length ? duelReducer(opening, { type: 'SANDBOX_FORCE_HAND', who: 'p', cardIds: hand }) : opening;
+  return [['p', hand], ['o', setup.foeHand ?? []]].reduce((s, [who, cardIds]) => (cardIds.length ? duelReducer(s, { type: 'SANDBOX_FORCE_HAND', who, cardIds }) : s), opening);
 }
 
 /** The card each side will stake in this duel, before it is played: { yours, theirs }, as card ids. */
@@ -81,9 +81,9 @@ export function createDuelHost() {
     /**
      * Starts a duel and returns the opening state as JSON.
      * Setup: { seed, opponent, playerDeck | playerArchetype, ruleset?, life?,
-     *          opponentLife?, castleMod?, dungeonMod?, ante?, binderIds?, handBonus?, hand?, aiIterations? }
+     *          opponentLife?, castleMod?, dungeonMod?, ante?, binderIds?, handBonus?, hand?, foeHand?, aiIterations? }
      * dungeonMod: the id of a dungeon's rule, see DUNGEON_MODIFIERS.
-     * hand: card ids the player starts with, on top of their deck. Only the sandbox uses it.
+     * hand, foeHand: card ids the player or the opponent starts with, on top of their deck. Only the sandbox uses them.
      */
     start(setupJson) {
       const setup = JSON.parse(setupJson);

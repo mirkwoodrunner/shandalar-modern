@@ -18,6 +18,7 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 | Mechanic | Where |
 |---|---|
 | Chaotic, landhome, chaotic landwalk, one of each | `isChaotic`, `isLandOfKind`, `isOneTooMany`, `attackBan`, `canBlockDuel` in `DuelCore.js` |
+| The stop between first strike damage and the rest | `resolveCombat`, `finishCombatDamagePostSteps` in `core/combat.js`, `advPhase` in `core/turn.js`, `momentOf` in `cardSupport.js`; SYSTEMS 5.3 |
 | Homesickness | `walksToHomes`, `landhomes`, `homesick` in `layers.js`, `homeMissing`, `homesGained` in `DuelCore.js` |
 | Protection from colorless | `isProtectedFromSource`, `canBlockDuel`, `DECLARE_BLOCKER` in `DuelCore.js` |
 | Acolytes, Latonian Cleric | `grantProtection`, `grantBandingBlue` in `DuelCore.js`, `protectFrom` in `aiCards.js`, `bandLeader` in `AI.js` |
@@ -7786,4 +7787,5 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | Land Tax and Untamed Wilds: the player picks the land | `searchLand` in `src/engine/core/questions.js` |
 | Enemies ramp up with the lairs entered, in nine levels | `src/data/roster.js`, `decksOriginal.js`; `draw`, `renew`, `challenge` in `src/session/campaign.js`; `Figure.Likenesses` |
 | Genies and dragons on the Godot map and in duels | `Genie`, `Dragon` in `godot/Scripts/Overworld/Figure.cs`; `Figure.Gestures.cs`; `Known`, `Heights` in `godot/Scripts/Duel/Opponent.cs`; `godot/Models/` |
+| Card scripts and the 11 pilot cards | `src/data/cardScripts.js`, `cardsScripted.js`; `src/engine/core/scripts.js`; `scriptSpell`, `scriptAbility` in `aiCards.js`; `scriptUse` in `cardSupport.js`; `docs/SYSTEMS.md` 36 |
 | Tapping for mana with the gamepad | `Use` in `godot/Scripts/Duel/PlayerInput.Pad.cs` |

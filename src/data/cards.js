@@ -9,6 +9,7 @@
 
 import KEYWORDS from './keywords.js';
 import { CARD_DB_SPECTRAL_CHAOS } from './cardsSpectralChaos.js';
+import { CARD_DB_SCRIPTED } from './cardsScripted.js';
 import { DECKS_ORIGINAL } from './decksOriginal.js';
 import { DECKS_SPECTRAL_CHAOS } from './decksSpectralChaos.js';
 
@@ -1155,7 +1156,7 @@ export const CARD_DB = [
  * Every card a duel can hold: CARD_DB, and the sets that have a file of their own. To look one up by its id. What
  * deals cards out goes by CARD_DB or a card set (cardSets.js), or it would mix the sets.
  */
-export const ALL_CARDS = [...CARD_DB, ...CARD_DB_SPECTRAL_CHAOS];
+export const ALL_CARDS = [...CARD_DB, ...CARD_DB_SPECTRAL_CHAOS, ...CARD_DB_SCRIPTED];
 
 /** Find a card definition by its canonical ID. */
 export const getCardById = (id) => ALL_CARDS.find(c => c.id === id) || null;

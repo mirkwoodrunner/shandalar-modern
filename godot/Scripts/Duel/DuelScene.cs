@@ -206,6 +206,7 @@ public partial class DuelScene : Node3D
     // -- The sandbox ------------------------------------------------------------------------------------------
 
     private CardPainter _painter = null!;
+    private bool _tested;
 
     /// <summary>Lets the player put a duel together and plays it, again and again until they go back.</summary>
     private async Task PlaySandbox(int seed)
@@ -220,16 +221,21 @@ public partial class DuelScene : Node3D
         while (await SetUp() is { } wanted)
         {
             _painter.Rest();
-            await PrepareCards([wanted.PlayerArchetype, wanted.Opponent, .. wanted.Hand ?? []]);
+            await PrepareCards([wanted.PlayerArchetype, wanted.Opponent, .. wanted.Hand ?? [], .. wanted.FoeHand ?? []]);
             var setup = new DuelSetup
             {
-                Seed = 0, PlayerArchetype = wanted.PlayerArchetype, Opponent = wanted.Opponent, Ante = wanted.Ante, Hand = wanted.Hand, Ruleset = Ruleset,
+                Seed = 0, PlayerArchetype = wanted.PlayerArchetype, Opponent = wanted.Opponent, Ante = wanted.Ante, Hand = wanted.Hand, FoeHand = wanted.FoeHand, Ruleset = Ruleset,
             };
             bool again;
             do
             {
                 GD.Print($"Sandbox seed {seed}, {wanted.PlayerArchetype} against {wanted.Opponent}, with {string.Join(", ", wanted.Hand ?? [])}");
                 again = await PlayDuel(setup with { Seed = seed++ });
+                if (_autoplay)
+                {
+                    GetTree().Quit(0);
+                    return;
+                }
             }
             while (again);
         }
@@ -242,6 +248,12 @@ public partial class DuelScene : Node3D
         _hud.Loading("");
         _hud.Locked = true;
         var step = await _game!.OpenSandboxAsync();
+        // --test=<id> goes straight to a card test, the first time.
+        if (Argument("test") is { } test && !_tested)
+        {
+            _tested = true;
+            step = await _game.ChooseSandboxAsync($"run:{test}");
+        }
         while (step.Window is { } window)
         {
             var answer = new TaskCompletionSource<string>();

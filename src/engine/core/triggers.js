@@ -9,6 +9,7 @@ import { payMana } from './mana.js';
 import { BASIC_LAND_TYPES, COPIERS, altered, applyPermanentCopy, askLater, attachKudzu, counterSpell, createToken, flipCoin, kudzuHosts, makeId, pickRandom, worstLandToLose } from '../DuelCore.js';
 import { exchangeAtRandom } from './turn.js';
 import { queueUpkeepChoice, resolveUpkeep } from './upkeep.js';
+import { runScript } from './scripts.js';
 import KEYWORDS from '../../data/keywords.js';
 import { getCardById } from '../../data/cards.js';
 
@@ -413,6 +414,9 @@ export function tawnosCoffinReturn(state, sourceCard, opts = {}) {
 
 export function resolveTriggeredEffect(state, sourceCard, effect, payload) {
   switch (effect.type) {
+    // A card script. A trigger picks no target yet, so its steps can't use one.
+    case 'script':
+      return runScript(state, effect, { card: sourceCard, caster: sourceCard.controller, targets: [] });
     case 'damagePlayerOfEvent':
       return hurt(state, payload.who, effect.amount, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: inferSourceType(sourceCard) });
     case 'addCounter': {
