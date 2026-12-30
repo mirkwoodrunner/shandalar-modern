@@ -22,6 +22,8 @@ public sealed record DuelSetup
     public int HandBonus { get; init; }
     /// <summary>Card ids the player starts with, on top of the deck. For the sandbox.</summary>
     public string[]? Hand { get; init; }
+    /// <summary>The same for the opponent.</summary>
+    public string[]? FoeHand { get; init; }
     /// <summary>The rule a castle adds, handed through from the campaign.</summary>
     public JsonElement? CastleMod { get; init; }
     /// <summary>The id of the rule that a dungeon adds, handed through from the campaign.</summary>

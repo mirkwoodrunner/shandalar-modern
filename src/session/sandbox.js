@@ -11,6 +11,7 @@ import { unsupportedCards } from './cardSupport.js';
 import { CARDS } from './cardPool.js';
 import { aboutOf, stacks } from './campaignPlaces.js';
 import { deckList } from './duelView.js';
+import { TEST_DECKS } from './testDecks.js';
 
 /** As many cards as a normal opening hand has. Lands to cast them come on top. */
 export const MOST = 7;
@@ -39,6 +40,7 @@ export function createSandbox() {
   const table = { hand: [], deck: 'RED_BURN', opponent: 'WHITE_WEENIE', ante: false };
   let page = 'table';
   let duel = null;
+  let test = null;
 
   // Its cards are those of Classic.
   const decks = deckList().filter(d => !d.set);
@@ -54,7 +56,21 @@ export function createSandbox() {
     ],
   });
 
+  const duelOf = ({ deck, opponent, hand, foeHand }) => ({ playerArchetype: deck, opponent, ante: false, hand, ...(foeHand && { foeHand }) });
+  const back = to => ({ id: 'back', label: 'Back', tone: 'leave', do() { page = to; } });
+
   const pages = {
+    tests: () => ({
+      kind: 'decks', title: 'Card tests', lines: [],
+      choices: [...TEST_DECKS.map(t => ({ id: t.id, label: t.name, do() { test = t; page = 'test'; } })), back('table')],
+    }),
+    // What to look for, and the cards in question.
+    test: () => ({
+      kind: 'sandbox', title: test.name, most: SHOWN,
+      lines: test.check,
+      cards: stacks(test.hand.concat(test.foeHand ?? [])).map(({ card, copies }) => ({ id: `see:${card.id}`, card: card.id, copies, group: 'In this test', about: aboutOf(card), do() {} })),
+      choices: [{ id: 'play', label: 'Play', tone: 'fight', do() { duel = duelOf(test); } }, back('tests')],
+    }),
     deck: pickDeck('deck', 'Your deck'),
     opponent: pickDeck('opponent', 'Your opponent'),
     table() {
@@ -83,6 +99,7 @@ export function createSandbox() {
             table.ante = !table.ante;
             table.hand = hand.filter(id => pools[table.ante].includes(CARDS.get(id)));
           } },
+          ...(TEST_DECKS.length ? [{ id: 'tests', label: 'Card tests', do() { page = 'tests'; } }] : []),
           { id: 'back', label: 'Back', tone: 'leave', do() { page = null; } },
         ],
       };
@@ -102,6 +119,13 @@ export function createSandbox() {
 
     /** Answers the open page with the id of a choice or a card. */
     choose(id) {
+      // `run:<test>` goes straight to a test's duel, for --test.
+      if (id.startsWith('run:')) {
+        const wanted = TEST_DECKS.find(t => `run:${t.id}` === id);
+        if (!wanted) throw new Error(`No card test is called ${id.slice(4)}. There are: ${TEST_DECKS.map(t => t.id).join(', ')}.`);
+        duel = duelOf(wanted);
+        return result();
+      }
       const { choices, cards: offered = [] } = pages[page]();
       const chosen = [...choices, ...offered].find(c => c.id === id && !c.off);
       if (!chosen) throw new Error(`Nothing called ${id} can be chosen now.`);

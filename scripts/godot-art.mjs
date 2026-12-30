@@ -17,8 +17,8 @@ const wait = () => new Promise(done => { setTimeout(done, 600); });
 
 const known = !process.argv.includes('--all') && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
 const cards = [...ALL_CARDS, ...TOKEN_DB.map(t => ({ id: t.tokenId, name: t.name }))];
-// Scryfall has only what was printed. A card of a set of its own would get the picture of another one with that name.
-let missing = cards.filter(c => !known[c.id] && !c.set);
+// Scryfall has only what was printed. A card of Spectral Chaos would get the picture of another one with that name.
+let missing = cards.filter(c => !known[c.id] && c.set !== 'SPECTRAL_CHAOS');
 
 /** Gives every card of this name the picture, if it has none yet. */
 function take(found) {

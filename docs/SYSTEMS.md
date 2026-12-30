@@ -4212,6 +4212,10 @@ A single duel for trying cards out, as on the web. Lives in `src/session/sandbox
 opening hand, their deck, the opponent and whether it is for ante. The picked cards come on top of the deck, with lands to cast
 them. Cards from the deck fill the hand up to 7. There is no mulligan. Ends where it began, with the same choices.
 
+**Card tests.** `src/session/testDecks.js` lists sets of cards for the owner to check by hand: what to look for, both decks,
+the player's starting hand and, if the test needs it, the opponent's. A test's hand has no limit of 7 and gets no lands added.
+The sandbox offers them as "Card tests", and `--test=<id>` goes straight to one.
+
 # Section 35 -- Ascent (Godot)
 
 A short campaign along paths, asked for by the owner on 2026-12-24 as a first attempt. Applies to the Godot version only. Lives

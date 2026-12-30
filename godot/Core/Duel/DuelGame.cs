@@ -44,7 +44,7 @@ public sealed class DuelGame(string bundle, Action<string, string>? log = null) 
 public sealed record SandboxStep(MapWindow? Window, SandboxDuel? Duel);
 
 /// <param name="Hand">Card ids to start with, or null for a normal hand.</param>
-public sealed record SandboxDuel(string PlayerArchetype, string Opponent, bool Ante, string[]? Hand = null);
+public sealed record SandboxDuel(string PlayerArchetype, string Opponent, bool Ante, string[]? Hand = null, string[]? FoeHand = null);
 
 /// <param name="Color">The deck's colors as letters from WUBRG. Empty for artifacts.</param>
 public sealed record DeckInfo(string Id, string Name, string Color, string? Set = null);
