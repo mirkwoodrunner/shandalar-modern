@@ -6,7 +6,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ALL_CARDS } from '../../data/cards.js';
-import { unsupportedCards } from '../cardSupport.js';
+import { spellTargets, unsupportedCards } from '../cardSupport.js';
 import { createDuelFlow } from '../duelFlow.js';
 import { createDuelHost } from '../duelHost.js';
 import { deckFaces, duelView } from '../duelView.js';
@@ -1317,4 +1317,16 @@ describe('@engine Card support', () => {
     expect(failed).toEqual([]);
     expect([...new Set(blocked)]).toEqual([]);
   }, 60000);
+});
+
+// Two filters had one name, and the later one won.
+describe('@engine Battle Swap', () => {
+  it('aims at whoever is in a fight', () => {
+    made = {};
+    const [giant, wurm] = [card('hill_giant', 'o'), card('craw_wurm')];
+    const side = bf => ({ bf, hand: [], mana: { W: 0, U: 1, B: 0, R: 1, G: 0, C: 0 } });
+    const state = { phase: 'COMBAT_AFTER_BLOCKERS', active: 'o', attackers: ['hill_giant'], blockers: { craw_wurm: 'hill_giant' }, stack: [], turnState: {},
+      o: side([{ ...giant, attacking: true }]), p: side([{ ...wurm, blocking: 'hill_giant' }]) };
+    expect(spellTargets(card('battle_swap'), state)).toEqual(['craw_wurm']);
+  });
 });

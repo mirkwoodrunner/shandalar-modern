@@ -112,7 +112,7 @@ const TARGETS = {
   // Semaphore only chooses them.
   untappedPermanent: s => iids(both(s).filter(c => !c.tapped)),
   // Battle Swap: a blocker, or one of several attackers.
-  swappable: inFight((c, s) => (attacks(c, s) ? s.attackers.length > 1 : blocks(c, s))),
+  tradable: inFight((c, s) => (attacks(c, s) ? s.attackers.length > 1 : blocks(c, s))),
   // Lightning Rod: "target source". Not the same one twice.
   rodSource: (s, card) => [...permanents(s, card), ...onStack(i => !i.isAbility)(s)].filter(iid => !hasRod(s, card.iid, iid, 'p')),
   ownOtherCreature: (s, card) => creatures(s, card, c => isMine(c) && c.iid !== card.iid),
@@ -325,7 +325,7 @@ const SPELLS = {
   stuntDouble: 'replaceable abns',
   ...each(['enqueue', 'elricsOath', 'spectralChaos'], 'none'),
   highTreason: 'attacker a',
-  battleSwap: 'swappable bn',
+  battleSwap: 'tradable bn',
   pipe: 'retargetable s',
   semaphore: 'untappedPermanent',
   maneuvers: 'none am',
