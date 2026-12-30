@@ -4,21 +4,22 @@
 //
 // Each has: id, name, `check` (what to look for, one line each), `deck` and `opponent` (deck ids), `hand` (what the
 // player starts with), and `foeHand` if the opponent gets cards too. Moxes are in the hands so that nobody waits for land.
+// The opponent is the goblins, who have no counterspells and nothing that removes a creature or an enchantment.
 
 export const TEST_DECKS = [
   {
-    id: 'negate-hack', name: 'Negate and Numerical Hack', deck: 'BLUE_TEMPO', opponent: 'WHITE_WEENIE',
-    hand: ['mox_sapphire', 'mox_sapphire', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'grizzly_bears', 'holy_strength', 'crusade', 'giant_growth', 'negate', 'numerical_hack'],
+    id: 'negate-hack', name: 'Negate and Numerical Hack', deck: 'BLUE_TEMPO', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_sapphire', 'mox_sapphire', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'grizzly_bears', 'savannah_lions', 'holy_strength', 'crusade', 'giant_growth', 'negate', 'numerical_hack'],
     check: [
       'Put Holy Strength on your Bears, and play Crusade.',
       'Negate: swap one sign on Holy Strength or Crusade. Does the card text match the strength?',
       'Numerical Hack: every copy of one number on a card goes up by 1. Try it on Crusade.',
-      'Both can aim at a spell: try one on your Giant Growth before it resolves.',
+      'Both can aim at a spell: hold Ctrl (R2 on a gamepad) while you cast Giant Growth, then aim one at it.',
     ],
   },
   {
-    id: 'evening', name: 'Some Enchanted Evening', deck: 'GREEN_STOMPY', opponent: 'WHITE_WEENIE',
-    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'grizzly_bears', 'holy_strength', 'crusade', 'some_enchanted_evening', 'disenchant'],
+    id: 'evening', name: 'Some Enchanted Evening', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'grizzly_bears', 'savannah_lions', 'holy_strength', 'crusade', 'some_enchanted_evening', 'disenchant'],
     check: [
       'With Holy Strength on your Bears and Crusade out, cast the Evening. Both double, in text and strength.',
       'An enchantment played after the Evening is doubled too.',
@@ -26,7 +27,7 @@ export const TEST_DECKS = [
     ],
   },
   {
-    id: 'battle-swap', name: 'Battle Swap', deck: 'BLUE_TEMPO', opponent: 'WHITE_WEENIE',
+    id: 'battle-swap', name: 'Battle Swap', deck: 'BLUE_TEMPO', opponent: 'GOBLIN_RAIDER',
     hand: ['mox_sapphire', 'mox_ruby', 'mox_emerald', 'mox_emerald', 'grizzly_bears', 'hill_giant', 'battle_swap'],
     foeHand: ['mox_pearl', 'mox_pearl', 'savannah_lions', 'white_knight'],
     check: [
@@ -35,7 +36,7 @@ export const TEST_DECKS = [
     ],
   },
   {
-    id: 'numbers-ai', name: 'Number changes: the opponent has them', deck: 'GREEN_STOMPY', opponent: 'WHITE_WEENIE',
+    id: 'numbers-ai', name: 'Number changes: the opponent has them', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
     hand: ['mox_emerald', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'grizzly_bears', 'holy_strength', 'crusade'],
     foeHand: ['mox_sapphire', 'mox_sapphire', 'mox_emerald', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'negate', 'numerical_hack', 'crusade', 'holy_strength', 'some_enchanted_evening'],
     check: [

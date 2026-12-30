@@ -3,6 +3,10 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-30)
+- **Second notes from the card tests** (Godot) -- holding Ctrl or the right trigger while playing keeps priority, so a
+  spell can be aimed at your own. A card whose text is changed is painted with the new text, and a card with new art is
+  painted again. Moxes tap by hand. Mana Short stops the game in the opponent's upkeep. The AI keeps Wrath of God
+  until it gains about two creatures, unless it is under pressure. The card tests are against the goblins.
 - **Negate, Numerical Hack and Some Enchanted Evening**, stage 1 of 3 -- they change the numbers that are data, among
   them 27 of the 125 enchantments with numbers (SYSTEMS Section 37). Battle Swap aims at the right creatures again.
 - **Card scripts, the pilot** (`CARD_SCRIPT_LAYER_PROPOSAL.md`, Phase 1) -- spells and abilities can be written as

@@ -1,0 +1,68 @@
+/**
+ * Playtest fixes: Moxes tap by hand, priority can be held, Mana Short has a stop
+ * in the opponent's upkeep, and the AI waits with Wrath of God.
+ *
+ * @module-tag engine
+ */
+
+import { describe, it, expect } from 'vitest';
+import { createDuelHost } from '../../src/session/duelHost.js';
+import { createDuelFlow } from '../../src/session/duelFlow.js';
+import { getCardById } from '../../src/data/cards.js';
+import { aiDecide } from '../../src/engine/AI.js';
+
+const card = (id, controller = 'p', iid = id) => ({
+  ...getCardById(id), iid, controller, tapped: false, summoningSick: false, counters: {}, enchantments: [], eotBuffs: [],
+});
+
+/** A duel past the mulligan, with the given cards on each side. */
+function duel({ hand = [], bf = [], foeBf = [], foeHand = [], phase = 'MAIN_1', active = 'p' }) {
+  const host = createDuelHost();
+  const flow = createDuelFlow(host);
+  const next = () => { for (;;) { const step = JSON.parse(flow.next()); if (step.waiting) return step; } };
+  const act = action => { flow.act(JSON.stringify(action)); return next(); };
+  flow.begin(JSON.stringify({ seed: 7, playerArchetype: 'BLUE_TEMPO', opponent: 'GOBLIN_RAIDER' }));
+  next();
+  act({ type: 'keep' });
+  const s = host.current();
+  host.apply({ type: 'DEBUG_SET_ACTIVE', patch: {
+    phase, active, stack: [],
+    p: { ...s.p, hand: hand.map(id => card(id)), bf: bf.map((id, i) => card(id, 'p', `${id}${i}`)) },
+    o: { ...s.o, hand: foeHand.map(id => card(id, 'o')), bf: foeBf.map((id, i) => card(id, 'o', `o_${id}${i}`)) },
+  } });
+  return { host, act, next };
+}
+
+describe('playtest fixes', () => {
+  it('lets a Mox be tapped by hand', () => {
+    const { next, act, host } = duel({ bf: ['mox_emerald'] });
+    expect(next().waiting.taps).toEqual(['mox_emerald0']);
+    act({ type: 'tap', iid: 'mox_emerald0' });
+    expect(host.current().p.mana.G).toBe(1);
+  });
+
+  it('holds priority, so that the player can add to their own spell', () => {
+    const { act } = duel({ hand: ['grizzly_bears', 'giant_growth'], bf: ['forest', 'forest', 'forest'], foeBf: ['grizzly_bears'] });
+    const held = act({ type: 'play', iid: 'grizzly_bears', hold: true });
+    expect(held.waiting).toMatchObject({ kind: 'reply', held: true });
+    expect(held.view.stack).toHaveLength(1);
+    expect(held.waiting.playable.map(o => o.iid)).toContain('giant_growth');
+    expect(act({ type: 'pass' }).view.stack).toHaveLength(0);
+  });
+
+  it("stops in the opponent's upkeep for Mana Short", () => {
+    const { next } = duel({ hand: ['mana_short'], bf: ['island', 'island', 'island'], foeBf: ['mountain'], phase: 'UPKEEP', active: 'o' });
+    const step = next();
+    expect(step.view.phase).toBe('UPKEEP');
+    expect(step.waiting.kind).toBe('reply');
+  });
+
+  it('keeps Wrath of God back until it gains enough', () => {
+    const casts = foe => {
+      const { host } = duel({ foeHand: ['wrath_of_god'], foeBf: ['plains', 'plains', 'plains', 'plains'], bf: foe, active: 'o' });
+      return aiDecide(host.current()).some(a => a.type === 'CAST_SPELL');
+    };
+    expect(casts(['grizzly_bears'])).toBe(false);
+    expect(casts(['serra_angel', 'grizzly_bears'])).toBe(true);
+  });
+});

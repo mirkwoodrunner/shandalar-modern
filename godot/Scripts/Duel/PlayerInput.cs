@@ -86,7 +86,7 @@ public partial class PlayerInput : Node
                 else Hud.Ask("", ("End turn", () => Answer(new("endTurn"))));
                 break;
             case "reply":
-                Hud.Ask(Board.View?.Stack.Length > 0 ? "Reply?" : "Play something?", (PassLabel(_ask), () => Answer(new("pass"))));
+                Hud.Ask(_ask.Held ? "You keep priority" : Board.View?.Stack.Length > 0 ? "Reply?" : "Play something?", (PassLabel(_ask), () => Answer(new("pass"))));
                 break;
             case "pay":
                 Hud.Ask(_ask.Title, null, ("Cancel", () => Answer(new("cancel"))));
@@ -236,7 +236,7 @@ public partial class PlayerInput : Node
         var other = seen?.Other is { } side ? Board.Faces[side.Id].Full : null;
         // A card in the hand is large already, so only what is on its back.
         if (raised is { Data.Other: { } back } && _answer is not null && _hoveredFor > 0.22f) Hud.Preview(Hud.Pointed ?? Board.Faces[back.Id].Full, Hud.Pointed is null && OnTheLeft(raised, false));
-        else Hud.Preview(Hud.Pointed ?? (seen is null ? null : Board.Faces[seen.Id].Full), show && Hud.Pointed is null && (card!.Zone == Zone.Ante || OnTheLeft(card, other is not null)), Hud.Pointed is null ? other : null,
+        else Hud.Preview(Hud.Pointed ?? (seen is null ? null : Board.Faces[seen.Key].Full), show && Hud.Pointed is null && (card!.Zone == Zone.Ante || OnTheLeft(card, other is not null)), Hud.Pointed is null ? other : null,
             show && Hud.Pointed is null ? card!.Data!.Mods : null);
 
         if (_pressed is { Zone: Zone.Hand } held && Option(held) is { } option && mouse.DistanceTo(_pressedAt) > DragStarts)
@@ -444,12 +444,11 @@ public partial class PlayerInput : Node
 
     private void Commit(PlayOption option, string? target)
     {
-        if (option.MaxX is { } most)
-        {
-            Hud.PickX(most, x => Answer(new("play") { Iid = option.Iid, Target = target, X = x, Manual = GameSettings.ManualMana }));
-            return;
-        }
-        Answer(new("play") { Iid = option.Iid, Target = target, Manual = GameSettings.ManualMana });
+        // Held down while casting: Ctrl, or the right trigger. The player keeps priority.
+        var hold = Input.IsKeyPressed(Key.Ctrl) || Pad.Holding;
+        var play = new PlayerAction("play") { Iid = option.Iid, Target = target, Manual = GameSettings.ManualMana, Hold = hold };
+        if (option.MaxX is { } most) Hud.PickX(most, x => Answer(play with { X = x }));
+        else Answer(play);
     }
 
     private void Cancel()

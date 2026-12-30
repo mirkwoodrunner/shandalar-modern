@@ -196,6 +196,8 @@ export function createDuelFlow(host) {
   // Mana tapped on top of a spell's cost, for the spheres it sets off.
   // The player taps their own mana, as their last play said.
   let manualMana = false;
+  // The player keeps priority after what they played, to add to it before the opponent gets a turn (CR 117.3c).
+  let holding = false;
   // Something waits for the player to tap its cost, as { name, cost, xVal, except, done }.
   let paying = null;
   // The player tapped by hand since anything else happened, so it can be taken back.
@@ -279,9 +281,11 @@ export function createDuelFlow(host) {
 
   // -- Tapping by hand -----------------------------------------------------------
 
-  /** The lands the player could tap now. Other mana sources are among the things to play. */
+  // A Mox or a mana creature, which gives its mana for tapping and can do nothing else.
+  const plainSource = s => s.kind === 'addMana' && !s.useful;
+  /** What the player could tap for mana now. Sources that cost more than the tap are among the things to play. */
   const handSources = () => (NO_TAPPING.has(state().phase) || (!paying && DECLARE_PHASES.has(state().phase)) ? []
-    : sourcesOf(state(), paying?.except).filter(s => s.kind === 'land' || s.kind === 'half'));
+    : sourcesOf(state(), paying?.except).filter(s => s.kind === 'land' || s.kind === 'half' || plainSource(s)));
   const canUntap = () => untappable && Boolean(state().manaTapSnapshot) && !state().stack.length;
   /** What a question says about tapping, if anything. */
   function tapping() {
@@ -1008,6 +1012,7 @@ export function createDuelFlow(host) {
     const blocked = Object.keys(s).find(key => key.startsWith('pending') && !DELAYED.has(key) && !Array.isArray(s[key]) && s[key]);
     if (blocked) throw new Error(`This duel needs a choice that isn't supported yet: ${blocked}.`);
 
+    if (holding && s.priorityWindow && s.stack.length) return { kind: 'reply', playable: playable(), ...tapping(), held: true };
     if (s.priorityWindow) {
       // The AI always speaks first. Anything it does reopens the window. It
       // answers the player, never itself, or it would repeat an ability forever.
@@ -1254,8 +1259,9 @@ export function createDuelFlow(host) {
       apply({ type: 'MULLIGAN', who: 'p' });
       mulliganOpen = state().p.hand.length > 0;
     },
-    play({ iid, target = null, x = 0, manual = false }) {
+    play({ iid, target = null, x = 0, manual = false, hold = false }) {
       manualMana = manual;
+      holding = hold;
       const chosen = options().find(o => o.iid === iid);
       if (!chosen) throw new Error("That can't be played now.");
       if (chosen.kind === 'land') {
@@ -1338,7 +1344,8 @@ export function createDuelFlow(host) {
       if (!apply({ type: 'RESOLVE_CHOICE', shares })) throw new Error('All of the damage has to be divided, and only among these creatures.');
     },
     discard({ iids }) { apply({ type: 'RESOLVE_CLEANUP_DISCARD', iids }); },
-    pass() { closeWindow(); },
+    // Passing while holding hands over to the opponent. Nothing resolves yet.
+    pass() { if (holding) holding = false; else closeWindow(); },
     endTurn() { endedTurn = state().turn; leavePhase(); },
   };
 

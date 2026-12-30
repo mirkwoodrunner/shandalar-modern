@@ -289,7 +289,9 @@ const each = (effects, use) => Object.fromEntries(effects.map(effect => [effect,
 const SPELLS = {
   script: 'none', // A card script says it itself (useOf).
   ...each(['damage3','psionicBlast', 'disintegrate', 'drainLife', 'damageX', 'chaosCurse'], 'any abnse'),
-  ...each(['damage5', 'draw3', 'manaShort', 'stormSeeker'], 'player abnse'),
+  ...each(['damage5', 'draw3', 'stormSeeker'], 'player abnse'),
+  // Mana Short also in the opponent's upkeep, before they have used their lands.
+  manaShort: 'player abnseu',
   ...each(['exileCreature', 'enchantCreature', 'stealCreature'], 'creature abnse'),
   pumpCreature: 'pumpable bnse',
   berserk: 'creature bnse',

@@ -130,14 +130,19 @@ public partial class CardNode : Node3D
         label.OutlineRenderPriority = 2;
     }
 
+    private string? _face;
+
     public void SetFace(CardFaces faces, CardView? data)
     {
         _material.SetShaderParameter("back", faces.Back);
         if (data is null) return;
-        if (Data?.Id != data.Id)
+        // A change that is painted only later keeps the old face for the moment.
+        var key = faces.Has(data.Key) ? data.Key : data.Id;
+        if (_face != key)
         {
-            _material.SetShaderParameter("face", faces[data.Id].Full);
-            _material.SetShaderParameter("tile", faces[data.Id].Tile);
+            _face = key;
+            _material.SetShaderParameter("face", faces[key].Full);
+            _material.SetShaderParameter("tile", faces[key].Tile);
         }
         Data = data;
         AttachedTo = data.AttachedTo;

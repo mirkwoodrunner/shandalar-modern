@@ -140,6 +140,8 @@ function cardView(card, state, onBattlefield = false, sides = true) {
     // Nothing is printed on the back.
     cost: card.faceId ? '' : card.cost ?? '',
     text: card.text ?? '',
+    // Changed by Negate and its like: the card is painted with this instead of its printed text.
+    ...((card.evening || card.printedWords) && getCardById(card.id) && getCardById(card.id).text !== card.text && { reworded: card.text ?? '' }),
     land: isLand(card),
     creature,
     power: creature ? numeric(live?.power ?? card.power) : 0,

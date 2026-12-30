@@ -19,6 +19,9 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 |---|---|
 | Chaotic, landhome, chaotic landwalk, one of each | `isChaotic`, `isLandOfKind`, `isOneTooMany`, `attackBan`, `canBlockDuel` in `DuelCore.js` |
 | The stop between first strike damage and the rest | `resolveCombat`, `finishCombatDamagePostSteps` in `core/combat.js`, `advPhase` in `core/turn.js`, `momentOf` in `cardSupport.js`; SYSTEMS 5.3 |
+| Keeping priority after a play | `hold` on `play`, `held` in `step` in `src/session/duelFlow.js`; `Commit` in `godot/Scripts/Duel/PlayerInput.cs`, `Pad.Holding` |
+| Faces of cards with changed text | `reworded` in `src/session/duelView.js`; `CardView.Key`, `DuelView.Reworded` in `godot/Core/Duel/DuelGame.cs`; `CardFaces`, `CardNode` |
+| When the AI casts a sweeper | `heldInMain`, `WORTH_A_WRATH` in `src/engine/AI.js` |
 | Negate, Numerical Hack, Some Enchanted Evening | `core/numbers.js`, `hackPlaces`, `hackWord`, `colorHack` in `core/effects.js`, `bestNumber`, `doubleText` in `aiCards.js`; SYSTEMS 37 |
 | Homesickness | `walksToHomes`, `landhomes`, `homesick` in `layers.js`, `homeMissing`, `homesGained` in `DuelCore.js` |
 | Protection from colorless | `isProtectedFromSource`, `canBlockDuel`, `DECLARE_BLOCKER` in `DuelCore.js` |

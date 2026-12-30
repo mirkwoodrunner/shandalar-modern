@@ -386,12 +386,19 @@ function sweptValue(cards, state) {
 // What each of these sorceries destroys, on both sides.
 const SWEEPS = { wrathAll: isCre, destroyAllEnchantments: isEnch };
 
+// About two small creatures, or one big one.
+const WORTH_A_WRATH = 220;
+
 // Spells to keep in hand during a main phase: pump spells, which wait for combat
-// (pumpTarget), and sweepers that wouldn't cost the player more than the AI.
+// (pumpTarget), and sweepers that wouldn't gain the AI enough.
 function heldInMain(card, state) {
   if (card.effect === 'pumpCreature') return true;
   const hits = SWEEPS[card.effect];
-  return Boolean(hits) && sweptValue(state.p.bf.filter(hits), state) <= sweptValue(state.o.bf.filter(hits), state);
+  if (!hits) return false;
+  const gain = sweptValue(state.p.bf.filter(hits), state) - sweptValue(state.o.bf.filter(hits), state);
+  // Half its life on the table against it: any gain will do. Otherwise it waits for one worth the card.
+  const pressed = totalPower(state.p.bf.filter(isCre), state) * 2 >= state.o.life;
+  return gain <= 0 || (hits === isCre && gain < WORTH_A_WRATH && !pressed);
 }
 
 // Ball Lightning is gone at the end of the turn. It is a spell for one attack, and never a blocker.

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Godot;
 
 namespace ShandalarModern;
@@ -86,6 +87,9 @@ public partial class Pad : Node
 
     /// <summary>How hard the player zooms in, below zero for out.</summary>
     public static float Zoom => Input.GetAxis(Further, Closer);
+
+    /// <summary>The right trigger is down. In a duel, that keeps priority for what is played.</summary>
+    public static bool Holding => Input.GetConnectedJoypads().Any(pad => Input.GetJoyAxis(pad, JoyAxis.TriggerRight) > 0.5f);
 
     /// <summary>Whether this is a press of a button on the pad.</summary>
     public static bool Pressed(InputEvent @event, JoyButton button) => @event is InputEventJoypadButton { Pressed: true } press && press.ButtonIndex == button;
