@@ -286,7 +286,8 @@ const STACK_KINDS = new Set(['spell', 'creatureSpell', 'artifactSpell', 'sorcery
 const each = (effects, use) => Object.fromEntries(effects.map(effect => [effect, use]));
 
 const SPELLS = {
-  ...each(['damage3', 'psionicBlast', 'disintegrate', 'drainLife', 'damageX', 'chaosCurse'], 'any abnse'),
+  script: 'none', // A card script says it itself (useOf).
+  ...each(['damage3','psionicBlast', 'disintegrate', 'drainLife', 'damageX', 'chaosCurse'], 'any abnse'),
   ...each(['damage5', 'draw3', 'manaShort', 'stormSeeker'], 'player abnse'),
   ...each(['exileCreature', 'enchantCreature', 'stealCreature'], 'creature abnse'),
   pumpCreature: 'pumpable bnse',
@@ -448,7 +449,8 @@ for (const effect of ['addMana', 'tutor', 'drawX', 'discardX']) SPELLS[effect] =
 SPELLS.destroyAllOfType = 'none abn'; // Horns of Jericho
 
 const ABILITIES = {
-  ...each(['ping', 'damage1', 'orcishArtillery', 'damage4Any', 'damage2Any', 'damage1AnySelf1', 'psionicEntity', 'cuombajjWitches'], 'any abnse'),
+  script: 'none',
+  ...each(['ping','damage1', 'orcishArtillery', 'damage4Any', 'damage2Any', 'damage1AnySelf1', 'psionicEntity', 'cuombajjWitches'], 'any abnse'),
   triskelionPing: 'any abns',
   pingPlayer: 'player e',
   bansheeDrain: 'any e',
@@ -689,8 +691,16 @@ const ABILITIES = {
   ], 'none'),
 };
 
-const kindOf = (uses, effect) => (uses[effect] ?? 'none').split(' ')[0];
-const momentsOf = (uses, effect) => (uses[effect] ?? 'none').split(' ')[1] ?? '';
+/** What a card script asks for, as the tables say it: the kind of target, then the moments. */
+function scriptUse({ aim, steps = [] } = {}) {
+  const has = op => steps.some(s => s.op === op);
+  const moments = has('damage') || has('destroy') || has('gainLife') ? 'abnse' : has('pump') ? 'bn' : has('grantKeyword') ? 'abn' : 'e';
+  return `${aim ?? 'none'} ${moments}`;
+}
+/** `thing` is the card or ability that has the effect. Only a script needs it. */
+const useOf = (uses, effect, thing) => (effect === 'script' ? scriptUse(thing) : uses[effect] ?? 'none');
+const kindOf = (uses, effect, thing) => useOf(uses, effect, thing).split(' ')[0];
+const momentsOf = (uses, effect, thing) => useOf(uses, effect, thing).split(' ')[1] ?? '';
 /** Does this effect take what is on the stack, whatever else shares its card? */
 export const aimsAtStack = (effect, ability) => STACK_KINDS.has(kindOf(ability ? ABILITIES : SPELLS, effect));
 
@@ -918,7 +928,7 @@ export function spellTargets(card, state) {
   if (!castableNow(card, state, 'p')) return [];
   if (ONLY_IF[card.effect] && !ONLY_IF[card.effect](card, state)) return [];
   if (card.additionalCost && !EXTRA_COSTS[card.additionalCost.type](state).length) return [];
-  const targets = TARGETS[kindOf(SPELLS, card.effect)](state, card);
+  const targets = TARGETS[kindOf(SPELLS, card.effect, card)](state, card);
   return targets?.length < fewestTargets(card) ? [] : targets;
 }
 
@@ -928,7 +938,7 @@ const fewestTargets = card => (TWO_TARGETS.has(card.effect) ? 2 : card.effect ==
 // Rapid Flight: a creature flies in time to block, or once it attacks.
 const QUICK_MOMENTS = 'am';
 /** The moments worth a stop for this spell. */
-export const spellMoments = card => momentsOf(SPELLS, card.effect) || (isQuick(card) && !isInst(card) ? QUICK_MOMENTS : '');
+export const spellMoments = card => momentsOf(SPELLS, card.effect, card) ||(isQuick(card) && !isInst(card) ? QUICK_MOMENTS : '');
 
 /** The most X is good for, if the board limits it. The engine picks every target after the first by itself. */
 export function mostXOf(card, state) {
@@ -1033,8 +1043,9 @@ function mainAbility(card, state) {
   return {
     effect: act.effect, cost: abilityMana(act.cost), self: act.effect === 'regenerate', mana, mostX, xMana: act.xMana,
     // Your upkeep is the only chance for these.
-    moments: momentsOf(ABILITIES, act.effect) + (act.myUpkeepOnly ? 'y' : ''),
+    moments: momentsOf(ABILITIES, act.effect, act) + (act.myUpkeepOnly ? 'y' : ''),
     label: labelOf(card, act),
+    ...(act.steps && { steps: act.steps, aim: act.aim }),
   };
 }
 
@@ -1049,7 +1060,8 @@ function givenAbility(card, state) {
 function sideAbility(card, ab, state, sorcerySpeed) {
   const ability = {
     abilityId: ab.id, effect: ab.effect, self: false, mana: ['rasputinAddMana', 'batteryMana', 'twoMana', 'makeMana'].includes(ab.effect), mostX: null, ...(ab.makes && { makes: ab.makes }),
-    moments: momentsOf(ABILITIES, ab.effect) + (ab.myUpkeepOnly ? 'y' : ''),
+    moments: momentsOf(ABILITIES, ab.effect, ab) + (ab.myUpkeepOnly ? 'y' : ''),
+    ...(ab.steps && { steps: ab.steps, aim: ab.aim }),
     cost: ab.mana ?? (typeof ab.cost === 'string' ? '' : String(ab.cost?.generic ?? '')),
     label: ab.description ?? (ab.walkName ? `Gain ${ab.walkName} and take 2 damage` : '+1/+0 until end of turn'),
   };
@@ -1100,6 +1112,6 @@ export function abilitiesOf(card, state, sorcerySpeed) {
   return [open(card.activated) && mainAbility(card, state), second && { ...second, abilityId: 'second' }, isMine(card) && givenAbility(card, state),
     ...(card.activatedAbilities ?? []).filter(open).map(ab => sideAbility(card, ab, state, sorcerySpeed))]
     .filter(ability => ability && ability.mostX !== 0)
-    .map(ability => ({ ...ability, targets: TARGETS[kindOf(ABILITIES, ability.effect)](state, card) }))
+    .map(ability => ({ ...ability, targets: TARGETS[kindOf(ABILITIES, ability.effect, ability)](state, card) }))
     .filter(({ targets }) => targets?.length !== 0);
 }

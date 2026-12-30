@@ -16,6 +16,7 @@
 
 import { ARCHETYPES, getCardById } from '../data/cards.js';
 import KEYWORDS from '../data/keywords.js';
+import { selfPumpOf } from '../data/cardScripts.js';
 import {
   isLand, isLandOf, isCre, isInst, isSort, isArt, isEnch, isPerm,
   hasColor, getBF, getPow, getTou, canBlockDuel, isMad, mostBlocks, getEffectiveBlockers, isBlocked,
@@ -814,6 +815,8 @@ export function selectBestCurve(candidates, manaBudget) {
 // The damage a burn spell does. Lava Axe is not here, since it can only hit a player.
 export const burnDamage = (card, xVal) => ({
   damage1: 1, damage2: 2, damage3: 3, psionicBlast: 4, damageX: card.fixedX ?? xVal ?? 3, disintegrate: xVal ?? 3, drainLife: xVal ?? 3,
+  // A card script that can burn anything.
+  script: card.aim === 'any' ? card.steps?.find(s => s.op === 'damage')?.amount : undefined,
 })[card.effect];
 /** The damage that this spell on the stack is about to deal to one of its targets, or undefined if it isn't burn. */
 export const burnOn = (item, iid) => (item.card.effect === 'burnEach' ? burnsOf(item.card, item.xVal, item.kicked)[item.targets.indexOf(iid)] : burnDamage(item.card, item.xVal));
@@ -1660,7 +1663,7 @@ function planPump(state) {
   const pumps = state.o.bf.flatMap(source => [source.activated, ...(source.activatedAbilities ?? []).filter(a => a.by || a.boost)].filter(Boolean).map(ability => ({ source, ability })));
   for (const { source, ability } of pumps) {
     const own = ability.by ?? ability.boost;
-    const pump = own ?? PUMPS[ability.effect];
+    const pump = own ?? selfPumpOf(ability) ?? PUMPS[ability.effect];
     const cost = own ? ability.mana ?? '' : ability.cost;
     if (!pump || /[T,X]|sac|counter/.test(cost) || isUsedUp(source, ability, state)) continue;
     const host = /Host/.test(ability.effect) ? state.o.bf.find(c => c.enchantments?.some(e => e.iid === source.iid)) : source;
@@ -1668,7 +1671,9 @@ function planPump(state) {
 
     const used = state.turnState.activationCounts?.[source.iid] ?? 0;
     const allowed = ability.effect === 'nalathniDragonPump' ? SAFE_DRAGON_PUMPS - used : ability.removes ? source.counters?.[ability.removes] ?? 0
-      : ability.onceEachTurn ? 1 : ability.usesEachTurn ? ability.usesEachTurn - state.turnState.activatedOnceIids.filter(iid => iid === source.iid).length : Infinity;
+      : ability.onceEachTurn ? 1 : ability.usesEachTurn ? ability.usesEachTurn - state.turnState.activatedOnceIids.filter(iid => iid === source.iid).length
+        // A pump that costs toughness stops before it kills its own creature.
+        : pump.toughness < 0 ? Math.floor((toughnessLeft(host, state) - 1) / -pump.toughness) : Infinity;
     const canPay = n => {
       const { tapActions, affordable } = buildTapActions(state, costTimes(cost, n));
       return affordable && keepsCounterMana(state, tapActions);

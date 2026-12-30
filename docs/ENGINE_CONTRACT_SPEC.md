@@ -1683,4 +1683,11 @@ engine seam, and left as an explicit comment at the call site rather than silent
 and Learn Mode's `buildDuelState`-bypass seam in `useDuel.js` (Section 6.3), are both unaffected:
 nothing about who supplies the initial state changed, only where a card id is looked up.
 
+# 19. Card scripts
+
+- `engine/core/scripts.js` is part of DuelCore. It alone runs a script, from `resolveEff` and triggered abilities.
+- `data/cardScripts.js` says what a script may contain. The AI and `session/` may read scripts; they never run one.
+- Steps and `aim` travel with the stack item: an ability's replace those of its card.
+- An unknown op changes nothing and logs a `script-error` line. The data test keeps one from being shipped.
+
 # End of ENGINE CONTRACT SPEC v1.1

@@ -4326,4 +4326,48 @@ Asked for by the owner, after Slay the Spire. They take the place of the campaig
   to get more of what it has. The name of the theme is written below the card, and the deck page counts them.
 - Only cards whose text the engine carries out are in a theme.
 
+# Section 36 -- Card scripts
+
+A card script is a list of steps in a card's data, for a spell or ability that only combines known actions. It was
+approved by the owner on 2026-12-30 (`CARD_SCRIPT_LAYER_PROPOSAL.md`). A new card that the ops can describe is written
+as a script, not as engine code.
+
+## 36.1 Where a script sits
+
+| On | Written as |
+|---|---|
+| A spell, or a creature entering | `effect: "script"`, `steps`, and `aim` if it has a target |
+| An ability | `activated: { cost, effect: "script", steps, aim }`, or the same in `activatedAbilities` |
+| A trigger | `effect: { type: "script", steps }` in `triggeredAbilities` |
+
+Costs, limits, timing, the stack and countering are those of any other spell or ability. A trigger can't pick a target.
+
+## 36.2 Aim and steps
+
+`aim` is one of `any` (a creature or a player), `player`, `creature`, `land`, `artifact`, `enchantment`. If the target
+no longer fits it, or is protected from the source, the whole script does nothing.
+
+| Op | Fields |
+|---|---|
+| `damage` | `to`: `target`, `caster`, `opponent`, or `{ each: "creature", keyword? }`; `amount` |
+| `draw`, `gainLife` | `amount`; `who`: `caster` (default), `opponent`, `target` |
+| `destroy` | `to: "target"` |
+| `pump` | `to`: `self` or `target`; `power`, `toughness`, until end of turn |
+| `grantKeyword` | `to`; `keyword`, until end of turn |
+| `addCounters` | `to`; `counter`; `amount` |
+| `addMana` | `mana` |
+| `createToken` | `token`; `amount` |
+
+An `amount` is a number, or `"x"` for the X that was paid. The set of ops is closed: adding one changes this table and
+`src/data/cardScripts.js`. A card that needs something the ops can't say stays in code.
+
+## 36.3 Who reads a script
+
+| What | File |
+|---|---|
+| The list of ops, and the check that every card's scripts are well formed | `src/data/cardScripts.js` |
+| Running it | `src/engine/core/scripts.js` |
+| The AI | `src/engine/aiCards.js`, `AI.js` |
+| What the Godot duel offers, and when it stops for it | `src/session/cardSupport.js` |
+
 # End of SYSTEMS v1.12

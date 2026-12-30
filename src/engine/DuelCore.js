@@ -508,7 +508,7 @@ export function hostsFor(state, card) {
 // What a creature does as it enters. For one that was cast, RESOLVE_STACK does it. This is for one that
 // is on the battlefield already: a copy (CR 707.5), or a creature that came back without being cast.
 // Counters, entering tapped and random traits are in enteringCopy and zMove.
-const ENTER_EFFECTS = new Set(['tapAllLegends', 'hazezonTamarEtb', 'moldDemonETB', 'primalClayChoice', 'shapeshifterETB', 'payLifeToEnter', 'fellForests', 'drawOnEnter', 'solarFlare', 'chooseSize', 'guardOne', 'equip', 'aimDoll', 'enqueue', 'elricsOath']);
+const ENTER_EFFECTS = new Set(['tapAllLegends', 'hazezonTamarEtb', 'moldDemonETB', 'primalClayChoice', 'shapeshifterETB', 'payLifeToEnter', 'fellForests', 'drawOnEnter', 'solarFlare', 'chooseSize', 'guardOne', 'equip', 'aimDoll', 'enqueue', 'elricsOath', 'script']);
 const ASKS_ON_ENTERING = new Set(['primalClayChoice', 'shapeshifterETB']);
 export function enterEffect(state, card) {
   // There is room for one question at a time.
@@ -565,9 +565,10 @@ const SIDE_ABILITIES = new Set([
   "walkOfTapped", // Keldon Walker
   // Artifacts and lands of Spectral Chaos
   "makeMana", "addOwnCounter", "loseOwnCounter", "boostSelf", "trampleSelf", "takeForm", "trainPayer", "giveUpSelf", "riseVillage", "createAnt", "growAnt",
+  "script",
 ]);
 /** What a side ability says about itself, for its effect to read. */
-const ABILITY_DATA = ["by", "becomes", "makes", "counts", "boost", "form"];
+const ABILITY_DATA = ["by", "becomes", "makes", "counts", "boost", "form", "steps", "aim"];
 /** The side abilities that make mana, which don't use the stack. */
 const SIDE_MANA = new Set(["batteryMana", "twoMana", "makeMana"]);
 
@@ -6521,8 +6522,8 @@ case "ACTIVATE_ABILITY": {
       if (isUsedUp(card, ab, s)) return dlog(s, `${card.name} can't be activated again this turn.`, "info");
       if (ab.price && !payer) return dlog(s, `${card.name}: nothing chosen to pay with.`, "info");
       if (ab.myUpkeepOnly && (s.phase !== PHASE.UPKEEP || s.active !== w)) return dlog(s, `${card.name}: only during your upkeep.`, "info");
-      if (ab.targets && !tgt) return dlog(s, `No target selected for ${card.name}.`, "info");
-      if (ab.targets && getBF(s, tgt) && isProtectedFromSource(getBF(s, tgt), card, s)) return dlog(s, `${card.name} can't target ${getBF(s, tgt).name} (protection).`, "rule");
+      if ((ab.targets || ab.aim) && !tgt) return dlog(s, `No target selected for ${card.name}.`, "info");
+      if ((ab.targets || ab.aim) && getBF(s, tgt) && isProtectedFromSource(getBF(s, tgt), card, s)) return dlog(s, `${card.name} can't target ${getBF(s, tgt).name} (protection).`, "rule");
       if (spent > has) return dlog(s, `${card.name} has no counter to remove.`, "info");
       if (!canPay(s[w].mana, mana)) return dlog(s, `Not enough mana to activate ${card.name}.`, "info");
       let ns = { ...s, manaTapSnapshot: null, [w]: { ...s[w], mana: payMana(s[w].mana, mana) } };
@@ -6543,7 +6544,7 @@ case "ACTIVATE_ABILITY": {
       }
       if (ab.onceEachTurn) ns = { ...ns, turnState: { ...ns.turnState, activatedOnceIids: [...(ns.turnState.activatedOnceIids || []), usedAs(card, ab)] } };
       const host = ab.by && everyone(s).find(c => c.enchantments?.some(e => e.iid === iid));
-      const abItem = { id: makeId(), card: { ...card, effect: ab.effect, ...Object.fromEntries(ABILITY_DATA.filter(key => ab[key]).map(key => [key, ab[key]])) }, ...(host && { hostIid: host.iid }), caster: w, targets: ab.targets ? [tgt] : [], xVal: ab.xIsToughness ? Math.max(0, getTou(payer, s)) : spent + 1, isAbility: true, ...(payer && { sacrificedCard: payer }), ...(action.chosenColor && { chosenColor: action.chosenColor }) };
+      const abItem = { id: makeId(), card: { ...card, effect: ab.effect, ...Object.fromEntries(ABILITY_DATA.filter(key => ab[key]).map(key => [key, ab[key]])) }, ...(host && { hostIid: host.iid }), caster: w, targets: ab.targets || ab.aim ? [tgt] : [], xVal: ab.xIsToughness ? Math.max(0, getTou(payer, s)) : spent + 1, isAbility: true, ...(payer && { sacrificedCard: payer }), ...(action.chosenColor && { chosenColor: action.chosenColor }) };
       if (isMana) return resolveEff(ns, abItem);
       if (ab.cost?.tap) ns = whenImprisonedActs(ns, iid, abItem.id);
       return dlog({ ...ns, stack: [...ns.stack, abItem], priorityWindow: true, priorityPasser: null }, `${card.name}: activated ${ab.effect}.`, "effect");
@@ -6861,7 +6862,7 @@ case "ACTIVATE_ABILITY": {
   // 5. Push to stack and open priority window (same pattern as CAST_SPELL).
   const abilityItem = {
     id: makeId(),
-    card: { ...card, effect: effectOverride, mana: act.mana },
+    card: { ...card, effect: effectOverride, mana: act.mana, ...(act.steps && { steps: act.steps, aim: act.aim }) },
     caster: w,
     targets: both ? both.map(c => c.iid) : tgt ? [tgt] : [],
     xVal: act.cost.includes("X") ? xValPaid : 1,

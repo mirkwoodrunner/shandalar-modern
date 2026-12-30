@@ -10,6 +10,7 @@ import { UNTIL_END_OF_TURN, addCounters, attachAura, auraWithoutHost, burnMana, 
 import KEYWORDS from '../../data/keywords.js';
 import { computeCharacteristics } from '../layers.js';
 import { canPay } from './mana.js';
+import { runScript } from './scripts.js';
 
 /** Whom Avenger can hurt: a creature that killed another one this turn, or a player who controlled what did. */
 export const hasKilled = (state, id) => Boolean(state.turnState.killers?.some(k => k.who === id || k.by === id));
@@ -43,7 +44,7 @@ export const colorWordsOf = card => Object.keys(COLOR_WORDS).filter(from => swap
 // --- COLOR HACK ---------------------------------------------------------------
 // It changes one word or symbol, in the places this engine reads. The new one goes straight into the field that
 // holds the old one, as with Sleight of Mind. See docs/SYSTEMS.md S8.5.
-export const HACKED_FIELDS = ["protection", "damageShieldColors", "targets", "activated", "activatedAbilities", "text", "keywords", "landwalkType", "landhome", "attackRequiresDefenderLand", "subtype", "produces"];
+export const HACKED_FIELDS = ["steps", "protection", "damageShieldColors", "targets", "activated", "activatedAbilities", "text", "keywords", "landwalkType", "landhome", "attackRequiresDefenderLand", "subtype", "produces"];
 
 export const WALK_TYPES = { PLAINSWALK: "Plains", ISLANDWALK: "Island", SWAMPWALK: "Swamp", MOUNTAINWALK: "Mountain", FORESTWALK: "Forest" };
 
@@ -197,6 +198,8 @@ export const inGraveyard = (state, iid) => { const who = ["p", "o"].find(w => st
 
 /** Each gets the state and { card, caster, tgt, target, xVal, item }: `target` is the permanent that `tgt` names, if it is still there. */
 export const MORE_EFFECTS = {
+  // A card script: the spell or ability brings its own steps.
+  script: (ns, { card, caster, item }) => runScript(ns, card, { card, caster, targets: item.targets, xVal: item.xVal }),
   destroyColorOrReturnLand(ns, { card, caster, target }) {
     const { color, land } = card.strikes;
     if (!target) return fizzles(ns, card);

@@ -2,6 +2,10 @@
 
 ## Focus (priority order)
 
+## Completed (2026-12-30)
+- **Card scripts, the pilot** (`CARD_SCRIPT_LAYER_PROPOSAL.md`, Phase 1) -- spells and abilities can be written as
+  steps in the card's data (SYSTEMS Section 36). Eleven new Premodern cards need only data. No card set deals them yet.
+
 ## Completed (2026-12-29)
 - **Third round of playtest requests** (Godot, the owner's reports) --
   - Crusade, Call from the Grave, Aswan Jaguar, Cleanse and Pradesh Gypsies have the art of their first printing.

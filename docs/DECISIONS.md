@@ -283,3 +283,8 @@ The Group A life assertion (`next.o.life === 20`) is the primary regression guar
   egress). Chris's call: this is a fan project with no intention to publish or monetise, so
   policy questions are addressed if and when they become real. The notice stays in place and
   accurate to the best available knowledge. Revisit if publishing ever becomes the plan.
+
+## Card scripts (2026-12-30)
+
+The owner approved `effect: "script"` with a list of steps in the card's data, over reading Forge's scripts or building
+effect objects in code, and a pilot of about 10 new Premodern cards. See `CARD_SCRIPT_LAYER_PROPOSAL.md`.

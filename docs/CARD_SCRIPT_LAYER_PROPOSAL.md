@@ -1,210 +1,177 @@
-# Card Script Layer (proposal)
+# Card scripts (proposal)
 
-Status: proposed. Nothing in this document is approved for implementation yet. The owner must answer the
-decisions in section 8 before any protected file is touched.
-Date: 2026-12-28. Base: `origin/main` at `4138f6b`.
-Author: planning pass, for handoff to an implementation agent.
+Status: Phase 1 built. The owner decided that card scripts get a test after Spectral Chaos and before Premodern
+(`CARD_SETS_PLAN.md`, "Order"). The owner approved the design and the pilot cards on 2026-12-30, and Phase 1 is built
+(section 10).
+Date: 2026-12-30. Base: `origin/main` at `ef284c7`, after the DuelCore split.
+
+This version replaces the one of 2026-12-28. That one put a `script` field on the card and a second interpreter
+beside the engine. Section 3 says why that doesn't fit.
 
 ---
 
 ## 1. Problem
 
-Card behaviour is spread across three places, and the largest one is the least structured:
+Most card effects are code. A card names an effect (`effect: "pumpPower"`), and the engine has a case for that
+name in `resolveEff` (`DuelCore.js`) or an entry in `MORE_EFFECTS` (`core/effects.js`). The numbers are usually
+part of the code, so "+2/+0" and "+1/+0" can be two effects. A card with a new combination of known actions needs
+a new name and new engine code.
 
-| Where | What it holds | Size today |
-|---|---|---|
-| `src/data/cards.js`, `cardSets.js`, `cardsPremodern.js`, `cardsSpectralChaos.js` | Card data: cost, type, keywords, and a few structured fields (`activated`, `upkeep`, `layerDef`, `etbCounters`) | about 7,200 lines of data |
-| `src/engine/cardHandlers.js` | Hand-written `onResolve` handlers, keyed by card name | 70 lines, 3 handlers |
-| `src/engine/DuelCore.js` | `resolveEff` switch cases, plus named special cases for individual cards | 15,443 lines |
+This matters for two things:
 
-Most card effects therefore live as code inside `DuelCore.js`. Adding a card with a new ability means editing a
-protected file, adding a switch case, and writing tests for that case.
+- **Premodern.** `cardsPremodern.js` lists 5,408 cards, and 505 are playable today. By the comparison in
+  `CARD_SETS_PLAN.md`, 13 % of the new ones are keywords or an ability we have with other numbers, and another
+  30 % are close to one we have.
+- **Three Spectral Chaos cards.** Negate, Numerical Hack and Some Enchanted Evening change numbers and signs in
+  the texts of other cards. They can't work while those numbers are in code.
 
-Two stale references should be fixed in passing, but not by this proposal:
+## 2. Goal and test of success
 
-- The header of `cardHandlers.js` names an `effectSchemas.js` file that does not exist in `src/engine/`.
-- `cardHandlers.js` says `DuelCore` checks `EFFECT_SCHEMAS` before the switch. Nothing defines that table.
+A card that only combines known actions needs a data entry and nothing else: no engine code, no AI code and no
+Godot code.
 
-Both are recorded here so they are not mistaken for a working data layer.
+The pilot succeeds if that is true for the new cards in it (section 5). If they still need code in several places,
+stop there.
 
-## 2. Why now
+## 3. What the code requires of a design
 
-- Spectral Chaos (429 cards, 293 playable today per `CARD_SETS_PLAN.md`) and Premodern (about 4,900 unimplemented cards) both need many new
-  effect shapes. Writing every shape as a switch case in `DuelCore.js` will not scale.
-- Structured fields already exist for simple cards (`activated: { cost, effect, mana }`, `upkeep: 'willowUpkeep'`).
-  The direction is already data; there is no shared interpreter for it.
-- The Godot build bundles `src/engine` and `src/data` into `godot/generated/engine.bundle.js`
-  (`scripts/godot-bundle.mjs`). A card-script layer written in JavaScript reaches both builds with no extra work.
-  A C# port is not needed.
+| Fact | What follows |
+|---|---|
+| An ability goes on the stack as a copy of its card with the ability's effect swapped in (`ACTIVATE_ABILITY` in `DuelCore.js`). | Steps belong to the spell, ability or trigger, not to the card. The copy must carry the ability's `steps`. |
+| Only `DuelCore.js`, `core/` and `layers.js` import from `core/`. | The step runner lives in `core/`, next to the damage, destroy and pump functions that it calls. |
+| Color Hack and Sleight of Mind rewrite a fixed list of fields (`HACKED_FIELDS` in `core/effects.js`). | A spell's `steps` join that list. Steps on abilities are inside `activated`, which is on it, but need a test. |
+| Fusion merges the ability lists of two creatures. | Abilities with steps stay in the same lists, so this keeps working. |
+| `AI.js`, `aiCards.js` and `src/session/cardSupport.js` decide by effect name. | Each needs one `script` entry that reads the steps. Without it, the AI can't play the card and the Godot duel refuses the deck. |
+| Triggers have their own dispatch on `effect.type` (`core/triggers.js`). | Triggers need their own `script` type that calls the same runner. |
 
-## 3. What the Forge, rolottr/new-shandalar and ShandalarGodot projects show
+## 4. Design
 
-- `b0realis/ShandalarGodot` (GPL-3.0, inspected 2026-12-28, reference only, no code adapted) is a complete Godot 4.7
-  remake in GDScript. Each card is one file (`cards/sets/<set>/<card>.gd`) whose `CardScript.build()` returns a
-  `CardData` built from composable effect objects (`DamageEffect`, `DestroyEffect`, ...). The file header holds the
-  oracle text, implementation notes and the tests that cover the card. All state changes go through one surface,
-  `MtgGame`. Relevant to this proposal: its code-as-data builder is an alternative to the declarative schema in
-  section 4. It is easier to type-check and test, but needs a programmer to write each card. The section 4 choice
-  should say why we pick declarative data over it. Any adaptation of its code needs the provenance comment and a
-  `THIRD_PARTY_NOTICES.md` entry under the license policy in CLAUDE.md.
-
-- `rolottr/new-shandalar` (inspected 2026-12-28, see the earlier comparison) runs a Rust engine that reads Forge
-  card scripts. Its card behaviour is data, not per-card code.
-- Card-Forge/forge is GPL-3.0, the same license as this repo. Our CLAUDE.md already allows Forge as an
-  implementation reference (`SYSTEMS.md` 6.10 is an existing port), with provenance comments and
-  `THIRD_PARTY_NOTICES.md` entries.
-- Forge's script format is a large, Forge-specific language. Adopting it means importing its vocabulary and its
-  quirks (`Oracle:` annotations can be stale, per CLAUDE.md). That is a large cost for a small card pool.
-
-Recommendation: a small, Shandalar-specific schema (section 4), with Forge used only as a reference when a card's
-mechanics are unclear. Oracle text stays governed by Scryfall, as CLAUDE.md already requires.
-
-## 4. Proposed design
-
-### 4.1 Where the layer sits
-
-```
-card data (src/data/*)            declarative effect scripts (new: src/engine/effects/)
-        |                                   |
-        +---------- read by ----------------+
-                        |
-                        v
-   DuelCore.resolveEff  (sole mutator; calls the interpreter for scripted cards)
-                        |
-          precedence:  CARD_HANDLERS  >  script interpreter  >  legacy switch
-```
-
-- The interpreter lives in a new module, `src/engine/effects/`. It is pure: it takes a GameState, a card, targets
-  and a seeded RNG, and returns a new GameState, like `cardHandlers.js` does today.
-- `DuelCore.js` gains one call: "if the card has a script, run the interpreter". That is the only change to
-  DuelCore. Cards without a script keep the old path. Nothing is removed in the first phase.
-- `AI.js` and `aiCards.js` read scripts, read-only, to describe what a card does. They never run them.
-
-### 4.2 Script shape (illustrative)
-
-A script is a plain JS object attached to a card as `script`. Example:
+One more effect name, `script`, whose behavior is a list of steps in the card's data. There is no second system:
+costs, limits, timing, targeting, the stack and countering work as they do today.
 
 ```js
-// Dragon Pup: {U}: flying until end of turn. {R}: +1/+0, at most twice each turn.
-script: {
-  abilities: [
-    { kind: 'activated', cost: { mana: 'U' },
-      effects: [{ op: 'grantKeyword', keyword: 'FLYING', to: 'self', duration: 'endOfTurn' }] },
-    { kind: 'activated', cost: { mana: 'R' }, limit: { perTurn: 2 },
-      effects: [{ op: 'modifyStats', power: 1, toughness: 0, to: 'self', duration: 'endOfTurn' }] },
-  ],
-}
+// A spell
+{ effect: "script", target: "creature",
+  steps: [{ op: "damage", to: "target", amount: 3 }, { op: "draw", who: "caster", amount: 1 }] }
+
+// Abbey Matron: {W}, {T}: This creature gets +0/+3 until end of turn.
+{ activated: { cost: "W,T", effect: "script",
+  steps: [{ op: "pump", to: "self", power: 0, toughness: 3 }] } }
 ```
 
-Rules for the schema:
+- **Where it runs.** A new file, `src/engine/core/scripts.js`, holds one handler for each op. `MORE_EFFECTS` gets
+  one entry, `script`, that runs the steps in order.
+- **Ops.** A closed set. Start with `damage`, `draw`, `gainLife`, `destroy`, `pump`, `grantKeyword`,
+  `addCounters`, `addMana` and `createToken`, and add one only when a card needs it. Each op is listed in
+  `SYSTEMS.md`.
+- **Targets.** A spell or ability names one filter from the lists that `cardSupport.js` already has. The player
+  picks the target through the existing action flow. The runner never picks one.
+- **Numbers.** An amount is a number, or `"x"` for the X that was paid. Nothing computed until a card needs it.
+- **Triggers.** The events of `SYSTEMS.md` 17.3, with `effect: { type: "script", steps: [...] }`.
+- **Mistakes.** A test checks every script in the card data for unknown ops and fields, so a bad card fails in
+  testing. In a duel, an unknown op does nothing and logs a `script-error` line.
+- **Not in scope.** Continuous effects, replacement effects and costs keep their present form (`layerDef` and the
+  others). A card that needs something the ops can't say stays in code. That is normal, not a failure.
 
-- A fixed, closed set of **ops** (for example `dealDamage`, `drawCards`, `destroy`, `grantKeyword`,
-  `modifyStats`, `addCounters`, `addMana`, `moveZone`, `createToken`). Adding an op is a documented change to
-  `SYSTEMS.md`, not a per-card change.
-- **Triggers** use the event names already in `SYSTEMS.md` 17.3 (`ON_DAMAGE_DEALT`, `ON_CREATURE_DIES`, and so on).
-  A trigger never invents a new event name without a `SYSTEMS.md` entry.
-- **Targets** use a small filter vocabulary (`creature`, `land`, `artifact`, `controller: 'self' | 'opponent'`,
-  `keyword`, `color`). Targets are chosen through the existing action flow, never inside the interpreter.
-- **Durations**: `endOfTurn`, `untilSourceLeaves`, `permanent`. Anything else needs a `SYSTEMS.md` entry first.
-- **Limits** (`perTurn`, `perGame`) are counted by DuelCore, not by the script.
-- **Unknown op or field**: the interpreter returns the state unchanged and logs a `script-error` entry. It never
-  throws. Tests catch the error; players see a log line, not a crash. This matches the "graceful fallbacks" rule.
-- **No randomness** except through the seeded RNG passed in. No `Math.random()`.
+### Why not the alternatives
 
-### 4.3 What the layer must not do
+- **Forge's scripts.** A large language of its own, made for Forge's engine. Forge stays a reference for how a
+  card works, with the provenance comment and `THIRD_PARTY_NOTICES.md` entry that `CLAUDE.md` requires.
+- **Effect objects built in code**, as in `b0realis/ShandalarGodot`. Easier to type-check, but the numbers stay
+  inside code, so it doesn't help with the three text-changing cards.
 
-- It must not mutate state directly. It returns a new state, and DuelCore applies it.
-- It must not decide legality. DuelCore still validates every action before a script runs.
-- It must not read `window`, the DOM, or any Godot API. It is pure JavaScript, so it works in Node, the browser,
-  and inside the Godot bundle.
-- It must not carry per-card names in its code. A card is identified by its script, not by a `switch`.
+## 5. Phases
 
-## 5. Scope and phases
+The owner reviews each phase before the next one starts.
 
-Each phase ends with the owner's review. Nothing in a later phase starts until the earlier one has passed.
+**Phase 1: the runner and the pilot.**
 
-**Phase 0 (owner decisions, section 8).** No code.
+The two come together, because a runner without cards proves nothing.
 
-**Phase 1: interpreter, no cards.**
-- New `src/engine/effects/` with the op table, the trigger hook, and the unknown-op fallback.
-- A single change in `DuelCore.js`: the script check placed before the legacy switch.
-- Tests: one per op and one per trigger hook, using `src/engine/__tests__/_factory.js`. No card names in the tests.
-- Docs: a new `SYSTEMS.md` section for the layer, after owner approval of this proposal.
+1. `core/scripts.js`, the `script` entries for spells, abilities and triggers, and the one-line change in
+   `ACTIVATE_ABILITY` that carries `steps`.
+2. The `script` entry in `AI.js`, `aiCards.js` and `cardSupport.js`, and button labels built from the steps.
+3. About 10 **new** cards, taken from Tempest because Premodern starts there. Include a spell, an activated
+   ability and a trigger. Spectral Chaos has none left to use, apart from the three text-changing cards. The new cards go in a small file of their own, because `cardsPremodern.js` is generated.
+4. About 5 **existing** cards, converted, with a parity test on a shared table: same seed, same actions, same
+   resulting state.
 
-**Phase 2: pilot, 10 cards.**
-- Choose 10 cards that already work through the legacy path and have a structured field today (the Spectral Chaos
-  creatures with `activated: { effect: ... }` are the natural set).
-- Convert each to a script. Keep the legacy path in place. Add a parity test: the same seed, the same actions, the
-  same resulting state, with and without the script.
-- If any pilot card cannot reach parity, stop and write down why before continuing.
+Report after the pilot: how many of the new cards needed only data, what the others needed, and how many of the
+2,100 or so "other numbers" and "close" Premodern cards the ops could cover, based on a sample.
 
-**Phase 3: migration by group.**
-- Migrate one handler group at a time (the A-P groups in `shandalar_audit_crossref` are a usable grouping).
-- Each group has a parity test on a shared table, not one test per card (per the "fewer tests" memory).
-- Legacy switch cases are not deleted until the group has been played in both the web and Godot builds.
+**Phase 2: the three text-changing cards.** See section 6.
 
-**Phase 4 (not scheduled): retire the legacy switch.** Only with an explicit owner request.
+**Phase 3: Premodern, block by block**, with scripts for the cards that fit and code for the rest.
 
-## 6. Protected files and approvals
+Existing cards are converted only when there is a reason: a text-changing card needs their numbers, or their code
+is being changed anyway. Converting all of them is not planned.
 
-The following changes need the owner's yes before the first write (engine guard hook):
+## 6. Negate, Numerical Hack and Some Enchanted Evening
 
-| File | Change in this plan | Phase |
+Scripts make these possible for cards that have steps, because the numbers and signs are data. They do not make
+the three work on the hundreds of cards whose numbers are still in code.
+
+There are two ways to finish them, to be picked after the pilot:
+
+- **Convert every card that has a number in its text.** Complete, and a large job.
+- **Name the number places of unconverted cards**, as `hackPlaces` already names the color and land words of a
+  card. Smaller, but it is more code in the engine.
+
+The pilot must not promise either. It only shows whether changing a number in `steps` is enough for one card.
+
+## 7. Files, tests and docs
+
+| File | Change | Protected |
 |---|---|---|
-| `src/engine/DuelCore.js` | One call site for the interpreter | 1 |
-| `src/engine/cardHandlers.js` | Only the stale header comment, if the owner wants it fixed | 1 (optional) |
-| `src/engine/aiCards.js` | Read-only description of scripted cards, for the AI | 2 |
-| `src/data/cards.js` and the set files | Add `script` fields to pilot cards | 2 and 3 |
-| `src/engine/layers.js`, `phases.js` | Not touched by this plan | none |
+| `src/engine/core/scripts.js` | New: the runner | Yes (`core/`) |
+| `src/engine/core/effects.js` | The `script` entry, `HACKED_FIELDS` | Yes |
+| `src/engine/core/triggers.js` | The `script` trigger type | Yes |
+| `src/engine/DuelCore.js` | Carry `steps` onto an ability's stack item | Yes |
+| `src/engine/AI.js` | Read steps when choosing plays and targets | Yes |
+| `src/data/cards.js` | Converted pilot cards | Yes |
+| `src/engine/aiCards.js`, `src/session/cardSupport.js` | The `script` entry | No |
+| New card file and other set files | Pilot cards | No |
 
-New files under `src/engine/effects/` are not protected files, but the DuelCore call site makes the whole feature
-an engine change, so the owner approves the feature as a whole.
+The engine guard asks before each protected file.
 
-`SYSTEMS.md` gets a new section. That needs an architecture proposal, which this document is intended to be, and
-the owner's approval.
+Tests: `npm run test:targeted -- @engine @overworld`, `npm run test:audit` with the same tags, and
+`npm run godot:test`. One test for each op, one shared table for the cards. An audit failure is a hard stop.
 
-## 7. Documentation and tests
+Docs: a new `SYSTEMS.md` section and the new boundary in `ENGINE_CONTRACT_SPEC.md` once this is approved, then
+`MECHANICS_INDEX.md`, `CURRENT_SPRINT.md` and the owner's answers in `DECISIONS.md`.
 
-Docs, by the tiered policy in CLAUDE.md:
+## 8. Decisions for the owner
 
-- `docs/SYSTEMS.md`: new section for the script layer (Tier 1, approved first).
-- `docs/ENGINE_CONTRACT_SPEC.md`: the new boundary (DuelCore -> interpreter) (Tier 1).
-- `docs/MECHANICS_INDEX.md`: one entry per migrated group (Tier 2).
-- `docs/CURRENT_SPRINT.md`: phase status (Tier 2).
-- `docs/DECISIONS.md`: record the owner's answers in section 8, once given.
-- `THIRD_PARTY_NOTICES.md`: only if any Forge-derived code or data is adopted.
+1. **Design.** Approve `effect: "script"` with a list of steps (section 4)? Recommended.
+2. **Pilot cards.** About 10 new Tempest cards and 5 existing ones? Recommended. They are only dealt in tests and
+   the sandbox until Premodern is a card set the player can choose.
+3. **Start.** The agreed order is after Spectral Chaos, and the only cards it is missing are the three that wait
+   for scripts. The 9 Specials stay out. Start now, or finish G7 of
+   `GODOT_CONVERSION_PLAN.md` (the cutover) first?
 
-Tests, by the CLAUDE.md tag table:
+Answered on 2026-12-30: yes to 1 and 2. 3 is open.
 
-- `npm run test:targeted -- @engine` for every phase.
-- `npm run test:audit -- @engine` after each phase. An audit failure is a hard stop: log it in
-  `docs/TEST_AUDIT_LOG.md` and report to the owner. Do not run `npm test` without asking.
+## 9. Risks
 
-## 8. Decisions the owner needs to make
+- **AI quality.** The AI may play a scripted card worse than a hand-written one, because it sees only the steps.
+  The pilot's converted cards show the difference.
+- **Ops that grow into a language.** Conditions, loops and computed amounts are tempting. Leave a card in code
+  instead, until several cards need the same thing.
+- **Two ways to write one card.** New cards that fit the ops are written as scripts. This goes in `SYSTEMS.md`,
+  so it doesn't depend on habit.
+- **Gaps in section 3.** The list of places that read effect names may not be complete: hints, previews and
+  stops in `src/session/` also do. The pilot duels must be played in the Godot game, not only tested.
 
-1. **Schema source.** (a) Our own schema as in section 4, recommended. (b) Read Forge scripts directly, which
-   means adopting Forge's vocabulary and GPL provenance for every script.
-2. **Pilot cards.** (a) Spectral Chaos creatures that already have structured `activated` fields, recommended.
-   (b) Another set.
-3. **Start.** Approve Phase 1 now, or wait until the Godot milestone in `GODOT_CONVERSION_PLAN.md` is finished.
-4. **Legacy switch.** Confirm that it stays in place until the owner asks for it to be removed (section 5, Phase 4).
+## 10. Results of Phase 1 (2026-12-30)
 
-## 9. Handoff to the implementation agent
-
-Opus should:
-
-1. Read this document, `docs/SYSTEMS.md` section 17 (triggers), `docs/ENGINE_CONTRACT_SPEC.md`, and
-   `src/engine/cardHandlers.js`.
-2. Stop and ask the owner for the decisions in section 8 before writing code.
-3. After approval, do Phase 1 only. Ask for each protected-file write, as the engine guard requires.
-4. Run `npm run test:targeted -- @engine` and `npm run test:audit -- @engine` and report results with output.
-5. Not commit unless the owner asks. Commit messages carry the attribution lines set for this session.
-
-## 10. Risks
-
-- **DuelCore size.** The one call site is small, but a later merge conflict in a 15k-line file is likely. Keep the
-  change to a single hunk.
-- **Parity drift.** Two paths for one card can diverge. The parity test in Phase 2 is the guard; do not skip it.
-- **Scope creep into rules.** Scripts can tempt us to add mechanics that `SYSTEMS.md` does not define. Section 4.2
-  forbids this: a new op or event needs a doc entry first.
-- **Bundle size.** The Godot bundle grows with every script. Measure it at the end of Phase 2.
+- **The pilot cards:** 11 new cards need only their data entry. They were chosen to fit the ops, so this shows that
+  the design works, not how many cards it covers.
+- **Comparison:** 4 existing cards, written again as scripts inside the test, leave the same state as their code.
+  Their data is unchanged.
+- **Differences from section 5:** not all pilot cards are from Tempest, because few of its unbuilt cards have a
+  simple trigger. A trigger can't pick a target yet.
+- **Reach into Premodern:** a random sample of 60 unbuilt cards. 2 would be scripts today and 5 more need only
+  keywords or mana abilities that the game already has, about 1 in 9. Targets for entry abilities and triggers,
+  computed amounts, group pumps and losing life would raise that to about 1 in 5. This is far below the 43 % that
+  section 1 suggests, which compared wording only. The sample is small and was judged by reading, not by building.
+- **Not done:** the pilot cards have not been played by hand in the Godot game.
