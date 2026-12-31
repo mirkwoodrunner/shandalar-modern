@@ -22,7 +22,7 @@ import {
   hasColor, getBF, getPow, getTou, canBlockDuel, isMad, mostBlocks, getEffectiveBlockers, isBlocked,
   parseMana, reflectedColor, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
   applyCostTax, xToPay, spellTaxes, castableNow, isBottled, isOneTooMany, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
-  dolphinHelp, halfPairs, makesHalf, moonGift, isTraitor, lentCards, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, tapPain, invertedColors, explosionOf,
+  dolphinHelp, halfPairs, makesHalf, moonGift, isTraitor, lentCards, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, tapPain, invertedColors, explosionOf, numberOn,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
 import { getBestMove } from './MCTS.js';
@@ -823,7 +823,7 @@ export function selectBestCurve(candidates, manaBudget) {
 
 // The damage a burn spell does. Lava Axe is not here, since it can only hit a player.
 export const burnDamage = (card, xVal) => ({
-  damage1: 1, damage2: 2, damage3: 3, psionicBlast: 4, damageX: card.fixedX ?? xVal ?? 3, disintegrate: xVal ?? 3, drainLife: xVal ?? 3,
+  damage1: numberOn(card, 0, 1), damage2: 2, damage3: numberOn(card, 0, 3), psionicBlast: numberOn(card, 0, 4), damageX: numberOn(card, 0, card.fixedX) ?? xVal ?? 3, disintegrate: xVal ?? 3, drainLife: xVal ?? 3,
   // A card script that can burn anything.
   script: card.aim === 'any' ? card.steps?.find(s => s.op === 'damage')?.amount : undefined,
 })[card.effect];
@@ -1799,10 +1799,10 @@ const SWEEPING_DAMAGE = {
   earthquake: { on: (c, state) => !hasKw(c, KEYWORDS.FLYING.id, state), amount: item => item.xVal },
   hurricane: { on: (c, state) => hasKw(c, KEYWORDS.FLYING.id, state), amount: item => item.xVal },
   damage1FlyersAndPlayers: { on: (c, state) => hasKw(c, KEYWORDS.FLYING.id, state), amount: () => 1 },
-  damageAttackers1: { on: c => c.attacking, amount: () => 1 },
+  damageAttackers1: { on: c => c.attacking, amount: item => numberOn(item.card, 0, 1) },
   pestilence: { on: () => true, amount: () => 1 },
-  inferno6: { on: () => true, amount: () => 6 },
-  deathshriek: { on: () => true, amount: () => 2 },
+  inferno6: { on: () => true, amount: item => numberOn(item.card, 0, 6) },
+  deathshriek: { on: () => true, amount: item => numberOn(item.card, 0, 2) },
   vileIncantation: { on: () => true, amount: item => item.xVal },
   shockWave: { on: () => true, amount: item => item.xVal },
 };

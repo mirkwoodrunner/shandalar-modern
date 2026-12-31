@@ -72,4 +72,14 @@ export const TEST_DECKS = [
       'Clicking Holy Strength picks the Lions that wears it.',
     ],
   },
+  {
+    id: 'numbers-on-spells', name: 'Numbers on spells', deck: 'BLUE_TEMPO', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_ruby', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'grizzly_bears', 'lightning_bolt', 'ancestral_recall', 'giant_growth', 'healing_salve', 'numerical_hack', 'numerical_hack', 'negate'],
+    check: [
+      'Hold Ctrl (R2 on a gamepad) while you cast Lightning Bolt, then aim Numerical Hack at it: 4 damage.',
+      'The same with Ancestral Recall draws 4 cards, and with Healing Salve gains 4 life.',
+      'Negate on a Giant Growth can kill the creature it was cast on.',
+      'In the graveyard each card reads as printed again.',
+    ],
+  },
 ];

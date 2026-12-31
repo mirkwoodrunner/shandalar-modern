@@ -3,6 +3,8 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-31)
+- **Number changes, stage 3** -- 39 instants and sorceries take a changed number on the stack: damage, cards drawn, life
+  and boosts. SYSTEMS Section 37 lists what stays as printed. A changed spell reads as printed again in the graveyard.
 - **Third playtest notes** -- Numerical Hack changes the number that Some Enchanted Evening shows; permanents that a
   card asks about, such as what Smoke untaps or The Abyss takes, are picked on the battlefield (`onTable` on a choice).
   What a spell would tap glows gold while the player holds or aims it (`pays` on a play option).

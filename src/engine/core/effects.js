@@ -3,9 +3,9 @@
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isEnch, isLand, isLandOf, isLegendary, isOfType, isPerm, isWall } from './cardTypes.js';
-import { BASIC_LAND_TYPES, CAN_COUNTER, COLOR_WORDS, altered, applyPermanentCopy, askCleansing, askLater, askRecall, becomeCreature, buffed, burn, burnsOf, canBeTarget, canReflect, changedForGood, counterColorOf, counterSpell, createToken, dearestArtifacts, destroyIfAble, doubled, emptyVault, enteringCopy, findStackTarget, fizzles, foeOf, foesOf, gainsLife, heldAway, inCombat, lentTo, makeId, manaValueOf, newHostsFor, openPandorasBox, outOfCombat, ownsIt, partnersFor, pickRandom, printedOf, sacrificePrintedIn, shuffle, signed, summoned, swapColorWord, swapsFor, withoutPrinted } from '../DuelCore.js';
+import { BASIC_LAND_TYPES, CAN_COUNTER, COLOR_WORDS, altered, applyPermanentCopy, askCleansing, askLater, askRecall, becomeCreature, buffAll, buffed, burn, burnsOf, canBeTarget, canReflect, changedForGood, counterColorOf, counterSpell, createToken, dearestArtifacts, destroyIfAble, doubled, emptyVault, enteringCopy, findStackTarget, fizzles, foeOf, foesOf, gainsLife, heldAway, inCombat, lentTo, makeId, manaValueOf, newHostsFor, openPandorasBox, outOfCombat, ownsIt, pairText, partnersFor, pickRandom, printedOf, sacrificePrintedIn, shuffle, signed, summoned, swapColorWord, swapsFor, withoutPrinted } from '../DuelCore.js';
 import { LAND_TYPE_MANA } from './lands.js';
-import { changeNumber, changedInTheEvening, numberOn, numberPlaces, rewritten, undoubled } from './numbers.js';
+import { changeNumber, changedInTheEvening, numberOn, numberPlaces, pairOn, rewritten, undoubled } from './numbers.js';
 import { createPendingChoice } from './triggers.js';
 import { UNTIL_END_OF_TURN, addCounters, attachAura, auraWithoutHost, burnMana, changeControl, checkControlGrants, checkDeath, cursed, destroyLand, destroyPermanent, discardCard, dlog, drawD, getBF, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, isUntargetable, parted, recomputeTypeEffects, resolveDamageShieldChoice, spiteOf, tapPermanent, zMove } from './state.js';
 import KEYWORDS from '../../data/keywords.js';
@@ -224,12 +224,12 @@ export const MORE_EFFECTS = {
     const doomed = everyone(ns).filter(c => isCre(c) && !hasColor(c, "B"));
     const after = doomed.reduce((s, c) => destroyIfAble(s, c, card), ns);
     const died = doomed.filter(c => !getBF(after, c.iid)).length;
-    return hurt(after, caster, died + 3, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
+    return hurt(after, caster, died + numberOn(card, 0, 3), card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
   },
   fireAndBrimstone(ns, { card, caster, tgt }) {
     if (tgt !== ns.active || !ns.turnState.attackedThisCombat?.length) return fizzles(ns, card);
     const meta = { sourceIid: card.iid, sourceType: inferSourceType(card) };
-    return hurt(hurt(ns, tgt, 4, card.name, meta), caster, 4, card.name, meta);
+    return hurt(hurt(ns, tgt, numberOn(card, 0, 4), card.name, meta), caster, numberOn(card, 1, 4), card.name, meta);
   },
   removeEnchantments: (ns, { card, caster }) => removeEnchantments(ns, caster, card),
   recallCards: (ns, { card, caster, xVal }) => askRecall(ns, { who: caster, source: card, stage: "discard", left: xVal }),
@@ -394,7 +394,7 @@ export const MORE_EFFECTS = {
     { layerDef: { layer: 6, addAbility: { cost: "W", effect: "hardenSelf", description: "{W}: +0/+1 until end of turn" } } })), `${target.name} gets +0/+1 and can harden for {W} until end of turn.`, "effect")),
   hardenSelf: (ns, { card }) => (getBF(ns, card.iid) ? dlog(buffed(ns, card.iid, { power: 0, toughness: 1 }), `${card.name} gets +0/+1 until end of turn.`, "effect") : ns),
   // Stream of Healing
-  hardenAll: (ns, { card }) => dlog(everyone(ns).filter(isCre).reduce((s, c) => buffed(s, c.iid, { power: 0, toughness: card.hardens }), ns), `All creatures get +0/+${card.hardens} until end of turn.`, "effect"),
+  hardenAll: (ns, { card }) => dlog(buffAll(ns, isCre, pairOn(card, 0, 0, card.hardens)), `All creatures get ${pairText(pairOn(card, 0, 0, card.hardens))} until end of turn.`, "effect"),
   // Medical Training
   preventDamageX(ns, { card, tgt, target, xVal }) {
     if (!target && !["p", "o"].includes(tgt)) return fizzles(ns, card);
@@ -433,8 +433,8 @@ export const MORE_EFFECTS = {
   }),
   // Gybe's Psychic Crush and Grim Reaper, whose text keeps it from regenerating. See destroyPermanent.
   destroyCreature: anyCreature((ns, { card, target }) => destroyIfAble(ns, target, card)),
-  rampageAttackers: (ns, { card }) => dlog(everyone(ns).filter(c => c.attacking).reduce((s, c) => buffed(s, c.iid, { power: 1, toughness: 0, keywords: [KEYWORDS.TRAMPLE.id] }), ns),
-    `${card.name}: attacking creatures get +1/+0 and trample until end of turn.`, "effect"),
+  rampageAttackers: (ns, { card }) => dlog(buffAll(ns, c => c.attacking, { ...pairOn(card, 0, 1, 0), keywords: [KEYWORDS.TRAMPLE.id] }),
+    `${card.name}: attacking creatures get ${pairText(pairOn(card, 0, 1, 0))} and trample until end of turn.`, "effect"),
   // The Antimanas: `manaFor` says which color each of the caster's tapped lands of a type gives.
   antimana(ns, { card, caster }) {
     const mana = { ...ns[caster].mana };
@@ -448,7 +448,7 @@ export const MORE_EFFECTS = {
     const untapped = checkControlGrants(altered(dlog(ns, `${host.name} untaps.`, "effect"), host.iid, () => ({ tapped: false })));
     return hurtCreature(untapped, host.iid, numberOn(card, 0, 1), card.name,{ sourceIid: card.iid, sourceType: inferSourceType(card), sourceCard: card });
   },
-  lifegeyser: (ns, { card }) => ["p", "o"].reduce((s, w) => gainsLife(s, w, 100, card), ns),
+  lifegeyser: (ns, { card }) => ["p", "o"].reduce((s, w) => gainsLife(s, w, numberOn(card, 0, 100), card), ns),
   // Total Recall. The spell itself is still on its way, so it stays in the graveyard.
   totalRecall: (ns, { card }) => ["p", "o"].reduce((s, w) => s[w].gy.reduce((t, c) => zMove(t, c.iid, w, w, "hand"), s), dlog(ns, `${card.name}: everybody takes their graveyard back to their hand.`, "effect")),
   // Hellfire & Damnation
@@ -465,7 +465,7 @@ export const MORE_EFFECTS = {
   // Resonance: "Destroy all non-token, non-land permanents with converted mana cost X."
   resonance: (ns, { card, xVal }) => everyone(ns).filter(c => !c.isToken && !isLand(c) && (c.cmc ?? 0) === xVal).reduce((s, c) => (getBF(s, c.iid) ? destroyIfAble(s, c, card) : s),
     dlog(ns, `${card.name} destroys whatever costs ${xVal}.`, "effect")),
-  psychicRipple: (ns, { card, tgt }) => (["p", "o"].includes(tgt) ? burn(ns, card, tgt, 2 + ns[tgt].bf.filter(isEnch).length) : fizzles(ns, card)),
+  psychicRipple: (ns, { card, tgt }) => (["p", "o"].includes(tgt) ? burn(ns, card, tgt, numberOn(card, 0, 2) + ns[tgt].bf.filter(isEnch).length) : fizzles(ns, card)),
   // Daydream: "Each player adds {W} for each tapped creature they control."
   daydream: (ns, { card }) => ["p", "o"].reduce((s, w) => {
     const n = s[w].bf.filter(c => isCre(c) && c.tapped).length;
@@ -502,7 +502,7 @@ export const MORE_EFFECTS = {
   grantPlainswalkRed: toCreature((c, ns) => hasColor(c, "R") && getPow(c, ns) <= 3, (ns, { target }) => dlog(buffed(ns, target.iid, { keywords: [KEYWORDS.PLAINSWALK.id] }), `${target.name} gains plainswalk until end of turn.`, "effect")),
   // Rous Eel: "Put a +1/-1 counter on Rous Eel."
   eelCounter: (ns, { card }) => (getBF(ns, card.iid) ? checkDeath(dlog(addCounters(ns, card.iid, "P1M1", 1), `${card.name} gets a +1/-1 counter.`, "effect")) : ns),
-  pumpAllBlack: (ns, { card }) => dlog(everyone(ns).filter(c => isCre(c) && hasColor(c, "B")).reduce((s, c) => buffed(s, c.iid, { power: 2, toughness: 2 }), ns), "All black creatures get +2/+2 until end of turn.", "effect"),
+  pumpAllBlack: (ns, { card }) => dlog(buffAll(ns, c => isCre(c) && hasColor(c, "B"), pairOn(card, 0, 2, 2)), `All black creatures get ${pairText(pairOn(card, 0, 2, 2))} until end of turn.`, "effect"),
   flySelf: (ns, { card }) => (getBF(ns, card.iid) ? dlog(buffed(ns, card.iid, { keywords: [KEYWORDS.FLYING.id] }), `${card.name} gains flying until end of turn.`, "effect") : ns),
   // Martyr: "The next time a source of your choice would deal damage this turn to a creature you control, that damage is dealt to Martyr instead."
   takeTheBlow: (ns, { card, caster, target }) => (target && isCre(target) && target.controller === caster && target.iid !== card.iid && getBF(ns, card.iid)
@@ -689,7 +689,7 @@ export const MORE_EFFECTS = {
     const risen = ns[caster].gy.filter(isCre);
     const foe = foeOf(caster);
     const back = risen.reduce((s, c) => zMove(dlog(s, `${card.name} returns ${c.name}.`, "effect"), c.iid, caster, caster, "bf"), ns);
-    return risen.reduce(s => gainsLife(drawD(s, foe), foe, 10, card), back);
+    return risen.reduce(s => gainsLife(drawD(s, foe), foe, numberOn(card, 0, 10), card), back);
   },
   sift: (ns, { card }) => dearestArtifacts(ns).reduce((s, c) => destroyIfAble(s, c, card), ns),
   manaExplosion: (ns, { card }) => dlog({ ...ns, turnState: { ...ns.turnState, manaExplosions: (ns.turnState.manaExplosions ?? 0) + 1 } }, `${card.name}: basic lands make three colors of mana this turn.`, "effect"),
@@ -712,13 +712,14 @@ export const MORE_EFFECTS = {
   },
   // Healing Potion: "Choose one". The AI names a creature to save, or else gains the life.
   healingPotion(ns, { card, caster, target, tgt }) {
-    if (caster === "o") return target ? MORE_EFFECTS.preventDamageX(ns, { card, tgt, target, xVal: 3 }) : gainsLife(ns, caster, 5, card);
+    const [life, drops] = [numberOn(card, 1, 5), numberOn(card, 2, 3)];
+    if (caster === "o") return target ? MORE_EFFECTS.preventDamageX(ns, { card, tgt, target, xVal: drops }) : gainsLife(ns, caster, life, card);
     return createPendingChoice(ns, {
-      kind: 'modalChoice', sourceCardId: card.iid, controller: caster, card: { name: card.name, iid: card.iid }, tgt: caster, xVal: 5, prompt: card.name,
-      options: [{ id: 'gain', label: 'Gain 5 life', effect: 'gainLifeXTarget' }, { id: 'prevent', label: 'Prevent the next 3 damage, divided as you like', effect: 'healingDrops' }],
+      kind: 'modalChoice', sourceCardId: card.iid, controller: caster, card: { name: card.name, iid: card.iid, nums: card.nums }, tgt: caster, xVal: life, prompt: card.name,
+      options: [{ id: 'gain', label: `Gain ${life} life`, effect: 'gainLifeXTarget' }, { id: 'prevent', label: `Prevent the next ${drops} damage, divided as you like`, effect: 'healingDrops' }],
     });
   },
-  healingDrops: (ns, { card, caster }) => askLater(ns, 'healingDrop', { source: card, who: caster, left: 3 }),
+  healingDrops: (ns, { card, caster }) => askLater(ns, 'healingDrop', { source: card, who: caster, left: numberOn(card, 2, 3) }),
   // Afterlife: the creatures on the battlefield and those in the graveyards trade places.
   afterlife(ns, { card }) {
     const sides = ["p", "o"];
@@ -787,7 +788,7 @@ export const MORE_EFFECTS = {
   tempest(ns, { card }) {
     const auras = everyone(ns).filter(isCre).flatMap(c => c.enchantments ?? []).map(e => e.iid);
     const bare = auras.reduce((s, iid) => (getBF(s, iid) ? destroyIfAble(s, getBF(s, iid), card) : s), ns);
-    return hurtCreatures(bare, everyone(bare).filter(c => isCre(c) && hasKw(c, KEYWORDS.FLYING.id, bare)), 1, card);
+    return hurtCreatures(bare, everyone(bare).filter(c => isCre(c) && hasKw(c, KEYWORDS.FLYING.id, bare)), numberOn(card, 0, 1), card);
   },
   regenerateRed: toCreature((c, ns) => hasColor(c, "R") && getPow(c, ns) <= 3, (ns, { target }) => dlog(altered(ns, target.iid, () => ({ regenerating: true })), `${target.name} will regenerate.`, "effect")),
   onlyWallsBlock: toCreature((c, ns) => hasColor(c, "W") && getPow(c, ns) <= 3, (ns, { target }) => dlog(buffed(ns, target.iid, { onlyWallsBlock: true }), `Only Walls can block ${target.name} this turn.`, "effect")),
@@ -849,7 +850,7 @@ export const MORE_EFFECTS = {
   regenerateSelf: (ns, { card }) => (getBF(ns, card.iid) ? dlog(altered(ns, card.iid, () => ({ regenerating: true })), `${card.name} will regenerate.`, "effect") : ns),
   vileIncantation: (ns, { card, xVal }) => (xVal > 0 ? hurtEveryone(ns, isCre, xVal, card) : ns),
   // Deathshriek: "Whenever a creature dealt damage by Deathshriek dies this turn, you gain 1 life." See whenCreatureDies.
-  deathshriek: (ns, { card, caster }) => hurtCreatures({ ...ns, turnState: { ...ns.turnState, shrieks: [...(ns.turnState.shrieks ?? []), { card, who: caster }] } }, everyone(ns).filter(isCre), 2, card),
+  deathshriek: (ns, { card, caster }) => hurtCreatures({ ...ns, turnState: { ...ns.turnState, shrieks: [...(ns.turnState.shrieks ?? []), { card, who: caster }] } }, everyone(ns).filter(isCre), numberOn(card, 0, 2), card),
   satansReward(ns, { card }) {
     const doomed = everyone(ns).filter(c => isCre(c) && !hasKw(c, KEYWORDS.INDESTRUCTIBLE.id, ns));
     const after = doomed.reduce((s, c) => (getBF(s, c.iid) ? destroyPermanent(s, c, card, null) : s), dlog(ns, `${card.name} destroys all creatures.`, "effect"));
@@ -980,7 +981,7 @@ export const MORE_EFFECTS = {
     const { state: after, hit } = flippedOnto(ns, card, tgt);
     return hit.filter(isCre).reduce((s, { iid, controller }) => {
       const damage = getBF(s, iid)?.damage ?? 0;
-      const burnt = burn(s, card, iid, 3);
+      const burnt = burn(s, card, iid, numberOn(card, 1, 3));
       return getBF(burnt, iid)?.damage > damage ? tapPermanent(burnt, controller, iid) : burnt;
     }, after);
   },

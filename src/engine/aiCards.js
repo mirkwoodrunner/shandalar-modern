@@ -72,7 +72,7 @@ function incoming(state) {
   }
   const item = top(state);
   if (item?.caster !== 'p' || !item.targets?.includes('o') || isShielded(item.card, state)) return [];
-  return [{ source: item.card, damage: burnOn(item, 'o') ?? (item.card.effect === 'damage5' ? 5 : 0) }];
+  return [{ source: item.card, damage: burnOn(item, 'o') ?? (item.card.effect === 'damage5' ? numberOn(item.card, 0, 5) : 0) }];
 }
 // The AI has attacked, and the player hasn't blocked yet.
 const raiding = state => state.active === 'o' && quiet(state) && state.phase === PHASE.COMBAT_AFTER_ATTACKERS;

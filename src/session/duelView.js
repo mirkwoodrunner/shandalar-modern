@@ -7,7 +7,7 @@
 // iid in every zone, which is what makes the comparison reliable.
 
 import { computeCharacteristics } from '../engine/layers.js';
-import { blocksOf, hasKw, homesGained, getBF, isCre, isLand, isRevealed, lentCards, topIsRevealed } from '../engine/DuelCore.js';
+import { blocksOf, hasKw, homesGained, getBF, isCre, isLand, isRevealed, lentCards, numberOn, topIsRevealed } from '../engine/DuelCore.js';
 import { dungeonRule } from '../engine/MapGenerator.js';
 import { ALL_CARDS, ARCHETYPES, getCardById } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
@@ -298,21 +298,21 @@ function newLog(prev, next) {
 
 /** Damage a spell deals to each creature it hits. Display only: a creature that died keeps no record of it. */
 const SPELL_DAMAGE = {
-  damage3: () => 3,
-  psionicBlast: () => 4,
-  damageX: item => item.xVal,
+  damage3: item => numberOn(item.card, 0, 3),
+  psionicBlast: item => numberOn(item.card, 0, 4),
+  damageX: item => numberOn(item.card, 0, item.card.fixedX) ?? item.xVal,
   disintegrate: item => item.xVal,
   drainLife: item => item.xVal,
   earthquake: item => item.xVal,
   hurricane: item => item.xVal,
   ping: () => 1,
-  damage1: () => 1,
+  damage1: item => numberOn(item.card, 0, 1),
   triskelionPing: () => 1,
   orcishArtillery: () => 2,
   pestilence: () => 1,
-  inferno6: () => 6,
+  inferno6: item => numberOn(item.card, 0, 6),
   damage1FlyersAndPlayers: () => 1,
-  damageAttackers1: () => 1,
+  damageAttackers1: item => numberOn(item.card, 0, 1),
   volcanicEruption: item => item.xVal,
   damage4Any: () => 4,
   damage2Any: () => 2,
