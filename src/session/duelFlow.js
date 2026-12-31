@@ -1187,7 +1187,7 @@ export function createDuelFlow(host) {
     if (X_IS_MANA_VALUE.has(card.id)) x = manaValue(target);
     x = fixedXOf(card, state(), 'p') ?? x;
 
-    if (card.additionalCost && !known.additionalCostIid) {
+    if (card.additionalCost && card.additionalCost.type !== 'discardRandom' && !known.additionalCostIid) {
       const fits = EXTRA_COSTS[card.additionalCost.type](state());
       return pick(card.additionalCost.type === 'exileCreature' ? `${card.name}: exile which creature card from your graveyard?` : `${card.name}: sacrifice which one?`, fits.map(cardOption), additionalCostIid => ({ additionalCostIid }));
     }
@@ -1250,12 +1250,13 @@ export function createDuelFlow(host) {
     }
     if (card.moreTargets) {
       const aimed = [target, ...(known.moreTgts ?? [])];
-      const left = card.moreTargets === 'X' ? x - aimed.length : Infinity;
+      const upTo = card.moreTargets - aimed.length; // Reckless Spite has two, Tidal Surge up to three.
+      const left = card.moreTargets === 'X' ? x - aimed.length : upTo >= 0 ? upTo : Infinity;
       const others = spellTargets(card, state()).filter(id => !aimed.includes(id) && (!known.hack || basicTypesOf(getBF(state(), id)).includes(known.hack.from)));
       if (left > 0 && !others.length && left < Infinity) x = aimed.length; // Fewer lands of this type than of another.
       const kind = { alterLand: 'land', destroyThenSacrifice: 'enchantment' }[card.effect] ?? 'creature';
       if (left > 0 && others.length && !known.enough) {
-        const done = left === Infinity ? [option('done', 'No more')] : [];
+        const done = left === Infinity || (upTo >= 0 && !card.exactTargets) ? [option('done', 'No more')] : [];
         return pick(`${card.name}: ${left === Infinity ? 'which other creature too?' : `which other ${kind}? (${left} to go)`}`, [...done, ...others.map(targetOption)],
           id => (id === 'done' ? { enough: true } : { moreTgts: [...(known.moreTgts ?? []), id] }));
       }

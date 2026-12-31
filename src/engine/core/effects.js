@@ -203,7 +203,7 @@ export const inGraveyard = (state, iid) => { const who = ["p", "o"].find(w => st
 /** Each gets the state and { card, caster, tgt, target, xVal, item }: `target` is the permanent that `tgt` names, if it is still there. */
 export const MORE_EFFECTS = {
   // A card script: the spell or ability brings its own steps.
-  script: (ns, { card, caster, item }) => runScript(ns, card, { card, caster, targets: item.targets, xVal: item.xVal }),
+  script: (ns, { card, caster, item }) => runScript(ns, card, { card, caster, targets: item.targets, xVal: item.xVal, paid: item.additionalCostPaid?.card }),
   destroyColorOrReturnLand(ns, { card, caster, target }) {
     const { color, land } = card.strikes;
     if (!target) return fizzles(ns, card);

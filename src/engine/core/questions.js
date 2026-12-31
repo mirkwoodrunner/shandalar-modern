@@ -149,7 +149,7 @@ export function paidFor(state, { controller: who, options }, id) {
 export const QUESTIONS = {
   // Land Tax and Untamed Wilds: which basic land, one at a time. `left` is how many more may be taken, `taken`
   // how many were. Only the player is asked. `may`: they can stop before that.
-  searchLand(ns, { source, who, to, left, may, taken = 0 }) {
+  searchLand(ns, { source, who, to, left, may, tapped, taken = 0 }) {
     const basics = ns[who].lib.filter(c => isLand(c) && c.subtype?.startsWith("Basic"));
     // One of each name. Which copy it is makes no difference.
     const kinds = basics.filter((c, i) => basics.findIndex(o => o.name === c.name) === i);
@@ -159,7 +159,7 @@ export const QUESTIONS = {
     // With only one kind there is nothing to pick between, so one yes takes as many as there may be.
     const all = may && kinds.length === 1 && left > 1;
     const prompt = all ? `take ${Math.min(left, basics.length)} of this land?` : "take which land?";
-    return askWhich(ns, 'searchLand', who, source, prompt, kinds, { to, left, may, taken, all }, may ? (taken ? "No more" : "None") : null);
+    return askWhich(ns, 'searchLand', who, source, prompt, kinds, { to, left, may, tapped, taken, all }, may ? (taken ? "No more" : "None") : null);
   },
   halfdane(ns, { iid }) {
     const self = getBF(ns, iid);
@@ -394,6 +394,15 @@ export const QUESTIONS = {
     const lands = ns[who].bf.filter(isLand);
     return lands.length ? askWhich(ns, 'giveUpLand', who, source, "sacrifice which land?", lands) : ns;
   },
+  // Diabolic Edict: "Target player sacrifices a creature of their choice."
+  edict(ns, { source, who, left }) {
+    const own = ns[who].bf.filter(isCre);
+    if (left < 1 || !own.length) return ns;
+    if (own.length > left) return askWhich(ns, 'edict', who, source, "sacrifice which creature?", own, { left });
+    return own.reduce((s, c) => (getBF(s, c.iid) ? dlog(zMove(s, c.iid, who, who, "gy"), `${source.name}: ${who} sacrifices ${c.name}.`, "effect") : s), ns);
+  },
+  // Coercion: "You choose a card from it."
+  takeCard: (ns, { source, who, from }) => (ns[from].hand.length ? askWhich(ns, 'takeCard', who, source, "discard which of these cards?", ns[from].hand, { from }) : ns),
   willow(ns, { iid }) {
     const self = getBF(ns, iid);
     if (!self) return ns;
@@ -814,6 +823,8 @@ export const SECOND_ANSWERS = {
     const played = playCommanded(dlog(ns, `${source.name}: ${foe} has to play ${card.name}.`, "effect"), foe, card, action);
     return played ?? dlog(ns, `${source.name}: ${foe} can't play ${card.name}.`, "effect");
   },
+  edict: (ns, { controller: who, source, left }, id) => askLater(dlog(zMove(ns, id, who, who, "gy"), `${source.name}: ${who} sacrifices ${getBF(ns, id).name}.`, "effect"), 'edict', { source, who, left: left - 1 }),
+  takeCard: (ns, { source, from }, id) => dlog(discardCard(ns, from, id, { cause: 'effect', sourceName: source.name }), `${source.name}: ${from} discards ${ns[from].hand.find(c => c.iid === id).name}.`, "effect"),
   giveUpLand: (ns, { controller: who, source }, id) => dlog(zMove(ns, id, who, who, "gy"), `${source.name}: ${who} sacrifices ${getBF(ns, id).name}.`, "effect"),
   willow(ns, choice, id) {
     const paid = paidFor(ns, choice, id);
@@ -955,12 +966,12 @@ export const sworn = (state, who, iids) => ({ ...state, turnState: { ...state.tu
 
 /** What the answer to a question from above does, by the kind of the pendingChoice. The state no longer has the question. */
 export const MORE_ANSWERS = {
-  searchLand(ns, { controller: who, source, to, left, may, taken, all }, id) {
-    const next = { source, who, to, may };
+  searchLand(ns, { controller: who, source, to, left, may, tapped, taken, all }, id) {
+    const next = { source, who, to, may, tapped };
     if (id === "NONE") return askLater(ns, 'searchLand', { ...next, left: 0, taken });
     const name = ns[who].lib.find(c => c.iid === id)?.name;
     const ids = all ? ns[who].lib.filter(c => c.name === name).slice(0, left).map(c => c.iid) : [id];
-    const moved = ids.reduce((state, iid) => zMove(state, iid, who, who, to), ns);
+    const moved = ids.reduce((state, iid) => { const s = zMove(state, iid, who, who, to); return tapped ? altered(s, iid, () => ({ tapped: true })) : s; }, ns);
     return askLater(moved, 'searchLand', { ...next, left: all ? 0 : left - 1, taken: taken + ids.length });
   },
   cleansing(ns, { controller: who, source, saved, waiting }, id) {

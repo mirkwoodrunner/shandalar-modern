@@ -1438,17 +1438,18 @@ if (card.id === "spell_blast" && top.card.cmc !== xVal) {
   break;
 }
 
-// Force Spike: counter unless controller pays {1}.
-if (card.id === "force_spike") {
+// Force Spike: counter unless controller pays {1}. Mana Leak: {3}.
+if (card.id === "force_spike" || card.unlessPays) {
+  const cost = card.unlessPays ?? 1;
   const totalMana = Object.values(ns[top.caster].mana).reduce((acc, v) => acc + v, 0);
-  ns = dlog(ns, `Force Spike targets ${top.card?.name}. ${top.caster} may pay {1}.`, "effect");
+  ns = dlog(ns, `${card.name} targets ${top.card?.name}. ${top.caster} may pay {${cost}}.`, "effect");
   return { ...ns, pendingConditionalCounter: {
     cardId: 'force_spike',
-    cardName: 'Force Spike',
+    cardName: card.name,
     stackItemId: top.id,
     targetCaster: top.caster,
-    cost: 1,
-    canPay: totalMana >= 1,
+    cost,
+    canPay: totalMana >= cost,
   }};
 }
 
@@ -5789,6 +5790,13 @@ case "CAST_SPELL": {
     if (!fuel || !isCre(fuel)) return dlog(s, `${c.name} needs a creature card from ${w}'s graveyard.`, "rule");
     s = dlog(zMove(s, fuel.iid, w, w, "exile"), `${w} exiles ${fuel.name} for ${c.name}.`, "effect");
     additionalCostPaid = { type: 'exileCreature', card: { ...fuel } };
+  }
+  // Sonic Burst: "discard a card at random." The spell itself is on its way out of the hand.
+  if (c.additionalCost?.type === 'discardRandom') {
+    const lost = pickRandom(s[w].hand.filter(x => x.iid !== c.iid));
+    if (!lost) return dlog(s, `${c.name} needs another card in ${w}'s hand.`, "rule");
+    s = dlog(discardCard(s, w, lost.iid, { cause: 'cost', sourceName: c.name }), `${w} discards ${lost.name} for ${c.name}.`, "effect");
+    additionalCostPaid = { type: 'discardRandom', card: { ...lost } };
   }
   s = { ...s, manaTapSnapshot: null };
   let manaAfterPay = payMana(s[w].mana, castCost);

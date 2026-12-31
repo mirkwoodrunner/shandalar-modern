@@ -4372,21 +4372,35 @@ as a script, not as engine code.
 | An ability | `activated: { cost, effect: "script", steps, aim }`, or the same in `activatedAbilities` |
 | A trigger | `effect: { type: "script", steps }` in `triggeredAbilities` |
 
+A group is `{ each: aim }`, narrowed by `whose` (`caster`, `opponent`, `target`), `keyword`, `without`, `color`, `tapped`, `nonbasic` or `bare` (not enchanted). `damage`, `destroy`, `bounce`, `pump` and `grantKeyword` take one.
+
+An `amount` is a number, `x`, `sacrificedPower`, `targetHand`, `targetValue` (its mana value), or `{ count: group, times? }`. All amounts are counted before the first step. `damage` with `to: "eachPlayer"` counts for each player.
+
+`moreTargets: n` on a spell allows up to n targets, and exactly that many with `exactTargets`. Each step for the target is for all of them that are still legal. `additionalCost` is `sacrificeCreature`, `sacrificeLand` or `discardRandom`.
+
 A spell with `effect: "counter"` can have `steps` too. They run once it has countered (Dismiss).
 
 Costs, limits, timing, the stack and countering are those of any other spell or ability. A trigger can't pick a target.
 
 ## 36.2 Aim and steps
 
-`aim` is one of `any` (a creature or a player), `player`, `creature`, `land`, `artifact`, `enchantment`, `flyer`, `legend` (a legendary creature). If the target
+`aim` is one of `any` (a creature or a player), `player`, `creature`, `land`, `artifact`, `enchantment`, `flyer`, `legend` (a legendary creature), `grounded` (a creature without flying), `nonblack`, `tappedCreature`, `blocker`, `blockedCreature`, `thing` (an artifact, creature or land), `buriedCreature` (a creature card in any graveyard), `ownBuriedCard`. If the target
 no longer fits it, or is protected from the source, the whole script does nothing.
 
 | Op | Fields |
 |---|---|
 | `damage` | `to`: `target`, `caster`, `opponent`, or `{ each: "creature", keyword? }`; `amount` |
 | `draw`, `gainLife` | `amount`; `who`: `caster` (default), `opponent`, `target` |
-| `destroy` | `to`: `target`, or `{ each, color? }` for all of a kind |
-| `discard` | `amount`; `who`. The player picks the cards, the AI discards at random |
+| `loseLife` | `amount`; `who` |
+| `destroy` | `to`: `target`, or a group; `buried`: it can't be regenerated |
+| `bounce` | `to`: `target`, or a group. To the owner's hand |
+| `toLibraryTop` | `to: "target"`: a permanent, or a card in a graveyard |
+| `reanimate` | `to: "target"`: onto the battlefield under the caster's control |
+| `sacrifice` | `amount`; `who`. That player chooses the creatures |
+| `searchLand` | `amount` basic lands onto the battlefield; `tapped`; `may` stop early |
+| `cantBlock` | `to: "target"`, this turn |
+| `loot` | draw `amount`, then discard `discard` (1) |
+| `discard` | `amount`; `who`. The player picks the cards, the AI discards at random. `picks: "caster"`: the caster sees the hand and chooses one |
 | `extraTurn` | `who` |
 | `prevent` | `to: "target"`; `amount`: the next damage this turn |
 | `tap`, `tapOrUntap` | `to: "target"` |

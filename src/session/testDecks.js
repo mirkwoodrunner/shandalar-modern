@@ -37,6 +37,35 @@ export const TEST_DECKS = [
     ],
   },
   {
+    id: 'tempest-costs', name: 'Tempest: costs, searches and several targets', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'mox_sapphire', 'mox_sapphire', 'forest', 'forest', 'grizzly_bears', 'harrow', 'rampant_growth', 'fling', 'sonic_burst', 'tidal_surge', 'reckless_spite', 'reanimate', 'sift'],
+    check: [
+      'Harrow asks for a land to sacrifice and then finds two basic lands. The one from Rampant Growth enters tapped.',
+      'Fling asks for a creature to sacrifice, and deals damage equal to its power. Sonic Burst discards at random.',
+      'Tidal Surge taps up to three creatures without flying. Reckless Spite needs exactly two that are not black.',
+      'Reanimate takes a creature from either graveyard. You lose life equal to its mana value.',
+    ],
+  },
+  {
+    id: 'tempest-sweeps', name: 'Tempest: spells for the whole table', deck: 'WHITE_WEENIE', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_pearl', 'mox_pearl', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_sapphire', 'mox_sapphire', 'mox_jet', 'mox_ruby', 'savannah_lions', 'savannah_lions', 'overrun', 'evacuation', 'winds_of_rath', 'nausea', 'diabolic_edict', 'coercion', 'mana_leak'],
+    check: [
+      'Overrun: +3/+3 and trample for your creatures only.',
+      'Winds of Rath spares creatures that are enchanted. Evacuation returns every creature.',
+      'Diabolic Edict: the opponent chooses. Coercion: you see their hand and choose.',
+      'Mana Leak counters unless they pay {3}.',
+    ],
+  },
+  {
+    id: 'tempest-ai-spells', name: 'Tempest: the opponent has the spells', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'grizzly_bears', 'craw_wurm', 'giant_growth'],
+    foeHand: ['mox_jet', 'mox_jet', 'mox_jet', 'mox_sapphire', 'mox_sapphire', 'mox_ruby', 'mox_ruby', 'diabolic_edict', 'coercion', 'reanimate', 'time_ebb', 'fling', 'aftershock', 'evacuation'],
+    check: [
+      'Edict and Time Ebb are for creatures that matter. Reanimate comes once a good one is in a graveyard.',
+      'Fling is kept for the last points of damage, or a creature that is lost anyway.',
+    ],
+  },
+  {
     id: 'tempest-ai', name: 'Tempest: the opponent has them', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
     hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'grizzly_bears', 'craw_wurm', 'giant_growth'],
     foeHand: ['mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_jet', 'mox_jet', 'pacifism', 'master_decoy', 'ertai_wizard_adept', 'giant_crab', 'fevered_convulsions', 'cat_burglar'],

@@ -7861,3 +7861,16 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 - **Simplifications:** the game picks the land for Exalted Dragon, a tapped one first. Scalding Tongs checks the hand only as
   the ability triggers, not again as it resolves.
 - **Tests:** `tests/scenarios/tempest.test.js`.
+
+## Tempest, instants and sorceries -- 2026-12-31 (TEMPEST-SPELLS-1)
+
+| What | Where |
+|---|---|
+| Groups, counted amounts, several targets | `groupOf`, `countOf`, `runScript` in `core/scripts.js`; `docs/SYSTEMS.md` 36.2 |
+| Questions of Diabolic Edict and Coercion, lands that enter tapped | `edict`, `takeCard`, `searchLand` in `core/questions.js` |
+| Discarding at random as an additional cost (Sonic Burst) | `CAST_SPELL` in `DuelCore.js`; `EXTRA_COSTS` in `cardSupport.js` |
+| Mana Leak | `unlessPays` in the `counter` case of `DuelCore.js` |
+| The AI tries out a spell with each target | `scriptPlan`; `laterSpell` and `rally` for what pays off later; `aiCards.js` |
+
+- **Simplification:** Tidal Surge needs at least one target.
+- **Tests:** `tests/scenarios/tempest.test.js`.

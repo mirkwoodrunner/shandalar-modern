@@ -126,6 +126,13 @@ const TARGETS = {
   greenCreature: (s, card) => creatures(s, card, c => hasColor(c, 'G')),
   blueCreature: (s, card) => creatures(s, card, c => hasColor(c, 'U')),
   flyer: (s, card) => creatures(s, card, flies),
+  grounded: (s, card) => creatures(s, card, (c, now) => !flies(c, now)),
+  nonblack: (s, card) => creatures(s, card, c => !hasColor(c, 'B')),
+  blocker: inFight((c, s) => blocks(c, s)),
+  blockedCreature: inFight((c, s) => attacks(c, s) && isBlocked(c, s)),
+  thing: (s, card) => permanents(s, card, c => isArt(c) || isCre(c) || isLand(c)),
+  buriedCreature: s => iids([...s.o.gy, ...s.p.gy].filter(isCre)),
+  ownBuriedCard: s => iids(s.p.gy),
   walker: (s, card) => creatures(s, card, (c, now) => !c.tapped && !flies(c, now)),
   weakCreature: (s, card) => creatures(s, card, (c, now) => getPow(c, now) <= 2),
   bandingCreature: (s, card) => creatures(s, card, (c, now) => hasKw(c, KEYWORDS.BANDING.id, now) || hasBandsWithOther(c, now)),
@@ -702,7 +709,7 @@ function scriptUse({ aim, steps = [] } = {}) {
   const has = op => steps.some(s => s.op === op);
   // Shroud answers a spell. Tapping is for the opponent's upkeep and attack, and for before your own.
   const shrouds = steps.some(s => s.op === 'grantKeyword' && s.keyword === KEYWORDS.SHROUD.id);
-  const moments = has('damage') || has('destroy') || has('gainLife') ? 'abnse' : has('prevent') ? 'bns' : has('pump') ? 'bn'
+  const moments = ['damage', 'destroy', 'gainLife', 'bounce', 'toLibraryTop', 'sacrifice'].some(has) ? 'abnse' : has('prevent') ? 'bns' : has('pump') ? 'bn'
     : shrouds ? 'abns' : has('grantKeyword') ? 'abn' : has('tap') || has('tapOrUntap') ? 'uab' : 'e';
   return `${aim ?? 'none'} ${moments}`;
 }
@@ -920,7 +927,8 @@ export function unsupportedCards(cards, ante = false) {
 }
 
 /** What a spell may ask for besides mana, as what the player can pay it with. */
-export const EXTRA_COSTS = { sacrificeCreature: s => s.p.bf.filter(isCre), sacrificeLand: s => s.p.bf.filter(isLand), exileCreature: s => s.p.gy.filter(isCre) };
+export const EXTRA_COSTS = { sacrificeCreature: s => s.p.bf.filter(isCre), sacrificeLand: s => s.p.bf.filter(isLand), exileCreature: s => s.p.gy.filter(isCre),
+  discardRandom: s => s.p.hand.slice(1) }; // Not the spell itself.
 
 /** Spells that exile two things. */
 export const TWO_TARGETS = new Set(['ashesToAshes', 'exileTwoArtifacts', 'semaphore', 'fusion']);
@@ -944,7 +952,7 @@ export function spellTargets(card, state) {
 }
 
 /** How many different targets this spell needs. Plasma Balls does with one. */
-const fewestTargets = card => (TWO_TARGETS.has(card.effect) ? 2 : card.effect === 'burnEach' ? Math.min(...(card.ways ?? [{}]).map(w => burnsOf(card, 1, w.kick).length)) : 0);
+const fewestTargets = card => (TWO_TARGETS.has(card.effect) || card.exactTargets ? 2 : card.effect === 'burnEach' ? Math.min(...(card.ways ?? [{}]).map(w => burnsOf(card, 1, w.kick).length)) : 0);
 
 // Rapid Flight: a creature flies in time to block, or once it attacks.
 const QUICK_MOMENTS = 'am';

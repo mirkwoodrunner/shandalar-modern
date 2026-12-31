@@ -6,6 +6,8 @@
 - **Tempest, step 1, first part** (`TEMPEST_PLAN.md`) -- the 104 cards of the group "Data only" are built, in
   `cardsTempest.js`. 85 needed no change to the engine, and 19 share a few additions. The AI knows them all. Up next: the
   134 cards of "Small additions".
+- **Tempest, step 1, instants and sorceries** -- 34 of the 134 cards of "Small additions": extra costs, groups, counted
+  amounts, several targets, land searches and cards in graveyards. The AI tries a spell out before it casts it.
 - **The owner's first Spectral Ascent** -- acts have eight steps instead of five, with a camp on the way. Basic lands can be added
   and taken out one by one. Lighter decks for Sylvara, Mortis, Karag and Delenia, and a third less
   life for Mortis and Karag. A creature shows abilities that it has

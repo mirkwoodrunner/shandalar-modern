@@ -13,7 +13,7 @@ import { CARD_DB_TEMPEST } from '../../src/data/cardsTempest.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { unsupportedCards } from '../../src/session/cardSupport.js';
 import { planPayment } from '../../src/session/mana.js';
-import { advanceTo, at, casts, find, go, ids, mine, resolve, theirs, use } from './_table.js';
+import { advanceTo, answer, at, casts, find, go, ids, mine, resolve, theirs, use } from './_table.js';
 
 const size = (s, iid) => [getPow(find(s, iid), s), getTou(find(s, iid), s)];
 const words = (s, iid) => computeCharacteristics(find(s, iid), s).keywords;
@@ -157,5 +157,109 @@ describe('Tempest cards', () => {
     expect([cast('pacifism', ['plains', 'plains']), cast('torment', ['swamp', 'swamp']), cast('heros_resolve', ['plains', 'plains'])]).toEqual(['p-craw_wurm', 'p-craw_wurm', 'o-hill_giant']);
     const taps = aiDecide(board('pacifism', ['ancient_tomb', 'plains', 'plains'])).filter(a => a.type === 'TAP_LAND').map(a => a.iid);
     expect(taps).toEqual(['l1', 'l2']);
+  });
+});
+
+describe('Tempest spells with a script', () => {
+  const board = s => [...ids(s.p.bf), ...ids(s.o.bf)];
+  it.each([
+    ['aftershock', ['o-sol_ring'], 'o-sol_ring', s => [s.o.bf.length, s.p.life], [0, 17]],
+    ['bandage', [], 'p', s => [s.p.damageShield, s.p.hand.length], [1, 1]],
+    ['crossbow_ambush', ['hill_giant', 'o-hill_giant'], null, s => [words(s, 'p-hill_giant'), words(s, 'o-hill_giant')], [['REACH'], []]],
+    ['diabolic_edict', ['o-hill_giant'], 'o', board, []],
+    ['evacuation', ['hill_giant', 'o-hill_giant', 'o-sol_ring'], null, s => [board(s), s.p.hand.length, s.o.hand.length], [['o-sol_ring'], 1, 1]],
+    ['mob_justice', ['hill_giant', 'grizzly_bears', 'o-hill_giant'], 'o', s => s.o.life, 18],
+    ['nausea', ['fireslinger', 'o-hill_giant'], null, s => [board(s), size(s, 'o-hill_giant')], [['o-hill_giant'], [2, 2]]],
+    ['overrun', ['hill_giant', 'o-hill_giant'], null, s => [size(s, 'p-hill_giant'), words(s, 'p-hill_giant'), size(s, 'o-hill_giant')], [[6, 6], ['TRAMPLE'], [3, 3]]],
+    ['price_of_progress', ['forest', 'ancient_tomb', 'o-ancient_tomb', 'o-maze_of_ith'], null, s => [s.p.life, s.o.life], [18, 16]],
+    ['ruination', ['forest', 'ancient_tomb', 'o-maze_of_ith'], null, board, ['p-forest']],
+    ['scare_tactics', ['hill_giant', 'o-hill_giant'], null, s => [size(s, 'p-hill_giant'), size(s, 'o-hill_giant')], [[4, 3], [3, 3]]],
+    ['serene_offering', ['o-crusade'], 'o-crusade', s => [board(s), s.p.life], [[], 22]],
+    ['stun', ['hill_giant', 'o-hill_giant'], 'o-hill_giant', s => [canBlockDuel(find(s, 'o-hill_giant'), find(s, 'p-hill_giant'), s.o.bf, s), s.p.hand.length], [false, 1]],
+    ['sudden_impact', [], 'o', s => s.o.life, 17, { oHand: ['shock', 'leap', 'boil'] }],
+    ['theft_of_dreams', [], null, s => s.p.hand.length, 2, { o: ['hill_giant', 'craw_wurm'].map(id => theirs(id, { tapped: true })) }],
+    ['time_ebb', ['o-hill_giant'], 'o-hill_giant', s => [board(s), s.o.lib[0].iid], [[], 'o-hill_giant']],
+    ['twitch', ['o-sol_ring'], 'o-sol_ring', s => [find(s, 'o-sol_ring').tapped, s.p.hand.length], [true, 1]],
+    ['death_stroke', [], 'o-hill_giant', board, [], { o: [theirs('hill_giant', { tapped: true })] }],
+    ['reanimate', [], 'o-craw_wurm', s => [ids(s.p.bf), s.p.life], [['o-craw_wurm'], 14], { oGy: [theirs('craw_wurm')] }],
+    ['reclaim', [], 'p-craw_wurm', s => s.p.lib[0].iid, 'p-craw_wurm', { pGy: [mine('craw_wurm')] }],
+  ])('casts %s', (id, cards, tgt, seen, expected, more = {}) => {
+    expect(seen(casts(table(cards, { hand: [id], ...more }), `p-${id}`, tgt))).toEqual(expected);
+  });
+
+  const cast = (s, id, tgt, more = {}) => resolve(go(s, { type: 'CAST_SPELL', who: 'p', iid: `p-${id}`, tgt, ...more }));
+
+  it('gives up a creature, a land or a card as a cost', () => {
+    const flung = cast(table(['craw_wurm'], { hand: ['fling'] }), 'fling', 'o', { additionalCostIid: 'p-craw_wurm' });
+    expect([flung.p.bf, flung.o.life]).toEqual([[], 14]);
+    expect(cast(table([], { hand: ['fling'] }), 'fling', 'o').o.life).toBe(20);
+    const burnt = cast(table(['hill_giant', 'grizzly_bears', 'o-hill_giant', 'o-craw_wurm'], { hand: ['spontaneous_combustion'] }), 'spontaneous_combustion', null, { additionalCostIid: 'p-hill_giant' });
+    expect(board(burnt)).toEqual(['o-craw_wurm']);
+    const burst = cast(table([], { hand: ['sonic_burst', 'leap'] }), 'sonic_burst', 'o');
+    expect([burst.o.life, burst.p.hand, burst.p.gy.length]).toEqual([16, [], 2]);
+    expect(cast(table([], { hand: ['sonic_burst'] }), 'sonic_burst', 'o').o.life).toBe(20);
+  });
+
+  it('finds basic lands with Harrow and Rampant Growth', () => {
+    const stocked = s => ({ ...s, p: { ...s.p, lib: ['forest', 'island', 'shock'].map(id => mine(id)) } });
+    let s = cast(stocked(table(['swamp'], { hand: ['harrow'] })), 'harrow', null, { additionalCostIid: 'p-swamp' });
+    expect(s.pendingChoice.options.map(o => o.id)).toEqual(['p-forest', 'p-island', 'NONE']);
+    s = answer(answer(s, 'p-forest'), 'p-island');
+    expect([ids(s.p.bf).sort(), s.p.bf.some(c => c.tapped)]).toEqual([['p-forest', 'p-island'], false]);
+    s = answer(cast(stocked(table([], { hand: ['rampant_growth'] })), 'rampant_growth', null), 'p-island');
+    expect(s.p.bf.map(c => [c.iid, c.tapped])).toEqual([['p-island', true]]);
+  });
+
+  it('asks whoever has to choose', () => {
+    let s = cast(table(['hill_giant', 'grizzly_bears'], { hand: ['diabolic_edict'] }), 'diabolic_edict', 'p');
+    expect(board(answer(s, 'p-grizzly_bears'))).toEqual(['p-hill_giant']);
+    s = cast(table([], { hand: ['coercion'], oHand: ['shock', 'leap'] }), 'coercion', null);
+    expect([s.pendingChoice.controller, ids(answer(s, 'o-leap').o.hand)]).toEqual(['p', ['o-shock']]);
+    expect(cast(table([], { hand: ['fugue'], oHand: ['shock', 'leap'] }), 'fugue', 'o').o.hand).toEqual([]);
+    s = cast(table([], { hand: ['sift'] }), 'sift', null);
+    expect(s.p.hand).toHaveLength(3);
+    expect(s.pendingCleanupDiscard ?? s.pendingChoice).toMatchObject({ controller: 'p' });
+  });
+
+  it('takes several targets, and does what it can if one of them is gone', () => {
+    const near = ['o-hill_giant', 'o-grizzly_bears', 'o-craw_wurm'];
+    const surge = cast(table(near, { hand: ['tidal_surge'] }), 'tidal_surge', near[0], { moreTgts: near.slice(1) });
+    expect(surge.o.bf.map(c => c.tapped)).toEqual([true, true, true]);
+    const spite = go(table(near, { hand: ['reckless_spite'] }), { type: 'CAST_SPELL', who: 'p', iid: 'p-reckless_spite', tgt: near[0], moreTgts: [near[1]] });
+    expect([board(resolve(spite)), resolve(spite).p.life]).toEqual([['o-craw_wurm'], 15]);
+    const late = resolve({ ...spite, o: { ...spite.o, bf: spite.o.bf.filter(c => c.iid !== near[0]) } });
+    expect([board(late), late.p.life]).toEqual([['o-craw_wurm'], 15]);
+  });
+
+  it('works in combat, and past regeneration', () => {
+    const fight = { phase: PHASE.COMBAT_AFTER_BLOCKERS, active: 'o', p: [mine('grizzly_bears')], o: [theirs('hill_giant')], fights: [['o-hill_giant', 'p-grizzly_bears']] };
+    expect(board(casts(at({ ...fight, hand: ['smite'] }), 'p-smite', 'o-hill_giant'))).toEqual(['p-grizzly_bears']);
+    expect(size(casts(at({ ...fight, hand: ['gallantry'] }), 'p-gallantry', 'p-grizzly_bears'), 'p-grizzly_bears')).toEqual([6, 6]);
+    const winds = casts(at({ hand: ['winds_of_rath'], o: [theirs('hill_giant', { regenerating: true }), theirs('craw_wurm', { enchantments: [{ iid: 'x', name: 'Leap', mod: {}, controller: 'o' }] })] }), 'p-winds_of_rath', null);
+    expect(board(winds)).toEqual(['o-craw_wurm']);
+  });
+
+  it('counters with Mana Leak unless {3} is paid', () => {
+    const spell = { id: 's', caster: 'o', card: theirs('hill_giant'), targets: [], xVal: 0 };
+    const s = go(table([], { hand: ['mana_leak'], stack: [spell] }), { type: 'CAST_SPELL', who: 'p', iid: 'p-mana_leak', tgt: 's' }, { type: 'RESOLVE_STACK' });
+    expect(s.pendingConditionalCounter).toMatchObject({ cardName: 'Mana Leak', cost: 3, targetCaster: 'o' });
+    expect(ids(go(s, { type: 'CONDITIONAL_COUNTER_CHOICE', paid: false }).o.gy)).toEqual(['o-hill_giant']);
+  });
+
+  it('has the AI cast them where they help', () => {
+    const targets = (id, more) => spellTargets(theirs(id), at({ active: 'o', ...more }));
+    const p = (...list) => list.map(c => mine(c)); const o = (...list) => list.map(c => theirs(c));
+    expect(targets('aftershock', { p: p('craw_wurm', 'sol_ring') })).toEqual(['p-craw_wurm']);
+    expect([targets('evacuation', { p: p('craw_wurm', 'air_elemental', 'hill_giant') }), targets('evacuation', { o: o('craw_wurm'), p: p('grizzly_bears') })]).toEqual([[], null]);
+    expect([targets('nausea', { p: p('fireslinger', 'raging_goblin', 'soul_warden') }), targets('nausea', { o: o('fireslinger') })]).toEqual([[], null]);
+    expect([targets('fling', { pLife: 6, o: o('craw_wurm') }), targets('fling', { o: o('craw_wurm') })]).toEqual([['p'], null]);
+    expect([targets('reanimate', { pGy: p('craw_wurm'), oGy: o('grizzly_bears') }), targets('reanimate', { pGy: p('craw_wurm'), oLife: 5 })]).toEqual([['p-craw_wurm'], null]);
+    expect(targets('reckless_spite', { p: p('craw_wurm', 'air_elemental', 'grizzly_bears') })?.sort()).toEqual(['p-air_elemental', 'p-craw_wurm']);
+    expect([targets('price_of_progress', { pLife: 4, p: p('ancient_tomb', 'maze_of_ith') }), targets('price_of_progress', { p: p('forest') })]).toEqual([[], null]);
+    expect([targets('diabolic_edict', { p: p('craw_wurm') }), targets('diabolic_edict', {})]).toEqual([['p'], null]);
+    expect([targets('stun', { pLife: 6, p: p('hill_giant'), o: o('craw_wurm') }), targets('overrun', { pLife: 8, p: p('hill_giant'), o: o('craw_wurm', 'grizzly_bears') })]).toEqual([['p-hill_giant'], []]);
+    const raid = foe => ({ active: 'p', phase: PHASE.COMBAT_AFTER_ATTACKERS, p: p(foe), o: o('craw_wurm'), fights: [[`p-${foe}`, null]] });
+    expect([targets('crossbow_ambush', raid('air_elemental')), targets('crossbow_ambush', raid('hill_giant'))]).toEqual([[], null]);
+    expect([targets('coercion', { hand: ['shock'] }), targets('coercion', {}), targets('sift', {})]).toEqual([[], null, []]);
   });
 });
