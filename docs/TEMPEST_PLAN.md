@@ -1,6 +1,6 @@
 # Tempest: the first Premodern block (proposal)
 
-Status: proposed on 2026-12-31, answered in part the same day (section 8). Nothing is built. It is step 4 of `docs/CARD_SETS_PLAN.md`, "Order", and Phase 3 of
+Status: proposed on 2026-12-31, answered in part the same day (section 8). Built so far: the 104 cards of "Data only", 19 of which needed a small addition to the engine after all. It is step 4 of `docs/CARD_SETS_PLAN.md`, "Order", and Phase 3 of
 `docs/CARD_SCRIPT_LAYER_PROPOSAL.md`.
 
 The block is Tempest, Stronghold and Exodus. The world stays the one of today: the same map, towns, dungeons, mages, figures and

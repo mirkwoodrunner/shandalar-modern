@@ -3,11 +3,14 @@
 // Texts are Scryfall's, as in cardsPremodern.js. No card set deals them yet.
 
 import KEYWORDS from './keywords.js';
+import { CARD_DB_TEMPEST } from './cardsTempest.js';
 
 const card = c => ({ set: 'PREMODERN', keywords: [], ...c });
 const onEntry = steps => ({ effect: 'script', steps });
 
+/** The pilot cards, and the Premodern blocks that are being built. */
 export const CARD_DB_SCRIPTED = [
+  ...CARD_DB_TEMPEST,
   card({ id: 'lightning_blast', name: 'Lightning Blast', type: 'Instant', color: 'R', cmc: 4, cost: '3R', rarity: 'C', text: 'Lightning Blast deals 4 damage to any target.',
     effect: 'script', aim: 'any', steps: [{ op: 'damage', to: 'target', amount: 4 }] }),
   card({ id: 'winters_grasp', name: "Winter's Grasp", type: 'Sorcery', color: 'G', cmc: 3, cost: '1GG', rarity: 'U', text: 'Destroy target land.',

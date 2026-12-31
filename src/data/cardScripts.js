@@ -3,7 +3,7 @@
 // everything else only reads it.
 
 /** What a spell or ability with a script may be aimed at: its `aim`. */
-export const AIMS = ['any', 'player', 'creature', 'land', 'artifact', 'enchantment'];
+export const AIMS = ['any', 'player', 'creature', 'land', 'artifact', 'enchantment', 'flyer', 'legend'];
 
 /** Each op, with the fields it needs and the ones it may have. */
 export const OPS = {
@@ -16,6 +16,11 @@ export const OPS = {
   addCounters: { needs: ['to', 'counter', 'amount'] },
   addMana: { needs: ['mana'] },
   createToken: { needs: ['token', 'amount'] },
+  discard: { needs: ['amount'], may: ['who'] },
+  extraTurn: { needs: [], may: ['who'] },
+  prevent: { needs: ['to', 'amount'] },
+  tap: { needs: ['to'] },
+  tapOrUntap: { needs: ['to'] },
 };
 
 const WHO = ['caster', 'opponent', 'target'];
@@ -23,7 +28,8 @@ const WHO = ['caster', 'opponent', 'target'];
 /** Every list of steps on a card: [{ where, steps, aim }]. */
 export function scriptsOf(card) {
   return [
-    card.effect === 'script' && { where: 'spell', steps: card.steps, aim: card.aim },
+    // A counterspell's steps come after it has countered (Dismiss).
+    ['script', 'counter'].includes(card.effect) && (card.steps || card.effect === 'script') && { where: 'spell', steps: card.steps, aim: card.aim },
     ...[card.activated, ...(card.activatedAbilities ?? [])].map(a => a?.effect === 'script' && { where: 'ability', steps: a.steps, aim: a.aim }),
     ...(card.triggeredAbilities ?? []).map(t => t.effect?.type === 'script' && { where: 'trigger', steps: t.effect.steps }),
   ].filter(Boolean);

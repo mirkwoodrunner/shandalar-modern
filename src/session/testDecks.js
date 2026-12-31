@@ -6,4 +6,44 @@
 // player starts with), and `foeHand` if the opponent gets cards too. Moxes are in the hands so that nobody waits for land.
 // The opponent is the goblins, who have no counterspells and nothing that removes a creature or an enchantment.
 
-export const TEST_DECKS = [];
+export const TEST_DECKS = [
+  {
+    id: 'tempest-spells', name: 'Tempest: spells and Auras', deck: 'WHITE_WEENIE', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_jet', 'savannah_lions', 'angelic_blessing', 'leap', 'dismiss', 'pacifism', 'robe_of_mirrors', 'cursed_flesh', 'time_warp'],
+    check: [
+      'Angelic Blessing: +3/+3 and flying. Leap: flying, and you draw a card.',
+      'Pacifism keeps a Goblin from attacking and blocking.',
+      'Dismiss counters a spell, and then you draw a card.',
+      'Time Warp aims at a player. That player takes the next turn.',
+    ],
+  },
+  {
+    id: 'tempest-abilities', name: 'Tempest: creatures with abilities', deck: 'WHITE_WEENIE', opponent: 'GOBLIN_RAIDER',
+    hand: ['ancient_tomb', 'mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'mox_ruby', 'mox_ruby', 'master_decoy', 'soul_warden', 'orim_samite_healer', 'giant_crab', 'craven_giant', 'flowstone_hellion', 'puppet_strings'],
+    check: [
+      'Ancient Tomb gives two mana and deals 2 damage to you. Paying automatically uses it last.',
+      'Soul Warden: 1 life for each other creature that enters, on both sides.',
+      'Giant Crab gains shroud. Craven Giant is never offered as a blocker.',
+      'Flowstone Hellion: {0} for +1/-1, as often as you like. The third time kills it.',
+    ],
+  },
+  {
+    id: 'tempest-dragon', name: 'Tempest: a price to attack', deck: 'WHITE_WEENIE', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_pearl', 'mox_pearl', 'mox_pearl', 'mox_emerald', 'mox_emerald', 'plains', 'plains', 'exalted_dragon', 'lowland_basilisk', 'rootwalla', 'overgrowth', 'scalding_tongs'],
+    check: [
+      'Exalted Dragon takes one of your lands each time it attacks, a tapped one first.',
+      'Lowland Basilisk destroys whatever it has dealt damage to, at end of combat.',
+      'Scalding Tongs deals 1 damage in your upkeep while you have three cards or fewer.',
+    ],
+  },
+  {
+    id: 'tempest-ai', name: 'Tempest: the opponent has them', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'grizzly_bears', 'craw_wurm', 'giant_growth'],
+    foeHand: ['mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_jet', 'mox_jet', 'pacifism', 'master_decoy', 'ertai_wizard_adept', 'giant_crab', 'fevered_convulsions', 'cat_burglar'],
+    check: [
+      'Pacifism goes on your best creature.',
+      'Master Decoy taps a creature of yours. Ertai counters your spells.',
+      'Fevered Convulsions shrinks your creatures. Cat Burglar makes you discard, and you pick the card.',
+    ],
+  },
+];

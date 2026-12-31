@@ -564,7 +564,7 @@ if (allBF_s.some(x => x.upkeep === "manaddictionUpkeep")) {
   const tapped = ns[ns.active].bf.filter(c => c.tapped);
   ns = { ...ns, turnState: { ...ns.turnState, tappedBasics: new Set(tapped.map(basicTypeOf).filter(Boolean)).size } };
 }
-const meekstoneOut = allBF_s.some(x => x.id === "meekstone");
+const meekstoneOut = allBF_s.some(x => x.id === "meekstone" || (x.keepsStrongTapped && !x.abilitiesLost)); // Marble Titan
 const winterOrbOut = allBF_s.some(x => x.id === "winter_orb" && !x.tapped);
 const smokeOut     = allBF_s.some(x => x.id === "smoke");
 // Damping Field: "Players can't untap more than one artifact during their untap

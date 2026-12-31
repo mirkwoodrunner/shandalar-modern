@@ -4372,18 +4372,24 @@ as a script, not as engine code.
 | An ability | `activated: { cost, effect: "script", steps, aim }`, or the same in `activatedAbilities` |
 | A trigger | `effect: { type: "script", steps }` in `triggeredAbilities` |
 
+A spell with `effect: "counter"` can have `steps` too. They run once it has countered (Dismiss).
+
 Costs, limits, timing, the stack and countering are those of any other spell or ability. A trigger can't pick a target.
 
 ## 36.2 Aim and steps
 
-`aim` is one of `any` (a creature or a player), `player`, `creature`, `land`, `artifact`, `enchantment`. If the target
+`aim` is one of `any` (a creature or a player), `player`, `creature`, `land`, `artifact`, `enchantment`, `flyer`, `legend` (a legendary creature). If the target
 no longer fits it, or is protected from the source, the whole script does nothing.
 
 | Op | Fields |
 |---|---|
 | `damage` | `to`: `target`, `caster`, `opponent`, or `{ each: "creature", keyword? }`; `amount` |
 | `draw`, `gainLife` | `amount`; `who`: `caster` (default), `opponent`, `target` |
-| `destroy` | `to: "target"` |
+| `destroy` | `to`: `target`, or `{ each, color? }` for all of a kind |
+| `discard` | `amount`; `who`. The player picks the cards, the AI discards at random |
+| `extraTurn` | `who` |
+| `prevent` | `to: "target"`; `amount`: the next damage this turn |
+| `tap`, `tapOrUntap` | `to: "target"` |
 | `pump` | `to`: `self` or `target`; `power`, `toughness`, until end of turn |
 | `grantKeyword` | `to`; `keyword`, until end of turn |
 | `addCounters` | `to`; `counter`; `amount` |

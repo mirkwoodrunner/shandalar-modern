@@ -65,6 +65,7 @@ export function canBlockDuel(bl, at, defBf, state = null) {
 if (bl.tapped) return false;
 // Ydwen Efreet: lost the coin flip this combat -- can't block again this turn.
 if (bl.cantBlockThisTurn) return false;
+if (bl.cantBlock && !bl.abilitiesLost) return false; // Craven Giant
 // Village in the Clouds: "It can only block creatures with flying."
 if (bl.blocksOnlyFlyers && !bl.abilitiesLost && !hasKw(at, KEYWORDS.FLYING.id, state)) return false;
 // High Treason: this one attacks its own controller, so only their creatures block it.

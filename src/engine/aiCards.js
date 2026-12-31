@@ -116,6 +116,10 @@ const AURAS = {
   },
   virus: { foe: (c, state) => (c.counters?.VIRUS ? 0 : value(c, state) * (toughnessLeft(c, state) <= 2 ? 0.9 : 0.5)) },
   paralyze: { foe: (c, state) => (c.paralyzed || c.counters?.PARALYSIS || c.enchantments?.some(e => e.mod?.paralyzed) ? 0 : value(c, state) * 0.7) },
+  // -- Tempest --
+  pacifism: { foe: (c, state) => (c.enchantments?.some(e => e.mod?.cantAttack) ? 0 : value(c, state) * 0.75) },
+  // For one that gets through, or to finish off one of the player's.
+  flowstone_blade: { own: (c, state) => (blockable(c, state) || toughnessLeft(c, state) < 2 ? 0 : 35), foe: (c, state) => (sourcesOf('R', state) > toughnessLeft(c, state) ? value(c, state) * 0.8 : 0) },
   spirit_shackle: { foe: (c, state) => (getPow(c, state) > 0 ? value(c, state) * 0.4 : 0) },
   creature_bond: { foe: (c, state) => (getTou(c, state) >= 3 ? 10 + 8 * getTou(c, state) : 0) },
   backfire: { foe: (c, state) => (getPow(c, state) >= 2 ? 18 * getPow(c, state) : 0) },
@@ -227,6 +231,7 @@ const OTHER_AURAS = {
   phantasmal_terrain_spectral: (card, state) => theirLand(card, state),
   wild_growth: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
   wildfire_spectral: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
+  overgrowth: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
   blessed_land: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
   oasis_spectral: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
   // Two blue mana from one land, for a deck that has a use for them.
@@ -401,6 +406,15 @@ const cursed = state => creatures(state, 'o').filter(c => !c.owner && !c.isToken
 
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
+  // -- Tempest --
+  fevered_convulsions: state => sourcesOf('B', state) >= 2,
+  puppet_strings: true,
+  scalding_tongs: true,
+  squees_toy: state => state.o.bf.some(isCre),
+  storm_front: state => creatures(state, 'p').some(c => flies(c, state)),
+  sword_of_the_chosen: state => creatures(state, 'o').some(isLegendary),
+  treasure_trove: true,
+  warmth: state => facing(state, 'R'),
   // -- The hard cards of Spectral Chaos --
   // Half a mana is worth nothing without another half.
   mox_diamond_spectral: state => count(state, 'o', c => c.halfMana) % 2 === 1 || state.o.hand.filter(c => c.halfMana).length > 1,
@@ -569,7 +583,7 @@ const WHEN = {
     return strength('o') >= strength('p');
   },
   // -- Artifacts of Spectral Chaos --
-  ...Object.fromEntries(['crystal_sceptre', 'iron_rose', 'ivory_chalice', 'crown_of_bone', 'ivy_sphere', 'soul_gate', 'rainbow_orb', 'mana_magnet', 'scroll_of_papyrus',
+  ...Object.fromEntries(['crystal_sceptre', 'iron_rose', 'ivory_chalice', 'crown_of_bone', 'ivy_sphere', 'soul_gate', 'rainbow_orb', 'mana_magnet', 'scroll_of_papyrus', 'lotus_petal',
     'annihilator_orb', 'the_hill', 'symbol_of_protection', 'symbol_of_pain'].map(id => [id, true])),
   // It lends three mana for four. See makeMana in planBoost.
   shylocks_mazer: state => count(state, 'o', isLand) >= 4,
@@ -669,8 +683,8 @@ function evasionTarget(card, state, buff, legal = () => true) {
 }
 
 /** Tapping this clears the way for an attack, or keeps it out of the player's. */
-function tapTarget(card, state) {
-  const untapped = creatures(state, 'p').filter(c => !c.tapped && canTarget(c, card, state));
+function tapTarget(card, state, may = () => true) {
+  const untapped = creatures(state, 'p').filter(c => !c.tapped && may(c) && canTarget(c, card, state));
   if (beforeAttack(state) && attackers(state).some(c => getPow(c, state) >= 2 && blockable(c, state))) {
     return first(bestBy(untapped, c => value(c, state)));
   }
@@ -721,7 +735,7 @@ export function transmutePlan(state, given = null, cost = '') {
 }
 
 // Card scripts (data/cardScripts.js): what the AI does with one is read from its steps.
-const SCRIPT_AIMS = { land: isLand, creature: isCre, artifact: isArt, enchantment: isEnch };
+const SCRIPT_AIMS = { land: isLand, creature: isCre, artifact: isArt, enchantment: isEnch, flyer: (c, _, state) => isCre(c) && flies(c, state), legend: c => isCre(c) && isLegendary(c) };
 const stepOf = (thing, op) => thing.steps.find(s => s.op === op);
 
 /** Where to cast a scripted spell, null to keep it. A creature is always worth casting. */
@@ -732,15 +746,39 @@ function scriptSpell(card, state) {
     const { each, keyword } = damage.to;
     return each === 'creature' && sweepGain(state, damage.amount, c => !keyword || hasKw(c, keyword, state)) >= MIN_SWEEP_GAIN ? [] : null;
   }
+  const swept = stepOf(card, 'destroy')?.to;
+  if (swept?.each) {
+    const lost = who => state[who].bf.filter(c => SCRIPT_AIMS[swept.each](c, card, state) && (!swept.color || hasColor(c, swept.color))).reduce((sum, c) => sum + worthOf(c, state), 0);
+    return lost('p') - lost('o') >= MIN_SWEEP_GAIN ? [] : null;
+  }
+  if (card.aim === 'player') {
+    // Life is for a life total that needs it. Cards and turns are always welcome.
+    const life = stepOf(card, 'gainLife');
+    return life && state.o.life > 14 - (total(incoming(state)) > 0 ? 0 : 4) ? null : ['o'];
+  }
   if (card.aim === 'land') {
     const land = selectLandToDestroy(state);
     return land ? [land.iid] : null;
   }
   if (card.aim) {
     if (damage) return shoot(card, state, damage.amount, { players: card.aim === 'any' });
+    const buff = scriptBuff(card);
+    if (buff) {
+      // It gets a creature past the blockers or wins a fight. One that draws a card is never wasted at the end of the player's turn.
+      const best = evasionTarget(card, state, buff) ?? trickTarget(card, state, () => buff);
+      return best ?? (stepOf(card, 'draw') && spareMana(state) ? first(bestBy(creatures(state, 'o').filter(c => canTarget(c, card, state)), c => value(c, state))) : null) ?? null;
+    }
     return destroys(SCRIPT_AIMS[card.aim])(card, state)?.targets ?? null;
   }
   return [];
+}
+
+/** What a script's boosts and keywords do to its target together, or null if it gives none. */
+function scriptBuff(thing) {
+  const given = thing.steps.filter(s => s.to === 'target' && (s.op === 'pump' || s.op === 'grantKeyword'));
+  if (!given.length) return null;
+  const sum = field => given.reduce((n, s) => n + (s[field] ?? 0), 0);
+  return { power: sum('power'), toughness: sum('toughness'), keywords: given.flatMap(s => s.keyword ?? []) };
 }
 
 // How much more than itself a creature's victim has to be worth for it to give itself up.
@@ -764,9 +802,31 @@ function scriptAbility(card, state, ability) {
     return null;
   }
   if (stepOf(ability, 'gainLife')) return !costsItself || doomed || total(incoming(state)) >= state.o.life ? { urgent: true } : null;
+  // Giant Crab hides from what the player has aimed at it.
   const grant = stepOf(ability, 'grantKeyword');
-  if (grant) return at(trickTarget(card, state, () => ({ keywords: [grant.keyword] })));
+  if (grant?.to === 'self') {
+    const hides = grant.keyword === KEYWORDS.SHROUD.id && top(state)?.caster === 'p' && top(state).targets?.includes(card.iid) && !hasKw(card, grant.keyword, state);
+    return hides ? { urgent: true } : null;
+  }
+  const buff = scriptBuff(ability);
+  if (buff) {
+    const best = trickTarget(card, state, () => buff, { legal: c => c.iid !== card.iid && SCRIPT_AIMS[ability.aim](c, card, state) });
+    // Shield Mate gives itself up only for something better, or if it is lost anyway.
+    return best && (!costsItself || doomed || value(creatures(state, 'o').find(c => c.iid === best[0]), state) > value(card, state)) ? { targets: best } : null;
+  }
   if (stepOf(ability, 'pump')) return null;
+  const prevent = stepOf(ability, 'prevent');
+  if (prevent) return preventSome(card, state, prevent.amount);
+  if (stepOf(ability, 'tap') || stepOf(ability, 'tapOrUntap')) return at(tapTarget(card, state, c => SCRIPT_AIMS[ability.aim](c, card, state)));
+  if (stepOf(ability, 'discard')) return state.p.hand.length ? { targets: ['p'] } : null;
+  const shrinks = ability.aim === 'creature' && stepOf(ability, 'addCounters')?.counter === 'M1M1';
+  if (shrinks) {
+    // It kills at once if one counter is enough. With mana to spare it works on the best creature there is.
+    const { amount } = stepOf(ability, 'addCounters');
+    const prey = creatures(state, 'p').filter(c => canTarget(c, card, state));
+    const best = bestBy(prey.filter(c => toughnessLeft(c, state) <= amount), c => value(c, state)) ?? (spareMana(state) ? bestBy(prey, c => value(c, state)) : null);
+    return best ? { targets: [best.iid] } : null;
+  }
   return !ability.aim && !costsItself && spareMana(state) ? {} : null;
 }
 
@@ -776,7 +836,7 @@ const SPELLS = {
   bloodLust: (card, state) => trickTarget(card, state, c => ({ power: 4, toughness: -Math.min(4, getTou(c, state) - 1) }), { hits: () => state.p.life <= 12 }),
   pumpXEOT: (card, state, x) => trickTarget(card, state, () => ({ power: x }), { hits: extra => extra >= 4 && state.p.life - extra <= 8 }),
   grantFlyingEOT: (card, state) => evasionTarget(card, state, { keywords: [KEYWORDS.FLYING.id] }),
-  tapTarget,
+  tapTarget: (card, state) => tapTarget(card, state),
   pumpAttackersEOT: (card, state) => (state.active === 'o' && blocksMade(state)
     && (totalPower(unblocked(state), state) + unblocked(state).length >= state.p.life
       || ownFights(state).reduce((sum, { c, foes, allies }) => sum + combatOutcome(withBuff(c, { power: 1, toughness: 1 }), foes, allies, state)
@@ -1710,6 +1770,8 @@ function protectFrom(color, card, state, may = () => true) {
 
 const ABILITIES = {
   script: scriptAbility,
+  // Ertai counters what is worth his four mana.
+  counter: (card, state) => (top(state)?.caster === 'p' && !top(state).isAbility && !top(state).trigger && (top(state).card.cmc ?? 0) >= 2 ? { targets: [top(state).id], urgent: true } : null),
   // Instigator sends the player's creatures into the AI's guards.
   instigate: (card, state) => (theirPhase(state, PHASE.UPKEEP) && lured(state, card.iid).length ? {} : null),
   // Distracting Imp keeps an attacker away for good, or somebody out of the way of the AI's own attack.
@@ -2474,8 +2536,9 @@ function bestHatch(state) {
   return best && presence(best.c, state) >= 150 ? best : null;
 }
 
-function preventOne(card, state) {
-  const saved = dying(state).filter(d => d.missing === 1);
+function preventOne(card, state) { return preventSome(card, state, 1); }
+function preventSome(card, state, amount) {
+  const saved = dying(state).filter(d => d.missing <= amount);
   if (saved.length) return { targets: [bestBy(saved, d => value(d.c, state)).c.iid], urgent: true };
   // A point of life, if there is nobody to save.
   return total(incoming(state)) > 0 && state.active === 'p' ? { targets: ['o'] } : null;

@@ -2,32 +2,66 @@
 // Runs a card script: the steps that a spell, ability or trigger has in its card's data (docs/SYSTEMS.md S36).
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
-import { everyone, hasKw, isArt, isCre, isEnch, isLand } from './cardTypes.js';
-import { buffed, burn, createToken, destroyIfAble, fizzles, foeOf, gainsLife } from '../DuelCore.js';
-import { addCounters, checkDeath, dlog, drawD, getBF, hurtCreatures, isProtectedFromSource } from './state.js';
+import { everyone, hasColor, hasKw, isArt, isCre, isEnch, isLand, isLegendary } from './cardTypes.js';
+import { altered, buffed, burn, createToken, destroyIfAble, fizzles, foeOf, gainsLife, pickRandom } from '../DuelCore.js';
+import { addCounters, checkControlGrants, checkDeath, discardCard, dlog, drawD, getBF, hurtCreatures, isProtectedFromSource, tapPermanent } from './state.js';
 
 const isPlayer = id => id === 'p' || id === 'o';
-const KINDS = { creature: isCre, land: isLand, artifact: isArt, enchantment: isEnch };
+const KINDS = {
+  creature: isCre, land: isLand, artifact: isArt, enchantment: isEnch,
+  flyer: (c, state) => isCre(c) && hasKw(c, 'FLYING', state),
+  legend: c => isCre(c) && isLegendary(c),
+};
+/** All permanents that a step means with `{ each, keyword?, color? }`. */
+const groupOf = (state, { each, keyword, color }) => everyone(state).filter(c => KINDS[each](c, state) && (!keyword || hasKw(c, keyword, state)) && (!color || hasColor(c, color)));
 
 /** Is this still something the aim allows? */
 function fits(state, aim, id, card) {
   if (isPlayer(id)) return aim === 'any' || aim === 'player';
   const target = id && getBF(state, id);
   if (!target || aim === 'player' || isProtectedFromSource(target, card, state)) return false;
-  return (aim === 'any' ? isCre : KINDS[aim])(target);
+  return (aim === 'any' ? isCre : KINDS[aim])(target, state);
 }
+
+const untap = (state, c) => checkControlGrants(altered(state, c.iid, () => ({ tapped: false })));
 
 const OPS = {
   damage(state, { to }, { card, caster, tgt, amount }) {
-    if (to?.each) {
-      const hit = everyone(state).filter(c => KINDS[to.each](c) && (!to.keyword || hasKw(c, to.keyword, state)));
-      return hurtCreatures(state, hit, amount, card);
-    }
+    if (to?.each) return hurtCreatures(state, groupOf(state, to), amount, card);
     return burn(state, card, { target: tgt, caster, opponent: foeOf(caster) }[to], amount);
   },
   draw: (state, { who = 'caster' }, { caster, tgt, amount }) => drawD(state, { caster, opponent: foeOf(caster), target: tgt }[who], amount),
   gainLife: (state, { who = 'caster' }, { card, caster, tgt, amount }) => gainsLife(state, { caster, opponent: foeOf(caster), target: tgt }[who], amount, card),
-  destroy: (state, _, { card, tgt }) => (getBF(state, tgt) ? destroyIfAble(state, getBF(state, tgt), card) : state),
+  destroy(state, { to }, { card, tgt }) {
+    if (to?.each) return groupOf(state, to).reduce((s, c) => destroyIfAble(s, c, card), state);
+    return getBF(state, tgt) ? destroyIfAble(state, getBF(state, tgt), card) : state;
+  },
+  /** The player picks the cards, through the prompt of the hand limit. The AI discards at random, as for Disrupting Scepter. */
+  discard(state, { who = 'opponent' }, { card, caster, tgt, amount }) {
+    const victim = { caster, opponent: foeOf(caster), target: tgt }[who];
+    const { hand } = state[victim];
+    if (victim === 'p' && hand.length > amount) return { ...state, pendingCleanupDiscard: { controller: 'p', count: amount, sourceName: card.name } };
+    let ns = state;
+    for (let left = Math.min(amount, hand.length); left > 0; left--) {
+      const lost = pickRandom(ns[victim].hand);
+      ns = dlog(discardCard(ns, victim, lost.iid, { cause: 'effect', sourceName: card.name }), `${victim} discards ${lost.name}.`, 'effect');
+    }
+    return ns;
+  },
+  extraTurn(state, { who = 'caster' }, { card, caster, tgt }) {
+    const w = { caster, opponent: foeOf(caster), target: tgt }[who];
+    return dlog({ ...state, [w]: { ...state[w], extraTurns: (state[w].extraTurns || 0) + 1 } }, `${card.name}: ${w} takes an extra turn after this one.`, 'effect');
+  },
+  prevent(state, _, { card, tgt, amount }) {
+    const shielded = x => ({ damageShield: (x.damageShield || 0) + amount });
+    const ns = isPlayer(tgt) ? { ...state, [tgt]: { ...state[tgt], ...shielded(state[tgt]) } } : altered(state, tgt, shielded);
+    return dlog(ns, `${card.name}: the next ${amount} damage to ${getBF(state, tgt)?.name ?? tgt} this turn is prevented.`, 'effect');
+  },
+  tap: (state, _, { tgt }) => (getBF(state, tgt) ? tapPermanent(state, getBF(state, tgt).controller, tgt) : state),
+  tapOrUntap(state, _, { tgt }) {
+    const c = getBF(state, tgt);
+    return !c ? state : c.tapped ? untap(state, c) : tapPermanent(state, c.controller, tgt);
+  },
   pump(state, { to, power = 0, toughness = 0 }, { card, tgt }) {
     const c = getBF(state, to === 'self' ? card.iid : tgt);
     if (!c) return state;

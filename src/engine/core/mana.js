@@ -10,6 +10,7 @@ export function tapPain(state, who, iids) {
   const barbs = [...state.p.bf, ...state.o.bf].filter(c => c.id === 'manabarbs').reduce((sum, c) => sum + numberOn(c, 0, 1), 0);
   return state[who].bf.filter(c => iids.includes(c.iid) && isLand(c)).reduce((sum, land) => sum + barbs
     + (land.id === 'city_of_brass' && state.ruleset?.triggersOnStack ? 1 : 0)
+    + (land.tapDamage && !land.landTypeOverride ? land.tapDamage : 0) // Ancient Tomb
     + (land.enchantments?.some(e => e.name === 'Psychic Venom') ? auraNumber(land, 'Psychic Venom', 0, 2) : 0), 0);
 }
 

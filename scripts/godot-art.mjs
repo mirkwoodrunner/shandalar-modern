@@ -60,7 +60,7 @@ for (let at = 0; at < missing.length; at += 75) {
 }
 missing = missing.filter(c => !known[c.id]);
 
-for (const card of [...missing, ...cards.filter(c => c.set)]) known[card.id] = null;
+for (const card of [...missing, ...cards.filter(c => c.set === 'SPECTRAL_CHAOS')]) known[card.id] = null;
 const lines = Object.keys(known).filter(id => cards.some(c => c.id === id)).sort().map(id => `${JSON.stringify(id)}: ${JSON.stringify(known[id])}`);
 writeFileSync(file, `{\n${lines.join(',\n')}\n}\n`);
 if (missing.length) console.log(`Without a picture: ${missing.map(c => c.name).join(', ')}`);

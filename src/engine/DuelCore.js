@@ -222,6 +222,10 @@ const halved = makesHalf(c);
 for (const color of halved ? "" : mix ?? m.repeat(amount)) pool[color] = (pool[color] || 0) + 1;
 ns = { ...ns, [who]: { ...ns[who], mana: pool } };
 ns = halved ? withHalf(ns, who, m, c) : dlog(ns, `${who} taps ${c.name} → +${mix ?? `${amount}${m}`}${amount > 1 && !c.mixes ? " (Overgrowth)" : ""}.`, "mana");
+if (c.tapDamage && !c.landTypeOverride) {
+  // Ancient Tomb: "This land deals 2 damage to you." It is part of the mana ability, so it can't be undone.
+  ns = { ...hurt(ns, who, c.tapDamage, c.name, { sourceIid: iid, sourceType: inferSourceType(c) }), ...(who === "p" && { manaTapSnapshot: null }) };
+}
 if (c.tides && !c.landTypeOverride) {
   // Orcish Canal: "Put a tide counter on" it. That can't be undone.
   ns = { ...addCounters(ns, iid, "TIDE", 1), ...(who === "p" && { manaTapSnapshot: null }) };
@@ -241,7 +245,7 @@ for (const _ of allBF_tap.filter(x => x.id === "mana_flare")) addMana(m, "Mana F
 for (const barbs of allBF_tap.filter(x => x.id === "manabarbs")) ns = triggerDamage(ns, barbs, barbs.controller, who, numberOn(barbs, 0, 1));
 // Wild Growth: enchanted land produces +1G when tapped
 for (const _ of (c.enchantments ?? []).filter(e => e.mod?.wildGrowth)) addMana("G", "Wild Growth");
-for (const aura of (c.enchantments ?? []).filter(e => e.mod?.extraMana)) addMana(aura.mod.extraMana, aura.name); // Wildfire
+for (const aura of (c.enchantments ?? []).filter(e => e.mod?.extraMana)) for (const color of aura.mod.extraMana) addMana(color, aura.name); // Wildfire, Overgrowth
 for (const color of explosionOf(c, s)) addMana(color, "Mana Explosion");
 // Tron bonus: if this is a Tron piece and all three are in play, add extra colorless.
 if (c.tronPiece) {
@@ -1449,6 +1453,7 @@ if (card.id === "force_spike") {
 }
 
 ns = dlog(counterSpell(ns, top), `${card.name} counters ${top.card?.name}.`, "effect");
+if (card.steps) ns = MORE_EFFECTS.script(ns, { card, caster, item }); // Dismiss draws a card.
 break;
 }
 case "counterCreature": {
@@ -6019,14 +6024,18 @@ case "DECLARE_ATTACKER": {
   // Adapted from Card-Forge/forge (l/leviathan.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   if (c.attackCostSacLands && !s.attackers.includes(action.iid)) {
     const { count, subtype } = c.attackCostSacLands;
-    const matching = s[side].bf.filter(l => isLandOf(l, subtype));
+    // Exalted Dragon takes any land. A tapped one goes first, then one of the kind that there is most of.
+    // SIMPLIFICATION: its controller isn't asked which.
+    const lands = s[side].bf.filter(isLand);
+    const alike = l => lands.filter(x => x.name === l.name).length;
+    const matching = subtype ? lands.filter(l => isLandOf(l, subtype)) : lands.sort((a, b) => Number(b.tapped) - Number(a.tapped) || alike(b) - alike(a));
     if (matching.length < count) {
-      return dlog(s, `${c.name} can't attack -- you don't control ${count} ${subtype}s to sacrifice.`, 'rule');
+      return dlog(s, `${c.name} can't attack -- you don't control ${count} ${subtype ?? 'land'}(s) to sacrifice.`, 'rule');
     }
     for (const land of matching.slice(0, count)) {
       s = zMove(s, land.iid, side, side, 'gy');
     }
-    s = dlog(s, `${side} sacrifices ${count} ${subtype}(s) so ${c.name} can attack.`, 'effect');
+    s = dlog(s, `${side} sacrifices ${count} ${subtype ?? 'land'}(s) so ${c.name} can attack.`, 'effect');
   }
   if (c.attackPrice && !s.attackers.includes(action.iid)) {
     const paid = paidToAttack(s, c);

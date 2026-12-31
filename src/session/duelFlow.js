@@ -442,7 +442,7 @@ export function createDuelFlow(host) {
     if (c.resting || c.cantAttackTurn >= s.turn || c.enchantments?.some(e => e.mod?.cantAttack || e.mod?.cantAttackUnlessPay)) return false;
     if (attackBan(s, c) || !canPayToAttack(s, c)) return false;
     if ([...s.p.bf, ...s.o.bf].some(x => x.name === 'Moat') && !hasKw(c, KEYWORDS.FLYING.id, s)) return false;
-    const controls = (w, subtype) => s[w].bf.filter(l => isLandOf(l, subtype)).length;
+    const controls = (w, subtype) => s[w].bf.filter(l => (subtype ? isLandOf(l, subtype) : isLand(l))).length;
     if (c.attackRequiresDefenderLand && !controls('o', c.attackRequiresDefenderLand)) return false;
     return !c.attackCostSacLands || controls('p', c.attackCostSacLands.subtype) >= c.attackCostSacLands.count;
   }

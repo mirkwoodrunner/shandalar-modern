@@ -3,10 +3,13 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-31)
+- **Tempest, step 1, first part** (`TEMPEST_PLAN.md`) -- the 104 cards of the group "Data only" are built, in
+  `cardsTempest.js`. 85 needed no change to the engine, and 19 share a few additions. The AI knows them all. Up next: the
+  134 cards of "Small additions".
 - **The owner's first Spectral Ascent** -- acts have eight steps instead of five, with a camp on the way. Basic lands can be added
   and taken out one by one. Lighter decks for Sylvara, Mortis, Karag and Delenia, and a third less
   life for Mortis and Karag. A creature shows abilities that it has
-  gained for good, such as defender from Medusa. Karag's
+  gained permanently, such as defender from Medusa. Karag's
   Inferno hurts only the player. Tadpole, Caterpillar and their backs have pictures. Caterpillar is 3/3 and Moth a white
   2/2, as on the card, and not the other way round. Black's first deck always has 3 bats, not 6.
 - **Spectral Chaos, part 6** (`SPECTRAL_CHAOS_WORLD_PLAN.md`) -- campaigns and Ascents offer the set. That finishes the plan.

@@ -470,6 +470,7 @@ break;
 // asked and can tap lands first, like Cosmic Horror below. The AI pays if it can.
 // sacrificeUnless_BB adapted from Card-Forge/forge (j/junun_efreet.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 case "sacrificeUnless_U":     // Phantasmal Forces, Stasis
+case "sacrificeUnless_1U":    // School of Piranha
 case "sacrificeUnless_WW":    // Conversion
 case "sacrificeUnless_BB":    // Junun Efreet
 case "sacrificeUnless_UU":    // Dance of Many

@@ -312,7 +312,8 @@ function planTaps(state, cost, skip = new Set()) {
 
   // Tap artifact mana sources first. Black Lotus waits until nothing else can pay.
   const sources = state.o.bf.filter(x => isManaSource(x, state) && x.activated.effect !== 'addMana3Any' && !skip.has(x.iid));
-  const lands = state.o.bf.filter(x => isLand(x) && !x.tapped && landMana(x, state));
+  // Ancient Tomb hurts, so it comes last.
+  const lands = state.o.bf.filter(x => isLand(x) && !x.tapped && landMana(x, state)).sort((a, b) => (a.tapDamage ?? 0) - (b.tapDamage ?? 0));
   // A source of any color (Birds of Paradise) makes the missing color that the
   // fewest other untapped permanents could make.
   const colorForAny = () => {

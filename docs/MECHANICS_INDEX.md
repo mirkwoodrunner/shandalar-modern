@@ -7844,3 +7844,20 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | Genies and dragons on the Godot map and in duels | `Genie`, `Dragon` in `godot/Scripts/Overworld/Figure.cs`; `Figure.Gestures.cs`; `Known`, `Heights` in `godot/Scripts/Duel/Opponent.cs`; `godot/Models/` |
 | Card scripts and the 11 pilot cards | `src/data/cardScripts.js`, `cardsScripted.js`; `src/engine/core/scripts.js`; `scriptSpell`, `scriptAbility` in `aiCards.js`; `scriptUse` in `cardSupport.js`; `docs/SYSTEMS.md` 36 |
 | Tapping for mana with the gamepad | `Use` in `godot/Scripts/Duel/PlayerInput.Pad.cs` |
+
+## Tempest, the cards that are data -- 2026-12-31 (TEMPEST-DATA-1)
+
+| What | Where |
+|---|---|
+| The 104 cards | `src/data/cardsTempest.js`, passed on by `cardsScripted.js` |
+| New script steps `discard`, `extraTurn`, `prevent`, `tap`, `tapOrUntap`, groups by color, aims `flyer` and `legend` | `src/data/cardScripts.js`; `core/scripts.js`; `docs/SYSTEMS.md` 36.2 |
+| Trigger conditions `otherCreatureEnters`, `opponentCastColor`, `handAtMost`, `selfHurtCreature` | `evaluateCondition` in `core/triggers.js` |
+| Steps after a counterspell (Dismiss) | the `counter` case in `DuelCore.js` |
+| `cantBlock` (Craven Giant), `keepsStrongTapped` (Marble Titan) | `canBlockDuel` in `core/state.js`; `core/turn.js` |
+| `tapDamage` (Ancient Tomb), tapped last in payments | `applyOvergrowthTap` in `DuelCore.js`; `planPayment` in `session/mana.js`; `planTaps` in `AI.js` |
+| `attackCostSacLands` for any land (Exalted Dragon) | `DECLARE_ATTACKER` in `DuelCore.js`; `canAttack` in `duelFlow.js` |
+| What the AI does with them | `scriptSpell`, `scriptAbility`, `scriptBuff`, `AURAS`, `WHEN` in `aiCards.js` |
+
+- **Simplifications:** the game picks the land for Exalted Dragon, a tapped one first. Scalding Tongs checks the hand only as
+  the ability triggers, not again as it resolves.
+- **Tests:** `tests/scenarios/tempest.test.js`.

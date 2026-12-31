@@ -22,6 +22,10 @@ export function evaluateCondition(state, card, condition, payload) {
   // ON_PERMANENT_ENTERS: Ankh of Mishra and Electric Eel.
   if (condition.type === 'landEnters') return isLand(getBF(state, payload.cardId));
   if (condition.type === 'selfEnters') return payload.cardId === card.iid;
+  if (condition.type === 'otherCreatureEnters') return payload.cardId !== card.iid && isCre(getBF(state, payload.cardId)); // Soul Warden
+  if (condition.type === 'opponentCastColor') return payload.casterId !== card.controller && Boolean(payload.colors?.includes(condition.color)); // Warmth
+  if (condition.type === 'handAtMost') return state[card.controller].hand.length <= condition.amount; // Scalding Tongs
+  if (condition.type === 'selfHurtCreature') return payload.sourceId === card.iid && payload.targetId !== 'p' && payload.targetId !== 'o'; // Lowland Basilisk
   if (condition.type === 'damagedByThisTurn') {
     return state.turnState.damageLog.some(
       entry => entry.sourceId === card.iid && entry.targetId === payload.cardId
@@ -418,6 +422,9 @@ export function resolveTriggeredEffect(state, sourceCard, effect, payload) {
     // A card script. A trigger picks no target yet, so its steps can't use one.
     case 'script':
       return runScript(state, effect, { card: sourceCard, caster: sourceCard.controller, targets: [] });
+    // Lowland Basilisk, through the list that Cockatrice uses.
+    case 'destroyVictimAtEndOfCombat':
+      return { ...state, turnState: { ...state.turnState, endOfCombatDestroy: [...new Set([...(state.turnState.endOfCombatDestroy ?? []), payload.targetId])] } };
     case 'damagePlayerOfEvent':
       return hurt(state, payload.who, effect.amount, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: inferSourceType(sourceCard) });
     case 'addCounter': {

@@ -638,6 +638,7 @@ const ABILITIES = {
   ...each(['aladdinsLampCharge', 'marufCharge', 'rewindSelf'], 'none y'),
   counterActivatedAbilityUnlessPay: 'artifactAbility s',
   ...each(['counterBlack', 'counterGreen', 'counterWhite'], 'coloredSpell s'),
+  counter: 'spell s', // Ertai
   coinFlipDrawOrCounterArtifact: 'ownArtifactSpell o',
   ...each(['pestilence', 'armageddonDisk'], 'none abns'),
   damage1FlyersAndPlayers: 'none bne',
@@ -699,7 +700,10 @@ const ABILITIES = {
 /** What a card script asks for, as the tables say it: the kind of target, then the moments. */
 function scriptUse({ aim, steps = [] } = {}) {
   const has = op => steps.some(s => s.op === op);
-  const moments = has('damage') || has('destroy') || has('gainLife') ? 'abnse' : has('pump') ? 'bn' : has('grantKeyword') ? 'abn' : 'e';
+  // Shroud answers a spell. Tapping is for the opponent's upkeep and attack, and for before your own.
+  const shrouds = steps.some(s => s.op === 'grantKeyword' && s.keyword === KEYWORDS.SHROUD.id);
+  const moments = has('damage') || has('destroy') || has('gainLife') ? 'abnse' : has('prevent') ? 'bns' : has('pump') ? 'bn'
+    : shrouds ? 'abns' : has('grantKeyword') ? 'abn' : has('tap') || has('tapOrUntap') ? 'uab' : 'e';
   return `${aim ?? 'none'} ${moments}`;
 }
 /** `thing` is the card or ability that has the effect. Only a script needs it. */
