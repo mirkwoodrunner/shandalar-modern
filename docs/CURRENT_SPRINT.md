@@ -3,6 +3,8 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-31)
+- **The AI changes numbers on the stack** -- it answers a spell with Negate or Numerical Hack, also one of its own, when
+  that kills a creature, turns a fight around or wins the duel.
 - **Number changes, stage 3** -- 39 instants and sorceries take a changed number on the stack: damage, cards drawn, life
   and boosts. SYSTEMS Section 37 lists what stays as printed. A changed spell reads as printed again in the graveyard.
 - **Third playtest notes** -- Numerical Hack changes the number that Some Enchanted Evening shows; permanents that a

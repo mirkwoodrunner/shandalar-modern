@@ -1037,10 +1037,11 @@ export function createDuelFlow(host) {
     if (holding && s.priorityWindow && s.stack.length) return { kind: 'reply', playable: playable(), ...tapping(), held: true };
     if (s.priorityWindow) {
       // The AI always speaks first. Anything it does reopens the window. It
-      // answers the player, never itself, or it would repeat an ability forever.
+      // answers the player. For a spell of its own it can only change the numbers
+      // in it: an answer to its own abilities would repeat them forever.
       if (s.priorityPasser !== 'o') {
         const top = s.stack[s.stack.length - 1];
-        if ((top ? top.caster : s.active) === 'p' && aiActs()) {
+        if (((top ? top.caster : s.active) === 'p' || (top && !top.isAbility)) && aiActs()) {
           if (!asking && !state().priorityWindow) openWindow();
           return null;
         }

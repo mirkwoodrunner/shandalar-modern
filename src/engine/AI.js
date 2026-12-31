@@ -2374,6 +2374,16 @@ function planInstantResponse(state, profile) {
   return { phase: state.phase, actions };
 }
 
+/** Numerical Hack or Negate on a spell of the AI's own, before it resolves. */
+function planOwnSpell(state) {
+  for (const card of state.o.hand.filter(c => isInst(c) && c.textChange && castableNow(c, state, 'o'))) {
+    const targets = cards.spellTargets(card, state);
+    const { tapActions, affordable } = targets ? buildTapActions(state, applyCostTax(card.cost, card, state)) : {};
+    if (affordable) return { phase: state.phase, actions: [{ type: 'PLAY_CARD', cardId: card.iid, targets, _tapActions: tapActions, _xVal: null }, { type: 'PASS_PRIORITY', who: 'o' }] };
+  }
+  return passPlan(state.phase);
+}
+
 // --- MULLIGAN DECISION --------------------------------------------------------
 
 function shouldMulligan(state) {
@@ -2406,6 +2416,10 @@ function shouldMulligan(state) {
 export function getAIPlan(gameState, phase) {
   const profileId = gameState.oppArch?.profileId || gameState.oppArch?.id || 'GENERIC';
   const profile = AI_PROFILES[profileId] ?? AI_PROFILES.GENERIC;
+
+  // Its own spell is next to resolve. All it does then is change the numbers in that.
+  const next = gameState.stack?.[gameState.stack.length - 1];
+  if (gameState.priorityWindow && next?.caster === 'o' && !next.isAbility) return planOwnSpell(gameState);
 
   // Instant-speed response: priority window open during the player's turn, or a spell or ability of the player to answer.
   if (gameState.priorityWindow && (gameState.active === 'p' || gameState.stack?.[gameState.stack.length - 1]?.caster === 'p')) {

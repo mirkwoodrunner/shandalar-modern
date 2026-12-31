@@ -24,7 +24,7 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 | When the AI casts a sweeper | `heldInMain`, `WORTH_A_WRATH` in `src/engine/AI.js` |
 | Numbers of enchantments that can be changed | `src/data/cardNumbers.js`; `numberOn`, `pairOn`, `auraNumber` in `src/engine/core/numbers.js` |
 | The AI never taps itself to death (Manabarbs, City of Brass, Psychic Venom) | `tapPain` in `src/engine/core/mana.js`, used by `buildTapActions` and `aiPaysUpkeep` |
-| Negate, Numerical Hack, Some Enchanted Evening | `core/numbers.js`, `hackPlaces`, `hackWord`, `colorHack` in `core/effects.js`, `bestNumber`, `doubleText` in `aiCards.js`; SYSTEMS 37 |
+| Negate, Numerical Hack, Some Enchanted Evening | `core/numbers.js`, `hackPlaces`, `hackWord`, `colorHack` in `core/effects.js`, `bestNumber`, `bestSpellNumber`, `doubleText` in `aiCards.js`; SYSTEMS 37 |
 | Homesickness | `walksToHomes`, `landhomes`, `homesick` in `layers.js`, `homeMissing`, `homesGained` in `DuelCore.js` |
 | Protection from colorless | `isProtectedFromSource`, `canBlockDuel`, `DECLARE_BLOCKER` in `DuelCore.js` |
 | Acolytes, Latonian Cleric | `grantProtection`, `grantBandingBlue` in `DuelCore.js`, `protectFrom` in `aiCards.js`, `bandLeader` in `AI.js` |

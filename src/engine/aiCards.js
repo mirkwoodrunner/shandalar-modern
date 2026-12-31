@@ -1401,8 +1401,31 @@ const copiesWanted = (card, state) => [...state.o.bf, ...state.p.bf].filter(c =>
 // How far ahead the AI's creatures are.
 const boardLead = state => ['o', 'p'].reduce((sum, who) => sum + (who === 'o' ? 1 : -1) * total(creatures(state, who).map(c => ({ damage: value(c, state) }))), 0);
 
-/** Negate and Numerical Hack: the permanent and the place in its text that help the AI the most. */
+/** What is left once the stack has resolved, a fight whose blocks are made is over, and boosts until end of turn are gone. */
+function played(state) {
+  let s = { ...state, priorityWindow: false };
+  const step = action => { s = { ...duelReducer(s, action), priorityWindow: false }; };
+  for (let i = 0; i < 20 && s.stack.length && !s.pendingChoice && !s.over; i++) step({ type: 'RESOLVE_STACK' });
+  const fight = [PHASE.COMBAT_AFTER_BLOCKERS, PHASE.COMBAT_DAMAGE];
+  for (let i = 0; i < 4 && fight.includes(s.phase) && !s.stack.length && !s.over; i++) step({ type: 'ADVANCE_PHASE' });
+  const side = w => ({ ...s[w], bf: s[w].bf.map(c => (c.eotBuffs ? { ...c, eotBuffs: c.eotBuffs.filter(b => b.until) } : c)) });
+  return { ...s, p: side('p'), o: side('o') };
+}
+/** Negate and Numerical Hack on a spell: they have to win more than the card is worth in hand. */
+function bestSpellNumber(card, state) {
+  const plans = state.stack.filter(i => !i.isAbility).flatMap(item => hackPlaces(item.card, card.textChange).map(({ id, to }) => ({ item, id, to })));
+  if (!plans.length) return null;
+  const now = standing(played(state));
+  const best = bestBy(plans.map(({ item, id, to }) => {
+    const stack = state.stack.map(i => (i === item ? { ...i, card: changeNumber(i.card, id) } : i));
+    return { iid: item.id, place: id, to, gain: standing(played({ ...state, stack })) - now };
+  }), p => p.gain);
+  return best.gain > 40 ? best : null;
+}
+
+/** Negate and Numerical Hack: the spell or permanent and the place in its text that help the AI the most. */
 function bestNumber(card, state) {
+  if (!quiet(state)) return bestSpellNumber(card, state);
   const plans = [];
   for (const c of [...state.o.bf, ...state.p.bf].filter(x => canTarget(x, card, state))) {
     for (const { id, to } of hackPlaces(c, card.textChange)) {

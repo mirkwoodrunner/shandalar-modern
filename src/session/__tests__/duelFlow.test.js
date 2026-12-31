@@ -6,7 +6,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { makeCreature, makeLand, makeSpell } from '../../engine/__tests__/_factory.js';
-import { ARCHETYPES, CARD_DB } from '../../data/cards.js';
+import { ARCHETYPES, CARD_DB, getCardById } from '../../data/cards.js';
 import { createDuelHost } from '../duelHost.js';
 import { createDuelFlow } from '../duelFlow.js';
 import { planPayment } from '../mana.js';
@@ -286,6 +286,11 @@ describe('@engine Duel flow', () => {
       expect(waiting.playable).toContainEqual({ iid: 'blessing', kind: 'ability', targets: null });
       act({ type: 'play', iid: 'blessing' });
       expect(seen(untilAsked().view, 'white_knight')).toMatchObject({ power: 3, toughness: 3 });
+    });
+
+    it('lets the AI raise the damage of its own Lightning Bolt before it resolves', () => {
+      start({ life: 4 }, { hand: [real('lightning_bolt', 'o'), { ...getCardById('numerical_hack'), iid: 'hack', controller: 'o' }], bf: [...lands('mountain', 1, 'o'), ...lands('island', 1, 'o')] }, { active: 'o', phase: 'MAIN_1' });
+      expect(host.current().over).toMatchObject({ winner: 'o' });
     });
 
     it('asks which card Disrupting Scepter takes', () => {

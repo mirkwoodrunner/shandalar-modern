@@ -4404,6 +4404,9 @@ printed, both in the text and in play, so a text never says what the game won't 
 - **Some Enchanted Evening** doubles the numbers of every enchantment while one is out, once however many there are.
   `eveningFalls` applies and undoes this after each action. A later Negate or Numerical Hack changes the doubled number
   and isn't doubled itself: +1 is +2, and then +3. Without the Evening it is +2, the printed +1 raised once.
+- The AI changes permanents in its own main phase, and spells on the stack, the player's or its own (`bestSpellNumber` in
+  `aiCards.js`). It resolves the stack both ways, plays out a fight whose blocks are made, and casts the card if that wins
+  more than a card in hand is worth. To a spell of its own it only responds with these two cards.
 - SIMPLIFICATION: all three change only the numbers listed above.
 - Stages: 1 is the mechanism and the three cards. 2 moves the numbers of the other enchantments into data. 3 does the same
   for common spells: damage, cards drawn, life and boosts. All three are done.

@@ -92,4 +92,29 @@ describe('numbers in texts', () => {
     s = { ...s, active: 'o', o: { ...s.o, hand: [real('negate', 'o')], bf: [real('island', 'o')] } };
     expect(aiDecide(s).find(a => a.type === 'CAST_SPELL')).toMatchObject({ tgt: 'holy_strength_p', hack: { place: 'sign:0:1' } });
   });
+
+  describe('the AI and a spell on the stack', () => {
+    const hill = (controller, more) => makeCreature(`hill_${controller}`, { controller, owner: controller, power: 3, toughness: 4, cmc: 4, ...more });
+    /** What the AI does with this card in hand while a spell waits. */
+    const answer = (hack, spell, caster, tgt, more = {}) => {
+      let s = makeState(more);
+      s = { ...s, ...more.turn, priorityWindow: true, stack: [{ id: 'spell', card: real(spell, caster), caster, targets: [tgt] }],
+        o: { ...s.o, life: 20, hand: [real(hack, 'o')], bf: [...s.o.bf, real('island', 'o')] }, p: { ...s.p, life: more.life ?? 20 } };
+      return aiDecide(s).find(a => a.type === 'CAST_SPELL');
+    };
+    const fight = { pBf: [hill('p', { attacking: true })], oBf: [hill('o', { blocking: 'hill_p' })], turn: { phase: 'COMBAT_AFTER_BLOCKERS', attackers: ['hill_p'] } };
+
+    it.each([
+      ['kills the creature that Giant Growth was meant for', ['negate', 'giant_growth', 'p', 'bear_p', { pBf: [bear('p')] }], { tgt: 'spell', hack: { place: 'sign:0:1' } }],
+      ['turns a fight around', ['negate', 'giant_growth', 'p', 'hill_p', fight], { tgt: 'spell' }],
+      ['leaves a boost alone that changes nothing for good', ['negate', 'giant_growth', 'p', 'hill_p', { pBf: [hill('p')] }], undefined],
+      ['raises its own burn to kill', ['numerical_hack', 'lightning_bolt', 'o', 'hill_p', { pBf: [hill('p')] }], { tgt: 'spell', hack: { place: 'raise:3', to: '4' } }],
+      ['raises its own burn to win', ['numerical_hack', 'lightning_bolt', 'o', 'p', { life: 4 }], { tgt: 'spell' }],
+      ['keeps the card if one more damage does nothing', ['numerical_hack', 'lightning_bolt', 'o', 'p'], undefined],
+      ["doesn't raise the player's burn", ['numerical_hack', 'lightning_bolt', 'p', 'hill_o', { oBf: [hill('o')] }], undefined],
+    ])('%s', (_, args, wanted) => {
+      const act = answer(...args);
+      if (wanted) expect(act).toMatchObject(wanted); else expect(act).toBeUndefined();
+    });
+  });
 });

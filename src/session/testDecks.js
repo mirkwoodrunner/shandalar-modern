@@ -82,4 +82,13 @@ export const TEST_DECKS = [
       'In the graveyard each card reads as printed again.',
     ],
   },
+  {
+    id: 'ai-answers-numbers', name: 'The AI changes numbers of spells', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'grizzly_bears', 'grizzly_bears', 'grizzly_bears', 'giant_growth', 'giant_growth'],
+    foeHand: ['mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_ruby', 'mox_ruby', 'negate', 'negate', 'numerical_hack', 'numerical_hack', 'lightning_bolt', 'lightning_bolt'],
+    check: [
+      'Cast Giant Growth on a Bears once the opponent has a Mox Sapphire untapped. They should Negate it, and the Bears dies.',
+      'They only raise a Lightning Bolt with Numerical Hack if the extra damage kills something or wins the duel.',
+    ],
+  },
 ];
