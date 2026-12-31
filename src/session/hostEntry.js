@@ -44,7 +44,7 @@ globalThis.Shandalar = {
   openPage: id => journey.open(id),
   finishDuel: json => journey.finishDuel(json),
   // The sandbox's windows lead to a duel to begin.
-  openSandbox: () => sandbox.open(),
+  openSandbox: cards => sandbox.open(cards),
   chooseSandbox: id => sandbox.choose(id),
   parityStep: () => parityStep(duel),
   // Used by the bundle script, in Node, to record the expected results.

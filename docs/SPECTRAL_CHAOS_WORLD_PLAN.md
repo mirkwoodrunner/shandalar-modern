@@ -1,6 +1,6 @@
 # Spectral Chaos: a world of its own (proposal)
 
-Status: proposed on 2026-12-28. Parts 1, 2, 3 and 5 are built. Left are the question for single duels (part 4) and making the set visible (part 6). It is the rest of step 2 in `docs/CARD_SETS_PLAN.md`: 426 of the
+Status: proposed on 2026-12-28. Parts 1 to 5 are built. Left is making the set visible (part 6). It is the rest of step 2 in `docs/CARD_SETS_PLAN.md`: 426 of the
 429 cards work, but the set stays hidden until it has enemies, starting decks, themes and prizes of its own.
 
 The world stays the one of today: the same map, towns, dungeons, mages, figures and music. What changes is what everybody
@@ -193,7 +193,7 @@ Built on 2026-12-28. RagingRiver gave permission to use the pictures (confirmed 
    the protected `src/data/cards.js`, so that the game knows the new decks. They are in a file of their own.
 2. Lands for more than one color, in Classic as well. Built.
 3. Built. Starting decks, themes, the second color and prizes. Then whole campaigns and Ascents that play themselves, for each color.
-4. The question for single duels and the sandbox.
+4. Built. The question for single duels and the sandbox.
 5. Pictures and credits (both built).
 6. The set becomes visible to players.
 

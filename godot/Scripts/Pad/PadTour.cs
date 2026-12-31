@@ -209,7 +209,33 @@ public partial class PadTour : Node
     private async Task Sandbox()
     {
         await Pick("duel");
-        await Until(() => Start.FindChoice("sandbox") is not null, "The duels did not open");
+        await Until(() => Start.FindChoice("sandbox") is not null || Start.FindChoice("SPECTRAL_CHAOS") is not null, "The duels did not open");
+        // It only asks which cards if there is more than one set.
+        if (Start.FindChoice("SPECTRAL_CHAOS") is not null)
+        {
+            await Picture("duel-cards");
+            await Pick("SPECTRAL_CHAOS");
+            await Pick("sandbox");
+            await Until(() => Duel?.Table.Open is not null, "The sandbox of Spectral Chaos did not open");
+            Check(Duel!.Table.Find("in:serra_angel") is null && Duel.Table.Open!.Cards.Any(c => c.Card == "ghost_rider"), "The sandbox has the cards of another set");
+            await Picture("sandbox-chaos");
+            await PadCheck.FocusOn(this, Duel.Table.Find("deck")!);
+            await Press(JoyButton.A);
+            await Until(() => Duel.Table.Open?.Kind == "decks", "The decks of Spectral Chaos did not open");
+            Check(Duel.Table.Open!.Choices.Count(c => c.Id.StartsWith("SC_")) == 32, "Not every deck of Spectral Chaos is there");
+            await Picture("sandbox-chaos-decks");
+            await Press(JoyButton.B);
+            await Until(() => Duel.Table.Open?.Kind == "sandbox", "B did not go back to the cards of Spectral Chaos");
+            await Press(JoyButton.B);
+            await Until(() => Start.FindChoice("walk") is not null, "B did not leave the sandbox of Spectral Chaos");
+            await Pick("duel");
+            await Pick("CLASSIC");
+            await Until(() => Start.FindChoice("sandbox") is not null, "It does not go on after the cards");
+            await Press(JoyButton.B);
+            await Until(() => Start.FindChoice("CLASSIC") is not null, "B did not go back to the card sets");
+            await Pick("CLASSIC");
+            await Until(() => Start.FindChoice("sandbox") is not null, "It does not go on after the cards");
+        }
         await Picture("duel");
         await Pick("sandbox");
         await Until(() => Duel?.Table.Open is not null, "The sandbox did not open");

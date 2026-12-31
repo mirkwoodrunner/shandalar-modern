@@ -11,6 +11,7 @@ import { unsupportedCards } from './cardSupport.js';
 import { CARDS } from './cardPool.js';
 import { aboutOf, stacks } from './campaignPlaces.js';
 import { deckList } from './duelView.js';
+import { usualDecks } from './rules.js';
 import { TEST_DECKS } from './testDecks.js';
 
 /** As many cards as a normal opening hand has. Lands to cast them come on top. */
@@ -37,21 +38,24 @@ export function landsFor(ids) {
 const cards = n => `${n} ${n === 1 ? 'card' : 'cards'}`;
 
 export function createSandbox() {
-  const table = { hand: [], deck: 'RED_BURN', opponent: 'WHITE_WEENIE', ante: false };
+  /** One for each card set, as the player left it. */
+  const tables = Object.fromEntries(Object.values(CARD_SETS).map(({ id, has }) => {
+    const [deck, opponent] = usualDecks(id);
+    // Every card of the set that a hosted duel can play, lands too. Ante cards only do anything when something is at stake.
+    const poolWith = ante => [...CARDS.values()].filter(c => has(c) && !unsupportedCards([c], ante).length && (ante || !c.anteOnly));
+    return [id, { hand: [], deck, opponent, ante: false, decks: deckList().filter(d => d.set === id), pools: { true: poolWith(true), false: poolWith(false) } }];
+  }));
+  let table = tables.CLASSIC;
   let page = 'table';
   let duel = null;
   let test = null;
 
-  // Its cards are those of Classic.
-  const decks = deckList().filter(d => !d.set);
-  const nameOf = id => decks.find(d => d.id === id).name;
-  /** Every Classic card a hosted duel can play, lands too. Ante cards only do anything when something is at stake. */
-  const pools = Object.fromEntries([true, false].map(ante => [ante, [...CARDS.values()].filter(c => CARD_SETS.CLASSIC.has(c) && !unsupportedCards([c], ante).length && (ante || !c.anteOnly))]));
+  const nameOf = id => table.decks.find(d => d.id === id).name;
 
   const pickDeck = (which, title) => () => ({
     kind: 'decks', title, lines: [],
     choices: [
-      ...decks.map(({ id, name, color }) => ({ id, label: name, color, off: id === table[which], do() { table[which] = id; page = 'table'; } })),
+      ...table.decks.map(({ id, name, color }) => ({ id, label: name, color, off: id === table[which], do() { table[which] = id; page = 'table'; } })),
       { id: 'back', label: 'Back', tone: 'leave', do() { page = 'table'; } },
     ],
   });
@@ -74,7 +78,7 @@ export function createSandbox() {
     deck: pickDeck('deck', 'Your deck'),
     opponent: pickDeck('opponent', 'Your opponent'),
     table() {
-      const { hand } = table;
+      const { hand, pools } = table;
       const lands = landsFor(hand);
       const full = hand.length >= MOST;
       return {
@@ -110,8 +114,10 @@ export function createSandbox() {
   const result = () => JSON.stringify({ window: duel || !page ? null : pages[page](), duel });
 
   return {
-    /** Opens the table as the player left it. */
-    open() {
+    /** Opens the table for a card set (cardSets.js) as the player left it. */
+    open(cards = 'CLASSIC') {
+      if (!tables[cards]) throw new Error(`There is no card set ${cards}.`);
+      table = tables[cards];
       page = 'table';
       duel = null;
       return result();

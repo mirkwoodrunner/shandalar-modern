@@ -15,7 +15,7 @@ import { DIFFICULTIES } from '../src/data/difficulties.js';
 import { RELICS } from '../src/session/campaignPlaces.js';
 import { deckFaces } from '../src/session/duelView.js';
 import { LEVELS } from '../src/session/ascentLevels.js';
-import { SET_CHOICES } from '../src/session/rules.js';
+import { DUEL_SETS, SET_CHOICES } from '../src/session/rules.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const out = `${root}godot/generated`;
@@ -36,7 +36,7 @@ await build({
 
 const difficulties = Object.values(DIFFICULTIES).map(({ id, name, description, startingLife }) => ({ id, name, description, life: startingLife }));
 const relics = Object.entries(RELICS).map(([id, { name }]) => ({ id, name }));
-writeFileSync(`${out}/start.json`, `${JSON.stringify({ difficulties, relics, cardSets: SET_CHOICES, levels: LEVELS.map(([text]) => text), opponents: [...new Set(Object.values(ARCHETYPES).filter(a => !a.set).flatMap(a => a.deck))] }, null, 2)}\n`);
+writeFileSync(`${out}/start.json`, `${JSON.stringify({ difficulties, relics, cardSets: SET_CHOICES, duelSets: DUEL_SETS, levels: LEVELS.map(([text]) => text), opponents: [...new Set(Object.values(ARCHETYPES).filter(a => !a.set).flatMap(a => a.deck))] }, null, 2)}\n`);
 writeFileSync(`${out}/cards.json`, JSON.stringify(deckFaces(CARD_DB.map(c => c.id))));
 
 // Run the bundle itself, not the sources, so Node and Godot execute the same file.

@@ -7770,6 +7770,21 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 
 ---
 
+## Card sets for single duels and the sandbox -- 2026-12-31 (SC-WORLD-3)
+
+`docs/SYSTEMS.md`, Sections 8.4, 8.5 and 34.11.
+
+| What | Where |
+|---|---|
+| The sets on offer, and the decks a duel starts with | `DUEL_SETS`, `usualDecks` in `rules.js`; `duelSets` in `start.json` |
+| The question | `AskDuel`, `DuelSets` in `Main.cs`; `--cards=<id>` skips it |
+| Decks of the set | `Cards`, `Usual` in `DuelScene.cs`; `set` in `deckList` (`duelView.js`) |
+| A table for each set | `tables` in `sandbox.js` |
+
+- **Tests:** `sandbox.test.js` in `src/session/__tests__/`; `--tour`.
+
+---
+
 ## Godot playtest requests -- 2026-12-29
 
 | What | Where |

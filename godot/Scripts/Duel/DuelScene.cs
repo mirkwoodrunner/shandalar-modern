@@ -60,6 +60,9 @@ public partial class DuelScene : Node3D
     public bool Sandbox { get; set; }
     /// <summary>The id of the ruleset for duels the player sets up here. Null for the classic one.</summary>
     public string? Ruleset { get; set; }
+    /// <summary>The card set for those duels, and the decks they start with: the player's, and their opponent's.</summary>
+    public string Cards { get; set; } = "CLASSIC";
+    public string[] Usual { get; set; } = ["RED_BURN", "WHITE_WEENIE"];
     /// <summary>The window of the sandbox.</summary>
     public WindowPanel Table { get; } = new();
 
@@ -93,12 +96,12 @@ public partial class DuelScene : Node3D
                 await PlaySandbox(seed);
                 return;
             }
-            DeckInfo[] decks = [.. (await _game!.DecksAsync()).Where(d => d.Set is null || CardArt.HasShipped).Select(d => d.Set is null ? d : d with { Name = $"{d.Name} (Chaos)" })];
+            DeckInfo[] decks = [.. (await _game!.DecksAsync()).Where(d => d.Set == Cards)];
             var (you, opponent) = (Argument("you"), Argument("opponent"));
             while (true)
             {
-                you ??= await PickDeck("Choose your deck", decks, "RED_BURN");
-                opponent ??= await PickDeck("Choose your opponent", decks, "WHITE_WEENIE");
+                you ??= await PickDeck("Choose your deck", decks, Usual[0]);
+                opponent ??= await PickDeck("Choose your opponent", decks, Usual[1]);
                 var hand = Argument("hand")?.Split(',') ?? [];
                 await PrepareCards([you, opponent, .. hand, .. CardsOf(Argument("dungeon"))]);
                 GD.Print($"Duel seed {seed}, {you} against {opponent}");
@@ -231,7 +234,8 @@ public partial class DuelScene : Node3D
             {
                 GD.Print($"Sandbox seed {seed}, {wanted.PlayerArchetype} against {wanted.Opponent}, with {string.Join(", ", wanted.Hand ?? [])}");
                 again = await PlayDuel(setup with { Seed = seed++ });
-                if (_autoplay)
+                // The tour (PadTour) goes on after a duel that plays itself.
+                if (Argument("autoplay") is not null)
                 {
                     GetTree().Quit(0);
                     return;
@@ -247,7 +251,7 @@ public partial class DuelScene : Node3D
     {
         _hud.Loading("");
         _hud.Locked = true;
-        var step = await _game!.OpenSandboxAsync();
+        var step = await _game!.OpenSandboxAsync(Cards);
         // --test=<id> goes straight to a card test, the first time.
         if (Argument("test") is { } test && !_tested)
         {

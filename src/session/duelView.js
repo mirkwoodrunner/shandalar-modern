@@ -222,8 +222,8 @@ export function deckFaces(keys) {
 
 /** Every deck the host can offer, for a player to pick from. */
 export function deckList() {
-  // set: a deck with other cards than those of Classic. The host says whether the player may pick it.
-  return Object.entries(ARCHETYPES).map(([id, a]) => ({ id, name: a.name, color: a.color, set: a.set }));
+  // set: the card set it is from.
+  return Object.entries(ARCHETYPES).map(([id, a]) => ({ id, name: a.name, color: a.color, set: a.set ?? 'CLASSIC' }));
 }
 
 /** Everything the player may see. The opponent's hand is card backs, except for those `shown` to both players. */

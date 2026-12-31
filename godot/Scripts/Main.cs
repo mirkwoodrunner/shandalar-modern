@@ -17,6 +17,7 @@ namespace ShandalarModern;
 /// -- --walk           go straight to the map (see MapScene)
 /// -- --continue       go on with the saved campaign
 /// -- --duel           go straight to the duel, or with --duel=sandbox to the sandbox. Any argument of DuelScene does the same
+/// -- --cards=<id>     the card set for any of these, for example SPECTRAL_CHAOS
 /// -- --test=<id>      go straight to a card test of the sandbox (src/session/testDecks.js)
 /// -- --ascent         go straight to an Ascent (see AscentScene)
 /// -- --tour           go through the menus and the map with a gamepad (see PadTour). Needs --save
@@ -181,7 +182,8 @@ public partial class Main : Node
     private sealed record Difficulty(string Id, string Name, string Description, int Life);
     private sealed record Relic(string Id, string Name);
     private sealed record CardSet(string Id, string Name, string Effect);
-    private sealed record StartData(Difficulty[] Difficulties, Relic[] Relics, CardSet[] CardSets, string[] Levels, string[] Opponents);
+    private sealed record DuelSet(string Id, string Name, string Effect, string Ruleset, bool Hidden, string[] Decks);
+    private sealed record StartData(Difficulty[] Difficulties, Relic[] Relics, CardSet[] CardSets, DuelSet[] DuelSets, string[] Levels, string[] Opponents);
     private static readonly StartData Start = JsonSerializer.Deserialize<StartData>(EngineFiles.Read("start.json"), JsonSerializerOptions.Web)!;
     private static Difficulty[] Difficulties => Start.Difficulties;
 
@@ -328,18 +330,31 @@ public partial class Main : Node
         Held.Close();
     }
 
-    /// <summary>A duel outside a campaign.</summary>
-    private void AskDuel() => _title.Ask("Duel", "",
+    /// <summary>The card sets for a single duel. A set that isn't finished is only there with its own art.</summary>
+    private static DuelSet[] DuelSets => [.. Start.DuelSets.Where(s => !s.Hidden || CardArt.HasShipped)];
+
+    /// <summary>A duel outside a campaign. Asks which cards there should be, if there is more than one set.</summary>
+    private void AskDuel()
+    {
+        _cards = DuelSets[0].Id;
+        if (DuelSets.Length == 1) AskTable();
+        else _title.Ask("Which cards?", "Both of you play with them, by the rules that come with them.",
+            [.. DuelSets.Select(s => new TitleChoice(s.Id, s.Name, s.Effect))], id => { _cards = id; AskTable(); }, Menu);
+    }
+
+    private void AskTable() => _title.Ask("Duel", "",
         [
             new("decks", "Two decks", "Pick a deck for you and one for your opponent."),
             new("sandbox", "Sandbox", "Start with the cards you want in your hand."),
         ],
-        id => Duel(id == "sandbox"), Menu);
+        id => Duel(id == "sandbox"), DuelSets.Length > 1 ? AskDuel : Menu);
 
     private void Duel(bool sandbox = false)
     {
         var duel = Held.Load<PackedScene>("res://Scenes/Duel.tscn").Instantiate<DuelScene>();
-        (duel.Left, duel.Sandbox, duel.Ruleset, duel.Unattended) = (Menu, sandbox, Argument("rules"), Argument("tour") is not null);
+        var set = Start.DuelSets.First(s => s.Id == (Argument("cards") ?? (_cards.Length > 0 ? _cards : "CLASSIC")));
+        (duel.Cards, duel.Usual) = (set.Id, set.Decks);
+        (duel.Left, duel.Sandbox, duel.Ruleset, duel.Unattended) = (Menu, sandbox, Argument("rules") ?? set.Ruleset, Argument("tour") is not null);
         Open(duel);
     }
 }

@@ -706,6 +706,7 @@ rulesets may modify:
 - A journey (Sections 34 and 35) starts with a card set, and it brings its ruleset. Both stay the same until the journey ends.
   `src/data/cardSets.js`. There is one so far, Classic: the 901 cards of the original game and its expansions, by the
   Classic ruleset. The start asks only once there are several.
+- A single duel and the sandbox ask for a card set too, if there are several. Both players use decks of that set, by its ruleset.
 - Shops, rewards, starting decks, the themes of the Ascent, the sandbox and the enemies' decks have only cards of the set.
 - `CARD_DB` has 7 cards that belong to no set yet. Journeys from before card sets keep those they own, and the ruleset
   the player had chosen. What a town had in stock stays there too.
@@ -714,7 +715,7 @@ rulesets may modify:
 ## 8.5 Spectral Chaos
 
 The set that was never released. 418 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
-in Classic. It is hidden (Section 8.4) until single duels and the sandbox ask for a card set. Its cards aren't in `CARD_DB`, because the web version
+in Classic. It is still hidden (Section 8.4). Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
 
@@ -724,8 +725,8 @@ Its enemies (`src/data/decksSpectralChaos.js`, `docs/SPECTRAL_CHAOS_WORLD_PLAN.m
   the deck for a journey. Who has no deck of their own, such as a guest at an inn, plays that of somebody else.
 - Every third guard of a dungeon plays one of 5 Chaotic decks, in two colors that are enemies. Machines don't.
 
-A single duel offers these decks too, marked "(Chaos)", in a game that has the set's art. Without it they
-aren't offered, because the set is still hidden.
+Single duels and the sandbox offer the set, hidden or not, in a game that has its art. Without the art they offer it only
+once it isn't hidden any more.
 
 What a journey with it does differently (`CARD_SETS`, approved by the owner, 2026-12-31):
 
@@ -4228,6 +4229,7 @@ Only what a duel looks like. Nothing here changes a rule. A duel's setup names i
 A single duel for trying cards out, as on the web. Lives in `src/session/sandbox.js`. The player picks up to 7 cards for the
 opening hand, their deck, the opponent and whether it is for ante. The picked cards come on top of the deck, with lands to cast
 them. Cards from the deck fill the hand up to 7. There is no mulligan. Ends where it began, with the same choices.
+Cards and decks are those of the chosen card set (Section 8.4). Each set keeps its own hand and choices.
 
 **Card tests.** `src/session/testDecks.js` lists sets of cards for the owner to check by hand: what to look for, both decks,
 the player's starting hand and, if the test needs it, the opponent's. A test's hand has no limit of 7 and gets no lands added.

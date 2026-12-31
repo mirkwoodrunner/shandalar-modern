@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { MOST, createSandbox, landsFor } from '../sandbox.js';
 import { TEST_DECKS } from '../testDecks.js';
 import { createDuelHost } from '../duelHost.js';
+import { CARD_SETS } from '../../data/cardSets.js';
 import { CARDS } from '../cardPool.js';
 import { unsupportedCards } from '../cardSupport.js';
 import { createDuelFlow } from '../duelFlow.js';
@@ -70,6 +71,20 @@ describe('@engine The sandbox', () => {
     let step;
     do { step = JSON.parse(flow.next()); } while (!step.waiting);
     expect(step.waiting.kind).toBe('main');
+  });
+
+  it('has a table for each card set, with only its cards and decks', () => {
+    open();
+    choose('in:serra_angel');
+    const { window } = JSON.parse(sandbox.open('SPECTRAL_CHAOS'));
+    expect(group(window, 'Your hand')).toEqual([]);
+    expect(window.cards.filter(c => !CARD_SETS.SPECTRAL_CHAOS.has(CARDS.get(c.card)))).toEqual([]);
+    const decks = choose('deck').window.choices.filter(c => c.id !== 'back');
+    expect([decks.length, decks.filter(d => !d.id.startsWith('SC_'))]).toEqual([32, []]);
+    choose('back');
+    choose('in:ghost_rider');
+    expect(choose('play').duel).toMatchObject({ playerArchetype: 'SC_WAR_MAGE', opponent: 'SC_PEGASUS_CAVALRY', hand: ['plains', 'plains', 'plains', 'ghost_rider'] });
+    expect(group(open().window, 'Your hand').map(c => c.card)).toEqual(['serra_angel']);
   });
 
   it('starts a normal duel without a chosen hand', () => {
