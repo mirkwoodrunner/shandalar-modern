@@ -86,6 +86,15 @@ describe('@engine The sandbox', () => {
       host.start(JSON.stringify({ seed: 1, ...choose(`run:${test.id}`).duel }));
       expect(host.current().p.hand.map(c => c.id)).toEqual(expect.arrayContaining(test.hand));
       expect(host.current().o.hand.map(c => c.id)).toEqual(expect.arrayContaining(test.foeHand ?? []));
+      // A hand has to pay the colors of each of its cards, from its own Moxes and the lands of the deck.
+      for (const [w, ids] of [['p', test.hand], ['o', test.foeHand ?? []]]) {
+        const { hand, lib } = host.current()[w];
+        const lands = new Set([...hand, ...lib].filter(c => /Land/.test(c.type)).flatMap(c => c.produces ?? []));
+        const moxes = ids.map(id => CARDS.get(id)).filter(c => /^mox_/.test(c.id)).flatMap(c => c.activated.mana);
+        const short = ids.filter(id => [...'WUBRG'].some(color => !lands.has(color)
+          && (CARDS.get(id).cost ?? '').split(color).length - 1 > moxes.filter(m => m === color).length));
+        expect(short, `${test.id}, ${w}`).toEqual([]);
+      }
       host.end();
     }
   });
