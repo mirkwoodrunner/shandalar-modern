@@ -1075,8 +1075,8 @@ for (const w of ["p","o"]) {
     }
   }
 }
-// Castle Inferno modifier
-if (ns.castleMod?.name === "Inferno") { ns = hurt(ns, "p", 1, "Inferno"); ns = hurt(ns, "o", 1, "Inferno"); }
+// Castle Inferno modifier. In an Ascent it spares the mage, who has much less life there than the player (SYSTEMS.md S35.1).
+if (ns.castleMod?.name === "Inferno") { ns = hurt(ns, "p", 1, "Inferno"); if (!ns.castleMod.sparesMage) ns = hurt(ns, "o", 1, "Inferno"); }
 }
 
 return ns;

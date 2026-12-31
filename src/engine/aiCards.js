@@ -1830,7 +1830,7 @@ const ABILITIES = {
   // A tadpole slips past whoever has an Island. A frog shoots down what flies.
   transform(card, state) {
     // A caterpillar wants to be a moth. It untaps right after the player's turn.
-    if (card.back?.power > getPow(card, state)) return spareMana(state) ? { targets: [] } : null;
+    if (card.back?.keywords.includes(KEYWORDS.FLYING.id)) return spareMana(state) ? { targets: [] } : null;
     const prey = creatures(state, 'p').filter(c => flies(c, state));
     return prey.length && (theirPhase(state, PHASE.END) || (ownMain(state) && !landsOf(state, 'p', 'Island'))) ? { targets: [] } : null;
   },

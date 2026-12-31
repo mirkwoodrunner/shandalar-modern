@@ -94,20 +94,20 @@ const DECKS = {
     swords_to_plowshares_spectral: 4, injury: 3, vicarious_entity: 1, afterlife_spectral: 2, plains: 13, swamp: 12 } },
   // The mages, with 40 cards like in Classic, and Arzakon
   BOSS_WHITE: { name: 'Aegis of Dawn', color: 'W', strategy: 'aggro-control', profileId: 'DELENIA', cards: {
-    great_cat_armand: 1, telmarian_ambassador: 2, ghost_rider: 4, telmarian_acolyte: 3, pegasus_rider: 3, fallen_angel_spectral: 2,
-    archangel_spectral: 2, shiva_the_destroyer: 1, swords_to_plowshares_spectral: 4, disenchant_spectral: 1, pure_stone: 1, plains: 16 } },
+    great_cat_armand: 1, telmarian_ambassador: 4, ghost_rider: 4, telmarian_acolyte: 3, northern_ranger: 3, pegasus_rider: 2, fallen_angel_spectral: 1,
+    archangel_spectral: 1, swords_to_plowshares_spectral: 2, disenchant_spectral: 2, pure_stone: 1, plains: 16 } },
   BOSS_BLUE: { name: 'Mind of the Maelstrom', color: 'U', strategy: 'control', profileId: 'XYLOS', cards: {
     white_dolphin: 3, dolphin_king: 3, refraction_beast: 3, ravenous_shark: 4, blue_elemental: 1, the_north_wind: 1, power_sink: 2, psionic_surge: 4,
     mass_unsummon: 1, mnemosyne: 1, thought_stone: 1, island: 16 } },
   BOSS_BLACK: { name: 'Grasp of Midnight', color: 'B', strategy: 'discard-removal', profileId: 'MORTIS', cards: {
-    shadow: 4, vampire_bat: 4, giant_bat: 4, graveyard_vulture: 2, groaning_demon: 1, lesser_black_demon: 2, soul_sucker: 2, black_widow: 1,
-    injury: 3, deathshriek: 1, death_stone: 1, swamp: 15 } },
+    shadow: 2, vampire_bat: 1, giant_bat: 1, floating_skull: 3, slimeballs: 3, wall_of_death: 2, medusa: 2, graveyard_vulture: 2, groaning_demon: 1,
+    soul_sucker: 2, pteryx: 1, injury: 3, deathshriek: 1, death_stone: 1, swamp: 15 } },
   BOSS_RED: { name: 'Inferno Sovereign', color: 'R', strategy: 'burn-aggro', profileId: 'KARAG', cards: {
-    novice_swordsman: 4, dragon_pup: 4, dead_orc_swordsman: 4, apprentice_swordsman: 3, master_swordsman: 3, swordsman_lord: 1, fireblast_spectral: 2,
-    plasma_balls: 1, flame_strike: 2, earth_stone: 1, mountain: 15 } },
+    novice_swordsman: 4, dragon_pup: 4, bog_orcs: 4, goblin_foresters: 2, dead_orc_swordsman: 2, apprentice_swordsman: 3, master_swordsman: 1,
+    fireblast_spectral: 1, plasma_balls: 1, flame_strike: 2, earth_stone: 1, mountain: 15 } },
   BOSS_GREEN: { name: 'Heart of the Wilds', color: 'G', strategy: 'ramp-stomp', profileId: 'SYLVARA', cards: {
-    lemming: 4, spider_monkey: 3, frinn_jee_archer: 3, tree_herder: 2, craw_chameleon: 3, king_of_the_jungle: 2, mother_nature: 1, green_elemental: 2,
-    immense_spider: 2, tempest: 1, life_stone: 1, atlas: 1, forest: 15 } },
+    earth_priest: 2, lemming: 4, snapping_turtle: 3, spider_monkey: 3, frinn_jee_archer: 3, tree_herder: 2, craw_chameleon: 3, king_of_the_jungle: 1,
+    green_elemental: 1, immense_spider: 1, tempest: 1, life_stone: 1, forest: 15 } },
   FIVE_COLOR_BOMB: { name: 'Chaos Unbound', color: 'WUBRG', strategy: 'bomb', profileId: 'ARZAKON', cards: {
     spectral_chaos: 1, shylocks_mazer: 3, scroll_of_parchment: 4, promontory: 2, mesa: 2, fen: 2, bog: 2, coral_reef_spectral: 2,
     archangel_spectral: 1, life_leech: 2, greisen_ibex: 3, werewolf: 4, ghost_rider: 3, wailing_banshee: 2, fidget: 3,

@@ -242,6 +242,8 @@ public sealed record CardView
     /// <summary>What this Aura enchants.</summary>
     public string? AttachedTo { get; init; }
     public string[] Keywords { get; init; } = [];
+    /// <summary>Abilities it has gained for good, in words. Nothing else on the table shows them.</summary>
+    public string[] Gained { get; init; } = [];
     public string[] Auras { get; init; } = [];
     /// <summary>The counters on it, in a few words.</summary>
     public string Counters { get; init; } = "";

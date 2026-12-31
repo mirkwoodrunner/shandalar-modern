@@ -1009,7 +1009,7 @@ describe('Green cards', () => {
 
   it.each([
     ['snapping_turtle', undefined, s => size(s, 'snapping_turtle'), [0, 10]],
-    ['caterpillar', undefined, s => [find(s, 'caterpillar').name, ...size(s, 'caterpillar')], ['Moth', 3, 3]],
+    ['caterpillar', undefined, s => [find(s, 'caterpillar').name, find(s, 'caterpillar').color, ...size(s, 'caterpillar')], ['Moth', 'W', 2, 2]],
     ['hestian_quickling', 'hill_giant', s => find(s, 'hill_giant').regenerating, true],
     ['hestian_quickling', 'grizzly_bears', s => Boolean(find(s, 'grizzly_bears').regenerating), false],
     ['archdruid', 'o-forest', s => find(s, 'o-forest').tapped, true],

@@ -506,7 +506,7 @@ export function createPlaces(campaign, threats) {
     if (rewardType === 'life' || (rewardType === 'hold' && !threats.loosen())) {
       you().maxLife++;
       you().life++;
-      say('You have 1 more life for good.', 'good');
+      say('Your maximum life rises by 1.', 'good');
     }
     // A delivery taken on before towns could link doesn't say where from.
     const home = townNamed(from);

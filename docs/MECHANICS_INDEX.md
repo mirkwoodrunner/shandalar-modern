@@ -7785,6 +7785,22 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 
 ---
 
+## Longer acts, lands by hand and lasting abilities -- 2026-12-31 (ASCENT-LONGER-1)
+
+`docs/SYSTEMS.md`, Sections 35.2 and 35.3.
+
+| What | Where |
+|---|---|
+| Eight steps, camps on the way | `STEPS`, `stopsWith`, `tierAt` in `ascentMap.js`; the camera in `AscentScene.cs` |
+| Adding and taking out basic lands | `lands` in `ascent.js` |
+| Abilities gained for good | `gainedForGood`, `modsOf` in `duelView.js`; `Gained` in `CardNode.cs` |
+| Lighter mages | `BOSS_WHITE`, `BOSS_BLACK`, `BOSS_RED`, `BOSS_GREEN` in `decksSpectralChaos.js`; `mageLife` in `ascentLevels.js` |
+| Inferno only for the player | `powerOf`, `sparesMage` in `ascent.js`; `core/turn.js` |
+
+- **Tests:** `ascent.test.js`, `lands.test.js`, `spectralChaos.test.js` in `src/session/__tests__/`.
+
+---
+
 ## Godot playtest requests -- 2026-12-29
 
 | What | Where |

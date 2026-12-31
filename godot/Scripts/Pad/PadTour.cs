@@ -311,7 +311,14 @@ public partial class PadTour : Node
         await Picture("ascent-gift");
         await Press(JoyButton.A);
         // Some wishes ask for cards first.
-        for (var i = 0; i < 4 && !Ascent()!.Choosing; i++) { await Until(() => Ascent()!.Choosing || Ascent()!.Window.Open is not null, "Nothing came of the wish"); if (!Ascent()!.Choosing) await Press(JoyButton.A); await Seconds(0.3); }
+        for (var i = 0; i < 4 && !Ascent()!.Choosing; i++)
+        {
+            await Until(() => Ascent()!.Choosing || Ascent()!.Window.Open is not null, "Nothing came of the wish");
+            // The page to forget a card starts on the way back.
+            if (Ascent()!.Window.Open is { Cards: [var card, ..] }) await PadCheck.FocusOn(this, Ascent()!.Window.Find(card.Id)!);
+            if (!Ascent()!.Choosing) await Press(JoyButton.A);
+            await Seconds(0.3);
+        }
         await Until(() => Ascent()!.Choosing, "The wish did not end");
         await Picture("ascent-act");
         Check(Ascent()!.View!.Act!.Level == (opened ? 1 : 0), $"It set out on level {Ascent()!.View!.Act!.Level}");

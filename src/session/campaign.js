@@ -411,7 +411,7 @@ export function createCampaign() {
       return pile;
     });
     if (prizes.length) say(`Yours to keep: ${names(prizes)}.`, 'good');
-    if (gone.length) say(`Lost for good: ${names(gone)}.`, 'bad');
+    if (gone.length) say(`Lost permanently: ${names(gone)}.`, 'bad');
   }
 
   /** Everything the player was told on the way, the newest first. */

@@ -8,21 +8,21 @@ import {
 import { NUMBERS } from './ascentLevels.js';
 
 /** Stops between the shore and the castle, how many can lie beside each other, and how many ways lead through. */
-export const STEPS = 5;
+export const STEPS = 8;
 const LANES = 4;
 const WALKS = 4;
-export const WIDTH = 17;
+export const WIDTH = STEPS * 2 + 7;
 export const HEIGHT = 11;
 
-/** What can be at a stop, how often, and from which step on. The first is always a fight and the last a camp. */
-const stopsWith = lairs => [['fight', 44, 0], ['event', 22, 0], ['shop', 14, 0], ['lair', lairs, 2], ['treasure', 7, 1]];
+/** What can be at a stop, how often, and from which step on, and up to which. The first is always a fight and the last a camp. */
+const stopsWith = lairs => [['fight', 44, 0], ['event', 22, 0], ['shop', 14, 0], ['lair', lairs, 2], ['treasure', 7, 1], ['camp', 8, 3, STEPS - 3]];
 
 /** A mage's land, and what else grows there. */
 export const LANDS = { W: 'PLAINS', U: 'ISLAND', B: 'SWAMP', R: 'MOUNTAIN', G: 'FOREST' };
 const PATCHES = { W: 'FOREST', U: 'WATER', B: 'FOREST', R: 'PLAINS', G: 'PLAINS' };
 
 /** How strong enemies are, from 1 to 3. They get stronger with every act, and halfway through every second one. */
-export const tierAt = (act, step) => Math.min(3, 1 + Math.floor((act + (step >= 2 ? 1 : 0)) / 2));
+export const tierAt = (act, step) => Math.min(3, 1 + Math.floor((act + (step >= STEPS / 2 ? 1 : 0)) / 2));
 
 /**
  * act: its number from 0. color: whose land it is. random: a stream of numbers from 0 to 1.
@@ -79,15 +79,16 @@ export function createAct(act, color, random, { lairs = NUMBERS.lairs, early = N
     if (stop.step === STEPS - 1) return 'camp';
     // Two of the same in a row are only good if they are fights.
     const before = stops.filter(s => s.next.includes(stop.id)).map(s => s.kind);
-    const open = stopsWith(lairs).filter(([kind, , from]) => stop.step >= from && (kind === 'fight' || !before.includes(kind)));
+    const open = stopsWith(lairs).filter(([kind, , from, to = STEPS]) => stop.step >= from && stop.step <= to && (kind === 'fight' || !before.includes(kind)));
     let left = random() * open.reduce((sum, [, weight]) => sum + weight, 0);
     return (open.find(([, weight]) => (left -= weight) < 0) ?? open[0])[0];
   };
   for (const stop of stops) stop.kind ??= chooseKind(stop);
-  // Every land has a chest and a lair, so there is always something to choose the way for.
-  for (const [kind, , from] of stopsWith(lairs).filter(([k]) => k === 'treasure' || k === 'lair')) {
-    if (stops.some(s => s.kind === kind)) continue;
-    const free = stops.filter(s => s.step >= from && s.step < STEPS - 1 && s.kind !== 'treasure' && s.kind !== 'lair');
+  // Every land has a chest, a lair and a camp on the way, so there is always something to choose the way for.
+  const special = ['treasure', 'lair', 'camp'];
+  for (const [kind, , from, to = STEPS - 2] of stopsWith(lairs).filter(([k]) => special.includes(k))) {
+    if (stops.some(s => s.kind === kind && s.step < STEPS - 1)) continue;
+    const free = stops.filter(s => s.step >= from && s.step <= to && !special.includes(s.kind));
     if (free.length) pick(free).kind = kind;
   }
   for (const stop of stops) {

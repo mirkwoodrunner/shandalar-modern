@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getCardById } from '../../data/cards.js';
 import { CARD_DB_SPECTRAL_CHAOS } from '../../data/cardsSpectralChaos.js';
 import { unsupportedCards } from '../cardSupport.js';
-import { landColors } from '../../engine/DuelCore.js';
+import { changedForGood, landColors } from '../../engine/DuelCore.js';
 import { createDuelFlow } from '../duelFlow.js';
 import { createDuelHost } from '../duelHost.js';
 import { deckFaces, duelView } from '../duelView.js';
@@ -200,6 +200,12 @@ describe('@engine Spectral Chaos in the duel', () => {
     play('wildfire_spectral', { target: 'p-forest' });
     host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { p: { ...now().p, bf: now().p.bf.filter(c => c.iid !== 'p-forest5').map(c => ({ ...c, tapped: false })), hand: cards(['craw_wurm'], 'p') } } });
     expect(offered(untilAsked())).toContain('craw_wurm');
+  });
+
+  it('Medusa: a creature says that it has defender permanently', () => {
+    start({ p: { bf: ['medusa'] }, o: { bf: ['grizzly_bears'] } });
+    host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { o: changedForGood(now(), 'o-grizzly_bears', { layer: 6, addKeywords: ['DEFENDER'] }).o } });
+    expect(duelView(now()).battlefield.find(c => c.id === 'grizzly_bears')).toMatchObject({ gained: ['Defender'], mods: ['Permanent effect: defender'] });
   });
 
   it('Homesickness: a creature says what it has now, and attacks only where it is at home', () => {

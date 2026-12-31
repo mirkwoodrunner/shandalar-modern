@@ -119,7 +119,7 @@ public partial class AscentScene : Node3D, IJourney
         (_you.Position, _you.Facing) = (_land.On(_spot), new(1, 0.2f));
         // The whole island, with a little more room below for the buttons.
         var middle = new Vector3(view.Act.Width / 2f, 0, view.Act.Height / 2f + 0.15f);
-        _camera.Position = middle + new Vector3(0, 0.84f, 0.54f) * 18.4f;
+        _camera.Position = middle + new Vector3(0, 0.84f, 0.54f) * 18.4f * Math.Max(1, view.Act.Width / 17f);
         _camera.LookAt(middle);
     }
 

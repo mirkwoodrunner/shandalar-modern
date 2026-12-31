@@ -794,8 +794,8 @@ Rules that only this set has:
 - **Blue Whale** exiles what it fought at the end of combat. The creatures come back as soon as it leaves the
   battlefield. If it has left before the end of combat, it exiles nothing.
 - **Updraft** gives every creature flying, in layer 6 and in timestamp order.
-- **Two-sided cards** (`back`, effect `transform`: Tadpole // Giant Frog). Transforming swaps name, types, size and
-  abilities for those of the other side. The card stays where it is, with its counters, damage, Auras and effects, and it
+- **Two-sided cards** (`back`, effect `transform`: Tadpole // Giant Frog, Caterpillar // Moth). Transforming swaps name, types, size,
+  color (Moth is white) and abilities for those of the other side. The card stays where it is, with its counters, damage, Auras and effects, and it
   stays tapped. There is no way back. In every other zone it is its front side (`faceId` tells that the back shows). A
   copy of a side is that side for good, and can't transform.
 - **Illusions of Grandeur** (`cumulative_U`, `swingsLife`): it gets an age counter at each of its controller's upkeeps, and
@@ -4252,7 +4252,9 @@ in `src/session/ascent.js`. The numbers are in `src/session/ascentLevels.js`, fi
 - Life carries over from duel to duel. A won duel gives 4 back, a camp 40% of the maximum, and a beaten mage all of it.
 - A lost duel leaves half the maximum life, rounded up, and leads back to the stop before. The third defeat ends the run.
 - Opponents have the life they have in a campaign for apprentices, times 0.5, 0.6, 0.7, 0.8 and 0.9 in the five acts. Mages count as if one more
-  had been beaten in each act. Each castle's rule (Section 19) applies.
+  had been beaten in each act. Each castle's rule (`CASTLE_MODIFIERS`) applies. Karag's Inferno
+  hurts only the player here (`sparesMage`), because he has much less life than in a campaign.
+  He and Mortis start with 65% of the life of the other mages (`mageLife`).
 - There is no ante, food, Arzakon or clock. Duels follow the rules of the card set (Section 8.4).
 - A duel that breaks down counts for nothing and leads back to the stop before.
 - Score: 500 for completing it, 100 for each mage, 25 for each lair, 10 for each other duel, 5 for each relic, 200 for
@@ -4261,11 +4263,12 @@ in `src/session/ascent.js`. The numbers are in `src/session/ascentLevels.js`, fi
 
 ## 35.2 The map
 
-- `src/session/ascentMap.js`. Five steps lie between the shore and the castle, each with one to four stops beside each other.
+- `src/session/ascentMap.js`. Eight steps lie between the shore and the castle (five until 2026-12-31), each with one to four stops beside each other.
   Four walks from the shore draw the paths. Paths meet and part, but never cross, and the first step always has a choice.
 - The first step is a fight and the last a camp. Between them: fights 44%, ruins 22%, shops 14%, lairs 13% (from the third
-  step on) and chests 7%. Apart from fights, no kind follows itself. A land without a chest or a lair gets one in the
-  place of another stop, and there the last rule may not hold.
+  step on), camps 8% (from the fourth to the sixth) and chests 7%. Apart from fights, no kind follows itself. A land without a
+  chest, a lair or a camp on the way gets one in the place of another stop, and there the last rule may not hold.
+- Enemies are stronger from the middle of every second act on.
 - Below each enemy, the map says which deck they play and how much life they start with, with the player's relics counted in.
 - The player sees the whole act at once, and can only go where a path leads.
 
@@ -4292,6 +4295,7 @@ in `src/session/ascent.js`. The numbers are in `src/session/ascentLevels.js`, fi
 - **"Balance lands"** on the deck page is free, at any time between stops. It sets the basic lands to 40% of the deck and splits
   them by the colored mana in the costs of the cards. A color that is needed gets at least one if there is room, and a land
   for two colors counts for both. The land of ascension level 10 stays.
+- The deck page also adds and takes out basic lands one by one, for free, of the player's colors and any other the deck has cards of.
 
 ## 35.4 Relics and scrolls
 

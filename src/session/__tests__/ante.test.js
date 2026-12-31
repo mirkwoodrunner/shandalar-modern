@@ -93,7 +93,7 @@ describe('@engine @overworld A campaign for ante', () => {
     expect(run().deck).toHaveLength(size - 1);
     expect(count(run().deck, id)).toBe(copies - 1);
     expect(run().binder).toEqual([]);
-    expect(news(after)).toMatch(`Lost for good: ${CARDS.get(id).name}.`);
+    expect(news(after)).toMatch(`Lost permanently: ${CARDS.get(id).name}.`);
   });
 
   it('changes owners for good whoever wins', () => {

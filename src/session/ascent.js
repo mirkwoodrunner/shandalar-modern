@@ -15,8 +15,8 @@ import { ARCHETYPES } from '../data/cards.js';
 import { deckIn } from '../data/decksSpectralChaos.js';
 import { CARD_SETS } from '../data/cardSets.js';
 import { LEVELS, numbersAt } from './ascentLevels.js';
-import { COLOR_NAMES, balanceChoice, basicOf, colorLine, landFor, mixedLands } from './lands.js';
-import { HEIGHT, LANDS, WIDTH, createAct } from './ascentMap.js';
+import { COLOR_NAMES, balanceChoice, basicOf, colorLine, isBasic, landFor, mixedLands } from './lands.js';
+import { LANDS, createAct } from './ascentMap.js';
 import { themesIn } from './ascentThemes.js';
 import { aboutOf, cardPrice, modifierOf, stacks } from './campaignPlaces.js';
 import { CARDS, poolFor } from './cardPool.js';
@@ -37,7 +37,7 @@ export const RELICS = {
   lens: { name: "Seer's Lens", desc: 'You choose from one more card.' },
   bedroll: { name: 'Warm Bedroll', desc: 'A camp heals you fully.' },
   ledger: { name: "Merchant's Ledger", desc: 'Everything in shops costs a quarter less.' },
-  heart: { name: 'Heart of the Land', desc: 'Each mage you defeat gives you 4 more life for good.' },
+  heart: { name: 'Heart of the Land', desc: 'Your maximum life rises by 4 for each mage you defeat.' },
   scale: { name: 'Dragon Scale', desc: 'The mages start with 4 less life.' },
   feather: { name: 'Phoenix Feather', desc: 'You can survive one more defeat.' },
   mirror: { name: 'Cracked Mirror', desc: 'Once at each choice of cards, you can look for others.' },
@@ -54,7 +54,7 @@ export const GREAT_RELICS = {
   prism: { name: 'Chaos Prism', desc: 'Every common card of your deck becomes a better one, but you can\'t say which. You find half as much gold.' },
   idol: { name: 'Blood Idol', desc: 'You recover 8 more life after each duel you win. You have 8 less life.', fits: run => run.you.maxLife > 18 },
   codex: { name: 'Forbidden Codex', desc: 'Rare cards turn up three times as often. You choose from one card less.' },
-  bowl: { name: "Hermit's Bowl", desc: 'Whenever you could take a card and take none, you have 3 more life for good. Shops sell you no cards.' },
+  bowl: { name: "Hermit's Bowl", desc: 'Whenever you could take a card and take none, your maximum life rises by 3. Shops sell you no cards.' },
 };
 const ALL_RELICS = { ...RELICS, ...GREAT_RELICS };
 
@@ -100,18 +100,21 @@ const DEALS = {
     // Without these, blue, black and green won 54 to 60% of their first duels in tests, and white and red 79 to 90%. With them it is 71 to 77%.
     core: {
       U: ['psionic_surge', 'psionic_surge', 'psionic_surge', 'imprison_spectral', 'ravenous_shark', 'ravenous_shark', 'ravenous_shark', 'ravenous_shark', 'refraction_beast', 'refraction_beast', 'refraction_beast'],
-      B: ['injury', 'injury', 'injury', 'giant_bat', 'giant_bat', 'giant_bat', 'vampire_bat', 'vampire_bat', 'vampire_bat', 'graveyard_vulture', 'shadow', 'shadow'],
+      B: ['injury', 'injury', 'injury', 'giant_bat', 'vampire_bat', 'vampire_bat', 'graveyard_vulture', 'graveyard_vulture', 'graveyard_vulture', 'floating_skull', 'shadow', 'shadow'],
       G: ['lemming', 'lemming', 'lemming', 'frinn_jee_archer', 'frinn_jee_archer', 'frinn_jee_archer', 'craw_chameleon', 'craw_chameleon', 'spider_monkey', 'spider_monkey'],
     },
   },
 };
 
+/** The rule of a mage's castle. Karag has so little life here that Inferno would beat him for the player, so it spares him. */
+const powerOf = color => (color === 'R' ? { ...modifierOf('R'), desc: 'At the end of each turn, you take 1 damage.', sparesMage: true } : modifierOf(color));
+
 /** The life of an enemy at a stop, before any relic. */
-function lifeAt(numbers, act, kind, tier) {
+function lifeAt(numbers, act, kind, tier, mage) {
   const { tierLife, bossBase, bossPerKill } = DIFFICULTIES[BASE];
   const usual = kind === 'castle' ? bossBase + act * bossPerKill : tierLife[tier - 1] + (kind === 'lair' ? numbers.lairLife : 0);
   const more = { castle: numbers.mageMore, lair: numbers.lairMore, fight: numbers.enemyMore }[kind];
-  return Math.round(usual * numbers.strength[Math.min(act, ACTS - 1)]) + more;
+  return Math.round(usual * numbers.strength[Math.min(act, ACTS - 1)] * (numbers.mageLife[mage] ?? 1)) + more;
 }
 
 export function createAscent() {
@@ -303,14 +306,14 @@ export function createAscent() {
     const share = (owns('mask') ? 0.75 : 1) * (run.easy && run.number === 0 && kind === 'fight' ? 0.5 : 1);
     return Math.max(1, Math.round((life + (owns('crown') ? 4 : 0) - less) * share));
   }
-  const lifeOf = ({ kind, foe }) => changed(lifeAt(rules(), run.number, kind, foe.tier), kind);
+  const lifeOf = ({ kind, foe }) => changed(lifeAt(rules(), run.number, kind, foe.tier, kind === 'castle' ? colorOf() : null), kind);
 
   function challenge(stop) {
     const { kind, foe } = stop;
     const life = lifeOf(stop);
     const flavor = kind === 'castle' ? `${MAGE_TITLES[colorOf()]}, at home in the ${CASTLE_NAMES[colorOf()]}.`.replace(/^t/, 'T')
       : kind === 'lair' || foe.prize ? 'A relic is yours if you win.' : 'It stands in your way.';
-    show('encounter', { ...foe, seed: roll(2 ** 31), life, flavor, mod: kind === 'castle' || (kind === 'lair' && rules().lairPower) ? modifierOf(colorOf()) : undefined });
+    show('encounter', { ...foe, seed: roll(2 ** 31), life, flavor, mod: kind === 'castle' || (kind === 'lair' && rules().lairPower) ? powerOf(colorOf()) : undefined });
   }
 
   /** The last one, on the highest level. He has no castle of his own, so no rule changes. */
@@ -328,7 +331,7 @@ export function createAscent() {
       cards: cards.map(id => ({ id, card: id, label: themeOf(id), do() { add(CARDS.get(id)); on(); } })),
       choices: [
         ...(owns('mirror') && !looked ? [{ id: 'mirror', label: 'Look for others', do: () => show('reward', title, line, offer(cards.length, rarities), then, rarities, true) }] : []),
-        { id: 'skip', label: owns('bowl') ? 'Take none, for 3 life' : 'Take none', do() { if (owns('bowl')) { toughen(3); say('3 more life for good.', 'good'); } on(); } },
+        { id: 'skip', label: owns('bowl') ? 'Take none, for 3 maximum life' : 'Take none', do() { if (owns('bowl')) { toughen(3); say('Your maximum life rises by 3.', 'good'); } on(); } },
       ],
     };
   }
@@ -391,7 +394,7 @@ export function createAscent() {
 
   /** What the player can ask for before they set out: something simple, something for the deck, or something with a price. */
   const GIFTS = {
-    life: { label: '6 more life', desc: 'For good.', do() { toughen(6); close(); } },
+    life: { label: '6 more life', desc: 'Your maximum life rises by 6.', do() { toughen(6); close(); } },
     gold: { label: '100 gold', desc: 'The first shop will be glad to see you.', do() { run.you.gold += 100; close(); } },
     forget: { label: 'Forget 2 cards', desc: 'You say which.', do: () => show('drop', 0, run.page, 1) },
     scrolls: { label: 'Scrolls', desc: 'As many as you can carry.', do() { while (room()) find(anyScroll()); close(); } },
@@ -462,6 +465,18 @@ export function createAscent() {
   }
 
   /** Every card of the deck, as something to look at or to pick from. */
+  /** The deck, with its basic lands apart: they come and go as the player likes. A land of an ascension level stays. */
+  function lands() {
+    const { deck, curse, second, you: { color } } = run;
+    const colors = COLORS.filter(c => c === color || c === second || deck.some(id => !isLand(CARDS.get(id)) && CARDS.get(id).color?.includes(c)));
+    const [basics, others] = [true, false].map(basic => spread().filter(c => isBasic(c.id) === basic));
+    return [
+      ...colors.map(basicOf).map(land => ({ id: `in:${land.id}`, card: land.id, group: 'Basic lands: add one or take one out', label: 'Add', about: aboutOf(land), do() { deck.push(land.id); } })),
+      ...basics.map(c => ({ ...c, id: `out:${c.id}`, group: 'Basic lands: add one or take one out', label: 'Take out', fixed: false, off: c.id === curse && c.copies === 1, do() { deck.splice(deck.lastIndexOf(c.id), 1); } })),
+      ...others.map(c => ({ ...c, group: 'Your other cards' })),
+    ];
+  }
+
   const spread = picked => stacks(run.deck).map(({ card, copies }) => ({
     id: card.id, card: card.id, copies, about: aboutOf(card), ...(picked ? { do: () => picked(card.id) } : { fixed: true }),
   }));
@@ -520,7 +535,7 @@ export function createAscent() {
       title: 'A traveller who came too far', lines: ['A purse, a walking stick, and nobody left to ask.'],
       choices: [
         { id: 'rob', label: 'Take the purse', do() { say(`You take ${earn(35)} gold.`, 'good'); close(); } },
-        { id: 'bury', label: 'Bury them', do() { toughen(3); say('Something walks with you from here on. 3 more life for good.', 'good'); close(); } },
+        { id: 'bury', label: 'Bury them', do() { toughen(3); say('Something walks with you from here on. Your maximum life rises by 3.', 'good'); close(); } },
       ],
     }),
     well: () => ({
@@ -590,13 +605,13 @@ export function createAscent() {
     }),
     spring: () => ({
       title: 'The spring of years', lines: ['It closes every wound, and takes a few years for it.', lifeLine()],
-      choices: [{ id: 'bathe', label: 'Bathe, for 2 life for good', do() { weaken(2); heal(run.you.maxLife); say(`Every wound is closed. ${run.you.life} life.`, 'good'); close(); } }, away],
+      choices: [{ id: 'bathe', label: 'Bathe, for 2 maximum life', do() { weaken(2); heal(run.you.maxLife); say(`Every wound is closed. ${run.you.life} life.`, 'good'); close(); } }, away],
     }),
     whisper: () => {
       const free = unknown();
       return {
         title: 'A whisper below the floor', lines: ['"I have something you want. You have something I want."', lifeLine()],
-        choices: [{ id: 'pact', label: 'A relic, for 5 life for good', off: !free.length, do() { weaken(5); take(pick(free)); close(); } }, away],
+        choices: [{ id: 'pact', label: 'A relic, for 5 maximum life', off: !free.length, do() { weaken(5); take(pick(free)); close(); } }, away],
       };
     },
     forge: () => ({
@@ -607,10 +622,10 @@ export function createAscent() {
   const event = name => ({ kind: 'event', ...EVENTS[name]() });
 
   const deck = () => {
-    const lands = run.deck.filter(id => isLand(CARDS.get(id))).length;
+    const count = run.deck.filter(id => isLand(CARDS.get(id))).length;
     return {
-      kind: 'deck', title: 'Your deck', lines: [`${run.deck.length} cards, ${lands} of them lands.`, colorLine(run.deck), Object.keys(themes()).map(name => `${name}: ${inTheme(name)}`).join('   ')],
-      cards: spread(), choices: [balanceChoice(run.deck, run.you.color, better => { run.deck = better; }, run.curse), { id: 'leave', label: 'Done', tone: 'leave', do: close }],
+      kind: 'deck', title: 'Your deck', lines: [`${run.deck.length} cards, ${count} of them lands. Four in ten is a good number.`, colorLine(run.deck), Object.keys(themes()).map(name => `${name}: ${inTheme(name)}`).join('   ')],
+      cards: lands(), choices: [balanceChoice(run.deck, run.you.color, better => { run.deck = better; }, run.curse), { id: 'leave', label: 'Done', tone: 'leave', do: close }],
     };
   };
   const relics = () => ({
@@ -737,7 +752,7 @@ export function createAscent() {
       ground: `Act ${number + 1} of ${ACTS}${run.level ? `, level ${run.level}` : ''}`, task: `The land of ${MAGE_NAMES[act.color]}\n${run.left === 1 ? 'The next defeat is the last' : `Defeats you can survive: ${run.left - 1}`}`,
       mages: run.order.map(color => ({ color, name: MAGE_NAMES[color], links: 0, defeated: defeated.includes(color) })),
       act: {
-        level: run.level, number, color: act.color, width: WIDTH, height: HEIGHT, terrain: act.terrain, at,
+        level: run.level, number, color: act.color, width: act.terrain[0].length, height: act.terrain.length, terrain: act.terrain, at,
         stops: act.stops.map(({ id, x, y, kind, next, foe }) => ({
           id, x, y, kind, next, name: SIGHTS[kind]?.(foe) ?? act.name, foe: foe?.name ?? null, about: foe && !done.includes(id) ? `${ARCHETYPES[foe.deck].name}, ${lifeOf({ kind, foe })} life` : null, done: done.includes(id), open: ways.includes(id),
         })),
@@ -746,7 +761,7 @@ export function createAscent() {
       news, window: open(), duel, over: run.over, cards: run.cards, relics: run.relics, scrolls: run.scrolls, score: run.over ? score() : null,
     });
   }
-  const journey = () => JSON.stringify({ width: WIDTH, height: HEIGHT, slice: 1, terrain: run.act.terrain, places: [], deck: run.deck, view: JSON.parse(result()) });
+  const journey = () => JSON.stringify({ width: run.act.terrain[0].length, height: run.act.terrain.length, slice: 1, terrain: run.act.terrain, places: [], deck: run.deck, view: JSON.parse(result()) });
 
   return {
     /** For tests only. */

@@ -112,11 +112,12 @@ describe('@overworld The land of an act', () => {
     for (const { stops } of acts) {
       expect(stops.some(s => s.kind === 'treasure')).toBe(true);
       expect(stops.some(s => s.kind === 'lair')).toBe(true);
+      expect(stops.some(s => s.kind === 'camp' && s.step < STEPS - 1)).toBe(true);
     }
   });
 
   it('gets harder', () => {
-    const tiers = [0, 1, 2, 3, 4].flatMap(act => [0, 3].map(step => tierAt(act, step)));
+    const tiers = [0, 1, 2, 3, 4].flatMap(act => [0, STEPS / 2].map(step => tierAt(act, step)));
     expect(tiers).toEqual([1, 1, 1, 2, 2, 2, 2, 3, 3, 3]);
   });
 });
@@ -479,9 +480,11 @@ describe('@engine @overworld The Ascent', () => {
     const life = kind => { visit(kind); return choose('fight').duel; };
     it('keeps its promises, and asks its price', () => {
       owning('crown');
+      run().act.color = 'G';
       const usual = life('castle').opponentLife;
       expect([usual, run().duel.handBonus]).toEqual([16, 2]);
       owning('mask');
+      run().act.color = 'G';
       expect([life('castle').opponentLife, run().left]).toEqual([Math.round(12 * 0.75), NUMBERS.defeats - 1]);
       expect(owning('giant').you).toMatchObject({ maxLife: 45 });
       expect(visit('camp').window.choices.map(c => Boolean(c.off))).toEqual([true, false]);
@@ -645,6 +648,19 @@ describe('@engine @overworld The Ascent', () => {
       expect(meet(8, 'lair').duel.castleMod).toBeTruthy();
     });
 
+    it("are not needed for Karag's Inferno, which hurts only the player", () => {
+      const lives = castleMod => {
+        const host = createDuelHost();
+        host.start(JSON.stringify({ seed: 1, playerArchetype: 'RED_BURN', opponent: 'WHITE_WEENIE', life: 20, opponentLife: 20, castleMod }));
+        host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { active: 'p', phase: 'END' } });
+        for (let i = 0; i < 5 && host.current().active === 'p'; i++) host.apply({ type: 'ADVANCE_PHASE' });
+        const { p, o } = host.current();
+        host.end();
+        return [p.life, o.life];
+      };
+      expect([lives({ name: 'Inferno' }), lives({ name: 'Inferno', sparesMage: true })]).toEqual([[19, 19], [19, 20]]);
+    });
+
     it('put more lairs on the way', () => {
       const lairs = level => { let n = 0; for (let seed = 1; seed <= 150; seed++) n += start(seed, { level }).act.stops.filter(s => s.kind === 'lair').length; return n; };
       expect(lairs(1)).toBeGreaterThan(lairs(0) * 1.2);
@@ -692,7 +708,7 @@ describe('@engine @overworld The Ascent', () => {
       let view = at(20);
       for (let i = 0; i < 600 && view.window?.title !== 'Arzakon'; i++) {
         if (view.duel) view = finish(true, view.duel.life);
-        else if (view.window) view = choose([...view.window.choices, ...view.window.cards ?? []].find(c => !c.off && !c.fixed && !['back', 'read:mist', 'forget'].includes(c.id)).id);
+        else if (view.window) view = choose(([...view.window.choices, ...view.window.cards ?? []].find(c => !c.off && !c.fixed && !['back', 'read:mist', 'forget'].includes(c.id)) ?? { id: 'forget' }).id);
         else view = travel(view.act.stops.find(s => s.open).id);
       }
       expect(run().defeated).toHaveLength(5);
@@ -731,7 +747,9 @@ describe('@engine @overworld The Ascent', () => {
     expect(view.score).toBeGreaterThan(1000);
     const bosses = seen.filter(v => v.duel?.field === 'CASTLE');
     expect(bosses.map(v => v.duel.fieldColor)).toEqual(run().order);
-    expect(bosses.map(v => v.duel.opponentLife + (v.relics.includes('scale') ? 4 : 0))).toEqual([9, 12, 15, 20, 24]);
+    // Mortis and Karag have less than the others.
+    const lives = run().order.map((color, i) => Math.round([9, 12.24, 15.47, 19.72, 24.48][i] * (NUMBERS.mageLife[color] ?? 1)));
+    expect(bosses.map(v => v.duel.opponentLife + (v.relics.includes('scale') ? 4 : 0))).toEqual(lives);
     expect(seen.filter(v => v.act.at === 0 && !v.window).every(v => v.you.life >= v.you.maxLife)).toBe(true);
   });
 
