@@ -81,6 +81,15 @@ describe('playtest fixes', () => {
     expect(host.current().p.bf.filter(c => !c.tapped).map(c => c.iid)).toEqual(['savannah_lions1', 'smoke3']);
   });
 
+  it('asks on the battlefield whenever the cards are there, and in a list otherwise', () => {
+    const { next, act } = duel({ bf: ['savannah_lions', 'savannah_lions', 'the_abyss'], phase: 'CLEANUP', active: 'o' });
+    expect(next().waiting).toMatchObject({ kind: 'choice', onTable: true, options: [{ id: 'savannah_lions0' }, { id: 'savannah_lions1' }] });
+    expect(act({ type: 'choose', id: 'savannah_lions1' }).view.battlefield.map(c => c.iid)).toEqual(['savannah_lions0', 'the_abyss2']);
+    const lotus = duel({ bf: ['black_lotus'] });
+    const colors = lotus.act({ type: 'play', iid: 'black_lotus0' }).waiting;
+    expect([colors.kind, colors.onTable]).toEqual(['choice', undefined]);
+  });
+
   it('keeps Wrath of God back until it gains enough', () => {
     const casts = foe => {
       const { host } = duel({ foeHand: ['wrath_of_god'], foeBf: ['plains', 'plains', 'plains', 'plains'], bf: foe, active: 'o' });

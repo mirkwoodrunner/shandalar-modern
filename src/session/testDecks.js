@@ -63,4 +63,13 @@ export const TEST_DECKS = [
       'Numerical Hack on Greed (cast without the Evening) makes it cost 3 life.',
     ],
   },
+  {
+    id: 'pick-on-table', name: 'Picking cards on the battlefield', deck: 'BLUE_TEMPO', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_jet', 'mox_jet', 'mox_jet', 'mox_pearl', 'mox_pearl', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'savannah_lions', 'savannah_lions', 'savannah_lions', 'holy_strength', 'the_abyss', 'lord_of_the_pit'],
+    check: [
+      'Put Holy Strength on one of the Lions, and cast The Abyss or Lord of the Pit.',
+      'In your upkeep you click the creature that you lose. Can you tell which Lions is the enchanted one?',
+      'Clicking Holy Strength picks the Lions that wears it.',
+    ],
+  },
 ];

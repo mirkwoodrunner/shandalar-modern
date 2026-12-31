@@ -113,9 +113,8 @@ const UPKEEP = {
   abyssUpkeep: ({ iid }, _, __, s) => ({
     title: 'The Abyss takes one of your creatures', options: abyssTargets(s, getBF(s, iid)).map(c => [c.iid, c.name, c]),
   }),
-  // Picked on the battlefield, where it shows what each one wears.
   untapOne: ({ cardName, iids, left = 1 }, { bf }) => ({
-    onTable: true, title: `${cardName}: untap which?${left > 1 ? ` (${left} to go)` : ''}`, options: bf.filter(c => iids.includes(c.iid)).map(c => [c.iid, c.name, c]),
+    title: `${cardName}: untap which?${left > 1 ? ` (${left} to go)` : ''}`, options: bf.filter(c => iids.includes(c.iid)).map(c => [c.iid, c.name, c]),
   }),
   lordsUpkeep: ({ iid }, _, __, s) => ({
     title: 'Lord of the Pit devours a creature', options: pitVictims(s, iid).map(c => [c.iid, c.name, c]),
@@ -922,13 +921,13 @@ export function createDuelFlow(host) {
       apply({ type: 'UPKEEP_CHOICE_RESOLVE', choice: id });
       if (choice.handlerKey === 'powerLeakPrompt') settleNumber();
     };
-    const { title, cost, options, onTable, only = () => true } = UPKEEP[choice.handlerKey](choice, state().p, state().o, state());
+    const { title, cost, options, only = () => true } = UPKEEP[choice.handlerKey](choice, state().p, state().o, state());
     const price = cost && affords(cost) ? [[options[0][0], `Pay ${cost}`]] : [];
     const open = cost ? [...price, ...options.slice(1)] : options.filter(([id]) => only(id));
     if (!open.length) return { answer: () => settle(null) };
     if (open.length === 1 && options.length > 1) return { answer: () => settle(open[0][0]) };
     return {
-      title, onTable,
+      title,
       options: open.map(([id, label, card]) => option(id, label, card)),
       answer(id) { if (cost && id === options[0][0]) pay(cost); settle(id); },
     };
@@ -987,13 +986,24 @@ export function createDuelFlow(host) {
     else apply({ type: 'ADVANCE_PHASE' });
   }
 
+  /**
+   * Puts a choice to the player. Permanents are picked on the battlefield, where it shows which copy wears what.
+   * One other answer, such as "None", gets a button. With more of them it takes a list.
+   */
+  function choiceStep({ title, options }) {
+    const s = state();
+    const cards = options.filter(o => o.card);
+    const onTable = cards.length > 0 && options.length - cards.length < 2 && cards.every(o => getBF(s, o.id));
+    return { kind: 'choice', title, options, ...(onTable && { onTable }) };
+  }
+
   /** One automatic step. Returns what the player is being asked, or null if the duel can go on. */
   function step() {
     const s = state();
     if (s.over) return { kind: 'over' };
     if (mulliganOpen) return { kind: 'mulligan' };
     if (!s.p.channelActive && s.p.multichannel === undefined) channeled = false;
-    if (asking) return { kind: 'choice', title: asking.title, options: asking.options };
+    if (asking) return choiceStep(asking);
     if (s.pendingCleanupDiscard?.controller === 'p') {
       return { kind: 'discard', count: s.pendingCleanupDiscard.count, title: s.pendingCleanupDiscard.sourceName ?? '' };
     }
@@ -1005,7 +1015,7 @@ export function createDuelFlow(host) {
       return { kind: 'damage', source, damage, recipients, start };
     }
     const choice = playerChoice();
-    if (choice?.options) return { kind: 'choice', title: choice.title, options: choice.options, ...(choice.onTable && { onTable: true }) };
+    if (choice?.options) return choiceStep(choice);
     if (choice) { choice.answer(); return null; }
     if (paying) {
       const { name, cost, xVal, except, done } = paying;
