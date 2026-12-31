@@ -165,7 +165,7 @@ public partial class Main : Node
     {
         var level = climbs ? saved.Level == 0 ? "" : $" level {saved.Level}" : " " + (Difficulties.FirstOrDefault(d => d.Id == saved.Difficulty)?.Name ?? saved.Difficulty);
         var mages = saved.Defeated.Length switch { 0 => "", 1 => ", 1 mage defeated", var n => $", {n} mages defeated" };
-        return $"{(saved.Name.Length > 0 ? $"{saved.Name}. " : "")}{Magics.FirstOrDefault(m => m.Color == saved.Color).Name}{level}, {saved.Life} of {saved.MaxLife} life{mages}{(saved.Ante ? ", for ante" : "")}";
+        return $"{(saved.Name.Length > 0 ? $"{saved.Name}. " : "")}{Magics.FirstOrDefault(m => m.Color == saved.Color).Name}{level}, {saved.Life} of {saved.MaxLife} life{mages}{(saved.Ante ? ", for ante" : "")}{(Start.DuelSets.FirstOrDefault(s => s.Id == saved.Cards) is { } set ? $", {set.Name} cards" : "")}";
     }
 
     private static int Seed() => Argument("seed") is { } wanted ? wanted.ToInt() : (int)(GD.Randi() % 1_000_000) + 1;
