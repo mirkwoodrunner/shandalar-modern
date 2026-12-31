@@ -341,6 +341,14 @@ export function createDuelFlow(host) {
     return x;
   }
 
+  /** What casting this would tap, one list for each X from 1 on. Nothing if that depends on the target. */
+  function paysFor(card, cost, maxX, fixedX) {
+    if (X_IS_MANA_VALUE.has(card.id) || card.effect === 'semaphore') return null;
+    const plan = x => planPayment(state(), ...spellWithX(card, cost, xToPay(card, state(), x)));
+    const taps = x => (plan(x) ?? []).flatMap(p => p.iids?.map(c => c.iid) ?? p.iid);
+    return { pays: maxX ? Array.from({ length: maxX }, (_, i) => taps(i + 1)) : [taps(fixedX ?? 0)] };
+  }
+
   function spellOption(card, s) {
     const cost = spellCost(card);
     let targets = spellTargets(card, s);
@@ -361,7 +369,7 @@ export function createDuelFlow(host) {
       if (!targets.length) return null;
       maxX = null;
     }
-    return { iid: card.iid, kind: 'spell', targets, maxX, uses: [{ card, effect: card.effect, moments: spellMoments(card), targets }] };
+    return { iid: card.iid, kind: 'spell', targets, maxX, ...paysFor(card, cost, maxX, fixedX), uses: [{ card, effect: card.effect, moments: spellMoments(card), targets }] };
   }
 
   /** What Semaphore could choose together with this permanent. */

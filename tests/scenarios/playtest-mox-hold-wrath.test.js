@@ -90,6 +90,18 @@ describe('playtest fixes', () => {
     expect([colors.kind, colors.onTable]).toEqual(['choice', undefined]);
   });
 
+  it('says beforehand what a spell taps, for each X', () => {
+    const bf = ['mountain', 'forest', 'mox_ruby', 'mountain', 'island'];
+    const casts = [['grizzly_bears', {}, 0], ['fireball', { target: 'o', x: 1 }, 0], ['fireball', { target: 'o', x: 3 }, 2]];
+    for (const [id, how, at] of casts) {
+      const { host, next, act } = duel({ hand: [id], bf });
+      const { pays } = next().waiting.playable.find(o => o.iid === id);
+      act({ type: 'play', iid: id, ...how });
+      expect(pays[at].length).toBeGreaterThan(1);
+      expect(host.current().p.bf.filter(c => c.tapped).map(c => c.iid).sort()).toEqual([...pays[at]].sort());
+    }
+  });
+
   it('keeps Wrath of God back until it gains enough', () => {
     const casts = foe => {
       const { host } = duel({ foeHand: ['wrath_of_god'], foeBf: ['plains', 'plains', 'plains', 'plains'], bf: foe, active: 'o' });

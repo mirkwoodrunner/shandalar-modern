@@ -124,6 +124,9 @@ public sealed record ChoiceOption(string Id, string Label, CardView? Card);
 /// <param name="MaxX">The largest X the player can pay for, or null if the card has no X.</param>
 public sealed record PlayOption(string Iid, string Kind, string[]? Targets, int? MaxX)
 {
+    /// <summary>For a spell: what is tapped to pay for it, one list for each X from 1 on. Empty if that depends on the target.</summary>
+    public string[][] Pays { get; init; } = [];
+
     /// <summary>The targets lie in a graveyard, a pile nobody could aim into.</summary>
     public bool TargetsGraveyard(DuelView view) => Targets is { Length: > 0 } && GraveyardTargets(view).Length == Targets.Length;
     public CardView[] GraveyardTargets(DuelView view) => [.. view.Opponent.Graveyard.Concat(view.You.Graveyard).Where(c => Targets!.Contains(c.Iid))];

@@ -181,7 +181,7 @@ describe('@engine Duel flow', () => {
   it('pays for a spell by tapping only the lands it needs', () => {
     position({ p: { hand: [bolt], bf: mountains(3) }, o: { hand: [] } });
     const { waiting } = untilAsked();
-    expect(waiting.playable).toEqual([{ iid: 'bolt', kind: 'spell', targets: ['o', 'p'], maxX: null }]);
+    expect(waiting.playable).toEqual([{ iid: 'bolt', kind: 'spell', targets: ['o', 'p'], maxX: null, pays: [['m0']] }]);
     const { events } = act({ type: 'play', iid: 'bolt', target: 'o' });
     expect(events.find(e => e.type === 'tap').iids).toHaveLength(1);
     const after = untilAsked();

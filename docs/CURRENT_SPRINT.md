@@ -5,6 +5,7 @@
 ## Completed (2026-12-31)
 - **Third playtest notes** -- Numerical Hack changes the number that Some Enchanted Evening shows; permanents that a
   card asks about, such as what Smoke untaps or The Abyss takes, are picked on the battlefield (`onTable` on a choice).
+  What a spell would tap glows gold while the player holds or aims it (`pays` on a play option).
 
 ## Completed (2026-12-30)
 - **Number changes, stage 2, the rest** -- 39 more enchantments take a changed number (activated abilities, costs,

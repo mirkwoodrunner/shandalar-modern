@@ -137,8 +137,25 @@ public partial class PlayerInput : Node
 
     private void Glow()
     {
-        foreach (var card in Board.Cards) card.Glow(GlowOf(card));
+        // Gold first, even on a legal target: the arrow turns red over those as well.
+        _pays = PaysNow();
+        foreach (var card in Board.Cards) card.Glow(_pays.Contains(card.Iid) ? Chosen : GlowOf(card));
         foreach (var (who, player) in Players) player.Glow(_aiming?.Targets?.Contains(who) == true ? CanTarget : null);
+    }
+
+    /// <summary>The spell that the player chooses X for.</summary>
+    private PlayOption? _casting;
+    private string[] _pays = [];
+
+    /// <summary>
+    /// What gets tapped for the spell the player holds or aims. A gamepad can't hold one, so there it is the one it
+    /// points at. Whoever taps by hand decides that themselves.
+    /// </summary>
+    private string[] PaysNow()
+    {
+        if (_answer is null || GameSettings.ManualMana) return [];
+        var option = Hud.PickingX ? _casting : _aiming ?? ((Board.Held ?? (Pad.InUse ? Board.Raised : null)) is { } card ? Option(card) : null);
+        return option?.Pays.ElementAtOrDefault(Hud.PickingX ? Hud.X - 1 : 0) ?? [];
     }
 
     private Color? GlowOf(CardNode card)
@@ -257,6 +274,7 @@ public partial class PlayerInput : Node
                 Board.Layout();
             }
         }
+        if (PaysNow() != _pays) Glow();
         if (_aiming is not null && Board.Find(_aiming.Iid) is { } source && !Hud.PickingX)
         {
             var target = Pad.InUse ? _spot : TargetAt(mouse);
@@ -455,6 +473,7 @@ public partial class PlayerInput : Node
         // Held down while casting: Ctrl, or the right trigger. The player keeps priority.
         var hold = Input.IsKeyPressed(Key.Ctrl) || Pad.Holding;
         var play = new PlayerAction("play") { Iid = option.Iid, Target = target, Manual = GameSettings.ManualMana, Hold = hold };
+        _casting = option;
         if (option.MaxX is { } most) Hud.PickX(most, x => Answer(play with { X = x }));
         else Answer(play);
     }
