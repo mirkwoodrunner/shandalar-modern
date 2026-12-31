@@ -22,6 +22,8 @@ Rules: SYSTEMS Section 8.5. Cards: `src/data/cardsSpectralChaos.js`. Tests: `tes
 | Keeping priority after a play | `hold` on `play`, `held` in `step` in `src/session/duelFlow.js`; `Commit` in `godot/Scripts/Duel/PlayerInput.cs`, `Pad.Holding` |
 | Faces of cards with changed text | `reworded` in `src/session/duelView.js`; `CardView.Key`, `DuelView.Reworded` in `godot/Core/Duel/DuelGame.cs`; `CardFaces`, `CardNode` |
 | When the AI casts a sweeper | `heldInMain`, `WORTH_A_WRATH` in `src/engine/AI.js` |
+| Numbers of enchantments that can be changed | `src/data/cardNumbers.js`; `numberOn`, `pairOn`, `auraNumber` in `src/engine/core/numbers.js` |
+| The AI never taps itself to death (Manabarbs, City of Brass, Psychic Venom) | `tapPain` in `src/engine/core/mana.js`, used by `buildTapActions` and `aiPaysUpkeep` |
 | Negate, Numerical Hack, Some Enchanted Evening | `core/numbers.js`, `hackPlaces`, `hackWord`, `colorHack` in `core/effects.js`, `bestNumber`, `doubleText` in `aiCards.js`; SYSTEMS 37 |
 | Homesickness | `walksToHomes`, `landhomes`, `homesick` in `layers.js`, `homeMissing`, `homesGained` in `DuelCore.js` |
 | Protection from colorless | `isProtectedFromSource`, `canBlockDuel`, `DECLARE_BLOCKER` in `DuelCore.js` |

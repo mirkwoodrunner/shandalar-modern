@@ -45,4 +45,13 @@ export const TEST_DECKS = [
       'Do they cast the Evening only when it helps them more than you?',
     ],
   },
+  {
+    id: 'more-numbers', name: 'Numbers on more enchantments', deck: 'BLUE_TEMPO', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_sapphire', 'mox_sapphire', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'mox_ruby', 'mox_ruby', 'savannah_lions', 'castle', 'manabarbs', 'numerical_hack', 'negate', 'some_enchanted_evening'],
+    check: [
+      'Numerical Hack on Castle: Savannah Lions gets +0/+3 instead of +0/+2.',
+      'Negate on Castle: the bonus turns into a penalty.',
+      'Manabarbs under the Evening deals 2 damage for each land tapped. Moxes are not lands.',
+    ],
+  },
 ];

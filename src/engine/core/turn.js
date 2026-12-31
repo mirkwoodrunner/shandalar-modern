@@ -3,6 +3,7 @@
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
 import { everyone, hasColor, hasKw, homeLand, homeMissing, isArt, isCre, isInst, isLand, isLandOf, isLegendary, isSort } from './cardTypes.js';
+import { numberOn } from './numbers.js';
 import { burnMana, canBlockDuel, changeControl, checkDeath, checkLegendRule, checkWinConditions, destroyPermanent, discardCard, dlog, drawD, endBorrowing, getBF, getPow, getTou, hurt, isProtectedFromSource, manaSurge, performDraws, recomputeTypeEffects, shackle, tapPermanent, zMove } from './state.js';
 import { COLOR_WORDS, altered, askLater, attackBan, duelReducer, flipCoin, foeOf, pickRandom, randomColor, reduceAction, whenBlocksAreFinal, whenCombatEnds, whenImprisonedActs } from '../DuelCore.js';
 import { basicTypeOf, isMad } from './lands.js';
@@ -109,7 +110,8 @@ export function recolorAtRandom(state, iid) {
 }
 
 export function skipDrawToFast(state, who) {
-  return dlog(hurt(state, who, -2, "Fasting"), `${who} skips their draw (Fasting) -- gains 2 life.`, "effect");
+  const life = numberOn(state[who].bf.find(c => c.name === "Fasting"), 1, 2);
+  return dlog(hurt(state, who, -life, "Fasting"), `${who} skips their draw (Fasting) -- gains ${life} life.`, "effect");
 }
 
 // Power Struggle: the player whose upkeep it is gives a random artifact, creature or

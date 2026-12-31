@@ -3,6 +3,8 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-30)
+- **Number changes, stage 2, first part** -- 37 more enchantments take a changed number: the static bonuses and most
+  damage and life gain (SYSTEMS Section 37). The rest, mostly costs, counts and activated abilities, are still to do.
 - **Second notes from the card tests** (Godot) -- holding Ctrl or the right trigger while playing keeps priority, so a
   spell can be aimed at your own. A card whose text is changed is painted with the new text, and a card with new art is
   painted again. Moxes tap by hand. Mana Short stops the game in the opponent's upkeep. The AI keeps Wrath of God

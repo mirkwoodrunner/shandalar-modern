@@ -3,6 +3,15 @@
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
 import { everyone, hasColor, isArt, isChaotic, isCre, isEnch, isInst, isLand } from './cardTypes.js';
+import { auraNumber, numberOn } from './numbers.js';
+
+/** The damage `who` takes for tapping these lands for mana: Manabarbs, City of Brass and Psychic Venom. */
+export function tapPain(state, who, iids) {
+  const barbs = [...state.p.bf, ...state.o.bf].filter(c => c.id === 'manabarbs').reduce((sum, c) => sum + numberOn(c, 0, 1), 0);
+  return state[who].bf.filter(c => iids.includes(c.iid) && isLand(c)).reduce((sum, land) => sum + barbs
+    + (land.id === 'city_of_brass' && state.ruleset?.triggersOnStack ? 1 : 0)
+    + (land.enchantments?.some(e => e.name === 'Psychic Venom') ? auraNumber(land, 'Psychic Venom', 0, 2) : 0), 0);
+}
 
 // --- MANA SYSTEM --------------------------------------------------------------
 

@@ -5,7 +5,23 @@
 // A number can only change if the engine reads it from the card's data, so a place is a number in the text
 // together with the field that holds it. What is in the text but not found in the data stays as printed.
 
-const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
+import { CARD_NUMBERS } from '../../data/cardNumbers.js';
+
+/** The number at place `i` of this card's table, or the printed one if nothing has changed it. */
+export const numberOn = (card, i, printed) => card?.nums?.[i] ?? printed;
+/** The same for an Aura called `name`, read from the record on its host. */
+export const auraNumber = (host, name, i, printed) => numberOn(host?.enchantments?.find(e => e.name === name)?.cardData, i, printed);
+/** The same for a power and toughness pair. */
+export const pairOn = (card, i, power, toughness) => card?.pairs?.[i] ?? { power, toughness };
+
+/** The card with the numbers of its table on it, if it has one. */
+function withNumbers(card) {
+  const listed = CARD_NUMBERS[card.id];
+  if (!listed) return card;
+  return { ...card, ...(listed.nums && { nums: card.nums ?? listed.nums }), ...(listed.pairs && { pairs: card.pairs ?? listed.pairs }) };
+}
+
+const WORDS = ['zero','one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
   'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
 
 // A mana symbol, a power/toughness pair, or a number. Mana symbols are matched only to be passed over.
@@ -42,15 +58,22 @@ function numbersIn(card) {
   const pairs = pairFields(card);
   const amounts = amountFields(card);
   const claim = (list, fits) => { const i = list.findIndex(fits); return i < 0 ? null : list.splice(i, 1)[0]; };
+  // Which plain number and which pair of the text this is, as the card's table counts them.
+  let plains = 0, paired = 0;
   return [...(card.text ?? '').matchAll(TOKEN)].flatMap(match => {
     const [text, power, toughness, plain] = match;
     if (plain) {
-      const value = /\d/.test(plain) ? Number(plain) : WORDS.indexOf(plain.toLowerCase());
-      return [{ index: match.index, text, parts: [{ value, path: claim(amounts, path => at(card, path) === value) }] }];
+      const k = plains++;
+      // `false` in a table: a word that is no number of the effect, as in "choose one", or reminder text.
+      const value = card.nums?.[k] === false ? null : /\d/.test(plain) ? Number(plain) : WORDS.indexOf(plain.toLowerCase());
+      const path = card.nums?.[k] === value ? ['nums', k] : claim(amounts, held => at(card, held) === value);
+      return [{ index: match.index, text, parts: [{ value, path }] }];
     }
     if (!power) return [];
     const values = [power, toughness].map(x => (/X/i.test(x) ? null : Number(x)));
+    const k = paired++;
     const path = values.includes(null) ? null
+      : card.pairs?.[k] ? ['pairs', k]
       : claim(pairs, p => (at(card, p).power ?? 0) === values[0] && (at(card, p).toughness ?? 0) === values[1]);
     return [{ index: match.index, text, parts: values.map((value, i) => ({ value, path: path && [...path, ['power', 'toughness'][i]] })) }];
   });
@@ -65,9 +88,10 @@ function written(value, was) {
 
 /** The card with each held number replaced by `change(part, token number, part number)`, or null if none changes. */
 function rewrite(card, change) {
-  let next = card;
+  const held = withNumbers(card);
+  let next = held;
   let text = card.text ?? '';
-  const numbers = numbersIn(card);
+  const numbers = numbersIn(held);
   for (let n = numbers.length - 1; n >= 0; n--) {
     const { index, text: was, parts } = numbers[n];
     const shown = was.split('/');
@@ -80,7 +104,7 @@ function rewrite(card, change) {
     });
     text = text.slice(0, index) + shown.join('/') + text.slice(index + was.length);
   }
-  return next === card ? null : { ...next, text };
+  return next === held ? null : { ...next, text };
 }
 
 /**
@@ -88,10 +112,11 @@ function rewrite(card, change) {
  * Raising changes every copy of one number, so it is offered only if the engine reads them all.
  */
 export function numberPlaces(card, change) {
-  const numbers = numbersIn(card);
+  const numbers = numbersIn(withNumbers(card));
   if (change === 'sign') {
     return numbers.flatMap(({ text, parts }, n) => parts.flatMap(({ value, path }, i) => {
-      if (!path || !value) return [];
+      // Only a number that is written with a sign has one to swap.
+      if (!path || !value || !/^[+-]/.test(text.split('/')[i])) return [];
       const from = written(value, text.split('/')[i]);
       const to = `${value < 0 ? '+' : '-'}${Math.abs(value)}`;
       return [{ id: `sign:${n}:${i}`, kind: 'number', from, to, label: `${from} in ${text} (${i ? 'toughness' : 'power'})` }];
@@ -117,7 +142,7 @@ export const doubledNumbers = card => rewrite(card, part => part.value * 2);
 // -- On the battlefield ---------------------------------------------------------
 
 // What a rewrite can touch.
-const FIELDS = ['text', 'mod', 'steps', 'activated', 'activatedAbilities'];
+const FIELDS = ['text', 'mod', 'steps', 'activated', 'activatedAbilities', 'nums', 'pairs'];
 const fieldsOf = card => Object.fromEntries(FIELDS.map(field => [field, card[field]]));
 
 /** The Aura's numbers on the record that its host keeps. What else happened to the record's `mod` stays. */

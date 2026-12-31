@@ -10,6 +10,7 @@ import { auraCard, createPendingChoice, tawnosCoffinReturn } from './triggers.js
 import { addCounters, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, destroyAura, destroyPermanent, discardCard, dlog, drawD, getBF, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, loseLife, ownAbility, performDraws, recomputeTypeEffects, revertControlGrant, settled, tapPermanent, withCounter, zMove } from './state.js';
 import { MORE_EFFECTS } from './effects.js';
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isEnch, isInst, isLand, isLandOf, isPerm, isSort, isWall } from './cardTypes.js';
+import { numberOn } from './numbers.js';
 import { applyCostTax, canPay, parseMana, payMana, xLimitsOf, xSymbols, xToPay } from './mana.js';
 import { PHASE } from '../phases.js';
 import KEYWORDS from '../../data/keywords.js';
@@ -737,7 +738,7 @@ export const SECOND_ANSWERS = {
     const given = getBF(ns, id);
     if (!given) return ns;
     const noted = { ...ns, turnState: { ...ns.turnState, sacrificedIids: [...(ns.turnState.sacrificedIids || []), id] } };
-    return askLater(gainsLife(dlog(zMove(noted, id, who, who, "gy"), `${source.name}: ${who} sacrifices ${given.name}.`, "effect"), who, 1, source), 'whiteDoom', { source, who });
+    return askLater(gainsLife(dlog(zMove(noted, id, who, who, "gy"), `${source.name}: ${who} sacrifices ${given.name}.`, "effect"), who, numberOn(source, 1, 1), source), 'whiteDoom', { source, who });
   },
   shift(ns, { controller: who, source, left }, id) {
     const after = dlog({ ...ns, [who]: { ...ns[who], mana: { ...ns[who].mana, [id]: (ns[who].mana[id] || 0) + 1 } } }, `${source.name} adds {${id}} for ${who}.`, "mana");

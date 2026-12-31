@@ -4384,7 +4384,11 @@ Negate, Numerical Hack and Some Enchanted Evening change signs and numbers in th
 printed, both in the text and in play, so a text never says what the game won't do.
 
 - **Read from data today:** a power and toughness pair in `mod`, `mod.boostsGoblins`, `activated`, an ability's `by` or a
-  `pump` step, and the `amount` or `count` of a script step. Widening this is stages 2 and 3 of the plan below.
+  `pump` step, and the `amount` or `count` of a script step.
+- **Also read from a table** (`src/data/cardNumbers.js`): the numbers of enchantments that their code used to hold.
+  The code reads them with `numberOn` and `pairOn`, which give the printed number until something changes it. A word
+  marked `false` there is no number of the effect ("choose one", reminder text) and is never changed.
+- **Negate** can only swap a sign that is printed, so it isn't offered a plain number.
 - **Negate** (`textChange: "sign"`) swaps one sign. **Numerical Hack** (`textChange: "raise"`) adds 1 to every copy of one
   number, and is offered only for a number that the engine reads in every place. Both go the way of Color Hack
   (`effect: "colorHack"`): the change is chosen as the spell is cast, and lasts until the card leaves.

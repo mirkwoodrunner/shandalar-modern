@@ -19,7 +19,7 @@ import AI, {
 } from '../engine/AI.js';
 import { chooseOption, commandPlan, freeCastPlan, transmutePlan } from '../engine/aiCards.js';
 import {
-  lentCards, abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, bandGroups, canBlockDuel, mostBlocks, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, isQuick, mirrorCost, pitVictims, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, xToPay,
+  auraNumber, numberOn, lentCards, abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, bandGroups, canBlockDuel, mostBlocks, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, isQuick, mirrorCost, pitVictims, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, xToPay,
 } from '../engine/DuelCore.js';
 import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { ALL_CARDS } from '../data/cards.js';
@@ -85,13 +85,13 @@ const UPKEEP = {
   serendibDjinnUpkeep: (_, { bf }) => ({
     title: 'Sacrifice a land. An Island costs you 3 life.', options: bf.filter(isLand).map(c => [c.iid, c.name, c]),
   }),
-  erosionUpkeep: ({ iid }, { bf }) => ({
+  erosionUpkeep: ({ iid }, { bf }, _, s) => ({
     title: `Erosion eats at ${bf.find(c => c.iid === iid)?.name ?? 'your land'}`, cost: '1',
-    options: [['PAY_1'], ['PAY_1_LIFE', 'Pay 1 life'], ['DECLINE', 'Lose the land']],
+    options: [['PAY_1'], ['PAY_1_LIFE', `Pay ${auraNumber(getBF(s, iid), 'Erosion', 0, 1)} life`], ['DECLINE', 'Lose the land']],
   }),
-  curseArtifactUpkeep: ({ iid }, { bf }) => ({
+  curseArtifactUpkeep: ({ iid }, { bf }, _, s) => ({
     title: `${bf.find(c => c.iid === iid)?.name ?? 'Your artifact'} is cursed`,
-    options: [['SACRIFICE', 'Sacrifice it'], ['DECLINE', 'Take 2 damage']],
+    options: [['SACRIFICE', 'Sacrifice it'], ['DECLINE', `Take ${auraNumber(getBF(s, iid), 'Curse Artifact', 0, 2)} damage`]],
   }),
   optionalUntap: ({ cardName }) => ({ title: `Untap ${cardName}?`, options: [['UNTAP', 'Untap it'], ['DECLINE', 'Keep it tapped']] }),
   energyFluxUpkeep: ({ cardName }) => ({
@@ -100,7 +100,7 @@ const UPKEEP = {
   tabernacleUpkeep: ({ cardName, upkeepCost }) => ({
     title: `The Tabernacle: keep ${cardName}?`, cost: upkeepCost, options: [['PAY'], ['DECLINE', 'Let it be destroyed']],
   }),
-  farmsteadUpkeep: () => ({ title: 'Farmstead: gain 1 life?', cost: 'WW', options: [['PAY'], ['DECLINE', 'No']] }),
+  farmsteadUpkeep: ({ iid }, _, __, s) => ({ title: `Farmstead: gain ${auraNumber(getBF(s, iid), 'Farmstead', 0, 1)} life?`, cost: 'WW', options: [['PAY'], ['DECLINE', 'No']] }),
   cosmicHorrorUpkeep: () => ({
     title: 'Cosmic Horror wants its due', cost: '3BBB', options: [['PAY'], ['DECLINE', 'Lose it and take 7 damage']],
   }),
@@ -147,8 +147,8 @@ const UPKEEP = {
     options: [['DISCARD', `Discard ${hand[hand.length - 1]?.name}`], ['DECLINE', 'Tap it and take 3 damage']],
     only: id => id === 'DECLINE' || hand.length > 0,
   }),
-  livingArtifactUpkeep: () => ({
-    title: 'Living Artifact: turn a counter into 1 life?', options: [['PAY', 'Gain 1 life'], ['DECLINE', 'Keep the counter']],
+  livingArtifactUpkeep: ({ iid }, _, __, s) => ({
+    title: `Living Artifact: turn a counter into ${numberOn(getBF(s, iid), 0, 1)} life?`, options: [['PAY', `Gain ${numberOn(getBF(s, iid), 0, 1)} life`], ['DECLINE', 'Keep the counter']],
   }),
   manaVortexUpkeep: (_, { bf }) => ({ title: 'Mana Vortex: sacrifice a land', options: bf.filter(isLand).map(c => [c.iid, c.name, c]) }),
   safeHavenUpkeep: () => ({
@@ -161,7 +161,10 @@ const UPKEEP = {
   // These only lead to the question that matters, which the engine asks next.
   tetravusRemoveCountersPrompt: () => ({ options: [] }),
   tetravusExileTokensPrompt: () => ({ options: [] }),
-  powerLeakPrompt: () => ({ title: 'Power Leak drains you', cost: '2', options: [['PAY'], ['DECLINE', 'Take 2 damage']] }),
+  powerLeakPrompt: ({ iid }, _, __, s) => {
+    const leak = auraNumber(getBF(s, iid), 'Power Leak', 0, 2);
+    return { title: 'Power Leak drains you', cost: String(leak), options: [['PAY'], ['DECLINE', `Take ${leak} damage`]] };
+  },
   wormsOfTheEarthUpkeep: (_, { bf }) => ({
     title: 'Be rid of Worms of the Earth?',
     options: [['SAC_LANDS', 'Sacrifice two lands'], ['TAKE_DAMAGE', 'Take 5 damage'], ['DECLINE', 'Leave it']],
@@ -171,9 +174,9 @@ const UPKEEP = {
     title: 'Gabriel Angelfire gains',
     options: [['flying', 'Flying'], ['first_strike', 'First strike'], ['trample', 'Trample'], ['rampage_3', 'Rampage 3']],
   }),
-  seasonOfTheWitchUpkeep: (_, { life }) => ({
-    title: 'Keep Season of the Witch?', options: [['PAY_LIFE', 'Pay 2 life'], ['DECLINE', 'Sacrifice it']],
-    only: id => id === 'DECLINE' || life > 2,
+  seasonOfTheWitchUpkeep: ({ iid }, { life }, _, s) => ({
+    title: 'Keep Season of the Witch?', options: [['PAY_LIFE', `Pay ${numberOn(getBF(s, iid), 0, 2)} life`], ['DECLINE', 'Sacrifice it']],
+    only: id => id === 'DECLINE' || life > numberOn(getBF(s, iid), 0, 2),
   }),
 };
 

@@ -22,7 +22,7 @@ import {
   hasColor, getBF, getPow, getTou, canBlockDuel, isMad, mostBlocks, getEffectiveBlockers, isBlocked,
   parseMana, reflectedColor, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
   applyCostTax, xToPay, spellTaxes, castableNow, isBottled, isOneTooMany, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
-  dolphinHelp, halfPairs, makesHalf, moonGift, isTraitor, lentCards, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, invertedColors, explosionOf,
+  dolphinHelp, halfPairs, makesHalf, moonGift, isTraitor, lentCards, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, tapPain, invertedColors, explosionOf,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
 import { getBestMove } from './MCTS.js';
@@ -360,7 +360,9 @@ function planTaps(state, cost, skip = new Set()) {
   }
 
   const total = pool => Object.values(pool).reduce((a, v) => a + v, 0);
-  return { tapActions, affordable: vCanPay(), spare: total(vPool) - total(req) };
+  // A payment that would kill its payer is no payment.
+  const pain = tapPain(state, 'o', tapActions.map(a => a.iid));
+  return { tapActions, affordable: vCanPay() && (!pain || pain < state.o.life), spare: total(vPool) - total(req) };
 }
 
 // Clergy of the Holy Nimbus regenerates whatever happens to it, until somebody pays to stop that.
@@ -994,6 +996,10 @@ function evaluateAndCast(playable, spellTargets, virtualState, profile) {
       }
     }
   }
+
+  // What the taps will cost in life counts against the next spell of this plan.
+  const pain = tapPain(virtualState, 'o', tapActions.map(a => a.iid));
+  if (pain) nextVirtual = { ...nextVirtual, o: { ...nextVirtual.o, life: nextVirtual.o.life - pain } };
 
   // Deduct the spell's cost from the virtual pool so subsequent spells in
   // this planning loop see the correct remaining mana.

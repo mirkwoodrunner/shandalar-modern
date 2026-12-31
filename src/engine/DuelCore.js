@@ -15,13 +15,13 @@ import { CARD_HANDLERS } from './cardHandlers.js';
 import KEYWORDS from '../data/keywords.js';
 import { computeCharacteristics } from './layers.js';
 import { everyone, hasColor, hasKw, homeLand, homeMissing, homesGained, inferSourceType, isArt, isChaotic, isColorless, isCre, isEnch, isInst, isLand, isLandOf, isLandOfKind, isLegendary, isOneTooMany, isPerm, isQuick, isSort } from './core/cardTypes.js';
-import { applyCostTax, canPay, cheaperAbility, isColorBlind, moonGift, moonsOver, parseMana, payMana, payersOf, reflectedColor, withColorBlindness, xLimitsOf, xManaOf, xSymbols, xToPay } from './core/mana.js';
+import { applyCostTax, canPay, cheaperAbility, isColorBlind, moonGift, moonsOver, parseMana, payMana, payersOf, reflectedColor, withColorBlindness, xLimitsOf, xManaOf, xSymbols, xToPay, tapPain } from './core/mana.js';
 import { UPKEEP_CHOICE_HANDLERS, abyssTargets, erhnamTargets, pitVictims, queueUpkeepChoice, resolveUpkeep, upkeepAbilities } from './core/upkeep.js';
 import { isOfType, isWall } from './core/cardTypes.js';
 import { MORE_ANSWERS, QUESTIONS, SECOND_RUNS, eurekaFits, isRevealed, knownNames, mostToEnter, playCommanded, retargets, tradedPlaces, twinsOf } from './core/questions.js';
 import { MORE_EFFECTS, blockedByWall, colorWordsOf, counters, floats, fuelIn, hackChoices, hackPlaces, hackWord, hasKilled, hasRod, isAnt, manaMade, meldedOf, toCreature } from './core/effects.js';
-import { changeNumber, eveningFalls, rewritten } from './core/numbers.js';
-export { changeNumber, eveningFalls, rewritten };
+import { auraNumber, changeNumber, eveningFalls, numberOn, rewritten } from './core/numbers.js';
+export { auraNumber, changeNumber, eveningFalls, numberOn, rewritten };
 import { DISCARD_REPLACEMENTS, UNTIL_END_OF_TURN, addCounters, addShackleCounters, allAtOnce, attachAura, auraWithoutHost, boostOf, boosted, burnMana, buryShrunken, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, checkWinConditions, checkWorldRule, consumeCreatureDamageShields, cursed, destroyAura, destroyLand, destroyPermanent, discardCard, dlog, dmgWithShield, drawD, endBorrowing, entered, getBF, getDisplayPT, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, isTraitor, isUntargetable, isUsedUp, loseLife, manaSurge, noteDestroyed, noteHit, noteKillers, notedDeed, outOfLife, ownAbility, parted, performDraws, recomputeTypeEffects, regenerateNow, resolveDamageShieldChoice, revertControlGrant, settled, shackle, shouldPromptPlayerForResponse, spiritLinkGain, spiteOf, storeShield, survivesZero, takesNoDamage, tapPermanent, usedAs, willRegenerate, withCounter, withoutAuraCard, zMove } from './core/state.js';
 import { NO_PRIORITY_AFTER, applyHellsCaretakerReturn, applyRegrowthCreatureReturn, applyRegrowthReturn, askLibraryOrder, auraCard, balanceFrom, createPendingChoice, delayedSource, emitEvent, offerCopy, processTriggerQueue, resolveTriggeredEffect, snapshotAndExileCreature, stackTriggers, stacksTriggers, takklemaggotDeathTrigger, tawnosCoffinReturn, trigger, triggerDamage, TRIGGER_RUNS } from './core/triggers.js';
 import { allBlocks, bandGroups, blocksOf, currentFights, finishCombatDamagePostSteps, getEffectiveBlockers, hasBandsWithOther, isBlocked, isDivision, mostBlocks, resolveCombat } from './core/combat.js';
@@ -39,7 +39,7 @@ export { DISCARD_REPLACEMENTS, UNTIL_END_OF_TURN, addCounters, attachAura, auraW
 export { MORE_EFFECTS, blockedByWall, colorWordsOf, floats, fuelIn, hackChoices, hackPlaces, hackWord, hasKilled, hasRod, isAnt, manaMade, meldedOf };
 export { eurekaFits, isRevealed, knownNames, mostToEnter, playCommanded, retargets, tradedPlaces, twinsOf };
 export { abyssTargets, erhnamTargets, pitVictims };
-export { applyCostTax, canPay, cheaperAbility, isColorBlind, moonGift, parseMana, payMana, payersOf, reflectedColor, xLimitsOf, xManaOf, xSymbols, xToPay };
+export { applyCostTax, canPay, cheaperAbility, isColorBlind, moonGift, parseMana, payMana, payersOf, reflectedColor, tapPain, xLimitsOf, xManaOf, xSymbols, xToPay };
 export { hasColor, hasKw, homesGained, inferSourceType, isArt, isChaotic, isColorless, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isOneTooMany, isPerm, isQuick, isSort };
 
 // --- UTILITIES ----------------------------------------------------------------
@@ -238,7 +238,7 @@ const addMana = (color, name) => {
   ns = dlog(ns, `${name}: ${who} gets +1${color}.`, "mana");
 };
 for (const _ of allBF_tap.filter(x => x.id === "mana_flare")) addMana(m, "Mana Flare");
-for (const barbs of allBF_tap.filter(x => x.id === "manabarbs")) ns = triggerDamage(ns, barbs, barbs.controller, who, 1);
+for (const barbs of allBF_tap.filter(x => x.id === "manabarbs")) ns = triggerDamage(ns, barbs, barbs.controller, who, numberOn(barbs, 0, 1));
 // Wild Growth: enchanted land produces +1G when tapped
 for (const _ of (c.enchantments ?? []).filter(e => e.mod?.wildGrowth)) addMana("G", "Wild Growth");
 for (const aura of (c.enchantments ?? []).filter(e => e.mod?.extraMana)) addMana(aura.mod.extraMana, aura.name); // Wildfire
@@ -264,7 +264,7 @@ if (isLandOf(c, "Mountain")) for (const _ of allBF_tap.filter(x => x.name === "G
 // See THIRD_PARTY_NOTICES.md.
 if (isLandOf(c, "Mountain")) {
   const oppOfTapper = who === "p" ? "o" : "p";
-  for (const lifeblood of ns[oppOfTapper].bf.filter(x => x.name === "Lifeblood")) ns = triggerDamage(ns, lifeblood, oppOfTapper, oppOfTapper, -1);
+  for (const lifeblood of ns[oppOfTapper].bf.filter(x => x.name === "Lifeblood")) ns = triggerDamage(ns, lifeblood, oppOfTapper, oppOfTapper, -numberOn(lifeblood, 0, 1));
 }
 return ns;
 }
@@ -5130,11 +5130,12 @@ const NUMBER_CHOICE_HANDLERS = {
     const who = choice.forPlayer;
     const plAura = getBF(s, choice.sourceCardId)?.enchantments?.find(e => e.name === "Power Leak");
     const plMeta = plAura ? { sourceIid: plAura.iid, sourceType: 'enchantment' } : null;
-    if (n <= 0) return hurt(s, who, 2, "Power Leak", plMeta);
-    if (!canPay(s[who].mana, String(n))) return hurt(s, who, 2, "Power Leak", plMeta);
-    const paid = Math.min(n, 2);
+    const leak = numberOn(plAura?.cardData, 0, 2);
+    if (n <= 0) return hurt(s, who, leak, "Power Leak", plMeta);
+    if (!canPay(s[who].mana, String(n))) return hurt(s, who, leak, "Power Leak", plMeta);
+    const paid = Math.min(n, leak);
     const ns = { ...s, [who]: { ...s[who], mana: payMana(s[who].mana, String(n)) } };
-    const remaining = Math.max(0, 2 - paid);
+    const remaining = Math.max(0, leak - paid);
     return remaining > 0 ? hurt(ns, who, remaining, "Power Leak", plMeta) : ns;
   },
   // Tetravus: removes N +1/+1 counters, creates N Tetravite tokens tagged
