@@ -1,6 +1,7 @@
-# Card scripts (proposal)
+# Card scripts
 
-Status: Phase 1 built. The owner decided that card scripts get a test after Spectral Chaos and before Premodern
+Status: Phases 1 and 2 are done, and this proposal is closed. Phase 3 continues in `docs/TEMPEST_PLAN.md`. The sections below
+are as they were approved, with the results in 6 and 10. The owner decided that card scripts get a test after Spectral Chaos and before Premodern
 (`CARD_SETS_PLAN.md`, "Order"). The owner approved the design and the pilot cards on 2026-12-30, and Phase 1 is built
 (section 10).
 Date: 2026-12-30. Base: `origin/main` at `ef284c7`, after the DuelCore split.
@@ -21,7 +22,7 @@ This matters for two things:
 
 - **Premodern.** `cardsPremodern.js` lists 5,408 cards, and 505 are playable today. By the comparison in
   `CARD_SETS_PLAN.md`, 13 % of the new ones are keywords or an ability we have with other numbers, and another
-  30 % are close to one we have.
+  30 % are close to one we have. That compared wording only. Section 10 has what scripts really reach.
 - **Three Spectral Chaos cards.** Negate, Numerical Hack and Some Enchanted Evening change numbers and signs in
   the texts of other cards. They can't work while those numbers are in code.
 
@@ -108,6 +109,9 @@ is being changed anyway. Converting all of them is not planned.
 
 ## 6. Negate, Numerical Hack and Some Enchanted Evening
 
+**Done on 2026-12-31, the second way below.** The number places of cards are named in `src/data/cardNumbers.js`, and `core/numbers.js`
+changes them. `docs/SYSTEMS.md` Section 37 has the rules, and what stays as printed.
+
 Scripts make these possible for cards that have steps, because the numbers and signs are data. They do not make
 the three work on the hundreds of cards whose numbers are still in code.
 
@@ -149,7 +153,7 @@ Docs: a new `SYSTEMS.md` section and the new boundary in `ENGINE_CONTRACT_SPEC.m
    for scripts. The 9 Specials stay out. Start now, or finish G7 of
    `GODOT_CONVERSION_PLAN.md` (the cutover) first?
 
-Answered on 2026-12-30: yes to 1 and 2. 3 is open.
+Answered on 2026-12-30: yes to 1 and 2. As for 3, Phase 2 came first. What comes next is in `docs/TEMPEST_PLAN.md`, Section 8.
 
 ## 9. Risks
 
@@ -174,4 +178,6 @@ Answered on 2026-12-30: yes to 1 and 2. 3 is open.
   keywords or mana abilities that the game already has, about 1 in 9. Targets for entry abilities and triggers,
   computed amounts, group pumps and losing life would raise that to about 1 in 5. This is far below the 43 % that
   section 1 suggests, which compared wording only. The sample is small and was judged by reading, not by building.
-- **Not done:** the pilot cards have not been played by hand in the Godot game.
+- **Played by hand:** the owner played the card tests in the Godot game. That showed two mistakes of the AI, with Pit Imp and Mogg
+  Fanatic, and that a boost didn't say how long it lasts. All three are fixed.
+- **Tempest, read in full (2026-12-31):** about 40 % of its cards would need only data after a longer list of additions.
