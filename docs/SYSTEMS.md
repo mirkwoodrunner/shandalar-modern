@@ -714,7 +714,7 @@ rulesets may modify:
 ## 8.5 Spectral Chaos
 
 The set that was never released. 418 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
-in Classic. It is hidden (Section 8.4) until it has starting decks, themes and prizes too. Its cards aren't in `CARD_DB`, because the web version
+in Classic. It is hidden (Section 8.4) until single duels and the sandbox ask for a card set. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
 
@@ -726,6 +726,18 @@ Its enemies (`src/data/decksSpectralChaos.js`, `docs/SPECTRAL_CHAOS_WORLD_PLAN.m
 
 A single duel offers these decks too, marked "(Chaos)", in a game that has the set's art. Without it they
 aren't offered, because the set is still hidden.
+
+What a journey with it does differently (`CARD_SETS`, approved by the owner, 2026-12-31):
+
+- **Starting decks** have no cards that do nothing alone: those that need a second color or certain other cards, or only work
+  against one color (`LONELY` in `startingDeck.js`). Shops and rewards have them. From Magician on, the second color of a
+  campaign's deck is a friend of the first (`FRIENDS` in `difficulties.js`), and any others are drawn as in Classic.
+- **The Nine Treasures** take the place of the Power Nine, in the score and on the black market: the five Stones, Mox
+  Diamond, Undiscovered Country, Discovered Country and Spectral Chaos. The two lands turn up wherever any rare card does.
+- **Quests:** "Purge the Risen" pays the set's own Swords to Plowshares, and "Prove Your Power" pays Satan's Reward.
+- **Very rare cards** (`veryRare`, 121 of them) count as rare. They turn up half as often as other rare ones in rewards,
+  chests and shops, and cost half as much again.
+- **The Ascent** has themes of its own and offers a second color (Sections 35.3 and 35.6).
 
 The art of these cards ships with every release, with RagingRiver's permission, and is not in the repository
 (`godot/ChaosArt/SOURCES.md`). These cards name no artist. Basic lands, and the other cards that Classic has too, keep
@@ -4043,7 +4055,8 @@ on past 20 minutes (12 lands).
   mage who holds one gives no second. On the web they always come along, and a carried Amulet of Life gives no life.
 - The end of a campaign, won or lost, shows a score with the web game's points: 1,000 for beating Arzakon, 50 for each
   mage, 10 for each dungeon cleared, 5 for each town saved, 2 for each card owned, 100 more for each of the Power Nine
-  (`POWERED_NINE_IDS`), and 25 less for each time a mage took a town. It is never below 0. The best score is kept.
+  (`treasures` in `cardSets.js`), and 25 less for each time a mage took a town. It is never below 0. The best score is kept
+  for each card set.
 - The player gives a name when they set out. Without one they are the mage of their color, such as The Green Mage.
 - Under Rules in the menu, the player can change two things at any time on the road: whether duels are for ante, and whether
   they eat. A new campaign starts with food. The page also names the card set (Section 8.4) and what its ruleset does, and
@@ -4140,7 +4153,8 @@ These points differ or were open. The inn, specialties and town events exist onl
 
 ## 34.7 Saving
 
-- Relics, the best score and the ascension levels (Section 35.5) are kept in a file of their own, `records.json`. If it is missing or damaged, they start over.
+- Relics, the best score and the ascension levels (Section 35.5) are kept in a file of their own, `records.json`. Scores and
+  levels are kept for each card set, and relics work in all of them. If the file is missing or damaged, they start over.
 - There are 5 places for saved campaigns (the owner, 2026-12-29). A new campaign takes a free one. Once all are
   taken, the player chooses which it replaces. Winning or losing a campaign removes its save. An Ascent has one save.
 - The game saves by itself: when a window opens or is answered, when a duel starts or ends, every 10 seconds of
@@ -4230,7 +4244,8 @@ in `src/session/ascent.js`. The numbers are in `src/session/ascentLevels.js`, fi
 - The player starts with 30 life, 40 gold, one scroll, and 29 cards of their color: 12 lands, 10
   creatures and 7 other spells. They are commons and uncommons that the game's opponents have in their own decks, without
   those that often have nothing to do, and a few more (`FIRST`). White and black always have seven good ones among them
-  (`CORE`), because they lost far more first duels than the other colors.
+  (`CORE`), because they lost far more first duels than the other colors. With Spectral Chaos that holds for blue, black and
+  green (`DEALS`). Green has few useful spells there, so its deck can have more than 10 creatures.
 - Before setting out, the player has one of three wishes (`GIFTS`): something simple (6 more life for good, 100 gold, forgetting
   2 cards, a full bag of scrolls, or half the life for enemies on the way in the first act), something for the deck (a rare
   card out of three, or 3 cards of a theme), and something with a price (a relic for 4 life, or a mage's relic for one defeat).
@@ -4269,7 +4284,11 @@ in `src/session/ascent.js`. The numbers are in `src/session/ascentLevels.js`, fi
 - **Cards to choose from fit the color the player started with** (owner's decision): 80% are of that color and the rest have none. A Mox
   only turns up in the player's color. Four in five are cards that opponents have in their own decks. This is what holds for
   the 55% of cards that don't come from a theme (Section 35.6).
-- A choice is one of three cards, or none. If lands fall below 40% of the deck, a basic land comes with the new card.
+- **A second color** (Spectral Chaos only). After the first mage, the player can choose one of the other four colors, or none.
+  It brings 3 basic lands. From then on, the 80% are half of the first color, a quarter of the second, and a quarter of both
+  together. Shops also have the land for the two, if the set has one. Themes and ascension levels stay those of the first.
+- A choice is one of three cards, or none. If lands fall below 40% of the deck, a basic land comes with the new card,
+  of the color that is shorter of them.
 - **"Balance lands"** on the deck page is free, at any time between stops. It sets the basic lands to 40% of the deck and splits
   them by the colored mana in the costs of the cards. A color that is needed gets at least one if there is room, and a land
   for two colors counts for both. The land of ascension level 10 stays.
@@ -4302,7 +4321,7 @@ They take the place of the relics and potions such games have (owner's request).
 Asked for by the owner, after Slay the Spire. They take the place of the campaign's difficulties.
 
 - The player chooses a level from 0 to the highest they have opened. Completing the highest one opens the next. Each color
-  opens its own. They are kept in `records.json` (Section 34.7).
+  opens its own, for each card set. They are kept in `records.json` (Section 34.7).
 - A level has everything of those below it, too:
 
 | Level | What it adds |
@@ -4329,6 +4348,8 @@ Asked for by the owner, after Slay the Spire. They take the place of the campaig
 
 - Each color has three themes a deck can be built around (`src/session/ascentThemes.js`): White has Soldiers, Wings and Blessings, blue
   Wings, Denial and Theft, black Horde, Blood and Grave, red Goblins, Burn and Dragons, green Giants, Growth and Auras.
+- Spectral Chaos has others (`SPECTRAL_THEMES`): white Riders, Cloaks and Acolytes, blue The Deep, Storms and Riddles, black
+  The Bog, Demons and Plagues, red Swordsmen, Embers and Stone and Scale, green Archers, Druids and Beasts.
 - 45% of the cards on offer come from a theme. Each theme counts once, and once more for every card of it in the deck, so a deck tends
   to get more of what it has. The name of the theme is written below the card, and the deck page counts them.
 - Only cards whose text the engine carries out are in a theme.

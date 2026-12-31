@@ -9,27 +9,28 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ARCHETYPES, CARD_DB } from '../../data/cards.js';
 import { CARD_SETS } from '../../data/cardSets.js';
-import { deckRole } from '../../data/difficulties.js';
+import { FRIENDS, deckRole } from '../../data/difficulties.js';
 import { CHAOTIC, deckIn } from '../../data/decksSpectralChaos.js';
 import { HENCHMAN_TABLE, MAGE_ARCHS, MAGE_BOSS_ARCHS, MONSTER_TABLE } from '../../engine/MapGenerator.js';
 import { createAscent } from '../ascent.js';
 import { THEMES } from '../ascentThemes.js';
 import { createCampaign } from '../campaign.js';
-import { CARDS, poolFor } from '../cardPool.js';
+import { CARDS, byChance, poolFor } from '../cardPool.js';
+import { MARKET, QUESTS, cardPrice } from '../campaignPlaces.js';
 import { createDungeon } from '../dungeon.js';
 import { isBasic } from '../lands.js';
 import { createSandbox } from '../sandbox.js';
 import { createSeededRandom } from '../seededRandom.js';
-import { startingDeck } from '../startingDeck.js';
+import { LONELY, startingDeck } from '../startingDeck.js';
 
 const { has } = CARD_SETS.CLASSIC;
 /** The names of those that don't belong to Classic. */
 const strangers = ids => [...new Set(ids)].filter(id => !has(CARDS.get(id)));
 const plain = name => name.normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, '');
 
-describe('the decks of Spectral Chaos', () => {
-  const of = (tiles, kind) => tiles.flat().filter(t => t.structure === kind);
+const of = (tiles, kind) => tiles.flat().filter(t => t.structure === kind);
 
+describe('the decks of Spectral Chaos', () => {
   it('hold cards of the set, 60 of them or 40 for a mage, and four alike at most', () => {
     const decks = Object.entries(ARCHETYPES).filter(([, a]) => a.set);
     expect(decks).toHaveLength(32);
@@ -117,6 +118,54 @@ it('a campaign deck has its share of creatures that can attack, most of them che
       }
     }
   }
+});
+
+describe('a journey with Spectral Chaos', () => {
+  const chaos = 'SPECTRAL_CHAOS';
+
+  it('starts without cards that do nothing alone, and with a friend for a second color', () => {
+    expect([...LONELY].filter(id => !CARDS.has(id))).toEqual([]);
+    for (let seed = 1; seed <= 20; seed++) {
+      for (const color of 'WUBRG') {
+        const ids = startingDeck({ color, difficulty: 'MAGICIAN', seed, ante: false, random: createSeededRandom(seed), cards: chaos });
+        const colors = new Set(ids.map(id => CARDS.get(id).color).filter(c => c && c !== color));
+        expect(colors.size).toBe(1);
+        expect(FRIENDS[color]).toContain([...colors][0]);
+        const ascent = createAscent();
+        ascent.start(JSON.stringify({ seed, color, cards: chaos }));
+        const first = ascent.current().deck;
+        expect([first.length, first.filter(isBasic).length]).toEqual([29, 12]);
+        expect(first.filter(id => !isBasic(id) && (CARDS.get(id).color !== color || CARDS.get(id).rarity === 'R'))).toEqual([]);
+        expect([...ids, ...first].filter(id => LONELY.has(id))).toEqual([]);
+      }
+    }
+  });
+
+  it('has prizes of its own', () => {
+    const { treasures } = CARD_SETS[chaos];
+    expect(treasures.cards.filter(id => !CARD_SETS[chaos].has(CARDS.get(id)))).toEqual([]);
+    const campaign = createCampaign();
+    const sold = new Map();
+    const quests = new Set();
+    for (let seed = 1; seed <= 25; seed++) {
+      campaign.start(JSON.stringify({ seed, color: 'R', cards: chaos }));
+      for (const tile of of(campaign.world.current().tiles, 'TOWN')) {
+        if (tile.townData.offer?.card) quests.add(tile.townData.offer.card);
+        campaign.current().page = ['market', tile];
+        for (const { card, label } of JSON.parse(campaign.pass(0, '{}')).window.cards) sold.set(card, label);
+      }
+    }
+    expect(quests).toEqual(new Set(['swords_to_plowshares_spectral', 'satans_reward']));
+    expect(QUESTS.filter(q => q.card)).toHaveLength(2);
+    for (const id of treasures.cards) expect([id, sold.get(id)]).toEqual([id, `${MARKET.power} gold`]);
+  });
+
+  it('has very rare cards, which turn up half as often and cost half as much again', () => {
+    expect([...CARDS.values()].filter(c => c.veryRare)).toHaveLength(121);
+    const [often, seldom] = [{ id: 'a', cmc: 2, rarity: 'R' }, { id: 'b', cmc: 2, rarity: 'R', veryRare: true }];
+    expect(byChance([often, seldom])).toEqual([often, often, seldom]);
+    expect([cardPrice(often), cardPrice(seldom)]).toEqual([48, 72]);
+  });
 });
 
 it('a journey only starts with a card set there is', () => {

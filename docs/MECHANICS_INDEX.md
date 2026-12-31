@@ -7752,6 +7752,24 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 
 ---
 
+## Spectral Chaos starting decks, themes and prizes -- 2026-12-31 (SC-WORLD-2)
+
+`docs/SYSTEMS.md`, Sections 8.5, 35.1, 35.3 and 35.6.
+
+| What | Where |
+|---|---|
+| Cards that do nothing alone, and a friend for a second color | `LONELY` in `startingDeck.js`; `FRIENDS` in `difficulties.js` |
+| The first deck of the Ascent | `DEALS` in `ascent.js` |
+| Themes | `SPECTRAL_THEMES`, `themesIn` in `ascentThemes.js` |
+| The second color | `second`, `drawColors`, `run.second` in `ascent.js`; `landFor` in `lands.js` |
+| Treasures and quest prizes | `treasures`, `instead` in `cardSets.js`; `treasureLands` in `cardPool.js`; `quests` in `campaignPlaces.js` |
+| Very rare cards | `veryRare` in `cardsSpectralChaos.js`; `byChance` in `cardPool.js`; `cardPrice`; the stock in `MapGenerator.js` |
+| Records for each card set | `CampaignRecords.cs`; `cards` in the view of a journey |
+
+- **Tests:** `cardSets.test.js`, `ascent.test.js`, `campaign.test.js` in `src/session/__tests__/`; `CampaignRecordsTests.cs`.
+
+---
+
 ## Godot playtest requests -- 2026-12-29
 
 | What | Where |

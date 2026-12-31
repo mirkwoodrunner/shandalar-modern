@@ -175,7 +175,7 @@ public partial class AscentScene : Node3D, IJourney
     {
         try
         {
-            if (_view!.Over == "won") Records?.Climbed(_view.You.Color, _view.Act!.Level);
+            if (_view!.Over == "won") Records?.Climbed(_view.Cards, _view.You.Color, _view.Act!.Level);
             if (Store is null) return true;
             if (_view!.Over is not null) Store.Delete();
             else

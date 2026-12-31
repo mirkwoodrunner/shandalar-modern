@@ -86,8 +86,8 @@ public partial class Main : Node
         _climb = Argument("save") is { Length: > 0 } beside ? new(beside + ".ascent") : walk || tour || ascent ? null : new(ProjectSettings.GlobalizePath("user://ascent.json"));
         _records = Argument("save") is { Length: > 0 } own ? new(own + ".records") : walk || tour || ascent ? null : new(ProjectSettings.GlobalizePath("user://records.json"));
         if (Argument("continue") is not null && _store is not null) Walk(null);
-        else if (walk) Walk(new(Seed(), Argument("color") ?? "R", Argument("difficulty") ?? "APPRENTICE", Argument("ante") is not null));
-        else if (ascent) Climb(new(Seed(), Argument("color") ?? "R", Mode: "ascent", Level: (Argument("level") ?? "0").ToInt()));
+        else if (walk) Walk(new(Seed(), Argument("color") ?? "R", Argument("difficulty") ?? "APPRENTICE", Argument("ante") is not null, Cards: Argument("cards")));
+        else if (ascent) Climb(new(Seed(), Argument("color") ?? "R", Mode: "ascent", Cards: Argument("cards"), Level: (Argument("level") ?? "0").ToInt()));
         else if (Argument("duel") == "sandbox" || Argument("test") is not null) Duel(sandbox: true);
         else if (new[] { "duel", "autoplay", "you", "opponent", "from-turn" }.Any(a => Argument(a) is not null)) Duel();
         else Menu();
@@ -223,7 +223,7 @@ public partial class Main : Node
         else AskDifficulty(color);
     }, AskMagic, color);
 
-    private int LevelOf(string color) => Math.Min(Start.Levels.Length, _records?.LevelOf(color) ?? 0);
+    private int LevelOf(string color) => Math.Min(Start.Levels.Length, _records?.LevelOf(_cards, color) ?? 0);
 
     /// <summary>How hard an Ascent is. The next level opens by completing the highest one so far.</summary>
     /// <param name="chosen">What the player pressed to get here.</param>
@@ -259,7 +259,7 @@ public partial class Main : Node
     /// <summary>Asks whether the relics of earlier campaigns come along, if there are any.</summary>
     private void AskRelics(string color, string difficulty, bool ante)
     {
-        void Go(string[] relics) => Walk(new(Seed(), color, difficulty, ante, relics, _records?.Best ?? 0, _name, Cards: _cards));
+        void Go(string[] relics) => Walk(new(Seed(), color, difficulty, ante, relics, _records?.BestOf(_cards) ?? 0, _name, Cards: _cards));
         var known = Start.Relics.Where(r => _records?.Relics.Contains(r.Id) == true).ToArray();
         if (known.Length == 0) { Go([]); return; }
         _title.Ask("Bring your relics?", $"You took these from the mages you defeated: {string.Join(", ", known.Select(r => r.Name))}.",

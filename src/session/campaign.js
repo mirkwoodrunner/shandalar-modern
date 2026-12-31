@@ -19,13 +19,13 @@
 // Cards the hosted duel can't play yet (cardSupport.js) never turn up here.
 
 import { COLORS, MAGE_NAMES, dungeonRule } from '../engine/MapGenerator.js';
-import { ARCHETYPES, POWERED_NINE_IDS } from '../data/cards.js';
+import { ARCHETYPES } from '../data/cards.js';
 import { LEVELS, LEVEL_LIFE, pickEnemy, usualLevel } from '../data/roster.js';
 import { CARD_SETS } from '../data/cardSets.js';
 import { deckIn } from '../data/decksSpectralChaos.js';
 import DIFFICULTIES from '../data/difficulties.js';
 import { createOverworld } from './overworld.js';
-import { CARDS, poolFor } from './cardPool.js';
+import { CARDS, byChance, poolFor, treasureLands } from './cardPool.js';
 import { createDungeon } from './dungeon.js';
 import { RELICS, createPlaces } from './campaignPlaces.js';
 import { FOOD, createThreats } from './campaignThreats.js';
@@ -112,7 +112,7 @@ export function createCampaign() {
 
   /** Every card this campaign can hand out. */
   const pool = () => poolFor(run.ante, run.cards);
-  const ofRarity = rarity => pool().filter(c => c.rarity === rarity);
+  const ofRarity = rarity => byChance([...pool(), ...treasureLands(run.cards)].filter(c => c.rarity === rarity));
   const collect = (card, how) => {
     run.binder.push(card.id);
     say(how ?? `${card.name} joins your collection.`, 'good');
@@ -177,14 +177,15 @@ export function createCampaign() {
   function merits() {
     const { over: end, defeated, saved, cleared, seized } = run;
     const cards = [...run.deck, ...run.binder];
-    const power = cards.filter(id => POWERED_NINE_IDS.includes(id)).length;
+    const { treasures } = CARD_SETS[run.cards];
+    const treasured = cards.filter(id => treasures.cards.includes(id)).length;
     return [
       ...(end === 'won' ? [['Shandalar freed', 1000]] : []),
       [`Mages defeated: ${defeated.length}`, defeated.length * 50],
       [`Dungeons cleared: ${cleared}`, cleared * 10],
       [`Towns saved: ${saved}`, saved * 5],
       [`Cards owned: ${cards.length}`, cards.length * 2],
-      ...(power ? [[`Of the Power Nine: ${power}`, power * 100]] : []),
+      ...(treasured ? [[`Of the ${treasures.name}: ${treasured}`, treasured * 100]] : []),
       ...(seized ? [[`Towns lost to mages: ${seized}`, seized * -25]] : []),
     ];
   }
@@ -376,7 +377,7 @@ export function createCampaign() {
     if (color === 'R') run.you.redAmulets++;
     else if (amulet) (run.you.amulets ??= {})[color] = (run.you.amulets[color] ?? 0) + 1;
     say(`Victory. You find ${gold} gold${amulet ? ` and a ${amulet} amulet` : ''}.`, 'good');
-    const card = pick(pool().filter(c => c.color === color));
+    const card = pick(byChance(pool().filter(c => c.color === color)));
     // Now and then a land for two colors. Drawn on the side, so that the rest of the journey stays as its seed has it.
     const aside = createSeededRandom(run.random.state() ^ 0x1f83d9ab);
     const lands = mixedLands(run.cards, color);
@@ -464,7 +465,7 @@ export function createCampaign() {
       threshold: campaign.threshold(),
       attacks: dungeon ? [] : threats.view(),
       menu: run.page || duel || over ? [] : places.menu(),
-      news, found, window: open(), duel, over, relics: run.relics, score: over ? score() : null,
+      news, found, window: open(), duel, over, cards: run.cards, relics: run.relics, score: over ? score() : null,
     });
   }
 
@@ -509,6 +510,8 @@ export function createCampaign() {
     resume(text) {
       const saved = readSave(text);
       run = saved.run;
+      // Old saves have no name, card set or rule to choose. A ruleset picked on the way, as was once possible, stays.
+      for (const [key, usual] of Object.entries(USUAL)) run[key] ??= usual;
       world.resume(saved.world);
       threats.resume(saved.threats);
       places.refresh();
@@ -518,9 +521,7 @@ export function createCampaign() {
       run.you.rations ??= FOOD.start;
       // Nor were those from before ante played for it.
       run.ante ??= false;
-      // Nor was there a name, a card set or a rule to choose. A ruleset picked on the way, as was once possible, stays.
-      for (const [key, usual] of Object.entries(USUAL)) run[key] ??= usual;
-      // Nor did they count this. The towns the mages hold now are the least it can be.
+      // Nor did those count this. The towns the mages hold now are the least it can be.
       run.seized ??= Object.values(run.links).reduce((sum, n) => sum + n, 0);
       run.chronicle ??= [];
       campaign.dungeon.resume();

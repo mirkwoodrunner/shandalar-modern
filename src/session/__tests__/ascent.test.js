@@ -10,7 +10,7 @@ import { ARCHETYPES } from '../../data/cards.js';
 import { isCre, isLand } from '../../engine/DuelCore.js';
 import { GREAT_RELICS, RELICS, SCROLLS, createAscent } from '../ascent.js';
 import { LEVELS, NUMBERS, numbersAt } from '../ascentLevels.js';
-import { THEMES } from '../ascentThemes.js';
+import { SPECTRAL_THEMES, THEMES } from '../ascentThemes.js';
 import { HEIGHT, LANDS, STEPS, WIDTH, createAct, tierAt } from '../ascentMap.js';
 import { CARDS } from '../cardPool.js';
 import { createDuelFlow } from '../duelFlow.js';
@@ -418,7 +418,7 @@ describe('@engine @overworld The Ascent', () => {
   });
 
   describe('themes', () => {
-    const all = Object.entries(THEMES).flatMap(([color, themes]) => Object.entries(themes).map(([name, ids]) => [color, name, ids]));
+    const all = [THEMES, SPECTRAL_THEMES].flatMap(Object.entries).flatMap(([color, themes]) => Object.entries(themes).map(([name, ids]) => [color, name, ids]));
 
     it.each(all)('has %s %s of cards that can be played', (color, _, ids) => {
       const cards = ids.map(id => CARDS.get(id));
@@ -509,6 +509,48 @@ describe('@engine @overworld The Ascent', () => {
       const { deck } = owning('prism').you;
       expect(deck).toBe(29);
       expect(run().deck.filter(id => CARDS.get(id).rarity === 'C' && !isLand(CARDS.get(id)))).toEqual([]);
+    });
+  });
+
+  describe('a second color', () => {
+    const beat = () => { visit('castle'); choose('fight'); finish(true, 20); choose('skip'); return choose('skip').window; };
+    const chaos = { color: 'R', cards: 'SPECTRAL_CHAOS' };
+
+    it('is offered once, after the first mage, and only with Spectral Chaos', () => {
+      start(5);
+      expect(beat().kind).toBe('victory');
+      start(5, chaos);
+      const window = beat();
+      expect([window.kind, window.choices.map(c => c.id)]).toEqual(['second', ['W', 'U', 'B', 'G', 'skip']]);
+      expect(choose('skip').window.kind).toBe('victory');
+      choose('on');
+      expect(beat().kind).toBe('victory');
+      expect(run().second).toBeNull();
+    });
+
+    it('brings lands, cards of both colors, and the land for the two', () => {
+      const sold = colors => {
+        start(5, chaos);
+        beat();
+        const before = run().deck.length;
+        choose(colors ? 'W' : 'skip');
+        expect(run().deck.slice(before)).toEqual(colors ? ['plains', 'plains', 'plains'] : []);
+        choose('on');
+        const seen = [];
+        for (let i = 0; i < 25; i++) seen.push(...visit('shop').window.cards.map(c => CARDS.get(c.card)));
+        return seen;
+      };
+      const found = new Set(sold(true).map(c => (isLand(c) ? c.id : [...c.color].sort().join(''))));
+      expect(found).toEqual(new Set(['', 'R', 'W', 'RW', 'mesa']));
+      expect(new Set(sold(false).map(c => c.color))).toEqual(new Set(['', 'R']));
+    });
+
+    it('gets the land that comes with a card, if it is shorter of them', () => {
+      start(5, chaos);
+      Object.assign(run(), { second: 'W', deck: ['mountain', 'mountain', 'plains', 'fireblast_spectral', 'ghost_rider', 'ghost_rider', 'ghost_rider'] });
+      run().page = ['reward', '', '', ['pegasus_rider'], null];
+      choose('pegasus_rider');
+      expect(run().deck.at(-1)).toBe('plains');
     });
   });
 

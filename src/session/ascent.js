@@ -15,12 +15,13 @@ import { ARCHETYPES } from '../data/cards.js';
 import { deckIn } from '../data/decksSpectralChaos.js';
 import { CARD_SETS } from '../data/cardSets.js';
 import { LEVELS, numbersAt } from './ascentLevels.js';
-import { balanceChoice, colorLine } from './lands.js';
+import { COLOR_NAMES, balanceChoice, basicOf, colorLine, landFor, mixedLands } from './lands.js';
 import { HEIGHT, LANDS, WIDTH, createAct } from './ascentMap.js';
-import { THEMES } from './ascentThemes.js';
+import { themesIn } from './ascentThemes.js';
 import { aboutOf, cardPrice, modifierOf, stacks } from './campaignPlaces.js';
 import { CARDS, poolFor } from './cardPool.js';
 import { createSeededRandom } from './seededRandom.js';
+import { LONELY } from './startingDeck.js';
 
 const FORMAT = 1;
 const ACTS = COLORS.length;
@@ -88,6 +89,23 @@ const CORE = {
 };
 const FIRST = [...PROVEN.filter(c => !IDLE.includes(c.id)), ...PLAIN.map(id => CARDS.get(id)).filter(c => !proven.has(c.id))];
 
+const SPECTRAL_IDLE = ['disenchant_spectral', 'fizzle', 'phantasmal_terrain_spectral', 'tempest', 'hanging_vines', 'wildfire_spectral', 'twiddlebug', 'illusion', 'mental_agility'];
+
+/** The same for each card set: the cards in the decks of its enemies, what the first deck is drawn from, and what it always has. */
+const DEALS = {
+  CLASSIC: { proven: PROVEN, first: FIRST, core: CORE },
+  SPECTRAL_CHAOS: {
+    proven: poolFor(false, 'SPECTRAL_CHAOS').filter(c => Object.values(ARCHETYPES).some(a => a.set === 'SPECTRAL_CHAOS' && a.deck.includes(c.id))),
+    first: poolFor(false, 'SPECTRAL_CHAOS').filter(c => !LONELY.has(c.id) && !SPECTRAL_IDLE.includes(c.id)),
+    // Without these, blue, black and green won 54 to 60% of their first duels in tests, and white and red 79 to 90%. With them it is 71 to 77%.
+    core: {
+      U: ['psionic_surge', 'psionic_surge', 'psionic_surge', 'imprison_spectral', 'ravenous_shark', 'ravenous_shark', 'ravenous_shark', 'ravenous_shark', 'refraction_beast', 'refraction_beast', 'refraction_beast'],
+      B: ['injury', 'injury', 'injury', 'giant_bat', 'giant_bat', 'giant_bat', 'vampire_bat', 'vampire_bat', 'vampire_bat', 'graveyard_vulture', 'shadow', 'shadow'],
+      G: ['lemming', 'lemming', 'lemming', 'frinn_jee_archer', 'frinn_jee_archer', 'frinn_jee_archer', 'craw_chameleon', 'craw_chameleon', 'spider_monkey', 'spider_monkey'],
+    },
+  },
+};
+
 /** The life of an enemy at a stop, before any relic. */
 function lifeAt(numbers, act, kind, tier) {
   const { tierLife, bossBase, bossPerKill } = DIFFICULTIES[BASE];
@@ -131,7 +149,7 @@ export function createAscent() {
     run.deck.push(card.id);
     const lands = run.deck.filter(id => isLand(CARDS.get(id))).length;
     const short = !isLand(card) && lands < run.deck.length * rules().landShare;
-    const land = short && CARDS.get(COLOR_LAND[run.you.color]);
+    const land = short && landFor(run.deck, run.you.color);
     if (land) run.deck.push(land.id);
     say(`${card.name} joins your deck${land ? `, and a land with it: ${land.name}` : ''}.`, 'good');
   }
@@ -181,7 +199,8 @@ export function createAscent() {
 
   /** The deck to set out with: small, in one color, and with nothing in it that needs a second look. */
   function firstDeck(color) {
-    const core = CORE[color] ?? [];
+    const { first, core: always } = DEALS[run.cards];
+    const core = always[color] ?? [];
     const deck = [...Array(rules().lands).fill(COLOR_LAND[color]), ...core];
     const had = core.filter(id => isCre(CARDS.get(id))).length;
     const draw = (count, fits) => {
@@ -189,7 +208,7 @@ export function createAscent() {
         const most = c => (c.rarity === 'C' ? 2 : 1);
         const free = c => c.color === color && c.rarity !== 'R' && deck.filter(id => id === c.id).length < most(c);
         // Not every color has enough of both. Then it is any proven card, or in the end any creature.
-        const among = [FIRST.filter(c => free(c) && fits(c)), FIRST.filter(free), poolFor(false, run.cards).filter(c => free(c) && isCre(c))].find(l => l.length);
+        const among = [first.filter(c => free(c) && fits(c)), first.filter(free), poolFor(false, run.cards).filter(c => free(c) && isCre(c))].find(l => l.length);
         // Commons turn up twice as often.
         deck.push(pick(among.flatMap(c => Array(most(c)).fill(c))).id);
       }
@@ -199,11 +218,11 @@ export function createAscent() {
     return deck;
   }
 
-  const themes = () => THEMES[run.you.color];
+  const themes = () => themesIn(run.cards)[run.you.color];
   const themeOf = id => Object.keys(themes()).find(name => themes()[name].includes(id));
   const inTheme = name => run.deck.filter(id => themes()[name].includes(id)).length;
   /** A card's weight among others, by how rare it is. */
-  const weightIn = rarities => c => (rarities[c.rarity] ?? 0) * (c.rarity === 'R' ? rules().rares * (owns('codex') ? 3 : 1) : 1);
+  const weightIn = rarities => c => (rarities[c.rarity] ?? 0) * (c.rarity === 'R' ? rules().rares * (owns('codex') ? 3 : 1) * (c.veryRare ? 0.5 : 1) : 1);
   /** One of the list, or nothing if it has none of these rarities. */
   function draw(list, weight) {
     let left = run.random() * list.reduce((sum, c) => sum + weight(c), 0);
@@ -214,21 +233,30 @@ export function createAscent() {
     return draw(themes()[name].map(id => CARDS.get(id)).filter(c => !found.includes(c)), weightIn(rarities));
   }
 
-  /** Different cards to choose from: of the color the player set out with, or for any color. */
+  /** Which colors a card on offer has: those of the player's first color, or half as often of the second, or of both. */
+  function drawColors() {
+    const { you: { color }, second } = run;
+    const kind = second ? run.random() : 0;
+    if (kind < 0.5) return c => c.color === color;
+    if (kind < 0.75) return c => c.color === second;
+    return c => c.color.length === 2 && c.color.includes(color) && c.color.includes(second);
+  }
+
+  /** Different cards to choose from: of the player's colors, or for any color. */
   function offer(count, rarities = RARITY_WEIGHTS) {
-    const { color } = run.you;
-    // A Mox of another color would be no use.
-    const others = COLORS.filter(c => c !== color);
+    // A Mox of another color would be no use, or what only helps spells of one.
+    const others = COLORS.filter(c => c !== run.you.color && c !== run.second);
+    const useless = c => [c.activated?.mana, c.cheapens, c.lifePerSpell].some(color => others.includes(color));
     const found = [];
     while (found.length < count) {
       if (run.random() < rules().themed) {
         const card = themed(rarities, found);
         if (card) { found.push(card); continue; }
       }
-      const own = run.random() < 0.8;
+      const own = run.random() < 0.8 && drawColors();
       // One in five comes from all the cards there are.
-      const among = (run.random() < 0.8 ? PROVEN : poolFor(false, run.cards)).filter(c => rarities[c.rarity] && !found.includes(c)
-        && (own ? c.color === color : !c.color && !others.includes(c.activated?.mana)));
+      const among = (run.random() < 0.8 ? DEALS[run.cards].proven : poolFor(false, run.cards)).filter(c => rarities[c.rarity] && !found.includes(c)
+        && (own ? own(c) : !c.color && !useless(c)));
       const card = draw(among, weightIn(rarities)) ?? among[0];
       if (card) found.push(card);
     }
@@ -334,13 +362,30 @@ export function createAscent() {
     };
   }
 
+  /** After the first mage, a card set with many cards of two colors offers a second one. */
+  const after = () => show(CARD_SETS[run.cards].pairs && run.defeated.length === 1 && !run.second ? 'second' : 'victory');
+  const second = () => ({
+    kind: 'second', title: 'A second color', color: colorOf(),
+    lines: ['Another magic is open to you now, next to your own.', 'You get 3 basic lands of it, and from now on you find cards of that color, and of both together.'],
+    choices: [
+      ...COLORS.filter(c => c !== run.you.color).map(c => ({ id: c, label: COLOR_NAMES[c], do() {
+        run.second = c;
+        const land = basicOf(c);
+        run.deck.push(land.id, land.id, land.id);
+        say(`${COLOR_NAMES[c]} is your second color. 3 cards join your deck: ${land.name}.`, 'good');
+        show('victory');
+      } })),
+      { id: 'skip', label: `Only ${COLOR_NAMES[run.you.color].toLowerCase()}`, do: () => show('victory') },
+    ],
+  });
+
   /** The mage's own relics. ids: those on offer. */
   const spoil = ids => ({
     kind: 'spoils', title: 'What the mage left behind', color: colorOf(),
     lines: ['Take one of them, with all that comes with it.', ...ids.map(id => `${GREAT_RELICS[id].name}: ${GREAT_RELICS[id].desc}`)],
     choices: [
-      ...ids.map(id => ({ id, label: GREAT_RELICS[id].name, do() { take(id); show('victory'); } })),
-      { id: 'skip', label: 'Take none', do: () => show('victory') },
+      ...ids.map(id => ({ id, label: GREAT_RELICS[id].name, do() { take(id); after(); } })),
+      { id: 'skip', label: 'Take none', do: after },
     ],
   });
 
@@ -609,7 +654,7 @@ export function createAscent() {
   });
   function finish(won) { run.over = won ? 'won' : 'lost'; show('over'); }
 
-  const pages = { encounter, reward, defeat, victory, shop, camp, drop, copy, change, call, event, gift, spoils: spoil, deck, relics, scrolls, levels, over };
+  const pages = { encounter, reward, defeat, victory, shop, camp, drop, copy, change, call, event, gift, spoils: spoil, second, deck, relics, scrolls, levels, over };
 
   // -- On the way ----------------------------------------------------------------
 
@@ -627,6 +672,9 @@ export function createAscent() {
     if (stop.kind === 'shop') {
       const free = unknown();
       stop.stock = { cards: owns('bowl') ? [] : offer(rules().shopCards), relics: [], scrolls: [] };
+      // The land for both of the player's colors, if the set has one.
+      const both = run.second && mixedLands(run.cards, run.you.color).find(c => c.produces.includes(run.second));
+      if (both && !owns('bowl')) stop.stock.cards.push(both.id);
       while (stop.stock.relics.length < rules().shopRelics && free.length) stop.stock.relics.push(...free.splice(roll(free.length), 1));
       while (!owns('seal') && stop.stock.scrolls.length < 2) stop.stock.scrolls = [...new Set([...stop.stock.scrolls, anyScroll()])];
     }
@@ -695,7 +743,7 @@ export function createAscent() {
         })),
       },
       menu: busy() ? [] : [{ id: 'deck', label: 'Deck' }, ...(run.scrolls.length ? [{ id: 'scrolls', label: `Scrolls: ${run.scrolls.length}` }] : []), ...(run.relics.length ? [{ id: 'relics', label: 'Relics' }] : []), ...(run.level ? [{ id: 'levels', label: 'Ascension level', tucked: true }] : [])],
-      news, window: open(), duel, over: run.over, relics: run.relics, scrolls: run.scrolls, score: run.over ? score() : null,
+      news, window: open(), duel, over: run.over, cards: run.cards, relics: run.relics, scrolls: run.scrolls, score: run.over ? score() : null,
     });
   }
   const journey = () => JSON.stringify({ width: WIDTH, height: HEIGHT, slice: 1, terrain: run.act.terrain, places: [], deck: run.deck, view: JSON.parse(result()) });
@@ -712,7 +760,7 @@ export function createAscent() {
       const life = DIFFICULTIES[BASE].startingLife + numbers.extraLife;
       const random = createSeededRandom(seed ^ 0x5bd1e995);
       run = {
-        random, name: name.trim(), difficulty: BASE, level, cards, ruleset: CARD_SETS[cards].ruleset, you: { color, life: life - numbers.hurt, maxLife: life, gold: numbers.startGold },
+        random, name: name.trim(), difficulty: BASE, level, cards, ruleset: CARD_SETS[cards].ruleset, you: { color, life: life - numbers.hurt, maxLife: life, gold: numbers.startGold }, second: null,
         deck: [], left: numbers.defeats, curse: null, final: false, relics: [], scrolls: [], events: [], forgotten: 0,
         number: 0, order: [], act: null, at: 0, done: [], defeated: [], lairs: 0, wins: 0,
         easy: false, page: null, duel: null, over: null, news: [],
@@ -737,7 +785,7 @@ export function createAscent() {
       for (const { stock } of state.run.act.stops) if (stock && !stock.relics) stock.relics = [stock.relic].filter(Boolean);
       const missing = state.run.deck.find(id => !CARDS.has(id));
       if (missing) throw new Error(`Unknown card: ${missing}`);
-      run = { level: 0, cards: 'CLASSIC', curse: null, final: false, easy: false, ...state.run, random: createSeededRandom(state.run.random) };
+      run = { level: 0, cards: 'CLASSIC', second: null, curse: null, final: false, easy: false, ...state.run, random: createSeededRandom(state.run.random) };
       return journey();
     },
 

@@ -3,6 +3,9 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-31)
+- **Spectral Chaos, part 3** (`SPECTRAL_CHAOS_WORLD_PLAN.md`) -- starting decks without cards that do nothing alone, 15
+  themes for the Ascent, a second color after the first mage, the Nine Treasures, two quest prizes, and very rare cards.
+  Best scores and ascension levels are kept for each card set. Still hidden: part 4 (single duels) and 6 (visible) are left.
 - **A round of priority for each thing on the stack** (Godot) -- Continue hands priority to the opponent, and if they add
   nothing, only the top of the stack resolves. If more waits, the player can add to it, first on their own turn and after
   the opponent on theirs. It doesn't stop if they have nothing to play, or if only triggers are left.

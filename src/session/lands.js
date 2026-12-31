@@ -9,7 +9,7 @@ import { CARDS } from './cardPool.js';
 import { unsupportedCards } from './cardSupport.js';
 
 const COLORS = Object.keys(COLOR_LAND);
-const COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
+export const COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
 
 const BASICS = Object.values(COLOR_LAND);
 export const isBasic = id => BASICS.includes(id);
@@ -26,6 +26,24 @@ const MIXED = Object.fromEntries(Object.values(CARD_SETS).map(({ id, has }) => [
 /** The lands of a card set that make this color or another one. */
 export const mixedLands = (cards, color) => MIXED[cards].filter(c => makes(c, color));
 
+const sourcesIn = cards => cards.filter(c => isLand(c) && c.produces?.length);
+/** Which color some cards need another land for: the one that is shortest of them, a color without any first. */
+function landCount(cards, main) {
+  const need = Object.fromEntries(COLORS.map(color => [color, cards.filter(c => !isLand(c)).reduce((sum, c) => sum + String(c.cost ?? '').split(color).length - 1, 0)]));
+  if (!COLORS.some(color => need[color])) need[main] = 1;
+  const have = Object.fromEntries(COLORS.map(color => [color, sourcesIn(cards).filter(c => makes(c, color)).length]));
+  return {
+    next() {
+      const short = color => (need[color] && !have[color] ? Infinity : need[color] / (have[color] || 1));
+      const color = COLORS.reduce((a, b) => (short(b) > short(a) || (short(b) === short(a) && need[b] > need[a]) ? b : a));
+      have[color]++;
+      return COLOR_LAND[color];
+    },
+  };
+}
+/** The basic land this deck needs most. main: the color for a deck that needs none. */
+export const landFor = (deck, main) => CARDS.get(landCount(deck.map(id => CARDS.get(id)), main).next());
+
 /**
  * The deck with as many basic lands as fit its other cards: 40% lands in all, split by the colored mana in the costs.
  * main: the color for a deck that needs none. kept: a basic land that has to stay in the deck, if there is one.
@@ -35,20 +53,12 @@ export function balanced(deck, main, kept = null) {
   const rest = deck.filter((id, i) => i === stays || !isBasic(id));
   const cards = rest.map(id => CARDS.get(id));
   const spells = cards.filter(c => !isLand(c));
-  const sources = cards.filter(c => isLand(c) && c.produces?.length);
-  const need = Object.fromEntries(COLORS.map(color => [color, spells.reduce((sum, c) => sum + String(c.cost ?? '').split(color).length - 1, 0)]));
-  if (!COLORS.some(color => need[color])) need[main] = 1;
-  const have = Object.fromEntries(COLORS.map(color => [color, sources.filter(c => makes(c, color)).length]));
+  const sources = sourcesIn(cards);
+  const count = landCount(cards, main);
   const lands = [];
   // Rounded, so that 0.4 / 0.6 doesn't ask for a land too many.
   const wanted = Math.ceil(Number((spells.length * SHARE / (1 - SHARE)).toFixed(6)));
-  while (sources.length + lands.length < wanted) {
-    // Each land goes to the color that is shortest of them, a color without any first.
-    const short = color => (need[color] && !have[color] ? Infinity : need[color] / (have[color] || 1));
-    const color = COLORS.reduce((a, b) => (short(b) > short(a) || (short(b) === short(a) && need[b] > need[a]) ? b : a));
-    have[color]++;
-    lands.push(COLOR_LAND[color]);
-  }
+  while (sources.length + lands.length < wanted) lands.push(count.next());
   return [...rest, ...lands];
 }
 

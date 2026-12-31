@@ -110,6 +110,9 @@ export function deckRole(card) {
   return card.cmc <= CHEAP_CREATURE_COST ? 'cheapCreature' : 'bigCreature';
 }
 
+/** The two friends of each color. */
+export const FRIENDS = { W: 'GU', U: 'WB', B: 'UR', R: 'BG', G: 'RW' };
+
 /**
  * Generate a randomized starting deck for a new campaign.
  *
@@ -119,9 +122,10 @@ export function deckRole(card) {
  * @param {boolean} [anteEnabled] - when false, ante-only cards (c.anteOnly) are
  *   excluded from the pool ("Remove this card from your deck before playing if
  *   you're not playing for ante.")
+ * @param {boolean} [friendly] - the second color is a friend of the first in Magic
  * @returns {string[]} array of card IDs (lands included)
  */
-export function generateStartingDeck(primaryColor, difficultyId, seed, anteEnabled = false) {
+export function generateStartingDeck(primaryColor, difficultyId, seed, anteEnabled = false, friendly = false) {
   const diff = DIFFICULTIES[difficultyId] || DIFFICULTIES.APPRENTICE;
 
   // --- Deck size: random within [min, max] ---
@@ -144,6 +148,10 @@ export function generateStartingDeck(primaryColor, difficultyId, seed, anteEnabl
   for (let i = offColors.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [offColors[i], offColors[j]] = [offColors[j], offColors[i]];
+  }
+  if (friendly) {
+    const friend = offColors.findIndex(c => FRIENDS[primaryColor].includes(c));
+    offColors.unshift(...offColors.splice(friend, 1));
   }
   const colorSlots = [primaryColor, ...offColors]; // length 5
 

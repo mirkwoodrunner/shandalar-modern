@@ -1,6 +1,6 @@
 # Spectral Chaos: a world of its own (proposal)
 
-Status: proposed on 2026-12-28. Parts 1 and 2 are built, and the pictures of part 5. It is the rest of step 2 in `docs/CARD_SETS_PLAN.md`: 426 of the
+Status: proposed on 2026-12-28. Parts 1, 2, 3 and 5 are built. Left are the question for single duels (part 4) and making the set visible (part 6). It is the rest of step 2 in `docs/CARD_SETS_PLAN.md`: 426 of the
 429 cards work, but the set stays hidden until it has enemies, starting decks, themes and prizes of its own.
 
 The world stays the one of today: the same map, towns, dungeons, mages, figures and music. What changes is what everybody
@@ -103,6 +103,15 @@ Classic. Two things need a change, because the set has few common cards (7 to 12
 **Ascent.** As today: 29 cards of one color, 12 of them lands, 10 creatures and 7 other spells, all common or uncommon. If a
 color wins clearly fewer first duels than the others in tests, some of its cards are fixed, as for white and black in Classic.
 
+**How it did** (2026-12-31). First duels, played by a simple test player, 58 to 153 for each color:
+
+| | White | Blue | Black | Red | Green |
+|---|---|---|---|---|---|
+| Drawn freely | 90% | 54% | 60% | 79% | 59% |
+| With fixed cards for blue, black and green | 90% | 71% | 77% | 79% | 74% |
+
+The same player wins about 94% in Classic, in every color. So an Ascent starts harder here.
+
 ## 3. The Ascent
 
 Three themes for each color, all from cards that work without a second color, or nearly so:
@@ -158,7 +167,7 @@ Before, there were only two ways to get a land in a campaign: the starting deck,
 Spectral Chaos has lands for two colors only for enemy pairs, and a player can control only one of each. So allied pairs live
 from basic lands here, and from cards such as Scroll of Papyrus.
 
-Still to come, with the second color of the Ascent (part 3): a land that comes with a new card is of the color that is
+Built on 2026-12-31, with the second color of the Ascent (part 3): a land that comes with a new card is of the color that is
 shorter of lands, and shops have the two-color land of the pair if the set has one.
 
 ## 6. Which cards for a single duel
@@ -183,7 +192,7 @@ Built on 2026-12-28. RagingRiver gave permission to use the pictures (confirmed 
 1. Built. The decks, their place on the map, in dungeons and in the Ascent, with tests in the engine. This needs two small changes in
    the protected `src/data/cards.js`, so that the game knows the new decks. They are in a file of their own.
 2. Lands for more than one color, in Classic as well. Built.
-3. Starting decks, themes, the second color and prizes. Then whole campaigns and Ascents that play themselves, for each color.
+3. Built. Starting decks, themes, the second color and prizes. Then whole campaigns and Ascents that play themselves, for each color.
 4. The question for single duels and the sandbox.
 5. Pictures and credits (both built).
 6. The set becomes visible to players.

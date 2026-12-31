@@ -39,7 +39,7 @@ public static class TravelSounds
         "shop" or "sell" or "trade" => "shop",
         "inn" or "guild" or "sage" => "door",
         "gems" or "market" => "stall",
-        "reward" or "spoils" or "gift" => "cards",
+        "reward" or "spoils" or "second" or "gift" => "cards",
         "town" or "conquered" => "town",
         // The music of the duel has just said it.
         "victory" or "defeat" or "over" => null,

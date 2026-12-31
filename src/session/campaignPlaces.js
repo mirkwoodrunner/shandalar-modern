@@ -7,9 +7,9 @@ import {
   CASTLE_MODIFIERS, CASTLE_NAMES, MAGE_BOSS_ARCHS, MAGE_NAMES, MAGE_TITLES,
   WORLD_MAGICS, dungeonRule,
 } from '../engine/MapGenerator.js';
-import { POWERED_NINE_IDS } from '../data/cards.js';
+import { CARD_SETS } from '../data/cardSets.js';
 import { isArt, isCre, isEnch, isInst, isLand } from '../engine/DuelCore.js';
-import { CARDS } from './cardPool.js';
+import { CARDS, byChance } from './cardPool.js';
 import { DRAIN, FOOD, TRUCE } from './campaignThreats.js';
 import { LAND_CHANCE, basicOf, colorLine, isBasic, mixedLands } from './lands.js';
 import { createSeededRandom } from './seededRandom.js';
@@ -54,7 +54,7 @@ export const modifierOf = color => (color === 'W'
 /** Copies of one card a deck may hold, unless the player knows the Tome of Enlightenment. */
 export const COPIES = 4;
 
-export const cardPrice = c => Math.round((c.cmc || 1) * 8 + (c.rarity === 'R' ? 32 : c.rarity === 'U' ? 12 : 0));
+export const cardPrice = c => Math.round(((c.cmc || 1) * 8 + (c.rarity === 'R' ? 32 : c.rarity === 'U' ? 12 : 0)) * (c.veryRare ? 1.5 : 1));
 export const sellPrice = c => Math.max(1, Math.round(cardPrice(c) * 0.4));
 
 /** What a card shop takes for a card of the next rarity. */
@@ -70,7 +70,7 @@ export const BETS = [10, 20, 30];
 /** How long until a town has sold cards again, in seconds on the road. */
 export const RESTOCK = 300;
 /** How many rares the black market offers, and how much more than a card shop it asks. */
-/** power: what one of the Power Nine costs there. Their mana costs would make them nearly free. */
+/** power: what one of the Power Nine costs there, or another set's treasures. Their mana costs would make them nearly free. */
 export const MARKET = { cards: 20, price: 3, power: 500 };
 /** How much cheaper a card shop sells cards of its land's color, and how much more it pays for them. */
 export const SPECIAL = 0.2;
@@ -259,14 +259,17 @@ export function createPlaces(campaign, threats) {
     const restocks = (tile.townData.restocks ?? 0) - (soldIn(tile).length ? 1 : 0);
     const random = createSeededRandom((tile.x * 92821) ^ (tile.y * 68917) ^ Math.imul(restocks + 1, 0x9e3779b1));
     const stocked = new Set(tile.townData.stock.map(c => c.id));
-    const rares = ofRarity('R').filter(c => !stocked.has(c.id) && !isLand(c) && c.color !== tile.manaLink);
+    const rares = ofRarity('R').filter(c => !stocked.has(c.id) && c.color !== tile.manaLink);
     const picked = [];
-    while (picked.length < MARKET.cards && rares.length) picked.push(...rares.splice(Math.floor(random() * rares.length), 1));
+    while (picked.length < MARKET.cards && rares.length) {
+      const [card] = rares.splice(Math.floor(random() * rares.length), 1);
+      if (!picked.includes(card)) picked.push(card);
+    }
     return picked.sort(byCost);
   }
 
   const market = tile => {
-    const price = card => (POWERED_NINE_IDS.includes(card.id) ? MARKET.power : Math.round(cardPrice(card) * MARKET.price));
+    const price = card => (CARD_SETS[run().cards].treasures.cards.includes(card.id) ? MARKET.power : Math.round(cardPrice(card) * MARKET.price));
     return {
       kind: 'shop', title: `${tile.townData.name}, black market`, town: scene(tile, 'market'),
       lines: [greeting(tile, 'market'), `You have ${you().gold} gold. Rares the card shop doesn't have, at ${MARKET.price} times the price.`],
@@ -392,7 +395,7 @@ export function createPlaces(campaign, threats) {
     if (campaign.run.random() >= EVENT.chance) return;
     const kind = pick(['market', 'feast', ...(you().gold >= EVENT.stolen ? ['thief'] : [])]);
     data.event = { kind };
-    if (kind === 'market') data.event.cards = Array.from({ length: EVENT.cards }, () => pick(pool()));
+    if (kind === 'market') data.event.cards = Array.from({ length: EVENT.cards }, () => pick(byChance(pool())));
     if (kind === 'thief') {
       data.event.gold = EVENT.stolen;
       spend(EVENT.stolen);
@@ -443,6 +446,9 @@ export function createPlaces(campaign, threats) {
       ],
     };
   };
+
+  /** The quests of the guild halls, with prizes from this campaign's cards. */
+  const quests = () => QUESTS.map(q => (q.card ? { ...q, card: CARD_SETS[run().cards].instead?.[q.card] ?? q.card } : q));
 
   const townNamed = name => tilesOf('TOWN').find(t => t.townData.name === name);
 
@@ -732,7 +738,7 @@ export function createPlaces(campaign, threats) {
             you().gold += gold;
             you().gems += gems;
             say(`You find ${gold} gold${gems ? ' and a gem' : ''}.`, 'good');
-            collect(pick(pool().flatMap(c => Array(rarity[c.rarity] ?? 0).fill(c))));
+            collect(pick(byChance(pool()).flatMap(c => Array(rarity[c.rarity] ?? 0).fill(c))));
             close();
           } },
         leave(),
@@ -966,20 +972,20 @@ export function createPlaces(campaign, threats) {
       invite();
       for (const { townData } of tilesOf('TOWN')) {
         const { quest } = townData;
-        if (quest?.conditionType !== 'delivery') { if (quest) townData.offer = pick(QUESTS); continue; }
+        if (quest?.conditionType !== 'delivery') { if (quest) townData.offer = pick(quests()); continue; }
         // The map maker can drown the town it should go to.
         const exists = tilesOf('TOWN').some(t => t.townData.name === quest.destTownName);
         if (!exists) continue;
         // A mana link would strengthen a mage (Section 26.5), so the player gets a favor instead.
         townData.errand = { ...quest, rewardType: quest.rewardType === 'manalink' ? pick(Object.keys(FAVORS)) : quest.rewardType };
-        if (quest.rewardType === 'card') townData.errand.card = pick(pool()).id;
+        if (quest.rewardType === 'card') townData.errand.card = pick(byChance(pool())).id;
       }
     },
 
     /** Quests in an older save follow the rules of this version. One that is already done stays done. */
     refresh() {
       invite();
-      const rules = quest => QUESTS.find(q => q.title === quest?.title);
+      const rules = quest => quests().find(q => q.title === quest?.title);
       for (const { townData } of tilesOf('TOWN')) townData.offer = rules(townData.offer) ?? townData.offer;
       const { quest } = run();
       if (quest && quest.count < quest.condition.target) Object.assign(quest, rules(quest));

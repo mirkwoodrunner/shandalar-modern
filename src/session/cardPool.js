@@ -15,3 +15,10 @@ const POOLS = Object.fromEntries(Object.values(CARD_SETS).map(({ id, has }) => {
 }));
 /** Every card a journey with this card set can hand out, by whether it is played for ante. */
 export const poolFor = (ante, cards = 'CLASSIC') => POOLS[cards][Boolean(ante)];
+
+const TREASURE_LANDS = Object.fromEntries(Object.values(CARD_SETS).map(({ id, treasures }) => [id, treasures.cards.map(card => CARDS.get(card)).filter(isLand)]));
+/** The lands among a set's treasures. They aren't in its pool, but turn up as rare cards do. */
+export const treasureLands = cards => TREASURE_LANDS[cards];
+
+/** The list to pick from, so that a very rare card comes up half as often as another. */
+export const byChance = list => (list.some(c => c.veryRare) ? list.flatMap(c => (c.veryRare ? [c] : [c, c])) : list);
