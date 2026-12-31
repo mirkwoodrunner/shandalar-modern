@@ -22,7 +22,7 @@ export const CARD_SETS = {
     treasures: { name: 'Power Nine', cards: POWERED_NINE_IDS },
   },
   SPECTRAL_CHAOS: {
-    id: 'SPECTRAL_CHAOS', name: 'Spectral Chaos', about: 'The set that was never released.', ruleset: 'CLASSIC', hidden: true,
+    id: 'SPECTRAL_CHAOS', name: 'Spectral Chaos', about: 'The set that was never released.', ruleset: 'CLASSIC',
     has: card => card.set === 'SPECTRAL_CHAOS' || SAME_IN_SPECTRAL_CHAOS.has(card.id),
     treasures: { name: 'Nine Treasures', cards: ['thought_stone', 'earth_stone', 'pure_stone', 'death_stone', 'life_stone', 'mox_diamond_spectral', 'undiscovered_country', 'discovered_country', 'spectral_chaos'] },
     instead: { swords_to_plowshares: 'swords_to_plowshares_spectral', wrath_of_god: 'satans_reward' },

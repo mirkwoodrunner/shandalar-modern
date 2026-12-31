@@ -1,7 +1,7 @@
 # Spectral Chaos: a world of its own (proposal)
 
-Status: proposed on 2026-12-28. Parts 1 to 5 are built. Left is making the set visible (part 6). It is the rest of step 2 in `docs/CARD_SETS_PLAN.md`: 426 of the
-429 cards work, but the set stays hidden until it has enemies, starting decks, themes and prizes of its own.
+Status: proposed on 2026-12-28. All six parts are built. The set has been visible since 2026-12-31. It is the rest of step 2 in `docs/CARD_SETS_PLAN.md`: 426 of the
+429 cards work, but the set needed enemies, starting decks, themes and prizes of its own first.
 
 The world stays the one of today: the same map, towns, dungeons, mages, figures and music. What changes is what everybody
 plays, and what there is to win. The rules are the Classic ones, with mana burn.
@@ -195,6 +195,6 @@ Built on 2026-12-28. RagingRiver gave permission to use the pictures (confirmed 
 3. Built. Starting decks, themes, the second color and prizes. Then whole campaigns and Ascents that play themselves, for each color.
 4. Built. The question for single duels and the sandbox.
 5. Pictures and credits (both built).
-6. The set becomes visible to players.
+6. Built. The set becomes visible to players.
 
 Each part is checked before the next one starts, and the set stays hidden until the last one.

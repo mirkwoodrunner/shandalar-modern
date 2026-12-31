@@ -3,11 +3,12 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-31)
+- **Spectral Chaos, part 6** (`SPECTRAL_CHAOS_WORLD_PLAN.md`) -- campaigns and Ascents offer the set. That finishes the plan.
 - **Spectral Chaos, part 4** (`SPECTRAL_CHAOS_WORLD_PLAN.md`) -- single duels and the sandbox ask "Which cards?" first, and
-  then have only the decks and cards of that set. Part 6 (visible in campaigns and Ascents) is left.
+  then have only the decks and cards of that set.
 - **Spectral Chaos, part 3** (`SPECTRAL_CHAOS_WORLD_PLAN.md`) -- starting decks without cards that do nothing alone, 15
   themes for the Ascent, a second color after the first mage, the Nine Treasures, two quest prizes, and very rare cards.
-  Best scores and ascension levels are kept for each card set. The set is still hidden.
+  Best scores and ascension levels are kept for each card set.
 - **A round of priority for each thing on the stack** (Godot) -- Continue hands priority to the opponent, and if they add
   nothing, only the top of the stack resolves. If more waits, the player can add to it, first on their own turn and after
   the opponent on theirs. It doesn't stop if they have nothing to play, or if only triggers are left.

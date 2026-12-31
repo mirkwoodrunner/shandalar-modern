@@ -65,6 +65,9 @@ public partial class PadTour : Node
             await Until(() => Start.FindChoice("walk") is not null, "B did not go back to the start");
             await Picture("start");
             await Pick("walk");
+            await Until(() => Start.FindChoice("SPECTRAL_CHAOS") is not null, "A campaign does not ask which cards");
+            await Picture("cards");
+            await Pick("SPECTRAL_CHAOS");
             await Until(() => Start.FindChoice("G") is not null, "The colors did not open");
             foreach (var color in "WUBRG")
             {
@@ -280,10 +283,15 @@ public partial class PadTour : Node
         await Until(() => Start.FindChoice("new") is not null, "The Ascent did not open");
         await Picture("ascent");
         await Pick("new");
+        await Until(() => Start.FindChoice("CLASSIC") is not null, "The Ascent does not ask which cards");
+        await Pick("CLASSIC");
         await Until(() => Start.FindChoice("R") is not null, "The Ascent does not ask for a color");
+        await Press(JoyButton.B);
+        await Until(() => Start.FindChoice("CLASSIC") is not null, "B did not go back to the card sets");
         await Press(JoyButton.B);
         await Until(() => Start.FindChoice("new") is not null, "B did not go back to the Ascent");
         await Pick("new");
+        await Pick("CLASSIC");
         await Pick("R");
         await Until(() => Start.Field is not null, "The Ascent does not ask for a name");
         await Pick("go");

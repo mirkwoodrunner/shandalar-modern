@@ -704,18 +704,19 @@ rulesets may modify:
 ## 8.4 Card sets
 
 - A journey (Sections 34 and 35) starts with a card set, and it brings its ruleset. Both stay the same until the journey ends.
-  `src/data/cardSets.js`. There is one so far, Classic: the 901 cards of the original game and its expansions, by the
-  Classic ruleset. The start asks only once there are several.
-- A single duel and the sandbox ask for a card set too, if there are several. Both players use decks of that set, by its ruleset.
+  `src/data/cardSets.js`. There are two, both by the Classic ruleset: Classic, the 901 cards of the original game and its
+  expansions, and Spectral Chaos (Section 8.5). The start asks which.
+- A single duel and the sandbox ask for a card set too. Both players use decks of that set, by its ruleset.
 - Shops, rewards, starting decks, the themes of the Ascent, the sandbox and the enemies' decks have only cards of the set.
 - `CARD_DB` has 7 cards that belong to no set yet. Journeys from before card sets keep those they own, and the ruleset
   the player had chosen. What a town had in stock stays there too.
-- A set can be `hidden` while it isn't finished. Nobody gets to choose it for a journey then. Section 8.5 has one exception.
+- A set can be `hidden` while it isn't finished. Nobody gets to choose it for a journey then. Single duels
+  and the sandbox still offer it in a game that has card art of its own (`CardArt.HasShipped`). No set is hidden now.
 
 ## 8.5 Spectral Chaos
 
 The set that was never released. 418 of its 429 cards are in `src/data/cardsSpectralChaos.js`, and 8 more are the same as
-in Classic. It is still hidden (Section 8.4). Its cards aren't in `CARD_DB`, because the web version
+in Classic. Its cards aren't in `CARD_DB`, because the web version
 deals from that. `ALL_CARDS` in `cards.js` has both, and the engine looks cards up there. A card that shares its name
 with a different one in Classic or Premodern has an id that ends in `_spectral`.
 
@@ -724,9 +725,6 @@ Its enemies (`src/data/decksSpectralChaos.js`, `docs/SPECTRAL_CHAOS_WORLD_PLAN.m
 - 32 decks, each with the key of the Classic deck of the same enemy, after `SC_`. 60 cards, or 40 for a mage. `deckIn` gives
   the deck for a journey. Who has no deck of their own, such as a guest at an inn, plays that of somebody else.
 - Every third guard of a dungeon plays one of 5 Chaotic decks, in two colors that are enemies. Machines don't.
-
-Single duels and the sandbox offer the set, hidden or not, in a game that has its art. Without the art they offer it only
-once it isn't hidden any more.
 
 What a journey with it does differently (`CARD_SETS`, approved by the owner, 2026-12-31):
 

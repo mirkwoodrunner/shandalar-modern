@@ -1,7 +1,7 @@
 /**
  * @module-tag engine
  */
-// Spectral Chaos in the Godot duel: what the player is offered, and that the set stays hidden until it is finished.
+// Spectral Chaos in the Godot duel: what the player is offered.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getCardById } from '../../data/cards.js';
@@ -47,9 +47,9 @@ beforeEach(() => {
 afterEach(() => host.end());
 
 describe('@engine Spectral Chaos in the duel', () => {
-  it('has every card, and nobody gets to choose the set yet', () => {
+  it('has every card, and a journey can start with it', () => {
     expect(unsupportedCards(CARD_DB_SPECTRAL_CHAOS, false)).toEqual([]);
-    expect(SET_CHOICES.map(s => s.id ?? s.value)).toEqual(['CLASSIC']);
+    expect(SET_CHOICES.map(s => s.id ?? s.value)).toEqual(['CLASSIC', 'SPECTRAL_CHAOS']);
   });
 
   const choose = label => { const asked = act({ type: 'choose', id: label }); void asked; return untilAsked(); };
