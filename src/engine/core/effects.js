@@ -5,7 +5,7 @@
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isEnch, isLand, isLandOf, isLegendary, isOfType, isPerm, isWall } from './cardTypes.js';
 import { BASIC_LAND_TYPES, CAN_COUNTER, COLOR_WORDS, altered, applyPermanentCopy, askCleansing, askLater, askRecall, becomeCreature, buffed, burn, burnsOf, canBeTarget, canReflect, changedForGood, counterColorOf, counterSpell, createToken, dearestArtifacts, destroyIfAble, doubled, emptyVault, enteringCopy, findStackTarget, fizzles, foeOf, foesOf, gainsLife, heldAway, inCombat, lentTo, makeId, manaValueOf, newHostsFor, openPandorasBox, outOfCombat, ownsIt, partnersFor, pickRandom, printedOf, sacrificePrintedIn, shuffle, signed, summoned, swapColorWord, swapsFor, withoutPrinted } from '../DuelCore.js';
 import { LAND_TYPE_MANA } from './lands.js';
-import { changeNumber, numberOn, numberPlaces, rewritten, undoubled } from './numbers.js';
+import { changeNumber, changedInTheEvening, numberOn, numberPlaces, rewritten, undoubled } from './numbers.js';
 import { createPendingChoice } from './triggers.js';
 import { UNTIL_END_OF_TURN, addCounters, attachAura, auraWithoutHost, burnMana, changeControl, checkControlGrants, checkDeath, cursed, destroyLand, destroyPermanent, discardCard, dlog, drawD, getBF, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, isUntargetable, parted, recomputeTypeEffects, resolveDamageShieldChoice, spiteOf, tapPermanent, zMove } from './state.js';
 import KEYWORDS from '../../data/keywords.js';
@@ -45,7 +45,7 @@ export const colorWordsOf = card => Object.keys(COLOR_WORDS).filter(from => swap
 // --- COLOR HACK ---------------------------------------------------------------
 // It changes one word or symbol, in the places this engine reads. The new one goes straight into the field that
 // holds the old one, as with Sleight of Mind. See docs/SYSTEMS.md S8.5.
-export const HACKED_FIELDS = ["mod", "steps", "protection", "damageShieldColors", "targets", "activated", "activatedAbilities", "text", "keywords", "landwalkType", "landhome", "attackRequiresDefenderLand", "subtype", "produces"];
+export const HACKED_FIELDS = ["mod", "steps", "protection", "damageShieldColors", "targets", "activated", "activatedAbilities", "text", "keywords", "landwalkType", "landhome", "attackRequiresDefenderLand", "subtype", "produces", "nums", "pairs"];
 
 export const WALK_TYPES = { PLAINSWALK: "Plains", ISLANDWALK: "Island", SWAMPWALK: "Swamp", MOUNTAINWALK: "Mountain", FORESTWALK: "Forest" };
 
@@ -86,9 +86,9 @@ export function hackPlaces(card, change) {
 /** What the word or symbol in this place can become. */
 export const hackChoices = place => (place.kind === "number" ? [place.to] : place.kind === "land" ? Object.keys(LAND_TYPE_MANA) : place.kind === "mana" ? [..."WUBRGC"] : [..."WUBRG"]).filter(x => x !== place.from);
 
-/** The card with that one word or symbol changed. Null if it isn't there, or can't become that. */
-export function hackWord(card, id, to) {
-  if (/^(sign|raise):/.test(id)) return changeNumber(card, id);
+/** The card with that one word or symbol changed. Null if it isn't there, or can't become that. `shown`: see changeNumber. */
+export function hackWord(card, id, to, shown = card) {
+  if (/^(sign|raise):/.test(id)) return changeNumber(card, id, shown);
   const place = hackPlaces(card).find(p => p.id === id);
   if (!place || !hackChoices(place).includes(to)) return null;
   const { kind, from } = place;
@@ -873,11 +873,11 @@ export const MORE_EFFECTS = {
   colorHack(ns, { card, tgt, target, item }) {
     const spell = target ? null : ns.stack.find(i => i.id === tgt);
     const was = target ?? spell?.card;
-    // Under Some Enchanted Evening the change is made to the card as it was, and then doubled again.
-    const plain = was && undoubled(was);
-    const now = plain && item.hack && hackWord(plain, item.hack.place, item.hack.to);
+    const now = was && item.hack && hackWord(was, item.hack.place, item.hack.to);
     if (!now) return fizzles(ns, card);
-    const hacked = withPrintedWords(now, plain);
+    // Under Some Enchanted Evening the same place also changes in the text that the card goes back to.
+    const plain = undoubled(was);
+    const hacked = was.evening ? changedInTheEvening(now, withPrintedWords(hackWord(plain, item.hack.place, item.hack.to, was) ?? plain, plain)) : withPrintedWords(now, was);
     const done = target ? rewritten(ns, hacked)
       : { ...ns, stack: ns.stack.map(i => (i.id === tgt ? { ...i, card: hacked } : i)) };
     return dlog(done, `${card.name} changes the text of ${was.name}.`, "effect");

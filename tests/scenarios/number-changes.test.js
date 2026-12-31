@@ -50,6 +50,22 @@ describe('numbers in texts', () => {
     expect(s.p.gy.find(c => c.id === 'crusade').mod).toEqual({ power: 1, toughness: 1 });
   });
 
+  it('raises the number that the Evening shows, and the same one underneath', () => {
+    let s = cast(cast(makeState({ pBf: [bear('p')] }), 'some_enchanted_evening'), 'holy_strength', 'bear_p');
+    s = cast(s, 'firebreathing', 'bear_p');
+    s = cast(s, 'numerical_hack', 'holy_strength_p', { hack: { place: 'raise:2', to: '3' } });
+    s = cast(s, 'numerical_hack', 'firebreathing_p', { hack: { place: 'raise:2', to: '3' } });
+    expect([size(s, 'bear_p'), text(s, 'holy_strength_p').match(/\+.*/)[0]]).toEqual([[5, 6], '+3/+4.']);
+    let pumped = duelReducer(s, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'firebreathing_p' });
+    while (pumped.stack.length) pumped = duelReducer(pumped, { type: 'RESOLVE_STACK' });
+    expect(size(pumped, 'bear_p')).toEqual([8, 6]);
+    s = cast(s, 'disenchant', 'some_enchanted_evening_p');
+    expect([size(s, 'bear_p'), text(s, 'firebreathing_p')]).toEqual([[4, 4], expect.stringContaining('+2/+0')]);
+    s = cast(s, 'disenchant', 'firebreathing_p');
+    const { pairs, text: words } = s.p.gy.find(c => c.id === 'firebreathing');
+    expect([pairs, words]).toEqual([undefined, getCardById('firebreathing').text]);
+  });
+
   it('has the AI use Negate on what helps the player', () => {
     let s = cast(makeState({ pBf: [bear('p')] }), 'holy_strength', 'bear_p');
     s = { ...s, active: 'o', o: { ...s.o, hand: [real('negate', 'o')], bf: [real('island', 'o')] } };

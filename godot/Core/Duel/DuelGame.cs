@@ -96,6 +96,8 @@ public sealed record Waiting
     /// <summary>For a choice: the question and what can be picked. For a discard: the card that causes it, if one does.</summary>
     public string Title { get; init; } = "";
     public ChoiceOption[] Options { get; init; } = [];
+    /// <summary>For a choice: all of the options are on the battlefield, and the player points at one there.</summary>
+    public bool OnTable { get; init; }
 
     /// <summary>May this creature join these in a band? Only one member may lack banding, unless all of them are of a kind.</summary>
     public bool CanJoin(IReadOnlyCollection<string> band, string iid) =>

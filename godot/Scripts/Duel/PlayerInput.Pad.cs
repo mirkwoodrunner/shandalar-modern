@@ -137,6 +137,7 @@ public partial class PlayerInput
             else Answer(new("tap") { Iid = card.Iid });
         }
         else if (_ask.Kind is "main" or "reply" or "pay" && Option(card) is { } option) Play(option, card);
+        else if (OptionOf(card) is { } id) Answer(new("choose") { Id = id });
         else if (CanToggle(card)) Toggle(card);
         else LookThrough(card);
     }

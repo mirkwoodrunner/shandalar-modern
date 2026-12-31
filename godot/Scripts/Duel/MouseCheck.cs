@@ -115,6 +115,10 @@ public partial class MouseCheck : Node
                 await Press(wanted.Blocks.Count == 0 ? "No blocks" : "Confirm blocks");
                 break;
             case "divide": await Divide(wanted.Shares!, ask); break;
+            case "choose" when ask.OnTable:
+                await Tap(wanted.Id!);
+                GD.Print($"Picked on the battlefield: {ask.Title}");
+                break;
             case "choose": await Choose(wanted.Id!); break;
             case "tap": await Tap(wanted.Iid!); break;
             case "cancel": await Press("Cancel"); break;

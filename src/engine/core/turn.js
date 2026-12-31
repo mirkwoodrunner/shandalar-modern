@@ -666,7 +666,7 @@ for (const [cardName, limited, limit] of untapLimits) {
   const best = new Set(asks ? [] : [...freed].sort((a, b) => worth(b) - worth(a)).slice(0, limit).map(c => c.iid));
   const stays = new Set(freed.map(c => c.iid).filter(iid => !best.has(iid)));
   ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => (wasTapped.has(c.iid) ? { ...c, tapped: c.tapped || stays.has(c.iid) } : c)) } };
-  if (asks) ns = queueUpkeepChoice(ns, { cardName, handlerKey: "untapOne", iids: (limit > 1 ? freed : choices).map(c => c.iid), left: limit });
+  if (asks) ns = queueUpkeepChoice(ns, { cardName, handlerKey: "untapOne", iids: freed.map(c => c.iid), left: limit });
 }
 // Tawnos's Coffin: insertion point 1 of 2 -- if the automatic pass above
 // untapped a coffin that has an exiled creature on file, return it now. See

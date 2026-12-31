@@ -2,6 +2,10 @@
 
 ## Focus (priority order)
 
+## Completed (2026-12-31)
+- **Third playtest notes** -- Numerical Hack changes the number that Some Enchanted Evening shows; what untaps under
+  Smoke, Damping Field and Winter Orb is picked on the battlefield (`onTable` on a choice).
+
 ## Completed (2026-12-30)
 - **Number changes, stage 2, the rest** -- 39 more enchantments take a changed number (activated abilities, costs,
   counts and limits), 103 of 123 in all. SYSTEMS Section 37 lists what stays as printed.

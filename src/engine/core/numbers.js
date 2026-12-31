@@ -128,12 +128,16 @@ export function numberPlaces(card, change) {
     .map(v => ({ id: `raise:${v}`, kind: 'number', from: String(v), to: String(v + 1), label: `Every ${v}` }));
 }
 
-/** The card with the place `id` changed, or null if it has no such place. */
-export function changeNumber(card, id) {
+/**
+ * The card with the place `id` changed, or null if it has no such place. `shown` is the card that the place was chosen
+ * on, if that isn't this one: the same text with other numbers.
+ */
+export function changeNumber(card, id, shown = card) {
   const [change, a, b] = id.split(':');
   if (change === 'sign') return rewrite(card, (part, n, i) => (n === Number(a) && i === Number(b) ? -part.value : part.value));
-  const from = Number(a);
-  return rewrite(card, part => (Math.abs(part.value) === from ? Math.sign(part.value || 1) * (from + 1) : part.value));
+  const chosen = numbersIn(withNumbers(shown));
+  const down = value => value < 0 || Object.is(value, -0);
+  return rewrite(card, (part, n, i) => (Math.abs(chosen[n].parts[i].value) === Number(a) ? part.value + (down(part.value) ? -1 : 1) : part.value));
 }
 
 /** The card with every number that the engine reads doubled, or null if it reads none. */
@@ -175,6 +179,12 @@ function doubledPermanent(card) {
   const was = fieldsOf(card);
   return { ...twice, evening: { was, printed: card.printedWords }, printedWords: { ...was, evening: undefined, ...card.printedWords } };
 }
+
+/**
+ * A doubled card after a later change to its text: `now` is how it reads, and `plain` how it reads once the Evening
+ * is gone. The change isn't doubled, because it came after.
+ */
+export const changedInTheEvening = (now, plain) => ({ ...(doubledPermanent(plain) ?? plain), ...fieldsOf(now) });
 
 /** Some Enchanted Evening: while one is out, the numbers of every enchantment are double, and only once. */
 export function eveningFalls(state) {

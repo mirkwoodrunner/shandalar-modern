@@ -4397,7 +4397,8 @@ printed, both in the text and in play, so a text never says what the game won't 
   number, and is offered only for a number that the engine reads in every place. Both go the way of Color Hack
   (`effect: "colorHack"`): the change is chosen as the spell is cast, and lasts until the card leaves.
 - **Some Enchanted Evening** doubles the numbers of every enchantment while one is out, once however many there are.
-  `eveningFalls` applies and undoes this after each action.
+  `eveningFalls` applies and undoes this after each action. A later Negate or Numerical Hack changes the doubled number
+  and isn't doubled itself: +1 is +2, and then +3. Without the Evening it is +2, the printed +1 raised once.
 - SIMPLIFICATION: all three change only the numbers listed above.
 - Stages: 1 is the mechanism and the three cards. 2 moves the numbers of the other enchantments into data. 3 does the same
   for common spells: damage, cards drawn, life and boosts.

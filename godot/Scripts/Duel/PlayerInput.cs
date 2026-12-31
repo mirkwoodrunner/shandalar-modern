@@ -114,7 +114,8 @@ public partial class PlayerInput : Node
                 break;
         }
         if (_ask.Kind == "damage") Hud.Damage.Open(_ask, Board.View!, id => Board.Faces[id].Full, shares => Answer(new("divide") { Shares = shares }));
-        if (_ask.Kind == "choice") Pick(_ask.Title, _ask.Options, id => Answer(new("choose") { Id = id }));
+        if (_ask is { Kind: "choice", OnTable: true }) Hud.Ask(_ask.Title, null);
+        else if (_ask.Kind == "choice") Pick(_ask.Title, _ask.Options, id => Answer(new("choose") { Id = id }));
         if (_aiming is not null) Hud.Ask("Choose a target", null, ("Cancel", Cancel));
         Hud.Undo(_ask.CanUntap && _aiming is null && _ask.Kind is "main" or "reply" ? () => Answer(new("untap")) : null);
         Glow();
@@ -154,11 +155,16 @@ public partial class PlayerInput : Node
             "block" when CanBlock(card.Iid) => CanTarget,
             "block" when card == _blocker || Board.Blocks.ContainsKey(card.Iid) => Chosen,
             "block" when CanTake(card.Iid) => CanPlay,
+            "choice" when OptionOf(card) == card.Iid => CanPlay,
             "discard" when _picked.Contains(card.Iid) => CanTarget,
             "discard" when card is { Zone: Zone.Hand, Who: "p", Data.BesideHand: false } => CanPlay,
             _ => null,
         };
     }
+
+    /// <summary>What a click here picks for a choice on the battlefield. An Aura stands for what wears it.</summary>
+    private string? OptionOf(CardNode card) => _ask is not { Kind: "choice", OnTable: true } ? null
+        : new[] { card.Iid, card.AttachedTo }.FirstOrDefault(iid => _ask.Options.Any(o => o.Id == iid));
 
     private PlayOption? Option(CardNode card) => card.Zone == Zone.Stack ? null : _ask.Playable.FirstOrDefault(o => o.Iid == card.Iid);
 
@@ -364,6 +370,7 @@ public partial class PlayerInput : Node
             // The click that picked the blocker up doesn't choose an attacker too.
             case "block" when _blocker is not null && !(clicked && pressed == _blocker) && BlockAt(at) is { } attacker && attacker != _blocker: Block(attacker); break;
             case "block" when _blocker is not null && !clicked: StopBlocking(); break;
+            case "choice" when clicked && pressed is not null && OptionOf(pressed) is { } id: Answer(new("choose") { Id = id }); break;
             case "attack" or "band" or "discard" when clicked && pressed is not null && CanToggle(pressed): Toggle(pressed); break;
             default: if (clicked && pressed is not null) LookThrough(pressed); break;
         }

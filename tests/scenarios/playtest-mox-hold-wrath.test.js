@@ -70,6 +70,17 @@ describe('playtest fixes', () => {
     expect(step.waiting.kind).toBe('reply');
   });
 
+  it('asks on the battlefield what untaps under Smoke, each copy by itself', () => {
+    const { host, next, act } = duel({ bf: ['savannah_lions', 'savannah_lions', 'savannah_lions', 'smoke'], phase: 'CLEANUP', active: 'o' });
+    const { p } = host.current();
+    host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { p: { ...p, bf: p.bf.map(c => ({ ...c, tapped: c.id === 'savannah_lions' })) } } });
+    const { waiting } = next();
+    expect(waiting).toMatchObject({ kind: 'choice', onTable: true });
+    expect(waiting.options.map(o => o.id)).toEqual(['savannah_lions0', 'savannah_lions1', 'savannah_lions2']);
+    act({ type: 'choose', id: 'savannah_lions1' });
+    expect(host.current().p.bf.filter(c => !c.tapped).map(c => c.iid)).toEqual(['savannah_lions1', 'smoke3']);
+  });
+
   it('keeps Wrath of God back until it gains enough', () => {
     const casts = foe => {
       const { host } = duel({ foeHand: ['wrath_of_god'], foeBf: ['plains', 'plains', 'plains', 'plains'], bf: foe, active: 'o' });

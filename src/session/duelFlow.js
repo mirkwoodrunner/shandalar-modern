@@ -113,8 +113,9 @@ const UPKEEP = {
   abyssUpkeep: ({ iid }, _, __, s) => ({
     title: 'The Abyss takes one of your creatures', options: abyssTargets(s, getBF(s, iid)).map(c => [c.iid, c.name, c]),
   }),
-  untapOne: ({ cardName, iids }, { bf }) => ({
-    title: `${cardName}: what do you untap?`, options: bf.filter(c => iids.includes(c.iid)).map(c => [c.iid, c.name, c]),
+  // Picked on the battlefield, where it shows what each one wears.
+  untapOne: ({ cardName, iids, left = 1 }, { bf }) => ({
+    onTable: true, title: `${cardName}: untap which?${left > 1 ? ` (${left} to go)` : ''}`, options: bf.filter(c => iids.includes(c.iid)).map(c => [c.iid, c.name, c]),
   }),
   lordsUpkeep: ({ iid }, _, __, s) => ({
     title: 'Lord of the Pit devours a creature', options: pitVictims(s, iid).map(c => [c.iid, c.name, c]),
@@ -921,13 +922,13 @@ export function createDuelFlow(host) {
       apply({ type: 'UPKEEP_CHOICE_RESOLVE', choice: id });
       if (choice.handlerKey === 'powerLeakPrompt') settleNumber();
     };
-    const { title, cost, options, only = () => true } = UPKEEP[choice.handlerKey](choice, state().p, state().o, state());
+    const { title, cost, options, onTable, only = () => true } = UPKEEP[choice.handlerKey](choice, state().p, state().o, state());
     const price = cost && affords(cost) ? [[options[0][0], `Pay ${cost}`]] : [];
     const open = cost ? [...price, ...options.slice(1)] : options.filter(([id]) => only(id));
     if (!open.length) return { answer: () => settle(null) };
     if (open.length === 1 && options.length > 1) return { answer: () => settle(open[0][0]) };
     return {
-      title,
+      title, onTable,
       options: open.map(([id, label, card]) => option(id, label, card)),
       answer(id) { if (cost && id === options[0][0]) pay(cost); settle(id); },
     };
@@ -1004,7 +1005,7 @@ export function createDuelFlow(host) {
       return { kind: 'damage', source, damage, recipients, start };
     }
     const choice = playerChoice();
-    if (choice?.options) return { kind: 'choice', title: choice.title, options: choice.options };
+    if (choice?.options) return { kind: 'choice', title: choice.title, options: choice.options, ...(choice.onTable && { onTable: true }) };
     if (choice) { choice.answer(); return null; }
     if (paying) {
       const { name, cost, xVal, except, done } = paying;
