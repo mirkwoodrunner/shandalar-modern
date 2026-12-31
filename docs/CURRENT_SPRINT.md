@@ -3,6 +3,9 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-31)
+- **A round of priority for each thing on the stack** (Godot) -- Continue hands priority to the opponent, and if they add
+  nothing, only the top of the stack resolves. If more waits, the player can add to it, first on their own turn and after
+  the opponent on theirs. It doesn't stop if they have nothing to play, or if only triggers are left.
 - **The AI changes numbers on the stack** -- it answers a spell with Negate or Numerical Hack, also one of its own, when
   that kills a creature, turns a fight around or wins the duel.
 - **Number changes, stage 3** -- 39 instants and sorceries take a changed number on the stack: damage, cards drawn, life

@@ -201,6 +201,10 @@ export function createDuelFlow(host) {
   let manualMana = false;
   // The player keeps priority after what they played, to add to it before the opponent gets a turn (CR 117.3c).
   let holding = false;
+  // Something has resolved and more waits below it, so there is a new round of priority (CR 117.3b).
+  let round = false;
+  // The player has handed over what they held. Unless the opponent adds to it, the top of the stack resolves.
+  let passed = false;
   // Something waits for the player to tap its cost, as { name, cost, xVal, except, done }.
   let paying = null;
   // The player tapped by hand since anything else happened, so it can be taken back.
@@ -229,6 +233,9 @@ export function createDuelFlow(host) {
     const moved = Object.keys(after).some(key => key !== 'log' && after[key] !== before[key]);
     if (!moved) return false;
     if (!action.type.startsWith('TAP_')) untappable = false;
+    // Triggers alone are no reason to stop: several of them often wait together.
+    if (action.type === 'RESOLVE_STACK') { round = after.stack.some(i => !i.trigger); passed = false; }
+    else if (after.stack.length > before.stack.length) round = passed = false;
     if (after.outerGame !== before.outerGame) { changeGame(before, after); return true; }
     const searched = before.pendingTutor && !after.pendingTutor;
     events.push(...duelEvents(before, after).map(e => (searched && e.type === 'draw' && e.from === 'lib' ? { ...e, searched } : e)));
@@ -466,6 +473,9 @@ export function createDuelFlow(host) {
       .map(bl => [bl.iid, incoming.filter(at => canBlockDuel(bl, at, s.p.bf, s)).map(at => at.iid)])
       .filter(([, can]) => can.length));
   }
+
+  /** Whether the player could add anything to the stack. */
+  const canAdd = () => options().some(({ uses }) => uses.some(use => !use.mana));
 
   /** Is there anything here worth stopping the player for? */
   function worthReply() {
@@ -1034,7 +1044,7 @@ export function createDuelFlow(host) {
     const blocked = Object.keys(s).find(key => key.startsWith('pending') && !DELAYED.has(key) && !Array.isArray(s[key]) && s[key]);
     if (blocked) throw new Error(`This duel needs a choice that isn't supported yet: ${blocked}.`);
 
-    if (holding && s.priorityWindow && s.stack.length) return { kind: 'reply', playable: playable(), ...tapping(), held: true };
+    if (holding && s.priorityWindow && s.stack.length) return { kind: 'reply', playable: playable(), ...tapping(), ...(round ? { round } : { held: true }) };
     if (s.priorityWindow) {
       // The AI always speaks first. Anything it does reopens the window. It
       // answers the player. For a spell of its own it can only change the numbers
@@ -1050,9 +1060,10 @@ export function createDuelFlow(host) {
       }
       const angel = angelAsks();
       if (angel) { angel(); return null; }
-      if (worthReply()) {
+      const again = round && s.stack.length > 0 && canAdd();
+      if (!passed && (again || worthReply())) {
         const blocksNext = !s.stack.length && s.active === 'o' && s.phase === PHASE.COMBAT_AFTER_ATTACKERS && Object.keys(blocks()).length > 0;
-        return { kind: 'reply', playable: playable(), ...tapping(), ...(blocksNext && { blocksNext }) };
+        return { kind: 'reply', playable: playable(), ...tapping(), ...(blocksNext && { blocksNext }), ...(again && { round }) };
       }
       closeWindow();
       return null;
@@ -1062,6 +1073,8 @@ export function createDuelFlow(host) {
       openWindow();
       // A castle or dungeon of silence lets nobody answer.
       if (!state().priorityWindow) apply({ type: 'RESOLVE_STACK' });
+      // On their own turn the player is the first to get priority.
+      else if (round && s.active === 'p' && canAdd()) holding = true;
       return null;
     }
     sphereMana = 0;
@@ -1368,7 +1381,10 @@ export function createDuelFlow(host) {
     },
     discard({ iids }) { apply({ type: 'RESOLVE_CLEANUP_DISCARD', iids }); },
     // Passing while holding hands over to the opponent. Nothing resolves yet.
-    pass() { if (holding) holding = false; else closeWindow(); },
+    pass() {
+      round = false;
+      if (holding) { holding = false; passed = true; } else closeWindow();
+    },
     endTurn() { endedTurn = state().turn; leavePhase(); },
   };
 

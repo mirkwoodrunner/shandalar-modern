@@ -50,6 +50,37 @@ beforeEach(() => {
 afterEach(() => host.end());
 
 describe('@engine Duel flow', () => {
+  describe('a round of priority for each thing on the stack', () => {
+    const bolts = ['a', 'b', 'c'].map(iid => ({ ...bolt, iid, controller: 'p' }));
+    const reply = more => expect.objectContaining({ kind: 'reply', ...more });
+    const life = () => host.current().o.life;
+    const begin = lands => {
+      position({ phase: 'MAIN_1', active: 'p', stack: [], p: { bf: mountains(lands), hand: bolts }, o: { bf: [], hand: [], life: 20 } });
+      untilAsked();
+      act({ type: 'play', iid: 'a', target: 'o', hold: true });
+      expect(untilAsked().waiting).toEqual(reply({ held: true }));
+      act({ type: 'play', iid: 'b', target: 'o', hold: true });
+      untilAsked();
+      act({ type: 'pass' });
+      return untilAsked().waiting;
+    };
+
+    it('resolves one, and lets the player add to the rest', () => {
+      expect([begin(3), life()]).toEqual([reply({ round: true }), 17]);
+      act({ type: 'play', iid: 'c', target: 'o', hold: true });
+      expect([untilAsked().waiting, life()]).toEqual([reply({ held: true }), 17]);
+      act({ type: 'pass' });
+      // The mana is gone, so there is nothing left to add.
+      expect([untilAsked().waiting.kind, life()]).toEqual(['main', 11]);
+    });
+
+    it('resolves the next one when the player adds nothing', () => {
+      begin(3);
+      act({ type: 'pass' });
+      expect([untilAsked().waiting.kind, life()]).toEqual(['main', 14]);
+    });
+  });
+
   describe('the AI regenerates its creatures', () => {
     const skeletons = theirs('skeletons', { name: 'Drudge Skeletons', power: 1, toughness: 1, activated: { cost: 'B', effect: 'regenerate' } });
     const swamp = makeLand('swamp', { controller: 'o', name: 'Swamp', subtype: 'Basic Swamp', produces: ['B'], tapped: false });

@@ -74,6 +74,9 @@ public sealed record Waiting
     public bool BlocksNext { get; init; }
     /// <summary>For a reply: the player kept priority after what they played, and continuing hands it over.</summary>
     public bool Held { get; init; }
+
+    /// <summary>For a reply: something has resolved, and more waits on the stack.</summary>
+    public bool Round { get; init; }
     /// <summary>What can attack, or for a band: the declared attackers that are in none yet.</summary>
     public string[] Attackers { get; init; } = [];
     /// <summary>For a band: which of the attackers have banding.</summary>

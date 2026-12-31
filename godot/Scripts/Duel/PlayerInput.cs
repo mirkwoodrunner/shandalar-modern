@@ -86,7 +86,7 @@ public partial class PlayerInput : Node
                 else Hud.Ask("", ("End turn", () => Answer(new("endTurn"))));
                 break;
             case "reply":
-                Hud.Ask(_ask.Held ? "You keep priority" : Board.View?.Stack.Length > 0 ? "Reply?" : "Play something?", (PassLabel(_ask), () => Answer(new("pass"))));
+                Hud.Ask(_ask.Held ? "You keep priority" : _ask.Round ? "Add to the stack?" : Board.View?.Stack.Length > 0 ? "Reply?" : "Play something?", (PassLabel(_ask), () => Answer(new("pass"))));
                 break;
             case "pay":
                 Hud.Ask(_ask.Title, null, ("Cancel", () => Answer(new("cancel"))));
