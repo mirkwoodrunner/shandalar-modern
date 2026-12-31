@@ -366,6 +366,7 @@ export function isUntargetable(target, state, bySpell) {
   const has = what => target.enchantments?.some(e => e.mod?.[what]);
   // Spectral Cloak: "Enchanted creature has shroud as long as it's untapped."
   if (!target.tapped && has('shroudWhileUntapped')) return true;
+  if (hasKw(target, 'SHROUD', state)) return true;
   if (!bySpell) return false;
   // Anti-Magic Aura: "Enchanted creature can't be the target of spells."
   if (has('spellproof')) return true;
@@ -603,6 +604,11 @@ export function noteHit(state, by, on, amount, name = "", combat = false) {
   // Wall of Life: "Whenever Wall of Life is dealt damage, you gain that much life."
   const hurtOne = getBF(ns, on);
   if (hurtOne?.gainsLifeWhenHurt && !hurtOne.abilitiesLost) ns = triggerDamage(ns, hurtOne, hurtOne.controller, hurtOne.controller, -amount);
+  // Jackal Pup, Mogg Maniac, Wall of Essence
+  if (hurtOne?.triggeredAbilities?.some(a => a.trigger.event === 'ON_CREATURE_DAMAGED')) {
+    ns = emitEvent(ns, { type: 'ON_CREATURE_DAMAGED', payload: { cardId: on, amount, combat } });
+    if (!stacksTriggers(ns)) ns = processTriggerQueue(ns);
+  }
   // Voodoo Doll of Spectral Chaos: "it deals that much damage to that target."
   if (hurtOne?.hexesIid && !hurtOne.abilitiesLost) {
     const { hexesIid: id } = hurtOne;
@@ -1252,6 +1258,11 @@ if (fromZone === 'bf' && tz !== 'bf' && !opts.suppressLeaveEvent) {
       const tou = getTou(card, s);
       if (tou > 0) moved = triggerDamage(moved, auraCard(aura), aura.controller ?? fw, fw, tou);
     }
+    // Bequeathal: "When enchanted creature dies, you draw two cards."
+    for (const aura of (card.enchantments ?? []).filter(e => e.mod?.whenHostDies)) {
+      const source = { ...auraCard(aura), controller: aura.controller ?? fw };
+      moved = trigger(moved, { card: source, controller: source.controller, run: 'script' }, { source, steps: aura.mod.whenHostDies });
+    }
     // Sandals of Abdallah: "When that creature dies this turn, destroy this artifact."
     for (const { sandalsIid } of (card.eotBuffs ?? []).filter(b => b.sandalsIid)) {
       const sandals = getBF(moved, sandalsIid);
@@ -1292,6 +1303,8 @@ if (fromZone === 'bf' && tz !== 'bf' && !opts.suppressLeaveEvent) {
     moved = emitEvent(moved, { type: 'ON_CREATURE_DIES', leaver: card, payload: {
       cardId: iid,
       previousController: fw,
+      owner: card.owner ?? fw,
+      wasToken: Boolean(card.isToken),
       blockingId: card.blocking || null,
       ...(card.blocking && s.alsoBlocks?.[iid] && { alsoBlockingIds: s.alsoBlocks[iid] }),
       blockedByIds: [...moved.p.bf, ...moved.o.bf].filter(x => x.blocking && (x.blocking === iid || s.alsoBlocks?.[x.iid]?.includes(iid))).map(x => x.iid),

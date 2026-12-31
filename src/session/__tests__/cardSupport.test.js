@@ -372,6 +372,10 @@ describe('@engine Card support', () => {
       expect(now().p.bf.filter(c => c.color === 'U' && !c.tapped)).toHaveLength(1);
     });
 
+    it('has a face for the tokens that scripts make', () => {
+      expect(deckFaces(['verdant_force', 'field_of_souls', 'pegasus_refuge', 'tooth_and_claw']).map(c => c.id)).toEqual(expect.arrayContaining(['saproling', 'spirit', 'pegasus', 'carnivore']));
+    });
+
     it('turns Tetravus counters into tokens the host has a face for', () => {
       const asked = upkeep({ bf: ['tetravus'] });
       expect(asked.title).toBe('Turn how many counters into Tetravites?');

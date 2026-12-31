@@ -369,7 +369,7 @@ export function createDuelFlow(host) {
     } else if (hasX(card)) {
       maxX = mostXFor(card, cost, mostXOf(card, s));
       if (maxX < 1) return null;
-    }
+    } else if (card.additionalCost?.type === 'payLifeX') maxX = s.p.life - 1; // Hatred
     if (X_IS_MANA_VALUE.has(card.id)) {
       // Nothing is left to choose.
       targets = targets.filter(iid => manaValue(iid) >= 1 && manaValue(iid) <= maxX);
@@ -1188,7 +1188,7 @@ export function createDuelFlow(host) {
     if (X_IS_MANA_VALUE.has(card.id)) x = manaValue(target);
     x = fixedXOf(card, state(), 'p') ?? x;
 
-    if (card.additionalCost && card.additionalCost.type !== 'discardRandom' && !known.additionalCostIid) {
+    if (card.additionalCost && !['discardRandom', 'payLifeX'].includes(card.additionalCost.type) && !known.additionalCostIid) {
       const fits = EXTRA_COSTS[card.additionalCost.type](state());
       return pick(card.additionalCost.type === 'exileCreature' ? `${card.name}: exile which creature card from your graveyard?` : `${card.name}: sacrifice which one?`, fits.map(cardOption), additionalCostIid => ({ additionalCostIid }));
     }
@@ -1285,7 +1285,7 @@ export function createDuelFlow(host) {
     const [full, rest] = spellWithX(card, cost, xToPay(card, state(), x));
     payThen(card.name, full, rest + spheres, card.effect === 'semaphore' ? [target, extra.tgt2] : null, () => {
       sphereMana = spheres;
-      apply({ type: 'CAST_SPELL', who: 'p', iid: card.iid, tgt, ...(hasX(card) && { xVal: x }), ...extra });
+      apply({ type: 'CAST_SPELL', who: 'p', iid: card.iid, tgt, ...((hasX(card) || card.additionalCost?.type === 'payLifeX') && { xVal: x }), ...extra });
       // Paying can kill, with Manabarbs in play.
       if (!state().stack.some(i => i.card.iid === card.iid) && !state().over) throw new Error(`The rules engine refused ${card.name}.`);
     });

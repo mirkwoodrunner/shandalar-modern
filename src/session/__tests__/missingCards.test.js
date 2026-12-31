@@ -393,6 +393,19 @@ describe('@engine Prices of Tempest abilities in the duel flow', () => {
     expect(offer(start({ ...assault, hand: [real('shock')] }), 'seismic_assault')).toEqual([]);
   });
 
+  it('asks for the life of Hatred, and for the target of a trigger', () => {
+    const hatred = { hand: [real('hatred')], bf: [real('hill_giant'), ...copies('mox_jet', 5)], life: 8 };
+    expect(offer(start(hatred), 'hatred')[0]).toMatchObject({ maxX: 7, targets: ['hill_giant'] });
+    play('hatred', { target: 'hill_giant', x: 5 });
+    expect([host.current().p.life, host.current().p.hand]).toEqual([3, []]);
+    expect(offer(start({ ...hatred, life: 1 }), 'hatred')).toEqual([]);
+    start({ hand: [real('gravedigger')], bf: copies('mox_jet', 4), gy: [real('shock'), real('grizzly_bears'), real('craw_wurm')] });
+    const step = play('gravedigger');
+    expect([step.waiting.title, ids(step)]).toEqual(['Gravedigger: return which creature card to your hand?', ['grizzly_bears', 'craw_wurm', 'NONE']]);
+    choose('craw_wurm');
+    expect(host.current().p.hand.map(c => c.id)).toEqual(['craw_wurm']);
+  });
+
   it('offers abilities for a fight only on those who are in it', () => {
     const fight = id => start({ bf: [real('rabid_rats'), real('knight_of_dusk', 'p', { attacking: true, tapped: true }), ...copies('mox_jet', 2)] },
       { bf: [real('grizzly_bears', 'o', { blocking: true }), real('hill_giant', 'o')] },

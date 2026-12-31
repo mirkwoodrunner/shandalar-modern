@@ -201,6 +201,7 @@ function collectEffects(card, state) {
       if (!t) continue;
       const matches = COLOR_TARGETS.has(t)
         ? hasColor(card, COLOR_MAP[t])
+        : t === 'artifact' ? isArt(card) // Hanna's Custody
         : t === 'creature' ? isCre(card) // Ice Fiend
           : card.subtype?.toLowerCase().split(' ').some(s => s === t);
       if (!matches) continue;

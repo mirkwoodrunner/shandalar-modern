@@ -7858,8 +7858,7 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | `attackCostSacLands` for any land (Exalted Dragon) | `DECLARE_ATTACKER` in `DuelCore.js`; `canAttack` in `duelFlow.js` |
 | What the AI does with them | `scriptSpell`, `scriptAbility`, `scriptBuff`, `AURAS`, `WHEN` in `aiCards.js` |
 
-- **Simplifications:** the game picks the land for Exalted Dragon, a tapped one first. Scalding Tongs checks the hand only as
-  the ability triggers, not again as it resolves.
+- **Simplifications:** the game picks the land for Exalted Dragon, a tapped one first.
 - **Tests:** `tests/scenarios/tempest.test.js`.
 
 ## Tempest, instants and sorceries -- 2026-12-31 (TEMPEST-SPELLS-1)
@@ -7888,3 +7887,19 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 
 - **Simplifications:** Opportunist looks for damage that is still on the creature. Life can be paid only if some is left.
 - **Tests:** `tests/scenarios/tempest.test.js`.
+
+## Tempest, triggers and lasting effects -- 2026-12-31 (TEMPEST-TRIGGERS-1)
+
+| What | Where |
+|---|---|
+| Triggers with a target | `aimTrigger` in `core/questions.js`; `effect.aim` in the `script` case of `core/triggers.js` |
+| New events | `ON_BLOCK` (`core/turn.js`), `ON_CREATURE_DAMAGED` (`core/state.js`), `ON_LAND_PLAYED` (`DuelCore.js`) |
+| New conditions, and the ones checked again on resolution | `core/triggers.js` (`ASKED_AGAIN`) |
+| Bequeathal; Wall of Tears | `mod.whenHostDies` in `core/state.js`; `endOfCombatBounce` in `core/turn.js` |
+| The Medallions and Chill; Choke | `DISCOUNTED`, `taxesColor` in `core/mana.js`; `holdsLands` in `core/turn.js` |
+| Hatred | `additionalCost: payLifeX` in `CAST_SPELL`; `maxX` in `duelFlow.js`; `hatred` in `aiCards.js` |
+| Shroud from any source stops spells and abilities | `isUntargetable` in `core/state.js` |
+| The AI picks a trigger's target, and casts Culling the Weak for a card out of reach | `ANSWERS.aimTrigger`, `planBoost` in `aiCards.js` |
+
+- **Simplifications:** a trigger's target is chosen as it resolves. Hatred takes at least 1 life and leaves at least 1.
+- **Tests:** `tests/scenarios/tempest.test.js`, `src/session/__tests__/missingCards.test.js`.

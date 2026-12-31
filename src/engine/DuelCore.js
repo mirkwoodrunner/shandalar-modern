@@ -5600,7 +5600,8 @@ case "PLAY_LAND": {
   }
   s = recomputeTypeEffects(s);
   s = checkLegendRule(s);
-  return processTriggerQueue(entered(dlog(s, `${w} plays ${c.name}.`, "play"), c.iid));
+  // Horn of Greed and Dirtcowl Wurm wait for a land that is played, not for one that is put onto the battlefield.
+  return processTriggerQueue(emitEvent(entered(dlog(s, `${w} plays ${c.name}.`, "play"), c.iid), { type: 'ON_LAND_PLAYED', payload: { who: w, cardId: c.iid } }));
 }
 
 case "CAST_SPELL": {
@@ -5800,6 +5801,13 @@ case "CAST_SPELL": {
     if (!fuel || !isCre(fuel)) return dlog(s, `${c.name} needs a creature card from ${w}'s graveyard.`, "rule");
     s = dlog(zMove(s, fuel.iid, w, w, "exile"), `${w} exiles ${fuel.name} for ${c.name}.`, "effect");
     additionalCostPaid = { type: 'exileCreature', card: { ...fuel } };
+  }
+  // Hatred: "pay X life." The action names X. SIMPLIFICATION: X is at least 1, and at least 1 life has to be left.
+  if (c.additionalCost?.type === 'payLifeX') {
+    const life = action.xVal ?? 0;
+    if (!Number.isInteger(life) || life < 1 || life >= s[w].life) return dlog(s, `${c.name}: ${w} can't pay ${life} life.`, "rule");
+    s = dlog({ ...s, [w]: { ...s[w], life: s[w].life - life } }, `${w} pays ${life} life for ${c.name}.`, "effect");
+    additionalCostPaid = { type: 'payLifeX', amount: life };
   }
   // Sonic Burst: "discard a card at random." The spell itself is on its way out of the hand.
   if (c.additionalCost?.type === 'discardRandom') {

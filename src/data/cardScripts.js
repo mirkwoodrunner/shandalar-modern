@@ -21,7 +21,8 @@ export const OPS = {
   mill: { needs: ['amount'], may: ['who'] },
   regenerate: { needs: ['to'] },
   sacrifice: { needs: ['amount'], may: ['who'] },
-  searchLand: { needs: ['amount'], may: ['tapped', 'may'] },
+  searchLand: { needs: ['amount'], may: ['tapped', 'may', 'land'] },
+  bounceLater: { needs: [] },
   cantBlock: { needs: ['to'] },
   loot: { needs: ['amount'], may: ['discard'] },
   pump: { needs: ['to'], may: ['power', 'toughness'] },
@@ -36,9 +37,9 @@ export const OPS = {
   tapOrUntap: { needs: ['to'] },
 };
 
-const WHO = ['caster', 'opponent', 'target'];
+const WHO = ['caster', 'opponent', 'target', 'eventPlayer'];
 /** Amounts that are counted as the spell or ability resolves. `{ count: group, times? }` is another. */
-const COUNTED = ['x', 'sacrificedPower', 'targetHand', 'targetValue'];
+const COUNTED = ['x', 'sacrificedPower', 'targetHand', 'targetValue', 'eventAmount', 'attackers'];
 
 /** Every list of steps on a card: [{ where, steps, aim }]. */
 export function scriptsOf(card) {
@@ -46,7 +47,10 @@ export function scriptsOf(card) {
     // A counterspell's steps come after it has countered (Dismiss).
     ['script', 'counter'].includes(card.effect) && (card.steps || card.effect === 'script') && { where: 'spell', steps: card.steps, aim: card.aim },
     ...[card.activated, ...(card.activatedAbilities ?? [])].map(a => a?.effect === 'script' && { where: 'ability', steps: a.steps, aim: a.aim }),
-    ...(card.triggeredAbilities ?? []).map(t => t.effect?.type === 'script' && { where: 'trigger', steps: t.effect.steps }),
+    ...(card.triggeredAbilities ?? []).map(t => t.effect?.type === 'script' && { where: 'trigger', steps: t.effect.steps, aim: t.effect.aim }),
+    // "You may ...": the yes of the question has the steps.
+    ...(card.triggeredAbilities ?? []).flatMap(t => (t.effect?.options ?? []).map(o => o.effect?.type === 'script' && { where: 'trigger', steps: o.effect.steps })),
+    card.mod?.whenHostDies && { where: 'trigger', steps: card.mod.whenHostDies },
   ].filter(Boolean);
 }
 

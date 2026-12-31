@@ -938,7 +938,8 @@ export function unsupportedCards(cards, ante = false) {
 
 /** What a spell may ask for besides mana, as what the player can pay it with. */
 export const EXTRA_COSTS = { sacrificeCreature: s => s.p.bf.filter(isCre), sacrificeLand: s => s.p.bf.filter(isLand), exileCreature: s => s.p.gy.filter(isCre),
-  discardRandom: s => s.p.hand.slice(1) }; // Not the spell itself.
+  discardRandom: s => s.p.hand.slice(1), // Not the spell itself.
+  payLifeX: s => (s.p.life > 1 ? [s.p.life] : []) };
 
 /** Spells that exile two things. */
 export const TWO_TARGETS = new Set(['ashesToAshes', 'exileTwoArtifacts', 'semaphore', 'fusion']);

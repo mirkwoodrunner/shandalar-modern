@@ -12,13 +12,14 @@ import { dungeonRule } from '../engine/MapGenerator.js';
 import { ALL_CARDS, ARCHETYPES, getCardById } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
 import { TOKEN_DB } from '../data/tokens.js';
+import { scriptsOf } from '../data/cardScripts.js';
 import { hostOf, stakeOf } from './cardSupport.js';
 
 const SIDES = ['p', 'o'];
 const COLOR_NAMES = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
 const KEYWORD_IDS = Object.values(KEYWORDS).map(k => k.id);
 
-/** Which tokens each of these cards makes, by card id. */
+/** Which tokens each of these cards makes in code, by card id. A script names its own. */
 const MAKES_TOKEN = {
   the_hive: 'wasp', serpent_generator: 'snake_poison', boris_devilboon: 'minor_demon', rukh_egg: 'bird_rukh',
   tetravus: 'tetravite', hazezon_tamar: 'sand_warrior', bottle_of_suleiman: 'djinn_suleiman', necropolis_of_azar: 'spawn_of_azar',
@@ -219,8 +220,9 @@ const stackView = (item, state) => ({
 /** One face for each different card in these decks, and for the tokens they make, so a host can prepare them before the duel. */
 export function deckFaces(keys) {
   const ids = new Set(keys.flatMap(key => ARCHETYPES[key]?.deck ?? key));
-  const tokens = new Set([...ids].flatMap(id => MAKES_TOKEN[id] ?? []));
   const cards = ALL_CARDS.filter(c => ids.has(c.id));
+  const scripted = cards.flatMap(scriptsOf).flatMap(({ steps }) => steps.map(s => s.token));
+  const tokens = new Set([...[...ids].flatMap(id => MAKES_TOKEN[id] ?? []), ...scripted]);
   return [...cards, ...cards.map(otherSide).filter(Boolean), ...TOKEN_DB.filter(t => tokens.has(t.tokenId)).map(t => ({ ...t, id: t.tokenId }))]
     .map(c => cardView({ ...c, iid: c.faceId ?? c.id }, null, false, !c.faceId));
 }

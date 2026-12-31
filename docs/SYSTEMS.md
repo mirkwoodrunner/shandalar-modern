@@ -4370,17 +4370,20 @@ as a script, not as engine code.
 |---|---|
 | A spell, or a creature entering | `effect: "script"`, `steps`, and `aim` if it has a target |
 | An ability | `activated: { cost, effect: "script", steps, aim }`, or the same in `activatedAbilities` |
-| A trigger | `effect: { type: "script", steps }` in `triggeredAbilities` |
+| A trigger | `effect: { type: "script", steps, aim, may, ask }` in `triggeredAbilities` |
+| An Aura whose creature dies | `mod.whenHostDies`: steps |
 
-A group is `{ each: aim }`, narrowed by `whose` (`caster`, `opponent`, `target`), `keyword`, `without`, `color`, `tapped`, `nonbasic` or `bare` (not enchanted). `damage`, `destroy`, `bounce`, `pump` and `grantKeyword` take one.
+A group is `{ each: aim }`, narrowed by `whose` (`caster`, `opponent`, `target`, `eventPlayer`), `other` (not the source), `keyword`, `without`, `color`, `tapped`, `nonbasic` or `bare` (not enchanted). `damage`, `destroy`, `bounce`, `pump` and `grantKeyword` take one.
 
-An `amount` is a number, `x`, `sacrificedPower`, `targetHand`, `targetValue` (its mana value), or `{ count: group, times? }`. All amounts are counted before the first step. `damage` with `to: "eachPlayer"` counts for each player.
+An `amount` is a number, `x`, `sacrificedPower`, `targetHand`, `targetValue` (its mana value), `eventAmount` (the damage that set off the trigger), `attackers`, or `{ count: group, times? }`. All amounts are counted before the first step. `damage` with `to: "eachPlayer"` counts for each player.
 
-`moreTargets: n` on a spell allows up to n targets, and exactly that many with `exactTargets`. Each step for the target is for all of them that are still legal. `additionalCost` is `sacrificeCreature`, `sacrificeLand` or `discardRandom`.
+`moreTargets: n` on a spell allows up to n targets, and exactly that many with `exactTargets`. Each step for the target is for all of them that are still legal. `additionalCost` is `sacrificeCreature`, `sacrificeLand`, `discardRandom` or `payLifeX` (X is at least 1, and at least 1 life has to be left).
 
 A spell with `effect: "counter"` can have `steps` too. They run once it has countered (Dismiss).
 
-Costs, limits, timing, the stack and countering are those of any other spell or ability. A trigger can't pick a target.
+Costs, limits, timing, the stack and countering are those of any other spell or ability.
+
+A trigger with an `aim` asks its controller for the target as it resolves (`aimTrigger`). A single legal target is taken without asking, unless `may` lets the player decline. `eventPlayer` is the player that the event was about, such as the one who cast the spell or whose upkeep it is. SIMPLIFICATION: the target is chosen on resolution, not as the trigger goes on the stack.
 
 ## 36.2 Aim and steps
 
@@ -4400,10 +4403,11 @@ no longer fits it, or is protected from the source, the whole script does nothin
 | `regenerate` | `to`: `self` or `target` |
 | `reanimate` | `to: "target"`: onto the battlefield under the caster's control |
 | `sacrifice` | `amount`; `who`. That player chooses the creatures |
-| `searchLand` | `amount` basic lands onto the battlefield; `tapped`; `may` stop early |
+| `searchLand` | `amount` basic lands onto the battlefield; `tapped`; `may` stop early; `land`: any card with that land type instead |
+| `bounceLater` | the creature that the source blocks returns to its owner's hand at end of combat |
 | `cantBlock` | `to: "target"`, this turn |
 | `loot` | draw `amount`, then discard `discard` (1) |
-| `discard` | `amount`; `who`. The player picks the cards, the AI discards at random. `picks: "caster"`: the caster sees the hand and chooses one |
+| `discard` | `amount`; `who`. The player picks the cards, the AI discards at random. `picks: "caster"`: the caster sees the hand and chooses one. `picks: "random"`: at random |
 | `extraTurn` | `who` |
 | `prevent` | `to: "target"`; `amount`: the next damage this turn |
 | `tap`, `tapOrUntap` | `to: "target"` |

@@ -105,4 +105,37 @@ export const TEST_DECKS = [
       'Goblin Bombardment uses creatures that would die anyway, or finishes you off.',
     ],
   },
+  {
+    id: 'tempest-triggers', name: 'Tempest: triggers', deck: 'WHITE_WEENIE', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_jet', 'mox_jet', 'mox_jet', 'mox_pearl', 'mox_pearl', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_sapphire', 'grizzly_bears', 'mox_emerald', 'gravedigger', 'cloudchaser_eagle', 'onslaught', 'curiosity', 'field_of_souls', 'mogg_maniac', 'renegade_warlord', 'goblin_bombardment'],
+    check: [
+      'Gravedigger asks which creature card of your graveyard to return, and takes no for an answer.',
+      'Cloudchaser Eagle has to destroy an enchantment, even one of yours if there is no other.',
+      'Onslaught asks which creature to tap each time you cast a creature.',
+      'Curiosity asks whether to draw when its creature deals damage to the opponent. Renegade Warlord helps the other attackers.',
+      'Field of Souls makes a 1/1 Spirit with flying when a creature dies, but not when a token dies.',
+    ],
+  },
+  {
+    id: 'tempest-static', name: 'Tempest: cheaper spells, Hatred and Culling the Weak', deck: 'BLACK_REANIMATOR', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_sapphire', 'mox_pearl', 'jet_medallion', 'chill', 'primal_rage', 'hannas_custody', 'grizzly_bears', 'craw_wurm', 'hatred', 'culling_the_weak', 'verdant_force'],
+    check: [
+      'Jet Medallion makes your black spells cost {1} less. Chill makes red spells cost {2} more.',
+      'Hatred asks how much life to pay, and leaves you at least 1. The creature gets +X/+0.',
+      'Culling the Weak asks for a creature and adds {B}{B}{B}{B}.',
+      "Hanna's Custody: nothing can target an artifact. Primal Rage gives your creatures trample.",
+      'Verdant Force makes a Saproling in every upkeep.',
+    ],
+  },
+  {
+    id: 'tempest-ai-triggers', name: 'Tempest: the opponent has triggers', deck: 'WHITE_WEENIE', opponent: 'BLACK_REANIMATOR',
+    hand: ['mox_pearl', 'mox_pearl', 'mox_pearl', 'savannah_lions', 'serra_angel', 'crusade', 'swords_to_plowshares'],
+    foeHand: ['mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_pearl', 'mox_pearl', 'mox_ruby', 'raging_goblin', 'gravedigger', 'cloudchaser_eagle', 'megrim', 'bottomless_pit', 'spellshock', 'hatred', 'jackal_pup'],
+    check: [
+      'Cloudchaser Eagle destroys Crusade if it is out.',
+      'Bottomless Pit makes each player discard at random in their upkeep. With Megrim you also lose 2 life for each card.',
+      'Hatred comes once a creature is unblocked, with exactly as much life as wins.',
+      'Spellshock comes only while the opponent has more life than you.',
+    ],
+  },
 ];

@@ -3,7 +3,7 @@
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
 import { everyone, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLegendary, isSort } from './cardTypes.js';
-import { altered, askLater, buffed, burn, createToken, destroyIfAble, fizzles, foeOf, gainsLife, pickRandom } from '../DuelCore.js';
+import { altered, askLater, buffed, burn, canBeTarget, createToken, destroyIfAble, fizzles, foeOf, gainsLife, pickRandom } from '../DuelCore.js';
 import { blocksOf, isBlocked } from './combat.js';
 import { addCounters, checkControlGrants, checkDeath, discardCard, dlog, drawD, getBF, getPow, hurtCreatures, isProtectedFromSource, loseLife, performDraws, tapPermanent, zMove } from './state.js';
 
@@ -26,9 +26,15 @@ const KINDS = {
   hurtCreature: c => isCre(c) && c.damage > 0,
   nonbasicLand: c => isLand(c) && !c.subtype?.includes('Basic'),
 };
-/** All permanents that a step means with `{ each, whose?, keyword?, without?, color?, tapped?, nonbasic?, bare? }`. `whose` is caster, opponent or target. */
-const groupOf = (state, { each, whose, keyword, without, color, tapped, nonbasic, bare }, { caster, tgt } = {}) => everyone(state).filter(c => KINDS[each](c, state)
-  && (!whose || c.controller === { caster, opponent: caster && foeOf(caster), target: tgt }[whose])
+/** The player of the event that set off a trigger: who cast, discarded, played a land or took damage, or whose turn it is. */
+const playerOfEvent = event => event?.who ?? event?.casterId ?? event?.activePlayer;
+/** The player that a step means. */
+const playerOf = (who, { caster, tgt, event }) => ({ caster, opponent: caster && foeOf(caster), target: tgt, eventPlayer: playerOfEvent(event) }[who]);
+/** The permanent that a step means with `to`. `host` is what an Aura enchants. */
+const permanentOf = (state, to, { card, tgt }) => (to === 'host' ? everyone(state).find(c => c.enchantments?.some(e => e.iid === card.iid)) : getBF(state, to === 'self' ? card.iid : tgt));
+/** All permanents that a step means with `{ each, whose?, keyword?, without?, color?, tapped?, nonbasic?, bare?, other? }`. `whose` is a player as for `who`. */
+const groupOf = (state, { each, whose, keyword, without, color, tapped, nonbasic, bare, other }, { card, caster, tgt, event } = {}) => everyone(state).filter(c => KINDS[each](c, state)
+  && (!whose || c.controller === playerOf(whose, { caster, tgt, event })) && (!other || c.iid !== card.iid)
   && (!keyword || hasKw(c, keyword, state)) && (!without || !hasKw(c, without, state)) && (!color || hasColor(c, color))
   && (!tapped || c.tapped) && (!nonbasic || !c.subtype?.includes('Basic')) && (!bare || !c.enchantments?.length));
 
@@ -53,28 +59,31 @@ function fits(state, aim, id, card, caster) {
 }
 
 /** The number that an amount stands for: itself, "x", or something counted as the spell or ability resolves. */
-function countOf(state, amount, { caster, tgt, xVal, paid }) {
+function countOf(state, amount, { card, caster, tgt, xVal, paid, event }) {
+  // As much as the damage that set off the trigger, and the number of creatures that attack.
+  if (amount === 'eventAmount') return event?.amount ?? 0;
+  if (amount === 'attackers') return event?.attackerIids?.length ?? 0;
   if (amount === 'x') return xVal ?? 0;
   if (amount === 'sacrificedPower') return paid ? Math.max(0, getPow(paid, state)) : 0;
   if (amount === 'targetHand') return state[tgt]?.hand.length ?? 0;
   if (amount === 'targetValue') return (getBF(state, tgt) ?? inGraveyard(state, tgt)?.card)?.cmc ?? 0;
-  return amount?.count ? groupOf(state, amount.count, { caster, tgt }).length * (amount.times ?? 1) : amount;
+  return amount?.count ? groupOf(state, amount.count, { card, caster, tgt, event }).length * (amount.times ?? 1) : amount;
 }
 
 const untap = (state, c) => checkControlGrants(altered(state, c.iid, () => ({ tapped: false })));
 
 const OPS = {
-  damage(state, { to, amount: printed }, { card, caster, tgt, amount }) {
-    if (to?.each) return hurtCreatures(state, groupOf(state, to, { caster, tgt }), amount, card);
+  damage(state, { to, amount: printed }, { card, caster, tgt, amount, event }) {
+    if (to?.each) return hurtCreatures(state, groupOf(state, to, { card, caster, tgt }), amount, card);
     // Price of Progress counts what each player has.
     if (to === 'eachPlayer') return [caster, foeOf(caster)].map(w => [w, countOf(state, printed, { caster: w })]).reduce((s, [w, n]) => (n > 0 ? burn(s, card, w, n) : s), state);
-    return burn(state, card, { target: tgt, caster, opponent: foeOf(caster) }[to], amount);
+    return amount > 0 ? burn(state, card, playerOf(to, { caster, tgt, event }), amount) : state;
   },
-  draw: (state, { who = 'caster' }, { caster, tgt, amount }) => drawD(state, { caster, opponent: foeOf(caster), target: tgt }[who], amount),
+  draw: (state, { who = 'caster' }, { caster, tgt, amount, event }) => drawD(state, playerOf(who, { caster, tgt, event }), amount),
   /** "Draw three cards, then discard a card." The caster chooses which. */
   loot: (state, { discard = 1 }, { card, caster, amount }) => performDraws(state, caster, amount, [{ id: 'discardChosen', count: discard, sourceName: card.name }]),
   gainLife: (state, { who = 'caster' },{ card, caster, tgt, amount }) => gainsLife(state, { caster, opponent: foeOf(caster), target: tgt }[who], amount, card),
-  loseLife: (state, { who = 'caster' }, { card, caster, tgt, amount }) => loseLife(state, { caster, opponent: foeOf(caster), target: tgt }[who], amount, card.name),
+  loseLife: (state, { who = 'caster' }, { card, caster, tgt, amount, event }) => loseLife(state, playerOf(who, { caster, tgt, event }), amount, card.name),
   destroy(state, { to, buried }, { card, caster, tgt }) {
     // "They can't be regenerated."
     const kill = (s, c) => destroyIfAble(buried ? altered(s, c.iid, () => ({ regenerating: false })) : s, buried ? { ...c, regenerating: false } : c, card);
@@ -120,15 +129,18 @@ const OPS = {
   /** A player sacrifices creatures of their own choice. */
   sacrifice: (state, { who = 'target' }, { card, caster, tgt, amount }) => askLater(state, 'edict', { source: card, who: { caster, opponent: foeOf(caster), target: tgt }[who], left: amount }),
   /** Basic lands of the caster's choice go from the library onto the battlefield. */
-  searchLand: (state, { tapped = false, may = false }, { card, caster, amount }) => askLater(state, 'searchLand', { source: card, who: caster, to: 'bf', left: amount, may, tapped }),
+  searchLand: (state, { tapped = false, may = false, land }, { card, caster, amount }) => askLater(state, 'searchLand', { source: card, who: caster, to: 'bf', left: amount, may, tapped, ...(land && { land }) }),
+  /** Wall of Tears: the creature that it blocks goes back to its owner's hand at end of combat, even if the Wall is gone by then. */
+  bounceLater: (state, _, { event }) => ({ ...state, turnState: { ...state.turnState, endOfCombatBounce: [...new Set([...(state.turnState.endOfCombatBounce ?? []), event.attackerId])] } }),
   cantBlock: (state, _, { card, tgt }) => (getBF(state, tgt) ? dlog(altered(state, tgt, () => ({ cantBlockThisTurn: true })), `${card.name}: ${getBF(state, tgt).name} can't block this turn.`, 'effect') : state),
   /** The player picks the cards, through the prompt of the hand limit. The AI discards at random, as for Disrupting Scepter. */
-  discard(state, { who = 'opponent', picks }, { card, caster, tgt, amount }) {
-    const victim = { caster, opponent: foeOf(caster), target: tgt }[who];
+  discard(state, { who = 'opponent', picks }, { card, caster, tgt, amount, event }) {
+    const victim = playerOf(who, { caster, tgt, event });
     const { hand } = state[victim];
     // Coercion: the caster sees the hand and chooses.
     if (picks === 'caster') return hand.length ? askLater(state, 'takeCard', { source: card, who: caster, from: victim }) : state;
-    if (victim === 'p' && hand.length > amount) return { ...state, pendingCleanupDiscard: { controller: 'p', count: amount, sourceName: card.name } };
+    // Bottomless Pit: "discards a card at random."
+    if (victim === 'p' && picks !== 'random' && hand.length > amount) return { ...state, pendingCleanupDiscard: { controller: 'p', count: amount, sourceName: card.name } };
     let ns = state;
     for (let left = Math.min(amount, hand.length); left > 0; left--) {
       const lost = pickRandom(ns[victim].hand);
@@ -150,10 +162,11 @@ const OPS = {
     const c = getBF(state, tgt);
     return !c ? state : c.tapped ? untap(state, c) : tapPermanent(state, c.controller, tgt);
   },
-  pump(state, { to, power = 0, toughness = 0 }, { card, caster, tgt }) {
+  pump(state, { to, power: printed = 0, toughness = 0 }, { card, caster, tgt, xVal }) {
     const signed = n => (n < 0 ? `${n}` : `+${n}`);
+    const power = printed === 'x' ? xVal ?? 0 : printed; // Hatred
     if (to?.each) {
-      const all = groupOf(state, to, { caster, tgt });
+      const all = groupOf(state, to, { card, caster, tgt });
       return checkDeath(dlog(all.reduce((s, c) => buffed(s, c.iid, { power, toughness }), state), `${card.name}: ${all.length} creature(s) get ${signed(power)}/${signed(toughness)} until end of turn.`, 'effect'));
     }
     const c = getBF(state, to === 'self' ? card.iid : tgt);
@@ -166,7 +179,7 @@ const OPS = {
     return c ? dlog(buffed(state, c.iid, { keywords: [keyword] }), `${c.name} gains ${keyword.toLowerCase().replace('_', ' ')} until end of turn.`, 'effect') : state;
   },
   addCounters(state, { to, counter }, { card, tgt, amount }) {
-    const c = getBF(state, to === 'self' ? card.iid : tgt);
+    const c = permanentOf(state, to, { card, tgt });
     return c ? checkDeath(dlog(addCounters(state, c.iid, counter, amount), `${c.name} gets ${amount} ${counter} counter(s).`, 'effect')) : state;
   },
   addMana(state, { mana }, { card, caster }) {
@@ -177,16 +190,24 @@ const OPS = {
   createToken: (state, { token }, { card, caster, amount }) => createToken(state, token, amount, caster, card.iid),
 };
 
-/** `aim` and `steps` are those of the spell, ability or trigger, not of the card. */
-export function runScript(state, { steps, aim }, { card, caster, targets, xVal, paid }) {
+/** Everything that a trigger may be aimed at as it resolves, as [{ iid, name }]. */
+export function aimsOf(state, aim, card, caster) {
+  const { is, own } = BURIED[aim] ?? {};
+  if (is) return ['p', 'o'].filter(w => !own || w === caster).flatMap(w => state[w].gy.filter(is));
+  const players = ['any', 'player'].includes(aim) ? [foeOf(caster), caster].map(w => ({ iid: w, name: w === 'p' ? 'Player' : 'Opponent' })) : [];
+  return [...players, ...everyone(state).filter(c => fits(state, aim, c.iid, card, caster) && canBeTarget(c, card, state))];
+}
+
+/** `aim` and `steps` are those of the spell, ability or trigger, not of the card. `event` is the payload of what set off a trigger. */
+export function runScript(state, { steps, aim }, { card, caster, targets, xVal, paid, event }) {
   const left = aim ? (targets ?? []).filter(id => fits(state, aim, id, card, caster)) : targets?.slice(0, 1) ?? [];
   if (aim && !left.length) return fizzles(state, card);
   const [tgt] = left;
   // Everything is counted first: a creature that the first step destroys still has its mana value for the second.
-  const amounts = (steps ?? []).map(step => countOf(state, step.amount, { caster, tgt, xVal, paid }));
+  const amounts = (steps ?? []).map(step => countOf(state, step.amount, { card, caster, tgt, xVal, paid, event }));
   return (steps ?? []).reduce((s, step, i) => {
     if (!OPS[step.op]) return dlog(s, `${card.name}: unknown script op ${step.op}.`, 'script-error');
     // A step for the target is for each of them (Tidal Surge).
-    return (step.to === 'target' && left.length > 1 ? left : [tgt]).reduce((ns, id) => OPS[step.op](ns, step, { card, caster, tgt: id, amount: amounts[i] }), s);
+    return (step.to === 'target' && left.length > 1 ? left : [tgt]).reduce((ns, id) => OPS[step.op](ns, step, { card, caster, tgt: id, amount: amounts[i], xVal, event }), s);
   }, state);
 }

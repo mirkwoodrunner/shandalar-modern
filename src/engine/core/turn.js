@@ -335,16 +335,20 @@ if (s.phase === PHASE.COMBAT_BLOCKERS) {
       ? { ...c, keywords: c.keywords.filter(kw => kw !== KEYWORDS.DEFENDER.id), printedWords: { keywords: c.keywords, ...c.printedWords } } : c) } };
   }
   // Giant Badger, Wall of Dust and Murk Dwellers trigger once blocks are final, before the damage.
+  const blocking = new Set();
   for (const [blId, attId] of allBlocks(s)) {
     const bl = getBF(ns, blId);
     const att = getBF(ns, attId);
+    // `first`: "Whenever this creature blocks" triggers once, however many creatures it blocks.
+    if (bl && att) ns = emitEvent(ns, { type: 'ON_BLOCK', payload: { blockerId: blId, attackerId: attId, first: !blocking.has(blId) } });
+    blocking.add(blId);
     if (bl?.onBlock === 'grow') {
       ns = trigger(ns, { card: bl, controller: bl.controller, run: 'grow' }, { iid: blId, buff: { power: 2, toughness: 2 }, message: `${bl.name} gets +2/+2 until end of turn.` });
     } else if (bl?.onBlock === 'banBlockedAttacker' && att) {
       ns = trigger(ns, { card: bl, controller: bl.controller, run: 'banAttack' }, { iid: attId, name: bl.name });
     }
   }
-  ns = whenBlocksAreFinal(ns);
+  ns = whenBlocksAreFinal(processTriggerQueue(ns));
   for (const attId of (s.attackers || [])) {
     const att = getBF(ns, attId);
     if (att?.onUnblocked === 'grow' && !isBlocked(ns, attId)) {
@@ -388,6 +392,11 @@ if (next === PHASE.COMBAT_END) {
     }
   }
   ns = { ...ns, turnState: { ...ns.turnState, endOfCombatDestroy: [] } };
+  // Wall of Tears
+  for (const c of (ns.turnState.endOfCombatBounce ?? []).map(iid => getBF(ns, iid)).filter(Boolean)) {
+    ns = trigger(ns, { card: c, controller: c.controller, run: 'returnToHand', text: "It returns to its owner's hand at end of combat, because of the creature that blocked it." }, { iid: c.iid });
+  }
+  ns = { ...ns, turnState: { ...ns.turnState, endOfCombatBounce: [] } };
   ns = whenCombatEnds(ns);
   // Clockwork Beast: "At end of combat, if this creature attacked or blocked this
   // combat, remove a +1/+0 counter from it."
@@ -605,6 +614,8 @@ const optionalUntapTargets = ns[ns.active].bf.filter(c => c.optionalUntap && c.t
 // id === 'tawnos_coffin' with exiledCreatureIid set; inert for every other
 // permanent.
 const sleepers = everyone(ns).filter(c => c.sleepers && !c.abilitiesLost);
+// Choke: "Islands don't untap during their controllers' untap steps."
+const choked = everyone(ns).filter(c => c.holdsLands && !c.abilitiesLost).map(c => c.holdsLands);
 const preUntapCoffins = ns[ns.active].bf.filter(c => c.id === 'tawnos_coffin' && c.tapped && c.exiledCreatureIid);
 const tappedBefore = ns[ns.active].bf.filter(c => c.tapped).map(c => c.iid);
 ns = { ...ns, [ns.active]: { ...ns[ns.active], bf: ns[ns.active].bf.map(c => {
@@ -622,6 +633,7 @@ const base = { ...c, summoningSick:false };
 // Glyph of Delusion, and Tangle Kelp on a creature that attacked during its controller's last turn.
 // Drought holds an Island until something else untaps it.
 if (c.parched) return { ...base, parched: c.tapped || undefined };
+if (choked.some(type => isLandOf(c, type))) return base;
 if (c.counters?.GLYPH > 0 || (c.attackedLastTurn && c.enchantments?.some(e => e.mod?.tangled))) return base;
 if (c.doesNotUntapNormally || (c.counters?.SLEEP || 0) > 0 || c.enchantments?.some(e => e.name === "Cocoon" && (e.counters?.PUPA || 0) > 0)) return base;
 if (c.holdsIids?.some(iid => getBF(ns, iid)?.controller === c.controller) && !c.abilitiesLost) return base; // Thief of Baghdad

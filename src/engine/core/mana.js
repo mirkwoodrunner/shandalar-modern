@@ -155,7 +155,9 @@ const glooms = [...state.p.bf, ...state.o.bf].filter(x => x.id === 'gloom').leng
 const dimmed = hasColor(targetCard, 'W') && (!requireEnchantment || isEnch(targetCard));
 // Order: "Chaotic spells cost your opponents {3} more to cast."
 const orders = !requireEnchantment && isChaotic(targetCard) ? state[targetCard.controller === 'p' ? 'o' : 'p'].bf.filter(x => !x.abilitiesLost) : [];
-const tax = (dimmed ? 3 * glooms : 0) + orders.reduce((sum, x) => sum + (x.taxesChaotic ?? 0), 0);
+// Chill: "Red spells cost {2} more to cast."
+const chills = requireEnchantment ? 0 : [...state.p.bf, ...state.o.bf].filter(x => x.taxesColor && !x.abilitiesLost && hasColor(targetCard, x.taxesColor.color)).reduce((sum, x) => sum + x.taxesColor.by, 0);
+const tax = (dimmed ? 3 * glooms : 0) + chills + orders.reduce((sum, x) => sum + (x.taxesChaotic ?? 0), 0);
 // Incessant Tomtoms: "White spells cost your opponents {1}{W} more to cast."
 const drums = requireEnchantment || !hasColor(targetCard, 'W') ? 0 : state[targetCard.controller === 'p' ? 'o' : 'p'].bf.filter(x => x.id === "incessant_tomtoms" && !x.abilitiesLost).length;
 costStr += "W".repeat(drums);
@@ -198,6 +200,7 @@ export const DISCOUNTED = {
 any: () => true,
 creature: c => isCre(c),
 instantOrEnchantment: c => isInst(c) || isEnch(c),
+...Object.fromEntries([..."WUBRG"].map(color => [color, c => hasColor(c, color)])), // The five Medallions
 };
 
 // Stone Calendar, Planar Gate and Mana Matrix: how much less this spell costs its controller.

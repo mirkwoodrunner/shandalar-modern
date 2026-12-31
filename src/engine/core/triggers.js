@@ -24,7 +24,22 @@ export function evaluateCondition(state, card, condition, payload) {
   if (condition.type === 'selfEnters') return payload.cardId === card.iid;
   if (condition.type === 'otherCreatureEnters') return payload.cardId !== card.iid && isCre(getBF(state, payload.cardId)); // Soul Warden
   if (condition.type === 'opponentCastColor') return payload.casterId !== card.controller && Boolean(payload.colors?.includes(condition.color)); // Warmth
+  // A spell is cast, by `you`, the `opponent` or anybody, of a color or as a creature.
+  if (condition.type === 'cast') {
+    return (!condition.by || (payload.casterId === card.controller) === (condition.by === 'you'))
+      && (!condition.color || Boolean(payload.colors?.includes(condition.color))) && (!condition.creature || payload.isCreature);
+  }
+  if (condition.type === 'byOpponent') return payload.who !== card.controller; // Dirtcowl Wurm, Megrim
+  if (condition.type === 'attacksYou') return payload.attackingPlayer !== card.controller; // Orim's Prayer
+  if (condition.type === 'selfBlocks') return payload.blockerId === card.iid && (condition.each || payload.first);
+  if (condition.type === 'selfBlockedBy') return payload.attackerId === card.iid;
+  if (condition.type === 'selfDamaged') return payload.cardId === card.iid && (!condition.combat || payload.combat);
+  if (condition.type === 'ownNontokenDied') return payload.owner === card.controller && !payload.wasToken; // Field of Souls
+  // Curiosity: "Whenever enchanted creature deals damage to an opponent"
+  if (condition.type === 'hostHurtOpponent') return payload.who !== card.controller && Boolean(getBF(state, payload.sourceIid)?.enchantments?.some(e => e.iid === card.iid));
   if (condition.type === 'handAtMost') return state[card.controller].hand.length <= condition.amount; // Scalding Tongs
+  if (condition.type === 'handAtLeast') return state[card.controller].hand.length >= condition.amount; // Thumbscrews
+  if (condition.type === 'lifeAtMost') return state[card.controller].life <= condition.amount; // Convalescence
   if (condition.type === 'selfHurtCreature') return payload.sourceId === card.iid && payload.targetId !== 'p' && payload.targetId !== 'o'; // Lowland Basilisk
   if (condition.type === 'damagedByThisTurn') {
     return state.turnState.damageLog.some(
@@ -419,9 +434,12 @@ export function tawnosCoffinReturn(state, sourceCard, opts = {}) {
 
 export function resolveTriggeredEffect(state, sourceCard, effect, payload) {
   switch (effect.type) {
-    // A card script. A trigger picks no target yet, so its steps can't use one.
-    case 'script':
-      return runScript(state, effect, { card: sourceCard, caster: sourceCard.controller, targets: [] });
+    // A card script. One with an aim asks for its target now.
+    case 'script': {
+      const caster = payload.abilityController ?? sourceCard.controller;
+      return effect.aim ? askLater(state, 'aimTrigger', { source: sourceCard, who: caster, script: effect, event: payload })
+        : runScript(state, effect, { card: sourceCard, caster, targets: [], event: payload });
+    }
     // Lowland Basilisk, through the list that Cockatrice uses.
     case 'destroyVictimAtEndOfCombat':
       return { ...state, turnState: { ...state.turnState, endOfCombatDestroy: [...new Set([...(state.turnState.endOfCombatDestroy ?? []), payload.targetId])] } };
@@ -1203,6 +1221,8 @@ export function findEmblem(state, id) {
   return null;
 }
 
+const ASKED_AGAIN = new Set(['handAtMost', 'handAtLeast', 'lifeAtMost']);
+
 export function resolveTrigger(state, inst) {
   const allBf = [...state.p.bf, ...state.o.bf];
   const sourceCard = inst.leaver ?? allBf.find(c => c.iid === inst.sourceCardId)
@@ -1212,6 +1232,8 @@ export function resolveTrigger(state, inst) {
   if (!sourceCard?.triggeredAbilities) return state;
   const ability = sourceCard.triggeredAbilities.find(a => a.id === inst.triggerId);
   if (!ability) return state;
+  // "At the beginning of your upkeep, if ...": that has to be true again as the ability resolves (CR 603.4).
+  if (ASKED_AGAIN.has(ability.condition?.type) && !evaluateCondition(state, sourceCard, ability.condition, inst.eventPayload)) return state;
 
   if (ability.requiresChoice) {
     // Suspend queue and present choice to the controlling player
@@ -1286,6 +1308,8 @@ export const stacksTriggers = state => Boolean(state.ruleset?.triggersOnStack);
 
 // Triggered abilities that aren't in a card's triggeredAbilities. Each gets the state and the args from trigger().
 export const TRIGGER_RUNS = {
+  // The steps of an Aura whose creature has died (Bequeathal).
+  script: (s, { source, steps }) => runScript(s, { steps }, { card: source, caster: source.controller, targets: [] }),
   upkeep: resolveUpkeep,
   hurtGoblins: (s, { source }) => hurtCreatures(s, everyone(s).filter(c => isCre(c) && isOfType(c, "Goblin")), 1, source),
   // Mana Drain: "At the beginning of your next main phase, add an amount of {C} equal to that spell's mana value."

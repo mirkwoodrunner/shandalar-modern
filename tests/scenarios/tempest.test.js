@@ -8,12 +8,12 @@ import { describe, expect, it } from 'vitest';
 import { canBlockDuel, getPow, getTou } from '../../src/engine/DuelCore.js';
 import { computeCharacteristics } from '../../src/engine/layers.js';
 import { aiDecide } from '../../src/engine/AI.js';
-import { planAbility, spellTargets } from '../../src/engine/aiCards.js';
+import { castExtras, chooseOption, planAbility, spellTargets } from '../../src/engine/aiCards.js';
 import { CARD_DB_TEMPEST } from '../../src/data/cardsTempest.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { unsupportedCards } from '../../src/session/cardSupport.js';
 import { planPayment } from '../../src/session/mana.js';
-import { advanceTo, answer, at, casts, find, go, ids, mine, resolve, theirs, use } from './_table.js';
+import { advanceTo, answer, at, cast, casts, find, go, ids, many, mine, resolve, theirs, use } from './_table.js';
 
 const size = (s, iid) => [getPow(find(s, iid), s), getTou(find(s, iid), s)];
 const words = (s, iid) => computeCharacteristics(find(s, iid), s).keywords;
@@ -318,6 +318,14 @@ describe('Tempest abilities with a price', () => {
     expect(activate(table(['fools_tome']), 'fools_tome').p.hand).toHaveLength(1);
   });
 
+  it('makes a spell fail against shroud, before and after it is cast', () => {
+    const s = table(['giant_crab'], { oHand: ['shock'] });
+    const late = go(cast(s, 'o-shock', 'p-giant_crab', {}, 'o'), { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'p-giant_crab' });
+    expect(find(resolve(late), 'p-giant_crab').damage).toBe(0);
+    const early = cast(use(s, 'p-giant_crab'), 'o-shock', 'p-giant_crab', {}, 'o');
+    expect([early.stack, ids(early.o.hand)]).toEqual([[], ['o-shock']]);
+  });
+
   it('returns Auras to the hand, and holds a creature with Shackles', () => {
     const worn = casts(table(['o-hill_giant'], { hand: ['shackles'] }), 'p-shackles', 'o-hill_giant');
     expect(find(worn, 'o-hill_giant').tapped).toBe(false);
@@ -365,5 +373,130 @@ describe('Tempest abilities with a price', () => {
     const fight = id => ({ phase: PHASE.COMBAT_AFTER_BLOCKERS, p: [mine('craw_wurm')], o: [theirs(id)], fights: [[`o-${id}`, 'p-craw_wurm']] });
     expect(plan([], fight('knight_of_dusk'))).toEqual(['o-knight_of_dusk', 'p-craw_wurm', null]);
     expect(plan([], { ...fight('patchwork_gnomes'), oHand: ['forest'] })?.[0]).toBe('o-patchwork_gnomes');
+  });
+});
+
+describe('Tempest triggers', () => {
+  const aura = id => ({ iid: `p-${id}`, name: id, controller: 'p', cardData: CARD_DB_TEMPEST.find(c => c.id === id), mod: CARD_DB_TEMPEST.find(c => c.id === id).mod });
+  /** The player's creature wears the player's Aura. */
+  const wearing = (id, on = 'hill_giant') => [mine(on, { enchantments: [aura(id)] }), mine(id)];
+  const cast = (id, over = {}, tgt = null) => casts(table([], { hand: [id], ...over }), `p-${id}`, tgt);
+  const upkeep = (cards, over = {}) => resolve(advanceTo(table(cards, { phase: PHASE.END, active: 'o', ...over }), PHASE.UPKEEP));
+
+  it.each([
+    ['gravedigger', { pGy: [mine('craw_wurm'), mine('shock')] }, 'p-craw_wurm', s => ids(s.p.hand), ['p-craw_wurm']],
+    ['gravedigger', { pGy: [mine('craw_wurm')] }, 'NONE', s => ids(s.p.hand), []],
+    ['anarchist', { pGy: [mine('stone_rain'), mine('shock')] }, 'p-stone_rain', s => ids(s.p.hand), ['p-stone_rain']],
+    ['scrivener', { pGy: [mine('stone_rain'), mine('shock')] }, 'p-shock', s => ids(s.p.hand), ['p-shock']],
+    ['cloudchaser_eagle', { o: [theirs('warmth'), theirs('havoc')] }, 'o-warmth', s => ids(s.o.bf), ['o-havoc']],
+    ['cloudchaser_eagle', { o: [theirs('warmth')] }, null, s => ids(s.o.bf), []],
+    ['ravenous_baboons', { o: [theirs('forest'), theirs('ancient_tomb')] }, null, s => ids(s.o.bf), ['o-forest']],
+    ['serpent_warrior', {}, null, s => s.p.life, 17],
+    ['wood_elves', {}, 'p-lib-0', s => ids(s.p.bf), ['p-wood_elves', 'p-lib-0']],
+  ])('asks as %s enters with %j', (id, over, picked, seen, expected) => {
+    const s = cast(id, over);
+    expect(seen(picked ? resolve(answer(s, picked)) : s)).toEqual(expected);
+  });
+
+  it.each([
+    ['ancient_runes', ['sol_ring', 'mox_jet'], {}, s => s.p.life, 18],
+    ['bottomless_pit', [], { hand: ['shock', 'forest'] }, s => [s.p.hand.length, s.pendingCleanupDiscard ?? null], [1, null]],
+    ['convalescence', [], { pLife: 10 }, s => s.p.life, 11],
+    ['convalescence', [], { pLife: 11 }, s => s.p.life, 11],
+    ['thumbscrews', [], { hand: ['shock', 'forest', 'swamp', 'island', 'plains'] }, s => s.o.life, 19],
+    ['verdant_force', [], {}, s => s.p.bf.map(c => c.name), ['Verdant Force', 'Saproling']],
+    ['verdant_force', [], { active: 'p' }, s => s.p.bf.map(c => c.name), ['Verdant Force', 'Saproling']],
+  ])('has %s with %j in an upkeep', (id, cards, over, seen, expected) => expect(seen(upkeep([id, ...cards], over))).toEqual(expected));
+
+  it.each([
+    ['contemplation', [], 'raging_goblin', s => s.p.life, 21],
+    ['spellshock', [], 'raging_goblin', s => s.p.life, 18],
+    ['o-havoc', [], 'savannah_lions', s => s.p.life, 18],
+    ['o-havoc', [], 'raging_goblin', s => s.p.life, 20],
+    ['o-insight', [], 'grizzly_bears', s => s.o.hand.length, 1],
+    ['onslaught', ['o-hill_giant'], 'raging_goblin', s => find(s, 'o-hill_giant').tapped, true],
+    ['onslaught', ['o-hill_giant'], 'warmth', s => find(s, 'o-hill_giant').tapped, false],
+  ])('has %s with %j notice %s', (id, cards, spell, seen, expected) => {
+    const s = casts(table([id, ...cards], { hand: [spell] }), `p-${spell}`);
+    expect(seen(s.pendingChoice ? resolve(answer(s, 'o-hill_giant')) : s)).toEqual(expected);
+  });
+
+  it('notices lands that are played, discards and deaths', () => {
+    const land = table(['horn_of_greed', 'o-dirtcowl_wurm'], { hand: ['forest'] });
+    const played = resolve(go(land, { type: 'PLAY_LAND', who: 'p', iid: 'p-forest' }));
+    expect([played.p.hand.length, size(played, 'o-dirtcowl_wurm')]).toEqual([1, [4, 5]]);
+    const cut = casts(table(['megrim'], { hand: ['mind_twist'], oHand: ['shock'] }), 'p-mind_twist', 'o', { xVal: 1 });
+    expect([cut.o.hand.length, cut.o.life]).toEqual([0, 18]);
+    const bolt = (p, target) => casts(at({ p, hand: ['shock'] }), 'p-shock', target);
+    const souls = bolt([mine('field_of_souls'), mine('grizzly_bears')], 'p-grizzly_bears');
+    expect(souls.p.bf.map(c => c.name)).toEqual(['Field of Souls', 'Spirit']);
+    expect(bolt(souls.p.bf, souls.p.bf[1].iid).p.bf.map(c => c.name)).toEqual(['Field of Souls']);
+    expect(bolt(wearing('bequeathal', 'grizzly_bears'), 'p-grizzly_bears').p.hand).toHaveLength(2);
+    expect(size(bolt([...wearing('sadistic_glee'), mine('grizzly_bears')], 'p-grizzly_bears'), 'p-hill_giant')).toEqual([4, 4]);
+  });
+
+  it('answers damage with damage or life', () => {
+    const shocked = id => { const s = casts(table([id], { hand: ['shock'] }), 'p-shock', `p-${id}`); return [s.p.life, s.o.life]; };
+    expect(['jackal_pup', 'mogg_maniac', 'wall_of_essence'].map(shocked)).toEqual([[18, 20], [20, 18], [20, 20]]);
+    const blocks = id => { const s = resolve(advanceTo(at({ active: 'o', phase: PHASE.COMBAT_AFTER_BLOCKERS, p: [mine(id)], o: [theirs('hill_giant')], fights: [['o-hill_giant', `p-${id}`]] }), PHASE.COMBAT_END)); return [s.p.life, s.o.life]; };
+    expect(['wall_of_essence', 'wall_of_souls'].map(blocks)).toEqual([[23, 20], [20, 17]]);
+  });
+
+  it('triggers on attacks and blocks', () => {
+    const raid = (own, foes, fights, phase = PHASE.COMBAT_BLOCKERS, active = 'p') => at({ active, phase, p: own.map(id => (id.iid ? id : mine(id))), o: foes.map(id => theirs(id)), fights });
+    const after = s => resolve(advanceTo(s, PHASE.COMBAT_AFTER_BLOCKERS));
+    const swarmed = raid(['rabid_wolverines'], ['hill_giant', 'grizzly_bears'], [['p-rabid_wolverines', 'o-hill_giant']]);
+    swarmed.blockers['o-grizzly_bears'] = find(swarmed, 'o-grizzly_bears').blocking = 'p-rabid_wolverines';
+    expect(size(after(swarmed), 'p-rabid_wolverines')).toEqual([6, 6]);
+    const thrown = after(raid(['elite_javelineer'], ['hill_giant'], [['o-hill_giant', 'p-elite_javelineer']], PHASE.COMBAT_BLOCKERS, 'o'));
+    expect(find(thrown, 'o-hill_giant').damage).toBe(1);
+    const wept = resolve(advanceTo(raid(['wall_of_tears'], ['hill_giant'], [['o-hill_giant', 'p-wall_of_tears']], PHASE.COMBAT_BLOCKERS, 'o'), PHASE.COMBAT_END));
+    expect(ids(wept.o.hand)).toEqual(['o-hill_giant']);
+    const sent = (own, foes) => resolve(advanceTo(raid(own, foes, own.filter(id => !id.iid).map(id => [`p-${id}`, null]), PHASE.COMBAT_ATTACKERS), PHASE.COMBAT_AFTER_ATTACKERS));
+    const led = sent(['renegade_warlord', 'grizzly_bears'], []);
+    expect(['p-renegade_warlord', 'p-grizzly_bears'].map(id => size(led, id)[0])).toEqual([3, 3]);
+    expect(ids(answer(sent(['scalding_salamander'], ['raging_goblin', 'fireslinger', 'air_elemental']), 'yes').o.bf)).toEqual(['o-air_elemental']);
+    const prayer = resolve(advanceTo(at({ active: 'o', phase: PHASE.COMBAT_ATTACKERS, p: [mine('orims_prayer')], o: [theirs('hill_giant'), theirs('grizzly_bears')], fights: [['o-hill_giant', null], ['o-grizzly_bears', null]] }), PHASE.COMBAT_AFTER_ATTACKERS));
+    expect(prayer.p.life).toBe(22);
+    const curious = resolve(advanceTo(at({ phase: PHASE.COMBAT_AFTER_BLOCKERS, p: wearing('curiosity'), fights: [['p-hill_giant', null]] }), PHASE.COMBAT_DAMAGE));
+    expect([curious.o.life, resolve(answer(curious, 'yes')).p.hand.length]).toEqual([17, 1]);
+  });
+});
+
+describe('Tempest permanents that change the rules', () => {
+  it('makes spells cheaper or dearer', () => {
+    const pays = (cards, mana, id) => casts({ ...table(cards, { hand: [id] }), p: { ...table(cards, { hand: [id] }).p, mana: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0, ...mana } } }, `p-${id}`).p.bf.some(c => c.iid === `p-${id}`);
+    expect([pays(['emerald_medallion'], { G: 1 }, 'grizzly_bears'), pays(['ruby_medallion'], { G: 1 }, 'grizzly_bears'), pays(['o-emerald_medallion'], { G: 1 }, 'grizzly_bears')]).toEqual([true, false, false]);
+    expect([pays(['o-chill'], { R: 2 }, 'raging_goblin'), pays(['o-chill'], { R: 3 }, 'raging_goblin'), pays(['o-chill'], { G: 2 }, 'grizzly_bears')]).toEqual([false, true, true]);
+  });
+
+  it('holds Islands, shields artifacts and gives trample', () => {
+    const s = advanceTo(table(['choke'], { phase: PHASE.END, o: ['island', 'forest'].map(id => theirs(id, { tapped: true })) }), PHASE.MAIN_1);
+    expect(s.o.bf.map(c => c.tapped)).toEqual([true, false]);
+    const kept = table(['primal_rage', 'hill_giant', 'hannas_custody', 'sol_ring', 'o-hill_giant']);
+    expect(['p-hill_giant', 'p-sol_ring', 'o-hill_giant'].map(id => words(kept, id))).toEqual([['TRAMPLE'], ['SHROUD'], []]);
+    expect(ids(casts(table(['o-hannas_custody', 'o-sol_ring'], { hand: ['shatter'] }), 'p-shatter', 'o-sol_ring').o.bf)).toHaveLength(2);
+  });
+
+  it('pays life for Hatred and a creature for Culling the Weak', () => {
+    const hated = casts(table(['hill_giant'], { hand: ['hatred'] }), 'p-hatred', 'p-hill_giant', { xVal: 7 });
+    expect([hated.p.life, size(hated, 'p-hill_giant')]).toEqual([13, [10, 3]]);
+    expect(casts(table(['hill_giant'], { hand: ['hatred'] }), 'p-hatred', 'p-hill_giant', { xVal: 20 }).p).toMatchObject({ life: 20, hand: [{ id: 'hatred' }] });
+    const before = table(['hill_giant'], { hand: ['culling_the_weak'] });
+    const culled = casts(before, 'p-culling_the_weak', null, { additionalCostIid: 'p-hill_giant' });
+    expect([culled.p.mana.B - before.p.mana.B, culled.p.bf.length]).toEqual([3, 0]);
+  });
+
+  it('has the AI use them where they help', () => {
+    const fight = more => at({ active: 'o', phase: PHASE.COMBAT_AFTER_BLOCKERS, o: [theirs('hill_giant')], fights: [['o-hill_giant', null]], ...more });
+    const s = fight({ pLife: 9, oHand: ['hatred'] });
+    expect([spellTargets(theirs('hatred'), s), castExtras(theirs('hatred'), ['o-hill_giant'], s)]).toEqual([['o-hill_giant'], { xVal: 6 }]);
+    expect(spellTargets(theirs('hatred'), fight({ pLife: 9, oLife: 6 }))).toBeNull();
+    const poor = { active: 'o', o: [theirs('raging_goblin'), theirs('swamp')], oHand: ['culling_the_weak', 'juzam_djinn'], mana: 0 };
+    expect(aiDecide(at(poor)).find(a => a.type === 'CAST_SPELL')).toMatchObject({ iid: 'o-culling_the_weak', additionalCostIid: 'o-raging_goblin' });
+    expect(aiDecide(at({ ...poor, oHand: ['culling_the_weak'] })).some(a => a.type === 'CAST_SPELL')).toBe(false);
+    const asks = (id, more) => { const c = casts(at({ active: 'o', oHand: [id], ...more }), `o-${id}`, null, {}, 'o'); return c.pendingChoice && chooseOption(c.pendingChoice, c); };
+    expect(asks('gravedigger', { o: many(theirs('swamp'), 5), oGy: [theirs('grizzly_bears'), theirs('air_elemental')] })).toBe('o-air_elemental');
+    expect(asks('cloudchaser_eagle', { p: [mine('warmth')], o: [theirs('field_of_souls')] })).toBe('p-warmth');
   });
 });

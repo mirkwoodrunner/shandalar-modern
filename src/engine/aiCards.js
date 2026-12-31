@@ -117,6 +117,12 @@ const AURAS = {
   virus: { foe: (c, state) => (c.counters?.VIRUS ? 0 : value(c, state) * (toughnessLeft(c, state) <= 2 ? 0.9 : 0.5)) },
   paralyze: { foe: (c, state) => (c.paralyzed || c.counters?.PARALYSIS || c.enchantments?.some(e => e.mod?.paralyzed) ? 0 : value(c, state) * 0.7) },
   // -- Tempest --
+  frog_tongue: { own: (c, state) => (hasKw(c, KEYWORDS.REACH.id, state) || flies(c, state) ? 26 : 40) },
+  curiosity: { own: (c, state) => (getPow(c, state) < 1 || isOfType(c, 'Wall') ? 0 : blockable(c, state) ? 28 : 75) },
+  bequeathal: { own: (c, state) => 40 - value(c, state) / 25 },
+  predatory_hunger: { own: (c, state) => (isOfType(c, 'Wall') ? 0 : 35 + value(c, state) / 10) },
+  sadistic_glee: { own: (c, state) => (isOfType(c, 'Wall') ? 0 : 35 + value(c, state) / 10) },
+  maniacal_rage: { own: (c, state) => (attackers(state).includes(c) ? 45 + 5 * getPow(c, state) : 0) },
   pacifism: { foe: (c, state) => (c.enchantments?.some(e => e.mod?.cantAttack) ? 0 : value(c, state) * 0.75) },
   // Only a tapped creature is held.
   shackles: { foe: (c, state) => (c.tapped && !c.enchantments?.some(e => e.mod?.staysTapped || e.mod?.paralyzed) ? value(c, state) * 0.7 : 0) },
@@ -410,6 +416,18 @@ const cursed = state => creatures(state, 'o').filter(c => !c.owner && !c.isToken
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
   // -- Tempest --
+  ...Object.fromEntries([['pearl', 'W'], ['sapphire', 'U'], ['jet', 'B'], ['ruby', 'R'], ['emerald', 'G']].map(([gem, color]) => [`${gem}_medallion`, state => [...state.o.hand, ...state.o.lib].filter(c => hasColor(c, color)).length >= 4])),
+  ...Object.fromEntries(['contemplation', 'convalescence', 'field_of_souls', 'megrim', 'onslaught', 'orims_prayer', 'thumbscrews'].map(id => [id, true])),
+  ancient_runes: state => count(state, 'p', isArt) > count(state, 'o', isArt),
+  bottomless_pit: state => state.p.hand.length > state.o.hand.length,
+  chill: state => facing(state, 'R') && !facing({ p: state.o }, 'R'),
+  choke: state => landsOf(state, 'p', 'Island') >= 2 && landsOf(state, 'p', 'Island') > landsOf(state, 'o', 'Island'),
+  hannas_custody: state => count(state, 'o', isArt) >= 1 && count(state, 'o', isArt) >= count(state, 'p', isArt),
+  havoc: state => facing(state, 'W'),
+  insight: state => facing(state, 'G'),
+  horn_of_greed: state => state.o.hand.length <= state.p.hand.length + 1,
+  primal_rage: state => creatures(state, 'o').some(c => getPow(c, state) >= 3 && !hasKw(c, KEYWORDS.TRAMPLE.id, state)),
+  spellshock: state => state.o.life > 8 && lifeLead(state) >= 0 && state.o.hand.length < state.p.hand.length,
   ...Object.fromEntries(['altar_of_dementia', 'goblin_bombardment', 'skyshaper', 'medicine_bag'].map(id => [id, state => state.o.bf.some(isCre)])),
   gerrards_battle_cry: state => creatures(state, 'o').length >= 2,
   tooth_and_claw: state => creatures(state, 'o').length >= 3,
@@ -757,6 +775,7 @@ const stepOf = (thing, op) => thing.steps.find(s => s.op === op);
 /** Where to cast a scripted spell, null to keep it. A creature is always worth casting. */
 function scriptSpell(card, state) {
   if (isCre(card)) return [];
+  if (card.additionalCost?.type === 'payLifeX') return hatred(card, state)?.targets ?? null;
   if (stepOf(card, 'grantKeyword')?.to?.whose === 'caster') return rally(card, state);
   if (LATER.some(op => stepOf(card, op))) return laterSpell(card, state);
   if (card.additionalCost || card.steps.some(s => OUTCOMES.includes(s.op) || s.to === 'caster' || s.to?.whose || s.to?.nonbasic || s.to?.bare || typeof s.amount === 'object' || COUNTED.includes(s.amount) || (s.op === 'pump' && s.to?.each))) return scriptPlan(card, state)?.targets ?? null;
@@ -790,6 +809,14 @@ function scriptSpell(card, state) {
     return destroys(SCRIPT_AIMS[card.aim])(card, state)?.targets ?? null;
   }
   return [];
+}
+
+/** Hatred: once an attacker is unblocked, exactly as much life as wins the duel. Null if that isn't there. */
+function hatred(card, state) {
+  if (!blocksMade(state) || state.active !== 'o') return null;
+  const through = unblocked(state).filter(c => canTarget(c, card, state));
+  const xVal = Math.max(1, state.p.life - totalPower(unblocked(state), state));
+  return through.length && xVal < state.o.life && state.p.life > totalPower(unblocked(state), state) ? { targets: [through[0].iid], xVal } : null;
 }
 
 /** A keyword for all of the AI's creatures. Its worth shows only in the attack, or the blocks, that come after it. */
@@ -1804,8 +1831,14 @@ export function chooseX(card, state, most) {
   }
 }
 
+// Culling the Weak: mana for a creature that isn't worth much.
+const makesMana = card => card.additionalCost?.type === 'sacrificeCreature' && card.steps?.some(s => s.op === 'addMana');
+const weakest = state => bestBy(creatures(state, 'o'), c => -(isDoomed(c, state) ? 0 : value(c, state)));
+
 /** What CAST_SPELL needs besides a target and X. */
 export function castExtras(card, targets, state) {
+  if (card.additionalCost?.type === 'payLifeX') return { xVal: hatred(card, state)?.xVal };
+  if (makesMana(card)) return { additionalCostIid: weakest(state)?.iid };
   if (card.effect === 'script' && card.additionalCost) {
     const land = bestBy(state.o.bf.filter(isLand), c => (c.tapped ? 1 : 0) - landColors(c, state).length);
     return { additionalCostIid: (card.additionalCost.type === 'sacrificeLand' ? land : scriptPlan(card, state)?.fuel)?.iid };
@@ -2854,6 +2887,14 @@ export function planBoost(state, wanted) {
       if (source) add(spell([source.iid]), 'C'.repeat(source.cmc), [source.iid], true);
     }
   }
+  const culling = state.o.hand.find(makesMana);
+  const least = culling && weakest(state);
+  if (least) {
+    const { tapActions, affordable } = buildTapActions(state, applyCostTax(culling.cost, culling, state));
+    const mana = culling.steps.find(s => s.op === 'addMana').mana;
+    if (affordable) options.push({ waits: true, action: { type: 'PLAY_CARD', cardId: culling.iid, targets: [], _tapActions: tapActions, _xVal: null },
+      after: plus(tapped(state, new Set(tapActions.map(a => a.iid))), mana), worth: c => (isCre(c) ? presence(c, state) : 30 + 15 * c.cmc) >= (isDoomed(least, state) ? 0 : value(least, state)) + 60 });
+  }
   const inOrder = [...wanted].sort((a, b) => b.cmc - a.cmc);
   // An Antimana doubles tapped lands of its two types, so the AI taps all of its lands first. Little may be left to burn it.
   for (const card of state.o.hand.filter(c => c.effect === 'antimana')) {
@@ -2886,7 +2927,7 @@ export function planBoost(state, wanted) {
     if (affordable && !buildTapActions(state, cost).affordable) return { action: { type: 'PLAY_CARD', cardId: shift.iid, targets: [], _tapActions: tapActions, _xVal: xVal }, waits: true, card };
   }
   for (const card of inOrder) {
-    const option = options.find(o => o.action.cardId !== card.iid && buildTapActions(o.after, applyCostTax(card.cost, card, state)).affordable);
+    const option = options.find(o => o.action.cardId !== card.iid && (o.worth?.(card) ?? true) && buildTapActions(o.after, applyCostTax(card.cost, card, state)).affordable);
     if (option) return { ...option, card };
   }
   return null;
@@ -3219,6 +3260,13 @@ const ANSWERS = {
   },
   swapBlockers: (choice, state, ids) => bestTrade(state, state.p.bf.find(c => c.iid === choice.iid)).partner?.iid ?? ids[0],
   edict: (choice, state, ids) => bestBy(state.o.bf.filter(c => ids.includes(c.iid)), c => -worthOf(c, state)).iid,
+  // The target of a trigger: it tries each of them. Of cards that come back to the hand, the one that it wants most.
+  aimTrigger(choice, state, ids) {
+    const { script, source } = choice;
+    if (stepOf(script, 'regrow')) return bestBy(state.o.gy.filter(c => ids.includes(c.iid)), c => keepWorth(c, state) + (isCre(c) ? presence(c, state) / 100 : 0))?.iid;
+    if (stepOf(script, 'tap')) return tapTarget(source, state, c => ids.includes(c.iid))?.[0] ?? bestBy(creatures(state, 'p').filter(c => ids.includes(c.iid)), c => (c.tapped ? 0 : value(c, state)))?.iid;
+    return bestBy(ids, id => standing(played(duelReducer(state, { type: 'RESOLVE_CHOICE', optionId: id }))));
+  },
   takeCard: (choice, state, ids) => bestBy(state.p.hand.filter(c => ids.includes(c.iid)), c => (isLand(c) ? 0 : 1 + (c.cmc ?? 0) + (isCre(c) ? presence(c, state) / 100 : 1))).iid,
   // The color that it has the fewest lands for.
   searchLand: (choice, state, ids) => bestBy(state.o.lib.filter(c => ids.includes(c.iid)), c => -count(state, 'o', l => isLand(l) && landColors(l, state).some(x => c.produces?.includes(x)))).iid,

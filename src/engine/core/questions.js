@@ -9,6 +9,7 @@ import { blocksOf, currentFights } from './combat.js';
 import { auraCard, createPendingChoice, tawnosCoffinReturn } from './triggers.js';
 import { addCounters, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, destroyAura, destroyPermanent, discardCard, dlog, drawD, getBF, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, loseLife, ownAbility, performDraws, recomputeTypeEffects, revertControlGrant, settled, tapPermanent, withCounter, zMove } from './state.js';
 import { MORE_EFFECTS } from './effects.js';
+import { aimsOf, runScript } from './scripts.js';
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isEnch, isInst, isLand, isLandOf, isPerm, isSort, isWall } from './cardTypes.js';
 import { numberOn } from './numbers.js';
 import { applyCostTax, canPay, parseMana, payMana, xLimitsOf, xSymbols, xToPay } from './mana.js';
@@ -149,17 +150,18 @@ export function paidFor(state, { controller: who, options }, id) {
 export const QUESTIONS = {
   // Land Tax and Untamed Wilds: which basic land, one at a time. `left` is how many more may be taken, `taken`
   // how many were. Only the player is asked. `may`: they can stop before that.
-  searchLand(ns, { source, who, to, left, may, tapped, taken = 0 }) {
-    const basics = ns[who].lib.filter(c => isLand(c) && c.subtype?.startsWith("Basic"));
+  // `land`: Wood Elves look for a Forest, which doesn't have to be basic.
+  searchLand(ns, { source, who, to, left, may, tapped, land, taken = 0 }) {
+    const basics = ns[who].lib.filter(c => isLand(c) && (land ? c.subtype?.split(" ").includes(land) : c.subtype?.startsWith("Basic")));
     // One of each name. Which copy it is makes no difference.
     const kinds = basics.filter((c, i) => basics.findIndex(o => o.name === c.name) === i);
     if (!left || !kinds.length) {
-      return dlog({ ...ns, [who]: { ...ns[who], lib: shuffle(ns[who].lib) } }, `${source.name}: ${who} takes ${taken} basic land(s) and shuffles.`, "effect");
+      return dlog({ ...ns, [who]: { ...ns[who], lib: shuffle(ns[who].lib) } }, `${source.name}: ${who} takes ${taken} ${land ?? "basic land"}(s) and shuffles.`, "effect");
     }
     // With only one kind there is nothing to pick between, so one yes takes as many as there may be.
     const all = may && kinds.length === 1 && left > 1;
     const prompt = all ? `take ${Math.min(left, basics.length)} of this land?` : "take which land?";
-    return askWhich(ns, 'searchLand', who, source, prompt, kinds, { to, left, may, tapped, taken, all }, may ? (taken ? "No more" : "None") : null);
+    return askWhich(ns, 'searchLand', who, source, prompt, kinds, { to, left, may, tapped, land, taken, all }, may ? (taken ? "No more" : "None") : null);
   },
   halfdane(ns, { iid }) {
     const self = getBF(ns, iid);
@@ -400,6 +402,13 @@ export const QUESTIONS = {
     if (left < 1 || !own.length) return ns;
     if (own.length > left) return askWhich(ns, 'edict', who, source, "sacrifice which creature?", own, { left });
     return own.reduce((s, c) => (getBF(s, c.iid) ? dlog(zMove(s, c.iid, who, who, "gy"), `${source.name}: ${who} sacrifices ${c.name}.`, "effect") : s), ns);
+  },
+  // The target of a trigger with a script. SIMPLIFICATION: it is chosen as the trigger resolves, not as it goes on the stack.
+  aimTrigger(ns, { source, who, script, event }) {
+    const able = aimsOf(ns, script.aim, source, who);
+    if (!able.length) return dlog(ns, `${source.name}: there is no target.`, "effect");
+    if (able.length === 1 && !script.may) return runScript(ns, script, { card: source, caster: who, targets: [able[0].iid], event });
+    return askWhich(ns, 'aimTrigger', who, source, script.ask ?? "which target?", able, { script, event }, script.may ? "None" : null);
   },
   // Coercion: "You choose a card from it."
   takeCard: (ns, { source, who, from }) => (ns[from].hand.length ? askWhich(ns, 'takeCard', who, source, "discard which of these cards?", ns[from].hand, { from }) : ns),
@@ -824,6 +833,7 @@ export const SECOND_ANSWERS = {
     return played ?? dlog(ns, `${source.name}: ${foe} can't play ${card.name}.`, "effect");
   },
   edict: (ns, { controller: who, source, left }, id) => askLater(dlog(zMove(ns, id, who, who, "gy"), `${source.name}: ${who} sacrifices ${getBF(ns, id).name}.`, "effect"), 'edict', { source, who, left: left - 1 }),
+  aimTrigger: (ns, { controller: who, source, script, event }, id) => (id === "NONE" ? ns : runScript(ns, script, { card: source, caster: who, targets: [id], event })),
   takeCard: (ns, { source, from }, id) => dlog(discardCard(ns, from, id, { cause: 'effect', sourceName: source.name }), `${source.name}: ${from} discards ${ns[from].hand.find(c => c.iid === id).name}.`, "effect"),
   giveUpLand: (ns, { controller: who, source }, id) => dlog(zMove(ns, id, who, who, "gy"), `${source.name}: ${who} sacrifices ${getBF(ns, id).name}.`, "effect"),
   willow(ns, choice, id) {
@@ -966,8 +976,8 @@ export const sworn = (state, who, iids) => ({ ...state, turnState: { ...state.tu
 
 /** What the answer to a question from above does, by the kind of the pendingChoice. The state no longer has the question. */
 export const MORE_ANSWERS = {
-  searchLand(ns, { controller: who, source, to, left, may, tapped, taken, all }, id) {
-    const next = { source, who, to, may, tapped };
+  searchLand(ns, { controller: who, source, to, left, may, tapped, land, taken, all }, id) {
+    const next = { source, who, to, may, tapped, land };
     if (id === "NONE") return askLater(ns, 'searchLand', { ...next, left: 0, taken });
     const name = ns[who].lib.find(c => c.iid === id)?.name;
     const ids = all ? ns[who].lib.filter(c => c.name === name).slice(0, left).map(c => c.iid) : [id];
