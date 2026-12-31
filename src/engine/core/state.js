@@ -4,6 +4,7 @@
 
 import { computeCharacteristics } from '../layers.js';
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isColorless, isCre, isLand, isLandOf, isLandOfKind, isLegendary, isWall } from './cardTypes.js';
+import { numberOn } from './numbers.js';
 import KEYWORDS from '../../data/keywords.js';
 import { COPIERS, altered, askLater, askWhatToCopy, createToken, drawnToRod, enterEffect, foeOf, gearOf, getLifeFloor, kismetTaps, neverBack, printedOf, randomTraits, ruinsOver, turnUp, whenCreatureDies, whenPermanentEnters, whenPermanentLeaves, withoutPrinted } from '../DuelCore.js';
 import { sylvanReturn } from './turn.js';
@@ -383,7 +384,7 @@ export function isUntargetable(target, state, bySpell) {
 // shield passes below, a protection match prevents the ENTIRE amount and
 // never consumes a creatureDamageShields entry (S17.6.3/T extension).
 /** Ion Storm: "Whenever a creature or player would be dealt damage, prevent 1 of that damage." Each one does it, for each source. */
-export const softened = (state, amt) => (amt > 0 ? Math.max(0, amt - everyone(state).filter(c => c.softensDamage && !c.abilitiesLost).length) : amt);
+export const softened = (state, amt) => (amt > 0 ? Math.max(0, amt - everyone(state).filter(c => c.softensDamage && !c.abilitiesLost).reduce((sum, c) => sum + numberOn(c, 0, 1), 0)) : amt);
 
 export function consumeCreatureDamageShields(state, targetIid, amt, srcMeta) {
   if (!getBF(state, targetIid)?.cantPreventOrRedirectDamage) amt = Math.max(0, softened(state, amt) - ruinsOver(state, getBF(state, targetIid)));
@@ -1057,7 +1058,7 @@ export function performDraws(s, who, n, followUps = [], chained = 0) {
     // Underworld Dreams: "Whenever an opponent draws a card, this enchantment deals 1 damage to that player."
     const foe = who === "p" ? "o" : "p";
     for (const dreams of ns[foe].bf.filter(c => c.id === "underworld_dreams")) {
-      ns = triggerDamage(ns, dreams, foe, who, 1, { event: 'ON_DRAW' });
+      ns = triggerDamage(ns, dreams, foe, who, numberOn(dreams, 0, 1), { event: 'ON_DRAW' });
     }
   }
   return runDrawFollowUps(ns, who, followUps);

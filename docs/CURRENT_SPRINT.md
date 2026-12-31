@@ -3,6 +3,8 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-30)
+- **Number changes, stage 2, the rest** -- 39 more enchantments take a changed number (activated abilities, costs,
+  counts and limits), 103 of 123 in all. SYSTEMS Section 37 lists what stays as printed.
 - **Number changes, stage 2, first part** -- 37 more enchantments take a changed number: the static bonuses and most
   damage and life gain (SYSTEMS Section 37). The rest, mostly costs, counts and activated abilities, are still to do.
 - **Second notes from the card tests** (Godot) -- holding Ctrl or the right trigger while playing keeps priority, so a

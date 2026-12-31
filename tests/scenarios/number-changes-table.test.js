@@ -54,6 +54,15 @@ describe('stage 2 of the number changes', () => {
     expect(s.p.life).toBe(18);
   });
 
+  it('lets two creatures untap under a doubled Smoke, one choice at a time', () => {
+    const bears = ['a', 'b', 'c'].map(iid => makeCreature(iid, { controller: 'p', tapped: true, name: iid }));
+    let s = settle(withBoard([...bears, real('smoke'), real('some_enchanted_evening')]));
+    s = { ...s, phase: 'CLEANUP', active: 'o', priorityWindow: false };
+    for (let i = 0; i < 4 && !s.pendingUpkeepChoice; i++) s = duelReducer(s, { type: 'ADVANCE_PHASE' });
+    for (const iid of ['a', 'b']) s = duelReducer(s, { type: 'UPKEEP_CHOICE_RESOLVE', choice: iid });
+    expect(s.p.bf.filter(c => !c.tapped && ['a', 'b', 'c'].includes(c.iid)).map(c => c.iid)).toEqual(['a', 'b']);
+  });
+
   it('keeps the AI from tapping itself to death under Manabarbs', () => {
     const lands = [{ ...real('forest', 'o'), iid: 'f1' }, { ...real('forest', 'o'), iid: 'f2' }];
     const s = withBoard([changeNumber(real('manabarbs'), 'raise:1')], lands);

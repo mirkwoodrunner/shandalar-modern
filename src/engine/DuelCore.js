@@ -808,7 +808,7 @@ export function attackBan(state, c) {
   // Arboria: "Creatures can't attack a player unless that player cast a spell or put a nontoken permanent onto the
   // battlefield during their last turn."
   if (all.some(x => x.id === "arboria") && !state[foe].busyLastTurn) return "Arboria hides a player who did nothing on their last turn";
-  if (!state.attackers.includes(c.iid) && state.attackers.length >= fightersAllowed(state)) return "no more than two creatures can attack (Caverns of Despair)";
+  if (!state.attackers.includes(c.iid) && state.attackers.length >= fightersAllowed(state)) return `no more than ${fightersAllowed(state)} creatures can attack (Caverns of Despair)`;
   // "Non-Eye creatures you control can't attack."
   if (!isOfType(c, "Eye") && own.some(x => x.id === "evil_eye_of_orms_by_gore" && !x.abilitiesLost)) return "only Eyes can (Evil Eye of Orms-by-Gore)";
   // "Except for creatures named Akron Legionnaire and artifact creatures, creatures you control can't attack."
@@ -816,7 +816,7 @@ export function attackBan(state, c) {
   return null;
 }
 /** Caverns of Despair: "No more than two creatures can attack each combat. No more than two creatures can block each combat." */
-export const fightersAllowed = state => (everyone(state).some(c => c.id === "caverns_of_despair") ? 2 : Infinity);
+export const fightersAllowed = state => Math.min(Infinity, ...everyone(state).filter(c => c.id === "caverns_of_despair").map(c => numberOn(c, 0, 2)));
 
 /** Asks the next question of Cleansing: which of their lands does this player save, one at a time, for 1 life each? */
 export function askCleansing(state, { source, saved, waiting }) {
@@ -1169,7 +1169,7 @@ export function whenPermanentLeaves(state, card, who) {
   for (const c of everyone(ns)) {
     for (const link of ["equipsIid", "hexesIid", "preyOf"]) if (c[link] === card.iid) ns = altered(ns, c.iid, () => ({ [link]: undefined }));
   }
-  if (card.swingsLife && !card.abilitiesLost) ns = trigger(ns, { card, controller: who, run: 'swingLife', event: 'ON_PERMANENT_LEAVES_BF', targets: [who] }, { source: card, who, amount: -card.swingsLife });
+  if (card.swingsLife && !card.abilitiesLost) ns = trigger(ns, { card, controller: who, run: 'swingLife', event: 'ON_PERMANENT_LEAVES_BF', targets: [who] }, { source: card, who, amount: -numberOn(card, 1, card.swingsLife) });
   // Stangg: "Exile that token when Stangg leaves the battlefield. Sacrifice Stangg when that token leaves the battlefield."
   for (const twin of card.id === "stangg" ? everyone(ns).filter(c => c.tokenId === "stangg_twin" && c.sourceIid === card.iid) : []) {
     ns = trigger(ns, { card, controller: who, run: 'exile' }, { iid: twin.iid });
@@ -1202,7 +1202,7 @@ export function whenPermanentEnters(state, card) {
       { tokenId: "stangg_twin", count: 1, controller: card.controller, sourceIid: card.iid, message: "Stangg is joined by his twin." });
   }
   let ns = state;
-  if (card.swingsLife && !card.abilitiesLost) ns = trigger(ns, { card, controller: card.controller, run: 'swingLife', event: 'ON_PERMANENT_ENTERS' }, { source: card, who: card.controller, amount: card.swingsLife });
+  if (card.swingsLife && !card.abilitiesLost) ns = trigger(ns, { card, controller: card.controller, run: 'swingLife', event: 'ON_PERMANENT_ENTERS' }, { source: card, who: card.controller, amount: numberOn(card, 0, card.swingsLife) });
   // Holy Grail: "you lose 10 life." zMove gives the 20.
   if (card.grail && !card.abilitiesLost) ns = trigger(ns, { card, controller: card.controller, run: 'swingLife', event: 'ON_PERMANENT_ENTERS', targets: [card.controller] }, { source: card, who: card.controller, amount: -card.grail.costs });
   // City in a Bottle: "Whenever one or more other nontoken permanents with a name originally printed in ..."
@@ -1213,7 +1213,8 @@ export function whenPermanentEnters(state, card) {
   }
   // Sultanic Ardor: "Whenever a creature with power and toughness each 1 or less enters the battlefield ..."
   const body = getBF(ns, card.iid);
-  for (const ardor of body && isCre(body) && getPow(body, ns) <= 1 && getTou(body, ns) <= 1 ? everyone(ns).filter(c => c.id === "sultanic_ardor" && !c.abilitiesLost) : []) {
+  const small = c => getPow(body, ns) <= numberOn(c, 0, 1) && getTou(body, ns) <= numberOn(c, 0, 1);
+  for (const ardor of body && isCre(body) ? everyone(ns).filter(c => c.id === "sultanic_ardor" && !c.abilitiesLost && small(c)) : []) {
     if (!ns.turnState.ardorDraws?.includes(`${ardor.iid} ${body.controller}`)) ns = trigger(ns, { card: ardor, controller: ardor.controller, run: 'ardor', event: 'ON_PERMANENT_ENTERS' }, { source: ardor, who: body.controller });
   }
   // Land Equilibrium: "If an opponent who controls at least as many lands as you do would put a land onto the battlefield ..."
@@ -1266,7 +1267,7 @@ export function whenBlocksAreFinal(state, blocks = currentFights(state)) {
     // Medusa: "that creature gains defender. (This effect lasts indefinitely.)"
     if (self.id === "medusa" && !self.abilitiesLost) ns = trigger(ns, { card: self, controller: self.controller, run: 'petrify' }, { iid: foeIid });
     for (const aura of (self.enchantments ?? []).filter(e => e.mod?.infiniteAuthority)) {
-      if (getTou(foe, ns) <= 3) ns = { ...ns, turnState: { ...ns.turnState, authority: [...(ns.turnState.authority ?? []), { card: auraCard(aura), hostIid: iid, foeIid }] } };
+      if (getTou(foe, ns) <= numberOn(aura.cardData, 0, 3)) ns ={ ...ns, turnState: { ...ns.turnState, authority: [...(ns.turnState.authority ?? []), { card: auraCard(aura), hostIid: iid, foeIid }] } };
     }
   }
   for (const slug of [...new Set(both.map(([iid]) => iid))].map(iid => getBF(ns, iid)).filter(c => c?.id === "spitting_slug" && !c.abilitiesLost)) {
@@ -2010,11 +2011,11 @@ if (tgtC && card.mod) {
   // Page's Ward: "As Page's Ward enters the battlefield ..., choose a color."
   if (card.mod.wardOfChoice) ns = askLater(ns, 'wardColor', { source: card, who: caster, iid: card.iid });
   // Air Turbulence: "deals 2 damage to enchanted creature."
-  if (card.mod.hurtsOnEnter) ns = hurtCreature(ns, tgtC.iid, card.mod.hurtsOnEnter, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card), sourceCard: card });
+  if (card.mod.hurtsOnEnter) ns = hurtCreature(ns, tgtC.iid, numberOn(card, 0, card.mod.hurtsOnEnter), card.name,{ sourceIid: card.iid, sourceType: inferSourceType(card), sourceCard: card });
   // Earthbind: if host has flying at attach time, deal 2 damage and gain "loses flying".
   if (card.mod.earthbind && hasKw(tgtC, KEYWORDS.FLYING.id, ns)) {
-    ns = hurtCreature(ns, tgtC.iid, 2, 'Earthbind', { sourceIid: card.iid, sourceType: inferSourceType(card) });
-    ns = dlog(ns, `Earthbind deals 2 damage to ${tgtC.name}.`, 'effect');
+    ns = hurtCreature(ns, tgtC.iid, numberOn(card, 0, 2), 'Earthbind', { sourceIid: card.iid, sourceType: inferSourceType(card) });
+    ns = dlog(ns, `Earthbind deals ${numberOn(card, 0, 2)} damage to ${tgtC.name}.`, 'effect');
     // Mutate the last-attached aura record to add removeKeywords: [FLYING].
     ns = { ...ns, [tgtC.controller]: { ...ns[tgtC.controller],
       bf: ns[tgtC.controller].bf.map(c => {
@@ -2039,7 +2040,7 @@ if (tgtC && card.mod) {
         if (c.iid !== tgtC.iid) return c;
         const encs = [...c.enchantments];
         const idx = encs.length - 1;
-        encs[idx] = { ...encs[idx], counters: { PUPA: 3 } };
+        encs[idx] = { ...encs[idx], counters: { PUPA: numberOn(card, 0, 3) } };
         return { ...c, enchantments: encs };
       })
     }};
@@ -2374,8 +2375,9 @@ if (tgtC) { ns = tapPermanent(ns, tgtC.controller, tgtC.iid); ns = { ...ns, [tgt
 break;
 }
 case "pestilence": {
-for (const w of ["p","o"]) ns = hurt(ns, w, 1, "Pestilence", { sourceIid: card.iid, sourceType: inferSourceType(card) });
-ns = hurtCreatures(ns, [...ns.p.bf, ...ns.o.bf].filter(isCre), 1, card);
+const plague = numberOn(card, 0, 1);
+for (const w of ["p","o"]) ns = hurt(ns, w, plague, "Pestilence", { sourceIid: card.iid, sourceType: inferSourceType(card) });
+ns = hurtCreatures(ns, [...ns.p.bf, ...ns.o.bf].filter(isCre), plague, card);
 break;
 }
 // Blessing, Firebreathing, Holy Armor and The Brute: the ability is the Aura's own, so whoever
@@ -2393,9 +2395,10 @@ const change = card.effect === "regenerateHost"
   ? { regenerating: true }
   : card.effect === "untapHost" ? { tapped: false }
   : card.effect === "pumpHost" ? { eotBuffs: [...(enchanted.eotBuffs || []), { power: card.activated.power, toughness: card.activated.toughness }] }
-  : { eotBuffs: [...(enchanted.eotBuffs || []), { power: card.effect === "pumpHostToughness" ? 0 : 1, toughness: card.effect === "pumpHostPower" ? 0 : 1 }] };
+  : { eotBuffs: [...(enchanted.eotBuffs || []), { ...(card.pairs?.[0] ?? { power: card.effect === "pumpHostToughness" ? 0 : 1, toughness: card.effect === "pumpHostPower" ? 0 : 1 }) }] };
 ns = { ...ns, [enchanted.controller]: { ...ns[enchanted.controller], bf: ns[enchanted.controller].bf.map(c => c.iid === enchanted.iid ? { ...c, ...change } : c) } };
-ns = dlog(ns, `${enchanted.name} ${{ pumpHostPP: "gets +1/+1 until end of turn", pumpHostPower: "gets +1/+0 until end of turn", pumpHostToughness: "gets +0/+1 until end of turn", regenerateHost: "will regenerate", untapHost: "untaps",
+const lent = card.pairs?.[0];
+ns = dlog(ns, `${enchanted.name} ${{ pumpHostPP: lent ? `gets ${signed(lent.power)}/${signed(lent.toughness)} until end of turn` : "gets +1/+1 until end of turn", pumpHostPower: lent ? `gets ${signed(lent.power)}/${signed(lent.toughness)} until end of turn` : "gets +1/+0 until end of turn", pumpHostToughness: "gets +0/+1 until end of turn", regenerateHost: "will regenerate", untapHost: "untaps",
   pumpHost: `gets ${signed(card.activated?.power)}/${signed(card.activated?.toughness)} until end of turn` }[card.effect]}.`, "effect");
 if (card.effect === "pumpHost") ns = checkDeath(ns);
 break;
@@ -3767,11 +3770,13 @@ case "bouncePermanentControlled": {
 }
 case "damage2Any": {
   // Adapted from Card-Forge/forge (o/orcish_mechanics.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
-  if (tgt === "p" || tgt === "o") { ns = hurt(ns, tgt, 2, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) }); }
+  // Forbidden Knowledge lends the ability, so the number is the Aura's.
+  const dealt = card.activated ? 2 : auraNumber(card, "Forbidden Knowledge", 0, 2);
+  if (tgt === "p" || tgt === "o") { ns = hurt(ns, tgt, dealt, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) }); }
   else if (tgtC) {
-    ns = hurtCreature(ns, tgtC.iid, 2, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
+    ns = hurtCreature(ns, tgtC.iid, dealt, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
   }
-  ns = dlog(ns, `${card.name} deals 2 damage${tgtC ? ` to ${tgtC.name}` : (tgt ? ` to ${tgt}` : '')}.`, "effect");
+  ns = dlog(ns, `${card.name} deals ${dealt} damage${tgtC ? ` to ${tgtC.name}` : (tgt ? ` to ${tgt}` : '')}.`, "effect");
   break;
 }
 case "pumpBlockersToughness3EOT": {
@@ -5018,7 +5023,9 @@ case "pumpRandomPowerEOT": {
 // Necropolis of Azar: a black Spawn of Azar with swampwalk, "random power and toughness,
 // each no less than 1 and no greater than 3".
 case "createSpawnOfAzar":
-  ns = createToken(ns, "spawn_of_azar", 1, caster, card.iid, { power: pickRandom([1, 2, 3]), toughness: pickRandom([1, 2, 3]) });
+  const least = numberOn(card, 0, 1), most = numberOn(card, 1, 3);
+  const sizes = Array.from({ length: Math.max(1, most - least + 1) }, (_, i) => least + i);
+  ns = createToken(ns, "spawn_of_azar", 1, caster, card.iid, { power: pickRandom(sizes), toughness: pickRandom(sizes) });
   ns = dlog(ns, `${card.name} creates a Spawn of Azar.`, "effect");
   break;
 // Goblin Polka Band: X random creatures are tapped, "Goblins tapped in this way do not
@@ -5339,10 +5346,10 @@ function whenUntapped(before, state, action) {
   if (!(karmas.length || injured.length || hexed.length) || state.over || /^(UNDO|LOAD|RESET|DEBUG)/.test(action.type)) return state;
   const wereTapped = new Set(everyone(before).filter(c => c.tapped).map(c => c.iid));
   const untapped = everyone(state).filter(c => !c.tapped && wereTapped.has(c.iid) && isLandOf(c, "Swamp"));
-  const punished = untapped.reduce((s, swamp) => karmas.reduce((ns, karma) => triggerDamage(ns, karma, karma.controller, swamp.controller, 1), s), state);
+  const punished = untapped.reduce((s, swamp) => karmas.reduce((ns, karma) => triggerDamage(ns, karma, karma.controller, swamp.controller, numberOn(karma, 0, 1)), s), state);
   // Pettey's Hex: "Whenever enchanted permanent becomes untapped, Pettey's Hex deals 2 damage to that permanent's controller."
   const cursedToo = hexed.filter(c => wereTapped.has(c.iid)).flatMap(c => c.enchantments.filter(e => e.mod?.hex).map(aura => ({ c, aura })))
-    .reduce((s, { c, aura }) => triggerDamage(s, auraCard(aura), aura.controller, c.controller, aura.mod.hex), punished);
+    .reduce((s, { c, aura }) => triggerDamage(s, auraCard(aura), aura.controller, c.controller, numberOn(aura.cardData, 0, aura.mod.hex)), punished);
   return injured.filter(c => wereTapped.has(c.iid)).flatMap(c => c.enchantments.filter(e => e.mod?.injures).map(aura => ({ c, aura })))
     .reduce((s, { c, aura }) => trigger(s, { card: auraCard(aura), controller: aura.controller, run: 'injure' }, { source: auraCard(aura), iid: c.iid }), cursedToo);
 }
@@ -5584,8 +5591,8 @@ case "PLAY_LAND": {
     ...randomTraits(c, s, w) };
   s = { ...s, [w]: { ...s[w], hand: s[w].hand.filter(x => x.iid !== action.iid), bf: [...s[w].bf, lArr] }, landsPlayed: s.landsPlayed + 1 };
   if (prevLandsPlayed >= 1) for (const fastbondCard of fastbonds) {
-    s = hurt(s, w, 1, "Fastbond", { sourceIid: fastbondCard.iid, sourceType: inferSourceType(fastbondCard) });
-    s = dlog(s, `Fastbond: ${w} takes 1 damage for playing an extra land.`, "damage");
+    s = hurt(s, w, numberOn(fastbondCard, 0, 1), "Fastbond", { sourceIid: fastbondCard.iid, sourceType: inferSourceType(fastbondCard) });
+    s = dlog(s, `Fastbond: ${w} takes ${numberOn(fastbondCard, 0, 1)} damage for playing an extra land.`, "damage");
   }
   s = recomputeTypeEffects(s);
   s = checkLegendRule(s);
@@ -5924,7 +5931,7 @@ case "RESOLVE_STACK": {
         attacking: false,
         blocking: null,
         damage: 0,
-        counters: { ...(top.card.etbCounters || {}), ...(top.card.entersWithX && { [top.card.entersWithX === true ? "P1P1" : top.card.entersWithX]: top.xVal || 0 }), // Swamp Hydra, Viscous Blob
+        counters: { ...(top.card.etbCounters || {}), ...(top.card.id === "divine_intervention" && { INTERVENTION: numberOn(top.card, 0, 2) }),...(top.card.entersWithX && { [top.card.entersWithX === true ? "P1P1" : top.card.entersWithX]: top.xVal || 0 }), // Swamp Hydra, Viscous Blob
           ...(top.card.multikicker && top.kicked && { P1P1: top.kicked.length / top.card.multikicker.length }) }, // Swarm, Army Ants
         enterTs: (s.layerClock ?? 0) + 1,
         ...randomTraits(top.card, s, top.caster),
@@ -6109,7 +6116,7 @@ case "DECLARE_BLOCKER": {
   }
   if (!canBlockDuel(bl, att, s[blSide].bf, s)) return s;
   if (!(bl.iid in s.blockers) && Object.keys(s.blockers).length >= fightersAllowed(s)) {
-    return dlog(s, `${bl.name} can't block -- no more than two creatures can (Caverns of Despair).`, 'rule');
+    return dlog(s, `${bl.name} can't block -- no more than ${fightersAllowed(s)} creatures can (Caverns of Despair).`, 'rule');
   }
   // Venom: if either attacker or blocker has a Venom aura, record the other creature
   // for destruction at COMBAT_END. Non-Wall check is per oracle.
@@ -6806,7 +6813,8 @@ case "ACTIVATE_ABILITY": {
   }
 
   // 2e. Pay life as an additional cost (Book of Rass, Greed: "Pay 2 life:"; Stromgald Cabal pays 1).
-  const lifeCost = Number(act.cost.match(/payLife(\d)/)?.[1] ?? 0);
+  const printedLife = Number(act.cost.match(/payLife(\d)/)?.[1] ?? 0);
+  const lifeCost = printedLife && numberOn(card, 0, printedLife);
   if (lifeCost) {
     if (s[w].life < lifeCost) return dlog(s, `${card.name}: not enough life to pay the cost.`, "info");
     const newLife = s[w].life - lifeCost;
@@ -7450,7 +7458,8 @@ case "RESOLVE_CHOICE": {
   if (choice.kind === 'sylvanDraw') {
     const { controller: who, before, left } = choice;
     const ns = { ...s, pendingChoice: null };
-    return action.optionId === 'DRAW' ? performDraws(ns, who, 2, [{ id: 'sylvanReturn', before, left, toReturn: 2 }]) : ns;
+    const library = getBF(ns, choice.sourceCardId);
+    return action.optionId === 'DRAW' ? performDraws(ns, who, numberOn(library, 0, 2), [{ id: 'sylvanReturn', before, left, toReturn: numberOn(library, 1, 2) }]) : ns;
   }
 
   if (choice.kind === 'sylvanReturn') {
@@ -7458,7 +7467,8 @@ case "RESOLVE_CHOICE": {
     const ns = { ...s, pendingChoice: null };
     const card = ns[who].hand.find(c => c.iid === action.optionId);
     if (!options.some(o => o.id === action.optionId)) return s;
-    return sylvanReturn(card ? putOnLibrary(ns, who, card) : loseLife(ns, who, 4, 'Sylvan Library'), who, { ...choice, toReturn: toReturn - 1 });
+    const price = numberOn(ns[who].bf.find(c => c.drawStep === "sylvanLibrary"), 2, 4);
+    return sylvanReturn(card ? putOnLibrary(ns, who, card) : loseLife(ns, who, price, 'Sylvan Library'), who,{ ...choice, toReturn: toReturn - 1 });
   }
 
   if (choice.kind === 'fastingDraw') {

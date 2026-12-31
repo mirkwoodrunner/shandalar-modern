@@ -21,7 +21,7 @@ import KEYWORDS from '../data/keywords.js';
 import {
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
   isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, counterColorOf, blockedByWall, willRegenerate,
-  blocksOf, canReflect, castableNow, payMana, disguised, duelReducer, hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
+  blocksOf, canReflect, castableNow, payMana, numberOn, disguised, duelReducer,hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
   isSort, retargets, xToPay, meldedOf, tradedPlaces, waitsInLine, TRIBUTES, gearOf, hasRod, twinsOf, abilityManaWith, burnsOf, dearestArtifacts, recomputeTypeEffects, floats, fuelIn, hasKilled, inCombat, isAnt, isMad, isTimeFor, ownsIt, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, changeNumber, eveningFalls, rewritten, manaMade, parseMana,
 } from './DuelCore.js';
 import { getCardById } from '../data/cards.js';
@@ -1639,7 +1639,8 @@ function isUsable(card, ability, state) {
   if (ability.sorceryOnly && !ownMain(state)) return false;
   if (ability.blockersStepOnly && state.phase !== PHASE.COMBAT_AFTER_BLOCKERS) return false;
   // The damping fields pay 1 life to save more, so they only have to survive that.
-  if (/payLife(\d)/.test(ability.cost) && state.o.life <= (ability.effect === 'chooseDamageShieldSource' ? 1 : 5)) return false;
+  const toll = Number(/payLife(\d)/.exec(ability.cost)?.[1] ?? 0);
+  if (toll && state.o.life <= (ability.effect === 'chooseDamageShieldSource' ? numberOn(card, 0, toll) : Math.max(5, numberOn(card, 0, toll)))) return false;
   return !(ability.notNew && card.summoningSick) && !isUsedUp(card, ability, state);
 }
 

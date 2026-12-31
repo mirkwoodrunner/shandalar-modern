@@ -5,7 +5,7 @@
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isEnch, isLand, isLandOf, isLegendary, isOfType, isPerm, isWall } from './cardTypes.js';
 import { BASIC_LAND_TYPES, CAN_COUNTER, COLOR_WORDS, altered, applyPermanentCopy, askCleansing, askLater, askRecall, becomeCreature, buffed, burn, burnsOf, canBeTarget, canReflect, changedForGood, counterColorOf, counterSpell, createToken, dearestArtifacts, destroyIfAble, doubled, emptyVault, enteringCopy, findStackTarget, fizzles, foeOf, foesOf, gainsLife, heldAway, inCombat, lentTo, makeId, manaValueOf, newHostsFor, openPandorasBox, outOfCombat, ownsIt, partnersFor, pickRandom, printedOf, sacrificePrintedIn, shuffle, signed, summoned, swapColorWord, swapsFor, withoutPrinted } from '../DuelCore.js';
 import { LAND_TYPE_MANA } from './lands.js';
-import { changeNumber, numberPlaces, rewritten, undoubled } from './numbers.js';
+import { changeNumber, numberOn, numberPlaces, rewritten, undoubled } from './numbers.js';
 import { createPendingChoice } from './triggers.js';
 import { UNTIL_END_OF_TURN, addCounters, attachAura, auraWithoutHost, burnMana, changeControl, checkControlGrants, checkDeath, cursed, destroyLand, destroyPermanent, discardCard, dlog, drawD, getBF, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, isUntargetable, parted, recomputeTypeEffects, resolveDamageShieldChoice, spiteOf, tapPermanent, zMove } from './state.js';
 import KEYWORDS from '../../data/keywords.js';
@@ -287,7 +287,7 @@ export const MORE_EFFECTS = {
   regenerateBlack: toCreature(c => hasColor(c, "B"), (ns, { card, target }) => dlog(altered(ns, target.iid, () => ({ regenerating: true })), `${card.name} will regenerate ${target.name}.`, "effect")),
   addStorageCounter: (ns, { card }) => dlog(addCounters(ns, card.iid, "STORAGE", 1), `${card.name} gets a storage counter.`, "effect"),
   addHatchlingCounter: (ns, { card }) => dlog(addCounters(ns, card.iid, "HATCHLING", 1), `${card.name} gets a hatchling counter.`, "effect"),
-  gainThreeLife: (ns, { card, caster }) => gainsLife(ns, caster, 3, card),
+  gainThreeLife: (ns, { card, caster }) => gainsLife(ns, caster, numberOn(card, 0, 3), card),
   pumpOtherOrcs: (ns, { card }) => everyone(ns).filter(c => isCre(c) && isOfType(c, "Orc") && c.iid !== card.iid)
     .reduce((s, c) => buffed(s, c.iid, { power: 1, toughness: 1 }), dlog(ns, `${card.name}: other Orcs get +1/+1 until end of turn.`, "effect")),
   growFromExiled(ns, { card, item }) {
@@ -422,8 +422,9 @@ export const MORE_EFFECTS = {
   // -- Multicolor cards of Spectral Chaos --
   // Solar Flare: "you draw eleven cards and each opponent draws ten cards."
   solarFlare(ns, { card, caster }) {
-    const after = dlog(ns, `${card.name}: ${caster} draws eleven cards, and ${foeOf(caster)} ten.`, "draw");
-    return drawD(drawD(after, caster, 11), foeOf(caster), 10);
+    const mine = numberOn(card, 0, 11), theirs = numberOn(card, 1, 10);
+    const after = dlog(ns, `${card.name}: ${caster} draws ${mine} cards, and ${foeOf(caster)} ${theirs}.`, "draw");
+    return drawD(drawD(after, caster, mine), foeOf(caster), theirs);
   },
   // Natural Defenses: "Target creature gets +1/+X until end of turn, where X is its toughness."
   naturalDefenses: anyCreature((ns, { card, target }) => {
@@ -445,7 +446,7 @@ export const MORE_EFFECTS = {
     const host = everyone(ns).find(c => c.enchantments?.some(e => e.iid === card.iid)) ?? getBF(ns, item.hostIid);
     if (!host) return dlog(ns, `${card.name} has no creature to affect.`, "effect");
     const untapped = checkControlGrants(altered(dlog(ns, `${host.name} untaps.`, "effect"), host.iid, () => ({ tapped: false })));
-    return hurtCreature(untapped, host.iid, 1, card.name, { sourceIid: card.iid, sourceType: inferSourceType(card), sourceCard: card });
+    return hurtCreature(untapped, host.iid, numberOn(card, 0, 1), card.name,{ sourceIid: card.iid, sourceType: inferSourceType(card), sourceCard: card });
   },
   lifegeyser: (ns, { card }) => ["p", "o"].reduce((s, w) => gainsLife(s, w, 100, card), ns),
   // Total Recall. The spell itself is still on its way, so it stays in the graveyard.
@@ -918,7 +919,7 @@ export const MORE_EFFECTS = {
   holdUp: (ns, { card, caster, target }) => (target && isArt(target) && target.controller !== caster
     ? askLater(ns, 'holdUp', { source: card, who: caster, iid: target.iid }) : fizzles(ns, card)),
   counterLandDestruction: counters,
-  overTheEdge: (ns, { card, tgt, item }) => (isLand(item.sacrificedCard) ? burn(ns, card, tgt, 2) : dlog(ns, `${card.name}: ${item.sacrificedCard.name} wasn't a land card.`, "effect")),
+  overTheEdge: (ns, { card, tgt, item }) => (isLand(item.sacrificedCard) ? burn(ns, card, tgt, numberOn(card, 0, 2)) : dlog(ns, `${card.name}: ${item.sacrificedCard.name} wasn't a land card.`, "effect")),
 
   sylex: (ns, { card }) => sacrificePrintedIn(ns, "antiquities", card),
   // SIMPLIFICATION: what the player gives is chosen as this resolves.

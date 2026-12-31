@@ -154,9 +154,9 @@ const UPKEEP = {
   safeHavenUpkeep: () => ({
     title: 'Open Safe Haven?', options: [['SACRIFICE', 'Sacrifice it and get its creatures back'], ['DECLINE', 'Not yet']],
   }),
-  psychicAllergyUpkeep: (_, { bf }) => ({
-    title: 'Keep Psychic Allergy?', options: [['SACRIFICE_ISLANDS', 'Sacrifice two Islands'], ['DECLINE', 'Sacrifice it']],
-    only: id => id === 'DECLINE' || islands(bf) >= 2,
+  psychicAllergyUpkeep: ({ iid }, { bf }, _, s) => ({
+    title: 'Keep Psychic Allergy?', options: [['SACRIFICE_ISLANDS', `Sacrifice ${numberOn(getBF(s, iid), 0, 2)} Islands`], ['DECLINE', 'Sacrifice it']],
+    only: id => id === 'DECLINE' || islands(bf) >= numberOn(getBF(s, iid), 0, 2),
   }),
   // These only lead to the question that matters, which the engine asks next.
   tetravusRemoveCountersPrompt: () => ({ options: [] }),
@@ -165,10 +165,10 @@ const UPKEEP = {
     const leak = auraNumber(getBF(s, iid), 'Power Leak', 0, 2);
     return { title: 'Power Leak drains you', cost: String(leak), options: [['PAY'], ['DECLINE', `Take ${leak} damage`]] };
   },
-  wormsOfTheEarthUpkeep: (_, { bf }) => ({
+  wormsOfTheEarthUpkeep: ({ iid }, { bf }, _, s) => ({
     title: 'Be rid of Worms of the Earth?',
-    options: [['SAC_LANDS', 'Sacrifice two lands'], ['TAKE_DAMAGE', 'Take 5 damage'], ['DECLINE', 'Leave it']],
-    only: id => id !== 'SAC_LANDS' || bf.filter(isLand).length >= 2,
+    options: [['SAC_LANDS', `Sacrifice ${numberOn(getBF(s, iid), 0, 2)} lands`], ['TAKE_DAMAGE', `Take ${numberOn(getBF(s, iid), 1, 5)} damage`], ['DECLINE', 'Leave it']],
+    only: id => id !== 'SAC_LANDS' || bf.filter(isLand).length >= numberOn(getBF(s, iid), 0, 2),
   }),
   gabrielAngelfireUpkeep: () => ({
     title: 'Gabriel Angelfire gains',

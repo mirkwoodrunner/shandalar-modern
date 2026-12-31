@@ -54,4 +54,13 @@ export const TEST_DECKS = [
       'Manabarbs under the Evening deals 2 damage for each land tapped. Moxes are not lands.',
     ],
   },
+  {
+    id: 'numbers-in-abilities', name: 'Numbers in abilities and limits', deck: 'BLUE_TEMPO', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_jet', 'mox_jet', 'mox_ruby', 'mox_ruby', 'mox_emerald', 'mox_sapphire', 'mox_pearl', 'savannah_lions', 'savannah_lions', 'firebreathing', 'greed', 'smoke', 'some_enchanted_evening'],
+    check: [
+      'Under the Evening, Firebreathing gives +2/+0 and Greed costs 4 life for a card.',
+      'Smoke under the Evening lets two of your creatures untap, and you choose them one at a time.',
+      'Numerical Hack on Greed (cast without the Evening) makes it cost 3 life.',
+    ],
+  },
 ];

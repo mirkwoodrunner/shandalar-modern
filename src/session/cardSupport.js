@@ -6,7 +6,7 @@
 // still judges every play. A deck with anything not listed here is refused at
 // the start instead of getting stuck halfway through a duel.
 
-import {
+import { numberOn,
   CAN_COUNTER, abilityManaWith, burnsOf, allBlocks, hasKilled, spiteOf, castableNow, colorWordsOf, counterColorOf, foesOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isAnt, isTimeFor, ownsIt, isChaotic, isColorless, isQuick,
   hasRod, retargets, isPerm, isProtectedFromSource, isSort, isUsedUp, ownAbility, payersFor, blockedByWall, canBeTarget, getBF, inCombat, canReflect, hasBandsWithOther, mostToEnter, hackPlaces, newHostsFor, partnersFor, swapsFor,
 } from '../engine/DuelCore.js';
@@ -972,7 +972,8 @@ const COUNTER_COSTS = { scavengingGhoulRegen: 'CORPSE', matrixRegen: 'MATRIX' };
 /** Can everything but the mana be paid? */
 function canPayRest(card, act, state) {
   if (act.cost.split(',').includes('T') && !canTap(card, state)) return false;
-  if (state.p.life <= Number(act.cost.match(/payLife(\d)/)?.[1] ?? 0)) return false;
+  const life = Number(act.cost.match(/payLife(\d)/)?.[1] ?? 0);
+  if (state.p.life <= (life && numberOn(card, 0, life))) return false;
   if (/discardLastDrawn|discardRandom/.test(act.cost) && !state.p.hand.length) return false;
   if (act.cost.includes('sacArt') && !state.p.bf.some(isArt)) return false;
   if (act.cost.includes('sacCre') && !state.p.bf.some(isCre)) return false;

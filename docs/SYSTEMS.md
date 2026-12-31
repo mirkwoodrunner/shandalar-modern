@@ -4389,6 +4389,10 @@ printed, both in the text and in play, so a text never says what the game won't 
   The code reads them with `numberOn` and `pairOn`, which give the printed number until something changes it. A word
   marked `false` there is no number of the effect ("choose one", reminder text) and is never changed.
 - **Negate** can only swap a sign that is printed, so it isn't offered a plain number.
+- **Stays as printed:** the mana a card adds (Mana Flare, Spectral Growth, because automatic payment counts on one),
+  mana symbols in a cost (Power Artifact), the size of a counter (Spirit Shackle, Virus, Injury, Takklemaggot), an
+  ability that a land or a new permanent carries (Forbidden Lore, Takklemaggot after its host dies), and words that
+  are no amount ("0 or less life", "two creatures" of Fusion and Semaphore, reminder text).
 - **Negate** (`textChange: "sign"`) swaps one sign. **Numerical Hack** (`textChange: "raise"`) adds 1 to every copy of one
   number, and is offered only for a number that the engine reads in every place. Both go the way of Color Hack
   (`effect: "colorHack"`): the change is chosen as the spell is cast, and lasts until the card leaves.

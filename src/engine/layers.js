@@ -248,10 +248,12 @@ function collectEffects(card, state) {
     if (!aura.mod) continue;
     const enchTs = aura.enterTs ?? 0;
     if (aura.mod.power !== undefined || aura.mod.toughness !== undefined) {
+      // Animate Dead's "-1/-0" is made when it attaches, so a change to the card is read here.
+      const size = aura.mod.raisedHost ? pairOn(aura.cardData, 0, -1, 0) : aura.mod;
       effects.push({
         layer: '7c',
-        power:     aura.mod.power     ?? 0,
-        toughness: aura.mod.toughness ?? 0,
+        power:     size.power     ?? 0,
+        toughness: size.toughness ?? 0,
         enterTs: enchTs,
       });
     }

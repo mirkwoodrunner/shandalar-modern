@@ -684,11 +684,11 @@ case "landTax": {
   const ltOpp = w === "p" ? "o" : "p";
   if (ns[ltOpp].bf.filter(isLand).length > ns[w].bf.filter(isLand).length) {
     if (w === "p") {
-      ns = askLater(ns, 'searchLand', { source: c, who: w, to: "hand", left: 3, may: true });
+      ns = askLater(ns, 'searchLand', { source: c, who: w, to: "hand", left: numberOn(c, 0, 3), may: true });
       break;
     }
     const basics = ns[w].lib.filter(lc => isLand(lc) && lc.subtype?.startsWith("Basic"));
-    const fetched = basics.slice(0, 3);
+    const fetched = basics.slice(0, numberOn(c, 0, 3));
     for (const land of fetched) ns = zMove(ns, land.iid, w, w, "hand");
     if (fetched.length) {
       ns = { ...ns, [w]: { ...ns[w], lib: shuffle(ns[w].lib) } };
@@ -986,13 +986,14 @@ case "primordialOozeUpkeep": {
 case "psychicAllergyUpkeep": {
   if (w !== ns.active) break;
   const paIslands = ns[w].bf.filter(x => isLandOf(x, "Island"));
+  const need = numberOn(c, 0, 2);
   if (w === "o") {
-    if (paIslands.length >= 2) {
-      for (const isl of paIslands.slice(0, 2)) ns = zMove(ns, isl.iid, w, w, "gy");
-      ns = dlog(ns, "Psychic Allergy: opponent sacrifices two Islands.", "effect");
+    if (paIslands.length >= need) {
+      for (const isl of paIslands.slice(0, need)) ns = zMove(ns, isl.iid, w, w, "gy");
+      ns = dlog(ns, `Psychic Allergy: opponent sacrifices ${need} Islands.`, "effect");
     } else {
       ns = zMove(ns, c.iid, w, w, "gy");
-      ns = dlog(ns, "Psychic Allergy sacrificed -- could not sacrifice two Islands.", "death");
+      ns = dlog(ns, `Psychic Allergy sacrificed -- could not sacrifice ${need} Islands.`, "death");
     }
   } else {
     ns = queueUpkeepChoice(ns, { cardName: "Psychic Allergy", handlerKey: "psychicAllergyUpkeep", iid: c.iid });
@@ -1242,9 +1243,12 @@ export const UPKEEP_CHOICE_HANDLERS = {
   },
   // Winter Orb, Smoke and Damping Field: action.choice is the one permanent that untaps.
   untapOne: {
-    resolve(s, { iids }, action) {
+    resolve(s, { iids, cardName, left = 1 }, action) {
       const card = getBF(s, iids.includes(action.choice) ? action.choice : iids[0]);
-      return card ? UPKEEP_CHOICE_HANDLERS.optionalUntap.resolve(s, { iid: card.iid, cardName: card.name }, { choice: "UNTAP" }) : s;
+      if (!card) return s;
+      const ns = UPKEEP_CHOICE_HANDLERS.optionalUntap.resolve(s, { iid: card.iid, cardName: card.name }, { choice: "UNTAP" });
+      const rest = iids.filter(iid => iid !== card.iid);
+      return left > 1 && rest.length ? queueUpkeepChoice(ns, { cardName, handlerKey: "untapOne", iids: rest, left: left - 1 }) : ns;
     },
   },
   // Lord of the Pit: action.choice is the creature.
@@ -1553,10 +1557,11 @@ export const UPKEEP_CHOICE_HANDLERS = {
       const owner = s.p.bf.some(c => c.iid === choice.iid) ? 'p' : 'o';
       if (action.choice === "SACRIFICE_ISLANDS") {
         const islands = s[owner].bf.filter(x => isLandOf(x, "Island"));
-        if (islands.length < 2) return s;
+        const need = numberOn(getBF(s, choice.iid), 0, 2);
+        if (islands.length < need) return s;
         let ns = s;
-        for (const isl of islands.slice(0, 2)) ns = zMove(ns, isl.iid, owner, owner, "gy");
-        return dlog(ns, "Psychic Allergy: sacrifices two Islands.", "effect");
+        for (const isl of islands.slice(0, need)) ns = zMove(ns, isl.iid, owner, owner, "gy");
+        return dlog(ns, `Psychic Allergy: sacrifices ${need} Islands.`, "effect");
       }
       return dlog(zMove(s, choice.iid, owner, owner, "gy"), "Psychic Allergy sacrificed.", "death");
     },
@@ -1587,15 +1592,16 @@ export const UPKEEP_CHOICE_HANDLERS = {
       const owner = 'p';
       if (action.choice === "SAC_LANDS") {
         const lands = s[owner].bf.filter(isLand);
-        if (lands.length < 2) return s;
+        const need = numberOn(getBF(s, choice.iid), 0, 2);
+        if (lands.length < need) return s;
         let ns = s;
-        for (const l of lands.slice(0, 2)) ns = zMove(ns, l.iid, owner, owner, "gy");
-        ns = dlog(ns, "Worms of the Earth: sacrifices two lands.", "effect");
+        for (const l of lands.slice(0, need)) ns = zMove(ns, l.iid, owner, owner, "gy");
+        ns = dlog(ns, `Worms of the Earth: sacrifices ${need} lands.`, "effect");
         return zMove(ns, choice.iid, getBF(ns, choice.iid)?.controller ?? owner, getBF(ns, choice.iid)?.controller ?? owner, "gy");
       }
       if (action.choice === "TAKE_DAMAGE") {
         const wSrc = getBF(s, choice.iid);
-        let ns = hurt(s, owner, 5, choice.cardName, wSrc ? { sourceIid: wSrc.iid, sourceType: 'enchantment' } : null);
+        let ns = hurt(s, owner, numberOn(wSrc, 1, 5), choice.cardName,wSrc ? { sourceIid: wSrc.iid, sourceType: 'enchantment' } : null);
         return zMove(ns, choice.iid, wSrc?.controller ?? owner, wSrc?.controller ?? owner, "gy");
       }
       return dlog(s, "Worms of the Earth remains on the battlefield.", "info");
