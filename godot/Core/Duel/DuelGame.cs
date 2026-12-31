@@ -72,6 +72,11 @@ public sealed record Waiting
     public bool CanAttack { get; init; }
     /// <summary>For a reply: the player picks blockers right after this.</summary>
     public bool BlocksNext { get; init; }
+    /// <summary>For a reply: the player kept priority after what they played, and continuing hands it over.</summary>
+    public bool Held { get; init; }
+
+    /// <summary>For a reply: something has resolved, and more waits on the stack.</summary>
+    public bool Round { get; init; }
     /// <summary>What can attack, or for a band: the declared attackers that are in none yet.</summary>
     public string[] Attackers { get; init; } = [];
     /// <summary>For a band: which of the attackers have banding.</summary>
@@ -94,6 +99,8 @@ public sealed record Waiting
     /// <summary>For a choice: the question and what can be picked. For a discard: the card that causes it, if one does.</summary>
     public string Title { get; init; } = "";
     public ChoiceOption[] Options { get; init; } = [];
+    /// <summary>For a choice: every card among the options is on the battlefield, and the player points at one there. One option can be no card.</summary>
+    public bool OnTable { get; init; }
 
     /// <summary>May this creature join these in a band? Only one member may lack banding, unless all of them are of a kind.</summary>
     public bool CanJoin(IReadOnlyCollection<string> band, string iid) =>
@@ -120,6 +127,9 @@ public sealed record ChoiceOption(string Id, string Label, CardView? Card);
 /// <param name="MaxX">The largest X the player can pay for, or null if the card has no X.</param>
 public sealed record PlayOption(string Iid, string Kind, string[]? Targets, int? MaxX)
 {
+    /// <summary>For a spell: what is tapped to pay for it, one list for each X from 1 on. Empty if that depends on the target.</summary>
+    public string[][] Pays { get; init; } = [];
+
     /// <summary>The targets lie in a graveyard, a pile nobody could aim into.</summary>
     public bool TargetsGraveyard(DuelView view) => Targets is { Length: > 0 } && GraveyardTargets(view).Length == Targets.Length;
     public CardView[] GraveyardTargets(DuelView view) => [.. view.Opponent.Graveyard.Concat(view.You.Graveyard).Where(c => Targets!.Contains(c.Iid))];
@@ -141,6 +151,8 @@ public sealed record PlayerAction(string Type)
     public int? X { get; init; }
     /// <summary>For play: the player taps the mana for it themselves.</summary>
     public bool Manual { get; init; }
+    /// <summary>For play: the player keeps priority afterwards, to add to it before the opponent can.</summary>
+    public bool Hold { get; init; }
     public string[]? Iids { get; init; }
     /// <summary>What each blocker blocks: one attacker, or more for those in <see cref="Waiting.Several"/>.</summary>
     public Dictionary<string, string[]>? Blocks { get; init; }
@@ -159,6 +171,11 @@ public sealed record DuelView(
     public AnteView? Ante { get; init; }
     /// <summary>Null unless a castle changes the duel, or Shahrazad has started a game within the game.</summary>
     public DuelRule? Rule { get; init; }
+
+    /// <summary>The cards on view whose text has been changed, which need faces of their own.</summary>
+    public IEnumerable<CardView> Reworded => Battlefield
+        .Concat(You.Hand).Concat(You.Graveyard).Concat(Opponent.Graveyard).Concat(Stack.Select(i => i.Card))
+        .Where(c => c.Reworded is not null);
 }
 
 /// <summary>
@@ -192,6 +209,10 @@ public sealed record CardView
     public string Color { get; init; } = "";
     public string Cost { get; init; } = "";
     public string Text { get; init; } = "";
+    /// <summary>The text that a spell or an enchantment has changed, or null while it is as printed.</summary>
+    public string? Reworded { get; init; }
+    /// <summary>Which painted face is this card's.</summary>
+    public string Key => Reworded is null ? Id : $"{Id}~{Reworded}";
     public bool Land { get; init; }
     public bool Creature { get; init; }
     public int Power { get; init; }

@@ -99,7 +99,8 @@ public class DuelGameTests
             }
         }
         Assert.That(step.Waiting?.Kind, Is.EqualTo("over"));
-        Assert.That(step.View.Winner, Is.EqualTo("p").Or.EqualTo("o"));
+        // A draw is an ending too, as when both players are at 0 at once.
+        Assert.That(step.View.Winner, Is.EqualTo("p").Or.EqualTo("o").Or.EqualTo("draw"));
         return seen;
     }
 

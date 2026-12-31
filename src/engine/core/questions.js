@@ -10,6 +10,7 @@ import { auraCard, createPendingChoice, tawnosCoffinReturn } from './triggers.js
 import { addCounters, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, destroyAura, destroyPermanent, discardCard, dlog, drawD, getBF, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, loseLife, ownAbility, performDraws, recomputeTypeEffects, revertControlGrant, settled, tapPermanent, withCounter, zMove } from './state.js';
 import { MORE_EFFECTS } from './effects.js';
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isEnch, isInst, isLand, isLandOf, isPerm, isSort, isWall } from './cardTypes.js';
+import { numberOn } from './numbers.js';
 import { applyCostTax, canPay, parseMana, payMana, xLimitsOf, xSymbols, xToPay } from './mana.js';
 import { PHASE } from '../phases.js';
 import KEYWORDS from '../../data/keywords.js';
@@ -243,10 +244,11 @@ export const QUESTIONS = {
     const host = getBF(ns, iid);
     const n = host?.counters?.AGE ?? 0;
     if (!n) return ns;
-    const ways = Array.from({ length: n + 1 }, (_, life) => ({ life, mana: n - life })).filter(({ life }) => life <= ns[host.controller].life);
+    const each = numberOn(source, 0, 1); // The life that stands in for {1}.
+    const ways = Array.from({ length: n + 1 }, (_, life) => ({ life, mana: n - life })).filter(({ life }) => life * each <= ns[host.controller].life);
     return createPendingChoice(ns, {
       kind: 'toll', controller: host.controller, sourceCardId: iid, source, iid, amount: n, prompt: `${source.name}: keep ${host.name}?`,
-      options: [...ways.map(({ life, mana }) => ({ id: String(life), label: `Pay ${[mana && `{${mana}}`, life && `${life} life`].filter(Boolean).join(" and ")}`, ...(mana && { price: String(mana) }) })), { id: "NO", label: "Sacrifice it" }],
+      options: [...ways.map(({ life, mana }) => ({ id: String(life), label: `Pay ${[mana && `{${mana}}`, life && `${life * each} life`].filter(Boolean).join(" and ")}`, ...(mana && { price: String(mana) }) })), { id: "NO", label: "Sacrifice it" }],
     });
   },
   // Imprison of Spectral Chaos: "sacrifice Imprison unless any player pays {2}." Its controller is asked first.
@@ -542,7 +544,7 @@ export const QUESTIONS = {
     return askWhich(ns, 'tribute', who, source, `sacrifice what?${missing > 1 ? ` (${missing} to go)` : ""}`, left, { players, picks });
   },
   empathy: (ns, { source, who }) => (getBF(ns, source.iid)
-    ? askToPay(ns, 'empathy', who, source, "WW", "pay {W}{W}, or it deals 1 damage to everybody?", "Pay {W}{W}", "Let it happen") : ns),
+    ? askToPay(ns, 'empathy', who, source, "WW", `pay {W}{W}, or it deals ${numberOn(source, 0, 1)} damage to everybody?`, "Pay {W}{W}", "Let it happen") : ns),
   chainReaction(ns, { source, who, amount }) {
     const near = everyone(ns).filter(c => isCre(c) && getTou(c, ns) < amount && canBeTarget(c, source, ns));
     return near.length ? askWhich(ns, 'chainReaction', who, source, `${amount} damage to which creature?`, near, { amount }) : ns;
@@ -703,7 +705,7 @@ export const SECOND_ANSWERS = {
     if (!host) return ns;
     const life = Number(id);
     const paid = id === "NO" ? null : life === amount ? ns : paidFor(ns, choice, id);
-    return paid ? loseLife(dlog(paid, `${source.name}: ${who} pays for ${host.name}.`, "effect"), who, life, source.name)
+    return paid ? loseLife(dlog(paid, `${source.name}: ${who} pays for ${host.name}.`, "effect"), who, life * numberOn(source, 0, 1), source.name)
       : dlog(zMove(ns, iid, who, who, "gy"), `${host.name} is sacrificed.`, "death");
   },
   ransom(ns, choice, id) {
@@ -737,7 +739,7 @@ export const SECOND_ANSWERS = {
     const given = getBF(ns, id);
     if (!given) return ns;
     const noted = { ...ns, turnState: { ...ns.turnState, sacrificedIids: [...(ns.turnState.sacrificedIids || []), id] } };
-    return askLater(gainsLife(dlog(zMove(noted, id, who, who, "gy"), `${source.name}: ${who} sacrifices ${given.name}.`, "effect"), who, 1, source), 'whiteDoom', { source, who });
+    return askLater(gainsLife(dlog(zMove(noted, id, who, who, "gy"), `${source.name}: ${who} sacrifices ${given.name}.`, "effect"), who, numberOn(source, 1, 1), source), 'whiteDoom', { source, who });
   },
   shift(ns, { controller: who, source, left }, id) {
     const after = dlog({ ...ns, [who]: { ...ns[who], mana: { ...ns[who].mana, [id]: (ns[who].mana[id] || 0) + 1 } } }, `${source.name} adds {${id}} for ${who}.`, "mana");
@@ -897,7 +899,7 @@ export const SECOND_ANSWERS = {
   tribute: (ns, { source, players, picks }, id) => askLater(ns, 'tribute', { source, players, picks: [...picks, id] }),
   empathy(ns, choice, id) {
     const paid = paidFor(ns, choice, id);
-    return paid ? dlog(paid, `${choice.controller} pays {W}{W} for ${choice.source.name}.`, "mana") : hurtEveryone(ns, isCre, 1, choice.source);
+    return paid ? dlog(paid, `${choice.controller} pays {W}{W} for ${choice.source.name}.`, "mana") : hurtEveryone(ns, isCre, numberOn(choice.source, 0, 1), choice.source);
   },
   chainReaction: (ns, { source, amount }, id) => (getBF(ns, id) ? hurtCreature(ns, id, amount, source.name, { sourceIid: source.iid, sourceType: inferSourceType(source), sourceCard: source }) : ns),
   soulitude(ns, choice, id) {
@@ -1006,7 +1008,7 @@ export const SECOND_RUNS = {
   },
   // Equilibrium: "where X is that player's maximum hand size (but not more than 10) and Y is the number of cards in their hand".
   fillHand(s, { source, who }) {
-    const n = Math.min(10, maxHandSize(s, who)) + 1 - s[who].hand.length;
+    const n = Math.min(numberOn(source, 1, 10), maxHandSize(s, who)) + numberOn(source, 0, 1) - s[who].hand.length;
     return n > 0 ? drawD(dlog(s, `${source.name}: ${who} draws ${n} card(s).`, "draw"), who, n) : s;
   },
   axelrod: (s, { source, who }) => hurt(gainsLife(s, who, 1, source), foeOf(who), 1, source.name, { sourceIid: source.iid, sourceType: 'creature', sourceCard: source }),

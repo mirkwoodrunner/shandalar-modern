@@ -47,7 +47,9 @@ public sealed partial class CardFaces
     /// <param name="patience">For how many seconds this waits for art first.</param>
     public async Task PrepareAsync(Node host, IEnumerable<CardView> cards, CancellationToken stop, Action<int, int>? progress = null, double patience = 0)
     {
-        var wanted = cards.DistinctBy(c => c.Id).Where(c => !Has(c.Id) || _bare.ContainsKey(c.Id)).ToList();
+        // A changed text is painted in the place of the printed one.
+        var wanted = cards.Select(c => c.Reworded is null ? c : c with { Text = c.Reworded })
+            .DistinctBy(c => c.Key).Where(c => !Has(c.Key) || _bare.ContainsKey(c.Key)).ToList();
         var coming = wanted.Select(c => CardArt.FetchAsync(c.Id, c.Name)).ToList();
         await _busy.WaitAsync(stop);
         try
@@ -62,12 +64,12 @@ public sealed partial class CardFaces
                 }
                 stop.ThrowIfCancellationRequested();
             }
-            var missing = wanted.Where(c => !Has(c.Id)).ToList();
-            foreach (var card in missing) _cards[card.Id] = card;
+            var missing = wanted.Where(c => !Has(c.Key)).ToList();
+            foreach (var card in missing) _cards[card.Key] = card;
             await MakeAsync(host, missing);
         }
         finally { _busy.Release(); }
-        foreach (var (card, art) in wanted.Zip(coming)) if (_bare.ContainsKey(card.Id)) _ = Finish(host, art);
+        foreach (var (card, art) in wanted.Zip(coming)) if (_bare.ContainsKey(card.Key)) _ = Finish(host, art);
     }
 
     /// <summary>Paints the cards again whose art has arrived. Whoever shows them has the same textures, so they change at once.</summary>
@@ -124,7 +126,7 @@ public sealed partial class CardFaces
     {
         if (!Seen)
         {
-            foreach (var card in cards) _faces[card.Id] = new(new PlaceholderTexture2D(), new PlaceholderTexture2D());
+            foreach (var card in cards) _faces[card.Key] = new(new PlaceholderTexture2D(), new PlaceholderTexture2D());
             return;
         }
         var found = await FaceStore.LoadAsync(cards);
@@ -147,14 +149,14 @@ public sealed partial class CardFaces
     /// <summary>Gives a card its face, or changes the one it has, for everybody who shows it.</summary>
     private void Set(CardView card, Image full, Image tile, bool bare)
     {
-        if (bare && GameSettings.CardArt) _bare[card.Id] = card;
-        else _bare.Remove(card.Id);
-        if (_faces.TryGetValue(card.Id, out var face))
+        if (bare && GameSettings.CardArt) _bare[card.Key] = card;
+        else _bare.Remove(card.Key);
+        if (_faces.TryGetValue(card.Key, out var face))
         {
             ((ImageTexture)face.Full).Update(full);
             ((ImageTexture)face.Tile).Update(tile);
         }
-        else _faces[card.Id] = new(ImageTexture.CreateFromImage(full), ImageTexture.CreateFromImage(tile));
+        else _faces[card.Key] = new(ImageTexture.CreateFromImage(full), ImageTexture.CreateFromImage(tile));
     }
 
     private async Task PaintAsync(Node host, List<(CardView Card, FaceStore.Found Found)> cards, bool keep = true)

@@ -51,7 +51,7 @@ public static class CardArt
     // The artist is saved last, so it says that the picture is complete. Looked up once, as the disk is slow to ask.
     private static readonly ConcurrentDictionary<string, bool> Files = new(DirAccess.GetFilesAt(Folder).Where(f => f.EndsWith(".txt")).Select(f => KeyValuePair.Create(f[..^4], true)));
     /// <summary>The name of a card's saved files. It says which picture they are, so that another one is fetched anew.</summary>
-    private static string Stem(string id) => Known.GetValueOrDefault(id) is { } known ? $"{id}-{known[0][..8]}" : id;
+    public static string Stem(string id) => Known.GetValueOrDefault(id) is { } known ? $"{id}-{known[0][..8]}" : id;
     public static bool Saved(string id) => Files.ContainsKey(Stem(id)) || Shipped.ContainsKey(id);
 
     // Beside the game and not in its pack, like the music, or every update would download it again.

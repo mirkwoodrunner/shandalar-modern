@@ -17,6 +17,7 @@
 
 import { hasColor, isLand, isCre, isArt } from './core/cardTypes.js';
 import { landColors, makesNoMana } from './core/lands.js';
+import { numberOn, pairOn } from './core/numbers.js';
 import KEYWORDS from '../data/keywords.js';
 
 // Map from color name to color char, used for lord target matching.
@@ -247,10 +248,12 @@ function collectEffects(card, state) {
     if (!aura.mod) continue;
     const enchTs = aura.enterTs ?? 0;
     if (aura.mod.power !== undefined || aura.mod.toughness !== undefined) {
+      // Animate Dead's "-1/-0" is made when it attaches, so a change to the card is read here.
+      const size = aura.mod.raisedHost ? pairOn(aura.cardData, 0, -1, 0) : aura.mod;
       effects.push({
         layer: '7c',
-        power:     aura.mod.power     ?? 0,
-        toughness: aura.mod.toughness ?? 0,
+        power:     size.power     ?? 0,
+        toughness: size.toughness ?? 0,
         enterTs: enchTs,
       });
     }
@@ -349,9 +352,12 @@ function collectEffects(card, state) {
   // Each one counts, here and below.
   const named = (bf, name) => (bf ?? []).filter(h => h.name === name).length;
   const ownBf = state[card.controller]?.bf;
+  // What all of those together add, each as its own text says.
+  const anthem = (bf, name, power, toughness) => (bf ?? []).filter(h => h.name === name)
+    .map(h => pairOn(h, 0, power, toughness))
+    .reduce((sum, pair) => ({ power: sum.power + pair.power, toughness: sum.toughness + pair.toughness }), { power: 0, toughness: 0 });
   if (isCre(card) && !card.tapped) {
-    const castles = named(ownBf, 'Castle');
-    if (castles) effects.push({ layer: '7c', toughness: 2 * castles, enterTs: 0 });
+    if (named(ownBf, 'Castle')) effects.push({ layer: '7c', ...anthem(ownBf, 'Castle', 0, 2), enterTs: 0 });
     // Arcades Sabboth: "Each untapped creature you control gets +0/+2 as long as it's not attacking."
     const arcades = card.attacking ? 0 : (ownBf ?? []).filter(x => x.id === 'arcades_sabboth' && !x.abilitiesLost).length;
     if (arcades) effects.push({ layer: '7c', toughness: 2 * arcades, enterTs: 0 });
@@ -364,7 +370,7 @@ function collectEffects(card, state) {
   // 9. Fortified Area: "Wall creatures you control get +1/+0 and have banding."
   //    Adapted from Card-Forge/forge (f/fortified_area.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   if (isCre(card) && card.subtype?.includes('Wall') && named(ownBf, 'Fortified Area')) {
-    effects.push({ layer: '7c', power: named(ownBf, 'Fortified Area'), enterTs: 0 });
+    effects.push({ layer: '7c', ...anthem(ownBf, 'Fortified Area', 1, 0), enterTs: 0 });
     effects.push({ layer: 6, addKeywords: [KEYWORDS.BANDING.id], enterTs: 0 });
   }
 
@@ -382,7 +388,7 @@ function collectEffects(card, state) {
   //     Adapted from Card-Forge/forge (a/angelic_voices.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   const voices = named(ownBf, 'Angelic Voices');
   if (isCre(card) && voices && !ownBf.some(x => isCre(x) && !hasColor(x, 'W') && !isArt(x))) {
-    effects.push({ layer: '7c', power: voices, toughness: voices, enterTs: 0 });
+    effects.push({ layer: '7c', ...anthem(ownBf, 'Angelic Voices', 1, 1), enterTs: 0 });
   }
 
   // 11a. Black cards of Spectral Chaos.
@@ -410,15 +416,16 @@ function collectEffects(card, state) {
         effects.push({ layer: 6, addProtection: ['black'], enterTs: src.enterTs ?? 0 });
       }
       // Hanging Vines: "Flying creatures get -2/-0." Whether it flies is only known after layer 6.
-      if (src.id === 'hanging_vines') effects.push({ layer: '7c', power: -2, ifFlying: true, enterTs: src.enterTs ?? 0 });
+      if (src.id === 'hanging_vines') effects.push({ layer: '7c', ...pairOn(src, 0, -2, 0), ifFlying: true, enterTs: src.enterTs ?? 0 });
       // Incessant Tomtoms: "White creatures controlled by your opponents get -1/-1."
       if (src.id === 'incessant_tomtoms' && src.controller !== card.controller && hasColor(card, 'W')) {
-        effects.push({ layer: '7c', power: -1, toughness: -1, enterTs: src.enterTs ?? 0 });
+        effects.push({ layer: '7c', ...pairOn(src, 0, -1, -1), enterTs: src.enterTs ?? 0 });
       }
       // Lunacy: what black creatures get depends on its shock counters.
       if (src.id === 'lunacy' && hasColor(card, 'B')) {
-        const [power, toughness] = LUNACY[src.counters?.SHOCK ?? 0] ?? LUNACY[0];
-        effects.push({ layer: '7c', power, toughness, enterTs: src.enterTs ?? 0 });
+        const shocks = src.counters?.SHOCK ?? 0;
+        const step = LUNACY[shocks] ? shocks : 0;
+        effects.push({ layer: '7c', ...pairOn(src, step, ...LUNACY[step]), enterTs: src.enterTs ?? 0 });
       }
       // Starvation: "Each creature gets -X/-X, where X is the number of creatures controlled by that creature's controller."
       if (src.id === 'starvation' && ownBf?.some(x => x.iid === card.iid)) {
@@ -466,7 +473,7 @@ function collectEffects(card, state) {
   // 13. Orcish Oriflamme: "Attacking creatures you control get +1/+0."
   //     Adapted from Card-Forge/forge (o/orcish_oriflamme.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   if (isCre(card) && card.attacking && named(ownBf, 'Orcish Oriflamme')) {
-    effects.push({ layer: '7c', power: named(ownBf, 'Orcish Oriflamme'), enterTs: 0 });
+    effects.push({ layer: '7c', ...anthem(ownBf, 'Orcish Oriflamme', 1, 0), enterTs: 0 });
   }
 
   // 13a. Rohgahh of Kher Keep: "Creatures you control named Kobolds of Kher
@@ -511,7 +518,7 @@ function collectEffects(card, state) {
       effects.push({ layer: 5, setColor: gte.setColor, enterTs: srcTs });
     }
     if (gte.setPower !== undefined || gte.setToughness !== undefined) {
-      effects.push({ layer: '7b', setPower: gte.setPower, setToughness: gte.setToughness, enterTs: srcTs });
+      effects.push({ layer: '7b', setPower: numberOn(src, 0, gte.setPower), setToughness: numberOn(src, 1, gte.setToughness), enterTs: srcTs });
     }
   }
 
@@ -616,7 +623,7 @@ function collectEffects(card, state) {
     for (const src of allBf) {
       if (src.name !== 'Jihad' || !src.chosenColor || !src.chosenPlayer) continue;
       if (state[src.chosenPlayer]?.bf.some(x => !x.isToken && hasColor(x, src.chosenColor))) {
-        effects.push({ layer: '7c', power: 2, toughness: 1, enterTs: src.enterTs ?? 0 });
+        effects.push({ layer: '7c', ...pairOn(src, 0, 2, 1), enterTs: src.enterTs ?? 0 });
       }
     }
   }
@@ -681,7 +688,7 @@ function collectEffects(card, state) {
     if (is('Land')) {
       for (const src of each('animate_lands')) {
         const made = makesNoMana(card) ? [] : landColors(card, state);
-        reshape(src, { types: ['Creature'], color: [...'WUBRG'].filter(c => made.includes(c)).join(''), size: [1, 2] });
+        reshape(src, { types: ['Creature'], color: [...'WUBRG'].filter(c => made.includes(c)).join(''), size: [numberOn(src, 0, 1), numberOn(src, 1, 2)] });
       }
     }
     // Stream of Consciousness: "Each artifact is an artifact creature with base power and toughness each equal to its converted mana cost."
@@ -690,7 +697,7 @@ function collectEffects(card, state) {
     }
     if (is('Creature')) {
       // Simplicity: "All creatures lose all abilities and are colorless artifact creatures with base power and toughness 2/2."
-      for (const src of each('simplicity')) reshape(src, { types: ['Artifact'], color: '', size: [2, 2], wipes: true });
+      for (const src of each('simplicity')) reshape(src, { types: ['Artifact'], color: '', size: [numberOn(src, 0, 2), numberOn(src, 1, 2)], wipes: true });
       // Shift: "Switch each creature's power and toughness." Two of them cancel each other.
       if (each('shift').length % 2) effects.push({ layer: '7d', enterTs: each('shift')[0].enterTs ?? 0 });
     }

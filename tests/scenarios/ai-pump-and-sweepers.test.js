@@ -101,7 +101,9 @@ describe('@engine Scenario: the AI casts a sweeper only when you lose more', () 
     const s = over => main({ oHand: [real('wrath_of_god')], ...over, oBf: [...lands('W', 4), ...(over.oBf ?? [])] });
     expect(casts(s({}))).toEqual([]);
     expect(casts(s({ oBf: [creature('mine', 'o', 5, 5)], pBf: [creature('yours', 'p', 1, 1)] }))).toEqual([]);
-    expect(casts(s({ pBf: [creature('yours', 'p', 3, 3)] }))).toEqual([['wrath_of_god', null]]);
+    // One ordinary creature isn't worth the card. A large one is.
+    expect(casts(s({ pBf: [creature('yours', 'p', 2, 2)] }))).toEqual([]);
+    expect(casts(s({ pBf: [creature('yours', 'p', 6, 6)] }))).toEqual([['wrath_of_god', null]]);
   });
 
   it('and casts something else instead of saving the mana for it', () => {

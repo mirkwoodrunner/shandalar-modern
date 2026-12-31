@@ -86,7 +86,7 @@ public partial class PlayerInput : Node
                 else Hud.Ask("", ("End turn", () => Answer(new("endTurn"))));
                 break;
             case "reply":
-                Hud.Ask(Board.View?.Stack.Length > 0 ? "Reply?" : "Play something?", (PassLabel(_ask), () => Answer(new("pass"))));
+                Hud.Ask(_ask.Held ? "You keep priority" : _ask.Round ? "Add to the stack?" : Board.View?.Stack.Length > 0 ? "Reply?" : "Play something?", (PassLabel(_ask), () => Answer(new("pass"))));
                 break;
             case "pay":
                 Hud.Ask(_ask.Title, null, ("Cancel", () => Answer(new("cancel"))));
@@ -114,7 +114,9 @@ public partial class PlayerInput : Node
                 break;
         }
         if (_ask.Kind == "damage") Hud.Damage.Open(_ask, Board.View!, id => Board.Faces[id].Full, shares => Answer(new("divide") { Shares = shares }));
-        if (_ask.Kind == "choice") Pick(_ask.Title, _ask.Options, id => Answer(new("choose") { Id = id }));
+        if (_ask is { Kind: "choice", OnTable: true })
+            Hud.Ask(_ask.Title, null, _ask.Options.FirstOrDefault(o => o.Card is null) is { } none ? (none.Label, () => Answer(new("choose") { Id = none.Id })) : null);
+        else if (_ask.Kind == "choice") Pick(_ask.Title, _ask.Options, id => Answer(new("choose") { Id = id }));
         if (_aiming is not null) Hud.Ask("Choose a target", null, ("Cancel", Cancel));
         Hud.Undo(_ask.CanUntap && _aiming is null && _ask.Kind is "main" or "reply" ? () => Answer(new("untap")) : null);
         Glow();
@@ -135,8 +137,25 @@ public partial class PlayerInput : Node
 
     private void Glow()
     {
-        foreach (var card in Board.Cards) card.Glow(GlowOf(card));
+        // Gold first, even on a legal target: the arrow turns red over those as well.
+        _pays = PaysNow();
+        foreach (var card in Board.Cards) card.Glow(_pays.Contains(card.Iid) ? Chosen : GlowOf(card));
         foreach (var (who, player) in Players) player.Glow(_aiming?.Targets?.Contains(who) == true ? CanTarget : null);
+    }
+
+    /// <summary>The spell that the player chooses X for.</summary>
+    private PlayOption? _casting;
+    private string[] _pays = [];
+
+    /// <summary>
+    /// What gets tapped for the spell the player holds or aims. A gamepad can't hold one, so there it is the one it
+    /// points at. Whoever taps by hand decides that themselves.
+    /// </summary>
+    private string[] PaysNow()
+    {
+        if (_answer is null || GameSettings.ManualMana) return [];
+        var option = Hud.PickingX ? _casting : _aiming ?? ((Board.Held ?? (Pad.InUse ? Board.Raised : null)) is { } card ? Option(card) : null);
+        return option?.Pays.ElementAtOrDefault(Hud.PickingX ? Hud.X - 1 : 0) ?? [];
     }
 
     private Color? GlowOf(CardNode card)
@@ -154,11 +173,16 @@ public partial class PlayerInput : Node
             "block" when CanBlock(card.Iid) => CanTarget,
             "block" when card == _blocker || Board.Blocks.ContainsKey(card.Iid) => Chosen,
             "block" when CanTake(card.Iid) => CanPlay,
+            "choice" when OptionOf(card) == card.Iid => CanPlay,
             "discard" when _picked.Contains(card.Iid) => CanTarget,
             "discard" when card is { Zone: Zone.Hand, Who: "p", Data.BesideHand: false } => CanPlay,
             _ => null,
         };
     }
+
+    /// <summary>What a click here picks for a choice on the battlefield. An Aura stands for what wears it.</summary>
+    private string? OptionOf(CardNode card) => _ask is not { Kind: "choice", OnTable: true } ? null
+        : new[] { card.Iid, card.AttachedTo }.FirstOrDefault(iid => _ask.Options.Any(o => o.Id == iid));
 
     private PlayOption? Option(CardNode card) => card.Zone == Zone.Stack ? null : _ask.Playable.FirstOrDefault(o => o.Iid == card.Iid);
 
@@ -236,7 +260,7 @@ public partial class PlayerInput : Node
         var other = seen?.Other is { } side ? Board.Faces[side.Id].Full : null;
         // A card in the hand is large already, so only what is on its back.
         if (raised is { Data.Other: { } back } && _answer is not null && _hoveredFor > 0.22f) Hud.Preview(Hud.Pointed ?? Board.Faces[back.Id].Full, Hud.Pointed is null && OnTheLeft(raised, false));
-        else Hud.Preview(Hud.Pointed ?? (seen is null ? null : Board.Faces[seen.Id].Full), show && Hud.Pointed is null && (card!.Zone == Zone.Ante || OnTheLeft(card, other is not null)), Hud.Pointed is null ? other : null,
+        else Hud.Preview(Hud.Pointed ?? (seen is null ? null : Board.Faces[seen.Key].Full), show && Hud.Pointed is null && (card!.Zone == Zone.Ante || OnTheLeft(card, other is not null)), Hud.Pointed is null ? other : null,
             show && Hud.Pointed is null ? card!.Data!.Mods : null);
 
         if (_pressed is { Zone: Zone.Hand } held && Option(held) is { } option && mouse.DistanceTo(_pressedAt) > DragStarts)
@@ -250,6 +274,7 @@ public partial class PlayerInput : Node
                 Board.Layout();
             }
         }
+        if (PaysNow() != _pays) Glow();
         if (_aiming is not null && Board.Find(_aiming.Iid) is { } source && !Hud.PickingX)
         {
             var target = Pad.InUse ? _spot : TargetAt(mouse);
@@ -364,6 +389,7 @@ public partial class PlayerInput : Node
             // The click that picked the blocker up doesn't choose an attacker too.
             case "block" when _blocker is not null && !(clicked && pressed == _blocker) && BlockAt(at) is { } attacker && attacker != _blocker: Block(attacker); break;
             case "block" when _blocker is not null && !clicked: StopBlocking(); break;
+            case "choice" when clicked && pressed is not null && OptionOf(pressed) is { } id: Answer(new("choose") { Id = id }); break;
             case "attack" or "band" or "discard" when clicked && pressed is not null && CanToggle(pressed): Toggle(pressed); break;
             default: if (clicked && pressed is not null) LookThrough(pressed); break;
         }
@@ -444,12 +470,12 @@ public partial class PlayerInput : Node
 
     private void Commit(PlayOption option, string? target)
     {
-        if (option.MaxX is { } most)
-        {
-            Hud.PickX(most, x => Answer(new("play") { Iid = option.Iid, Target = target, X = x, Manual = GameSettings.ManualMana }));
-            return;
-        }
-        Answer(new("play") { Iid = option.Iid, Target = target, Manual = GameSettings.ManualMana });
+        // Held down while casting: Ctrl, or the right trigger. The player keeps priority.
+        var hold = Input.IsKeyPressed(Key.Ctrl) || Pad.Holding;
+        var play = new PlayerAction("play") { Iid = option.Iid, Target = target, Manual = GameSettings.ManualMana, Hold = hold };
+        _casting = option;
+        if (option.MaxX is { } most) Hud.PickX(most, x => Answer(play with { X = x }));
+        else Answer(play);
     }
 
     private void Cancel()

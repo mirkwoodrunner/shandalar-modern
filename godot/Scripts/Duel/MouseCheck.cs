@@ -115,6 +115,11 @@ public partial class MouseCheck : Node
                 await Press(wanted.Blocks.Count == 0 ? "No blocks" : "Confirm blocks");
                 break;
             case "divide": await Divide(wanted.Shares!, ask); break;
+            case "choose" when ask.OnTable:
+                if (ask.Options.First(o => o.Id == wanted.Id) is { Card: null } none) await Press(none.Label);
+                else await Tap(wanted.Id!);
+                GD.Print($"Picked on the battlefield: {ask.Title}");
+                break;
             case "choose": await Choose(wanted.Id!); break;
             case "tap": await Tap(wanted.Iid!); break;
             case "cancel": await Press("Cancel"); break;
@@ -129,7 +134,7 @@ public partial class MouseCheck : Node
         await Frames(2);
         if (!answer.IsCompleted) throw new InvalidOperationException($"{GetType().Name} could not give this answer: {Describe(wanted)} ({Where(wanted.Iid)} on {Where(wanted.Target)})");
         var given = await answer;
-        if (given.Type != "forfeit" && Describe(given) != Describe(wanted)) throw new InvalidOperationException($"Wanted {Describe(wanted)} but the duel understood {Describe(given)}");
+        if (given.Type != "forfeit" && Describe(given) != Describe(wanted)) throw new InvalidOperationException($"Wanted {Describe(wanted)} but the duel understood {Describe(given)} ({Where(wanted.Iid)} on {Where(wanted.Target)}, not on {Where(given.Target)})");
         return given;
     }
 

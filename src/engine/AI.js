@@ -22,7 +22,7 @@ import {
   hasColor, getBF, getPow, getTou, canBlockDuel, isMad, mostBlocks, getEffectiveBlockers, isBlocked,
   parseMana, reflectedColor, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
   applyCostTax, xToPay, spellTaxes, castableNow, isBottled, isOneTooMany, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
-  dolphinHelp, halfPairs, makesHalf, moonGift, isTraitor, lentCards, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, invertedColors, explosionOf,
+  dolphinHelp, halfPairs, makesHalf, moonGift, isTraitor, lentCards, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, tapPain, invertedColors, explosionOf, numberOn,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
 import { getBestMove } from './MCTS.js';
@@ -360,7 +360,9 @@ function planTaps(state, cost, skip = new Set()) {
   }
 
   const total = pool => Object.values(pool).reduce((a, v) => a + v, 0);
-  return { tapActions, affordable: vCanPay(), spare: total(vPool) - total(req) };
+  // A payment that would kill its payer is no payment.
+  const pain = tapPain(state, 'o', tapActions.map(a => a.iid));
+  return { tapActions, affordable: vCanPay() && (!pain || pain < state.o.life), spare: total(vPool) - total(req) };
 }
 
 // Clergy of the Holy Nimbus regenerates whatever happens to it, until somebody pays to stop that.
@@ -386,12 +388,19 @@ function sweptValue(cards, state) {
 // What each of these sorceries destroys, on both sides.
 const SWEEPS = { wrathAll: isCre, destroyAllEnchantments: isEnch };
 
+// About two small creatures, or one big one.
+const WORTH_A_WRATH = 220;
+
 // Spells to keep in hand during a main phase: pump spells, which wait for combat
-// (pumpTarget), and sweepers that wouldn't cost the player more than the AI.
+// (pumpTarget), and sweepers that wouldn't gain the AI enough.
 function heldInMain(card, state) {
   if (card.effect === 'pumpCreature') return true;
   const hits = SWEEPS[card.effect];
-  return Boolean(hits) && sweptValue(state.p.bf.filter(hits), state) <= sweptValue(state.o.bf.filter(hits), state);
+  if (!hits) return false;
+  const gain = sweptValue(state.p.bf.filter(hits), state) - sweptValue(state.o.bf.filter(hits), state);
+  // Half its life on the table against it: any gain will do. Otherwise it waits for one worth the card.
+  const pressed = totalPower(state.p.bf.filter(isCre), state) * 2 >= state.o.life;
+  return gain <= 0 || (hits === isCre && gain < WORTH_A_WRATH && !pressed);
 }
 
 // Ball Lightning is gone at the end of the turn. It is a spell for one attack, and never a blocker.
@@ -814,7 +823,7 @@ export function selectBestCurve(candidates, manaBudget) {
 
 // The damage a burn spell does. Lava Axe is not here, since it can only hit a player.
 export const burnDamage = (card, xVal) => ({
-  damage1: 1, damage2: 2, damage3: 3, psionicBlast: 4, damageX: card.fixedX ?? xVal ?? 3, disintegrate: xVal ?? 3, drainLife: xVal ?? 3,
+  damage1: numberOn(card, 0, 1), damage2: 2, damage3: numberOn(card, 0, 3), psionicBlast: numberOn(card, 0, 4), damageX: numberOn(card, 0, card.fixedX) ?? xVal ?? 3, disintegrate: xVal ?? 3, drainLife: xVal ?? 3,
   // A card script that can burn anything.
   script: card.aim === 'any' ? card.steps?.find(s => s.op === 'damage')?.amount : undefined,
 })[card.effect];
@@ -987,6 +996,10 @@ function evaluateAndCast(playable, spellTargets, virtualState, profile) {
       }
     }
   }
+
+  // What the taps will cost in life counts against the next spell of this plan.
+  const pain = tapPain(virtualState, 'o', tapActions.map(a => a.iid));
+  if (pain) nextVirtual = { ...nextVirtual, o: { ...nextVirtual.o, life: nextVirtual.o.life - pain } };
 
   // Deduct the spell's cost from the virtual pool so subsequent spells in
   // this planning loop see the correct remaining mana.
@@ -1786,10 +1799,10 @@ const SWEEPING_DAMAGE = {
   earthquake: { on: (c, state) => !hasKw(c, KEYWORDS.FLYING.id, state), amount: item => item.xVal },
   hurricane: { on: (c, state) => hasKw(c, KEYWORDS.FLYING.id, state), amount: item => item.xVal },
   damage1FlyersAndPlayers: { on: (c, state) => hasKw(c, KEYWORDS.FLYING.id, state), amount: () => 1 },
-  damageAttackers1: { on: c => c.attacking, amount: () => 1 },
+  damageAttackers1: { on: c => c.attacking, amount: item => numberOn(item.card, 0, 1) },
   pestilence: { on: () => true, amount: () => 1 },
-  inferno6: { on: () => true, amount: () => 6 },
-  deathshriek: { on: () => true, amount: () => 2 },
+  inferno6: { on: () => true, amount: item => numberOn(item.card, 0, 6) },
+  deathshriek: { on: () => true, amount: item => numberOn(item.card, 0, 2) },
   vileIncantation: { on: () => true, amount: item => item.xVal },
   shockWave: { on: () => true, amount: item => item.xVal },
 };
@@ -2361,6 +2374,16 @@ function planInstantResponse(state, profile) {
   return { phase: state.phase, actions };
 }
 
+/** Numerical Hack or Negate on a spell of the AI's own, before it resolves. */
+function planOwnSpell(state) {
+  for (const card of state.o.hand.filter(c => isInst(c) && c.textChange && castableNow(c, state, 'o'))) {
+    const targets = cards.spellTargets(card, state);
+    const { tapActions, affordable } = targets ? buildTapActions(state, applyCostTax(card.cost, card, state)) : {};
+    if (affordable) return { phase: state.phase, actions: [{ type: 'PLAY_CARD', cardId: card.iid, targets, _tapActions: tapActions, _xVal: null }, { type: 'PASS_PRIORITY', who: 'o' }] };
+  }
+  return passPlan(state.phase);
+}
+
 // --- MULLIGAN DECISION --------------------------------------------------------
 
 function shouldMulligan(state) {
@@ -2393,6 +2416,10 @@ function shouldMulligan(state) {
 export function getAIPlan(gameState, phase) {
   const profileId = gameState.oppArch?.profileId || gameState.oppArch?.id || 'GENERIC';
   const profile = AI_PROFILES[profileId] ?? AI_PROFILES.GENERIC;
+
+  // Its own spell is next to resolve. All it does then is change the numbers in that.
+  const next = gameState.stack?.[gameState.stack.length - 1];
+  if (gameState.priorityWindow && next?.caster === 'o' && !next.isAbility) return planOwnSpell(gameState);
 
   // Instant-speed response: priority window open during the player's turn, or a spell or ability of the player to answer.
   if (gameState.priorityWindow && (gameState.active === 'p' || gameState.stack?.[gameState.stack.length - 1]?.caster === 'p')) {

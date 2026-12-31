@@ -3,6 +3,7 @@
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
 import { everyone, hasKw, inferSourceType, isArt, isCre, isLand, isLandOf, isOfType } from './cardTypes.js';
+import { numberOn } from './numbers.js';
 import { addCounters, addShackleCounters, changeControl, checkDeath, checkLegendRule, destroyLand, destroyPermanent, discardCard, dlog, drawD, getBF, hurt, hurtCreatures, hurtEveryone, isProtectedFromSource, loseLife, noteDestroyed, parted, recomputeTypeEffects, regenerateNow, willRegenerate, withoutAuraCard, zMove } from './state.js';
 import { counters } from './effects.js';
 import { payMana } from './mana.js';
@@ -513,7 +514,7 @@ export function resolveTriggeredEffect(state, sourceCard, effect, payload) {
     // Throne of Bone's optional-pay version of the same trigger.
     case 'gainLife1': {
       const who = sourceCard.controller;
-      return hurt(state, who, -1, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: inferSourceType(sourceCard) });
+      return hurt(state, who, -numberOn(sourceCard, 0, 1), sourceCard.name, { sourceIid: sourceCard.iid, sourceType: inferSourceType(sourceCard) });
     }
     // Soul Net: optional-cost trigger, resolved via the RESOLVE_CHOICE/pendingChoice
     // pipeline (options presented through the existing ChoiceModal UI).
@@ -628,8 +629,9 @@ export function resolveTriggeredEffect(state, sourceCard, effect, payload) {
       const hostIid = sourceCard.enchantedLandIid;
       const hostOwner = ['p','o'].find(w => state[w].bf.some(c => c.iid === hostIid));
       if (!hostOwner) return state;
-      const s = hurt(state, hostOwner, 2, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: 'enchantment' });
-      return dlog(s, `Psychic Venom deals 2 damage to ${hostOwner === 'p' ? 'you' : 'opponent'}.`, 'damage');
+      const venom = numberOn(sourceCard, 0, 2);
+      const s = hurt(state, hostOwner, venom, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: 'enchantment' });
+      return dlog(s, `Psychic Venom deals ${venom} damage to ${hostOwner === 'p' ? 'you' : 'opponent'}.`, 'damage');
     }
     // Relic Bind: "Whenever enchanted artifact becomes tapped, choose one --
     // deal 1 damage to target player, or target player gains 1 life." No
@@ -651,13 +653,15 @@ export function resolveTriggeredEffect(state, sourceCard, effect, payload) {
       const hostIid = sourceCard.enchantedArtifactIid;
       const hostOwner = ['p','o'].find(w => state[w].bf.some(c => c.iid === hostIid));
       if (!hostOwner) return state;
-      const s = hurt(state, hostOwner, 1, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: 'enchantment' });
-      return dlog(s, `Relic Bind deals 1 damage to ${hostOwner === 'p' ? 'you' : 'opponent'}.`, 'damage');
+      const bound = numberOn(sourceCard, 1, 1);
+      const s = hurt(state, hostOwner, bound, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: 'enchantment' });
+      return dlog(s, `Relic Bind deals ${bound} damage to ${hostOwner === 'p' ? 'you' : 'opponent'}.`, 'damage');
     }
     case 'relicBindLifegain': {
       const who = sourceCard.controller;
-      const s = hurt(state, who, -1, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: 'enchantment' });
-      return dlog(s, `Relic Bind: ${who} gains 1 life.`, 'effect');
+      const life = numberOn(sourceCard, 2, 1);
+      const s = hurt(state, who, -life, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: 'enchantment' });
+      return dlog(s, `Relic Bind: ${who} gains ${life} life.`, 'effect');
     }
     // Artifact Possession: "Whenever enchanted artifact becomes tapped or a
     // player activates an ability of enchanted artifact without {T} in its
@@ -669,8 +673,9 @@ export function resolveTriggeredEffect(state, sourceCard, effect, payload) {
       const hostIid = sourceCard.enchantedArtifactIid;
       const hostOwner = ['p','o'].find(w => state[w].bf.some(c => c.iid === hostIid));
       if (!hostOwner) return state;
-      const s = hurt(state, hostOwner, 2, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: 'enchantment' });
-      return dlog(s, `Artifact Possession deals 2 damage to ${hostOwner === 'p' ? 'you' : 'opponent'}.`, 'damage');
+      const hurtBy = numberOn(sourceCard, 0, 2);
+      const s = hurt(state, hostOwner, hurtBy, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: 'enchantment' });
+      return dlog(s, `Artifact Possession deals ${hurtBy} damage to ${hostOwner === 'p' ? 'you' : 'opponent'}.`, 'damage');
     }
     // Haunting Wind: "Whenever an artifact becomes tapped or a player
     // activates an artifact's ability without {T} in its activation cost,
@@ -680,8 +685,9 @@ export function resolveTriggeredEffect(state, sourceCard, effect, payload) {
     // Adapted from Card-Forge/forge (h/haunting_wind.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
     case 'hauntingWindDamage': {
       const targetOwner = payload.controller;
-      const s = hurt(state, targetOwner, 1, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: 'enchantment' });
-      return dlog(s, `Haunting Wind deals 1 damage to ${targetOwner === sourceCard.controller ? 'its controller' : "its controller's opponent"}.`, 'damage');
+      const gust = numberOn(sourceCard, 0, 1);
+      const s = hurt(state, targetOwner, gust, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: 'enchantment' });
+      return dlog(s, `Haunting Wind deals ${gust} damage to ${targetOwner === sourceCard.controller ? 'its controller' : "its controller's opponent"}.`, 'damage');
     }
     // Powerleech: "Whenever an artifact an opponent controls becomes tapped
     // or an opponent activates an artifact's ability without {T} in its
@@ -690,8 +696,9 @@ export function resolveTriggeredEffect(state, sourceCard, effect, payload) {
     // Adapted from Card-Forge/forge (p/powerleech.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
     case 'powerleechLifeGain': {
       const who = sourceCard.controller;
-      const s = hurt(state, who, -1, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: 'enchantment' });
-      return dlog(s, `Powerleech: ${who === 'p' ? 'you gain' : 'opponent gains'} 1 life.`, 'life');
+      const leeched = numberOn(sourceCard, 0, 1);
+      const s = hurt(state, who, -leeched, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: 'enchantment' });
+      return dlog(s, `Powerleech: ${who === 'p' ? 'you gain' : 'opponent gains'} ${leeched} life.`, 'life');
     }
     // Osai Vultures: "put a carrion counter on this creature" -- ONE counter
     // per end step regardless of how many creatures died (ruling: "Only gets
@@ -735,7 +742,7 @@ export function resolveTriggeredEffect(state, sourceCard, effect, payload) {
     case 'gainLifeIfControlsPlains': {
       const who = payload.activePlayer;
       if (!who || !state[who].bf.some(c => isLandOf(c, 'Plains'))) return state;
-      return hurt(state, who, -1, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: inferSourceType(sourceCard) });
+      return hurt(state, who, -numberOn(sourceCard, 0, 1), sourceCard.name, { sourceIid: sourceCard.iid, sourceType: inferSourceType(sourceCard) });
     }
     // El-Hajjâj: "Whenever this creature deals damage, you gain that much life."
     // Adapted from Card-Forge/forge (e/el_hajjaj.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.

@@ -4377,4 +4377,38 @@ An `amount` is a number, or `"x"` for the X that was paid. The set of ops is clo
 | The AI | `src/engine/aiCards.js`, `AI.js` |
 | What the Godot duel offers, and when it stops for it | `src/session/cardSupport.js` |
 
+# 37. Numbers in texts
+
+Negate, Numerical Hack and Some Enchanted Evening change signs and numbers in the texts of other cards
+(`src/engine/core/numbers.js`). A number can change only if the engine reads it from the card's data. The others stay as
+printed, both in the text and in play, so a text never says what the game won't do.
+
+- **Read from data today:** a power and toughness pair in `mod`, `mod.boostsGoblins`, `activated`, an ability's `by` or a
+  `pump` step, and the `amount` or `count` of a script step.
+- **Also read from a table** (`src/data/cardNumbers.js`): the numbers of enchantments, instants and sorceries that their
+  code used to hold.
+  The code reads them with `numberOn` and `pairOn`, which give the printed number until something changes it. A word
+  marked `false` there is no number of the effect ("choose one", reminder text) and is never changed.
+- **Negate** can only swap a sign that is printed, so it isn't offered a plain number.
+- **Stays as printed:** the mana a card adds (Mana Flare, Spectral Growth, because automatic payment counts on one),
+  mana symbols in a cost (Power Artifact), the size of a counter (Spirit Shackle, Virus, Injury, Takklemaggot), an
+  ability that a land or a new permanent carries (Forbidden Lore, Takklemaggot after its host dies), and words that
+  are no amount ("0 or less life", "two creatures" of Fusion and Semaphore, reminder text).
+- **Spells** can be changed while they are on the stack: damage, cards drawn, life and boosts. The card reads as printed
+  again once it has left the stack. Still as printed there: spells whose number also counts targets or modes (Plasma Balls,
+  Grenade, Orcish Flamethrower, Blood Lust), a boost with an X in it, Mind Bomb, Rebirth, Rapid Fire, Channel and Multichannel, how many cards to look
+  at (Visions, Natural Selection, Sayer's Influence, Unruly Summons), and what a card does from the hand (Psychic Purge).
+- **Negate** (`textChange: "sign"`) swaps one sign. **Numerical Hack** (`textChange: "raise"`) adds 1 to every copy of one
+  number, and is offered only for a number that the engine reads in every place. Both go the way of Color Hack
+  (`effect: "colorHack"`): the change is chosen as the spell is cast, and lasts until the card leaves.
+- **Some Enchanted Evening** doubles the numbers of every enchantment while one is out, once however many there are.
+  `eveningFalls` applies and undoes this after each action. A later Negate or Numerical Hack changes the doubled number
+  and isn't doubled itself: +1 is +2, and then +3. Without the Evening it is +2, the printed +1 raised once.
+- The AI changes permanents in its own main phase, and spells on the stack, the player's or its own (`bestSpellNumber` in
+  `aiCards.js`). It resolves the stack both ways, plays out a fight whose blocks are made, and casts the card if that wins
+  more than a card in hand is worth. To a spell of its own it only responds with these two cards.
+- SIMPLIFICATION: all three change only the numbers listed above.
+- Stages: 1 is the mechanism and the three cards. 2 moves the numbers of the other enchantments into data. 3 does the same
+  for common spells: damage, cards drawn, life and boosts. All three are done.
+
 # End of SYSTEMS v1.12

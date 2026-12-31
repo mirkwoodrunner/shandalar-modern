@@ -6,7 +6,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { makeCreature, makeLand, makeSpell } from '../../engine/__tests__/_factory.js';
-import { ARCHETYPES, CARD_DB } from '../../data/cards.js';
+import { ARCHETYPES, CARD_DB, getCardById } from '../../data/cards.js';
 import { createDuelHost } from '../duelHost.js';
 import { createDuelFlow } from '../duelFlow.js';
 import { planPayment } from '../mana.js';
@@ -50,6 +50,37 @@ beforeEach(() => {
 afterEach(() => host.end());
 
 describe('@engine Duel flow', () => {
+  describe('a round of priority for each thing on the stack', () => {
+    const bolts = ['a', 'b', 'c'].map(iid => ({ ...bolt, iid, controller: 'p' }));
+    const reply = more => expect.objectContaining({ kind: 'reply', ...more });
+    const life = () => host.current().o.life;
+    const begin = lands => {
+      position({ phase: 'MAIN_1', active: 'p', stack: [], p: { bf: mountains(lands), hand: bolts }, o: { bf: [], hand: [], life: 20 } });
+      untilAsked();
+      act({ type: 'play', iid: 'a', target: 'o', hold: true });
+      expect(untilAsked().waiting).toEqual(reply({ held: true }));
+      act({ type: 'play', iid: 'b', target: 'o', hold: true });
+      untilAsked();
+      act({ type: 'pass' });
+      return untilAsked().waiting;
+    };
+
+    it('resolves one, and lets the player add to the rest', () => {
+      expect([begin(3), life()]).toEqual([reply({ round: true }), 17]);
+      act({ type: 'play', iid: 'c', target: 'o', hold: true });
+      expect([untilAsked().waiting, life()]).toEqual([reply({ held: true }), 17]);
+      act({ type: 'pass' });
+      // The mana is gone, so there is nothing left to add.
+      expect([untilAsked().waiting.kind, life()]).toEqual(['main', 11]);
+    });
+
+    it('resolves the next one when the player adds nothing', () => {
+      begin(3);
+      act({ type: 'pass' });
+      expect([untilAsked().waiting.kind, life()]).toEqual(['main', 14]);
+    });
+  });
+
   describe('the AI regenerates its creatures', () => {
     const skeletons = theirs('skeletons', { name: 'Drudge Skeletons', power: 1, toughness: 1, activated: { cost: 'B', effect: 'regenerate' } });
     const swamp = makeLand('swamp', { controller: 'o', name: 'Swamp', subtype: 'Basic Swamp', produces: ['B'], tapped: false });
@@ -181,7 +212,7 @@ describe('@engine Duel flow', () => {
   it('pays for a spell by tapping only the lands it needs', () => {
     position({ p: { hand: [bolt], bf: mountains(3) }, o: { hand: [] } });
     const { waiting } = untilAsked();
-    expect(waiting.playable).toEqual([{ iid: 'bolt', kind: 'spell', targets: ['o', 'p'], maxX: null }]);
+    expect(waiting.playable).toEqual([{ iid: 'bolt', kind: 'spell', targets: ['o', 'p'], maxX: null, pays: [['m0']] }]);
     const { events } = act({ type: 'play', iid: 'bolt', target: 'o' });
     expect(events.find(e => e.type === 'tap').iids).toHaveLength(1);
     const after = untilAsked();
@@ -286,6 +317,11 @@ describe('@engine Duel flow', () => {
       expect(waiting.playable).toContainEqual({ iid: 'blessing', kind: 'ability', targets: null });
       act({ type: 'play', iid: 'blessing' });
       expect(seen(untilAsked().view, 'white_knight')).toMatchObject({ power: 3, toughness: 3 });
+    });
+
+    it('lets the AI raise the damage of its own Lightning Bolt before it resolves', () => {
+      start({ life: 4 }, { hand: [real('lightning_bolt', 'o'), { ...getCardById('numerical_hack'), iid: 'hack', controller: 'o' }], bf: [...lands('mountain', 1, 'o'), ...lands('island', 1, 'o')] }, { active: 'o', phase: 'MAIN_1' });
+      expect(host.current().over).toMatchObject({ winner: 'o' });
     });
 
     it('asks which card Disrupting Scepter takes', () => {

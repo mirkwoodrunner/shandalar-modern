@@ -164,6 +164,8 @@ public partial class Hud : CanvasLayer
         _banner.Modulate = Colors.Transparent;
         _banner.AddThemeConstantOverride("outline_size", 22);
         _prompt.VerticalAlignment = VerticalAlignment.Bottom;
+        // Some questions are long.
+        (_prompt.AutowrapMode, _prompt.GrowVertical) = (TextServer.AutowrapMode.WordSmart, Control.GrowDirection.Begin);
         _main.Pressed += () => _onMain?.Invoke();
         _second.Pressed += () => _onSecond?.Invoke();
         PadBadge.On(_main, JoyButton.X);

@@ -3,6 +3,7 @@
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
 import { everyone, hasColor, hasKw, homeLand, homeMissing, isArt, isCre, isInst, isLand, isLandOf, isLegendary, isSort } from './cardTypes.js';
+import { numberOn } from './numbers.js';
 import { burnMana, canBlockDuel, changeControl, checkDeath, checkLegendRule, checkWinConditions, destroyPermanent, discardCard, dlog, drawD, endBorrowing, getBF, getPow, getTou, hurt, isProtectedFromSource, manaSurge, performDraws, recomputeTypeEffects, shackle, tapPermanent, zMove } from './state.js';
 import { COLOR_WORDS, altered, askLater, attackBan, duelReducer, flipCoin, foeOf, pickRandom, randomColor, reduceAction, whenBlocksAreFinal, whenCombatEnds, whenImprisonedActs } from '../DuelCore.js';
 import { basicTypeOf, isMad } from './lands.js';
@@ -38,7 +39,7 @@ export function maxHandSize(state, who) {
   // Cursed Rack: "The chosen player's maximum hand size is four."
   const racked = state[foeOf(who)].bf.some(c => c.id === 'cursed_rack');
   // Solar Flare: "Each player's maximum hand size is increased by three."
-  return Math.max(0, (racked ? 4 : state.ruleset.maxHandSize) + everyone(state).reduce((sum, c) => sum + (c.abilitiesLost ? 0 : c.moreHandSize ?? 0), 0));
+  return Math.max(0, (racked ? 4 : state.ruleset.maxHandSize) + everyone(state).reduce((sum, c) => sum + (c.abilitiesLost || !c.moreHandSize ? 0 : numberOn(c, 2, c.moreHandSize)), 0));
 }
 
 // The draw of the draw step, or Island Sanctuary's protection instead of it.
@@ -66,11 +67,12 @@ export function drawForTurn(state, who, skip, waltz) {
 export function offerSylvan(state, who, before, left) {
   if (!left || state.over) return state;
   if (state.pendingChoice) return askLater(state, 'sylvan', { who, before, left }); // Chains of Mephistopheles is asking.
-  if (who === "o") return performDraws(state, who, 2, [{ id: "sylvanReturn", before, left: left - 1, toReturn: 2 }]);
+  const library = state[who].bf.find(c => c.drawStep === "sylvanLibrary");
+  if (who === "o") return performDraws(state, who, numberOn(library, 0, 2), [{ id: "sylvanReturn", before, left: left - 1, toReturn: numberOn(library, 1, 2) }]);
   return createPendingChoice(state, {
     kind: 'sylvanDraw', controller: who, before, left: left - 1, sourceCardId: state[who].bf.find(c => c.drawStep === "sylvanLibrary")?.iid,
     prompt: 'Sylvan Library: draw two more cards?',
-    options: [{ id: 'DRAW', label: 'Draw two. Then put two back, or pay 4 life for each' }, { id: 'NO', label: 'No' }],
+    options: [{ id: 'DRAW', label: `Draw ${numberOn(library, 0, 2)}. Then put ${numberOn(library, 1, 2)} back, or pay ${numberOn(library, 2, 4)} life for each` }, { id: 'NO', label: 'No' }],
   });
 }
 
@@ -84,12 +86,13 @@ export function sylvanReturn(state, who, { before, left, toReturn }) {
     const back = [...drawn].sort((a, b) => worth(a) - worth(b))[0];
     return sylvanReturn(putOnLibrary(state, who, back), who, { before, left, toReturn: toReturn - 1 });
   }
+  const price = numberOn(state[who].bf.find(c => c.drawStep === "sylvanLibrary"), 2, 4);
   return createPendingChoice(state, {
     kind: 'sylvanReturn', controller: who, before, left, toReturn,
     prompt: `Sylvan Library: put a card back (${toReturn} to go)`,
     options: [
       ...drawn.map(c => ({ id: c.iid, label: c.name })),
-      ...(state[who].life >= 4 ? [{ id: 'PAY', label: 'Pay 4 life instead' }] : []),
+      ...(state[who].life >= price ? [{ id: 'PAY', label: `Pay ${price} life instead` }] : []),
     ],
   });
 }
@@ -109,7 +112,8 @@ export function recolorAtRandom(state, iid) {
 }
 
 export function skipDrawToFast(state, who) {
-  return dlog(hurt(state, who, -2, "Fasting"), `${who} skips their draw (Fasting) -- gains 2 life.`, "effect");
+  const life = numberOn(state[who].bf.find(c => c.name === "Fasting"), 1, 2);
+  return dlog(hurt(state, who, -life, "Fasting"), `${who} skips their draw (Fasting) -- gains ${life} life.`, "effect");
 }
 
 // Power Struggle: the player whose upkeep it is gives a random artifact, creature or
@@ -647,20 +651,22 @@ return { ...base, tapped:false };
 }) } };
 // Winter Orb, Smoke and Damping Field: no more than one land, creature or artifact untaps. The player chooses which,
 // if that makes a difference. The AI takes its strongest creature, and otherwise what cost the most.
-const untapLimits = [winterOrbOut && ["Winter Orb", isLand], smokeOut && ["Smoke", isCre], dampingFieldOut && ["Damping Field", isArt]].filter(Boolean);
+// How many may untap: one, unless the card's number has been changed.
+const limitOf = id => Math.min(...allBF_s.filter(x => x.id === id).map(x => numberOn(x, 0, 1)));
+const untapLimits = [winterOrbOut && ["Winter Orb", isLand, 1], smokeOut && ["Smoke", isCre, limitOf("smoke")], dampingFieldOut && ["Damping Field", isArt, limitOf("damping_field")]].filter(Boolean);
 const wasTapped = new Set(tappedBefore);
-for (const [cardName, limited] of untapLimits) {
+for (const [cardName, limited, limit] of untapLimits) {
   const w = ns.active;
   const freed = ns[w].bf.filter(c => limited(c) && !c.tapped && wasTapped.has(c.iid));
-  if (freed.length < 2) continue;
+  if (freed.length <= limit) continue;
   const looksOf = c => [c.name, c.enchantments?.length ? c.iid : '', isCre(c) ? c.iid : ''].join();
   const choices = freed.filter((c, i) => freed.findIndex(x => looksOf(x) === looksOf(c)) === i);
   const worth = c => (isCre(c) ? getPow(c, ns) + getTou(c, ns) : c.cmc ?? 0);
   const asks = w === "p" && choices.length > 1;
-  const best = asks ? null : choices.reduce((a, b) => (worth(b) > worth(a) ? b : a)).iid;
-  const stays = new Set(freed.map(c => c.iid).filter(iid => iid !== best));
+  const best = new Set(asks ? [] : [...freed].sort((a, b) => worth(b) - worth(a)).slice(0, limit).map(c => c.iid));
+  const stays = new Set(freed.map(c => c.iid).filter(iid => !best.has(iid)));
   ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => (wasTapped.has(c.iid) ? { ...c, tapped: c.tapped || stays.has(c.iid) } : c)) } };
-  if (asks) ns = queueUpkeepChoice(ns, { cardName, handlerKey: "untapOne", iids: choices.map(c => c.iid) });
+  if (asks) ns = queueUpkeepChoice(ns, { cardName, handlerKey: "untapOne", iids: freed.map(c => c.iid), left: limit });
 }
 // Tawnos's Coffin: insertion point 1 of 2 -- if the automatic pass above
 // untapped a coffin that has an exiled creature on file, return it now. See

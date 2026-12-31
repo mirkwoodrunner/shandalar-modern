@@ -238,7 +238,7 @@ Many Colors, Staff of Odin.
 | Efficiency | It is a creature, 5/7, since the card has a size. Damage beyond what kills a creature goes to the creature that did it, or to whoever cast the spell. |
 | Semaphore | The two permanents are picked as it is cast. When both are tapped, they are destroyed. When one leaves, Semaphore is sacrificed. |
 
-**3 cards wait for the card scripts: Negate, Numerical Hack and Some Enchanted Evening.** They change signs and numbers in
+**Negate, Numerical Hack and Some Enchanted Evening are built, for numbers that are data (SYSTEMS Section 37).** They change signs and numbers in
 the texts of other cards. Today the numbers of an effect are part of its code, so these three would need a change to almost
 every effect. With scripts the numbers are data. So the three are a good test of `docs/CARD_SCRIPT_LAYER_PROPOSAL.md`.
 

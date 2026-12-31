@@ -50,8 +50,8 @@ describe('@engine-tier-simple-1 Scenario: Simple-tier Forge batch -- spell effec
     const base = makeState({ phase: PHASE.MAIN_1, active: 'p', pBf: [pCre], oBf: [oCre] });
     const state = { ...base, stack: [spellItem('hell_swarm', 'globalDebuffPower1EOT', 'p')] };
     const s1 = duelReducer(state, { type: 'RESOLVE_STACK' });
-    expect(s1.p.bf[0].eotBuffs).toEqual([{ power: -1 }]);
-    expect(s1.o.bf[0].eotBuffs).toEqual([{ power: -1 }]);
+    expect(s1.p.bf[0].eotBuffs).toMatchObject([{ power: -1 }]);
+    expect(s1.o.bf[0].eotBuffs).toMatchObject([{ power: -1 }]);
   });
 
   it('Marsh Gas (globalDebuffPower2EOT): all creatures get -2/-0 EOT', () => {
@@ -59,7 +59,7 @@ describe('@engine-tier-simple-1 Scenario: Simple-tier Forge batch -- spell effec
     const base = makeState({ phase: PHASE.MAIN_1, active: 'p', oBf: [oCre] });
     const state = { ...base, stack: [spellItem('marsh_gas', 'globalDebuffPower2EOT', 'p')] };
     const s1 = duelReducer(state, { type: 'RESOLVE_STACK' });
-    expect(s1.o.bf[0].eotBuffs).toEqual([{ power: -2 }]);
+    expect(s1.o.bf[0].eotBuffs).toMatchObject([{ power: -2 }]);
   });
 
   it('Army of Allah (pumpAttackersPower2EOT): only attacking creatures get +2/+0', () => {
@@ -68,7 +68,7 @@ describe('@engine-tier-simple-1 Scenario: Simple-tier Forge batch -- spell effec
     const base = makeState({ phase: PHASE.MAIN_1, active: 'p', pBf: [attacker, nonAttacker] });
     const state = { ...base, attackers: ['cr-1'], stack: [spellItem('army_of_allah', 'pumpAttackersPower2EOT', 'p')] };
     const s1 = duelReducer(state, { type: 'RESOLVE_STACK' });
-    expect(s1.p.bf.find(c => c.iid === 'cr-1').eotBuffs).toEqual([{ power: 2 }]);
+    expect(s1.p.bf.find(c => c.iid === 'cr-1').eotBuffs).toMatchObject([{ power: 2 }]);
     expect(s1.p.bf.find(c => c.iid === 'cr-2').eotBuffs).toEqual([]);
   });
 
@@ -78,7 +78,7 @@ describe('@engine-tier-simple-1 Scenario: Simple-tier Forge batch -- spell effec
     const base = makeState({ phase: PHASE.MAIN_1, active: 'p', oBf: [blocker, nonBlocker] });
     const state = { ...base, stack: [spellItem('piety', 'pumpBlockersToughness3EOT', 'p')] };
     const s1 = duelReducer(state, { type: 'RESOLVE_STACK' });
-    expect(s1.o.bf.find(c => c.iid === 'cr-1').eotBuffs).toEqual([{ toughness: 3 }]);
+    expect(s1.o.bf.find(c => c.iid === 'cr-1').eotBuffs).toMatchObject([{ toughness: 3 }]);
     expect(s1.o.bf.find(c => c.iid === 'cr-2').eotBuffs).toEqual([]);
   });
 

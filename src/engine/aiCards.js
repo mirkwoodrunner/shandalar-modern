@@ -21,8 +21,8 @@ import KEYWORDS from '../data/keywords.js';
 import {
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
   isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, counterColorOf, blockedByWall, willRegenerate,
-  blocksOf, canReflect, castableNow, payMana, disguised, duelReducer, hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
-  isSort, retargets, xToPay, meldedOf, tradedPlaces, waitsInLine, TRIBUTES, gearOf, hasRod, twinsOf, abilityManaWith, burnsOf, dearestArtifacts, recomputeTypeEffects, floats, fuelIn, hasKilled, inCombat, isAnt, isMad, isTimeFor, ownsIt, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, manaMade, parseMana,
+  blocksOf, canReflect, castableNow, payMana, numberOn, disguised, duelReducer,hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
+  isSort, retargets, xToPay, meldedOf, tradedPlaces, waitsInLine, TRIBUTES, gearOf, hasRod, twinsOf, abilityManaWith, burnsOf, dearestArtifacts, recomputeTypeEffects, floats, fuelIn, hasKilled, inCombat, isAnt, isMad, isTimeFor, ownsIt, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, changeNumber, eveningFalls, rewritten, manaMade, parseMana,
 } from './DuelCore.js';
 import { getCardById } from '../data/cards.js';
 import { PRINTED_IN } from '../data/printedIn.js';
@@ -72,7 +72,7 @@ function incoming(state) {
   }
   const item = top(state);
   if (item?.caster !== 'p' || !item.targets?.includes('o') || isShielded(item.card, state)) return [];
-  return [{ source: item.card, damage: burnOn(item, 'o') ?? (item.card.effect === 'damage5' ? 5 : 0) }];
+  return [{ source: item.card, damage: burnOn(item, 'o') ?? (item.card.effect === 'damage5' ? numberOn(item.card, 0, 5) : 0) }];
 }
 // The AI has attacked, and the player hasn't blocked yet.
 const raiding = state => state.active === 'o' && quiet(state) && state.phase === PHASE.COMBAT_AFTER_ATTACKERS;
@@ -1013,6 +1013,9 @@ const SPELLS = {
   // Only planBoost has a use for it.
   spectralShift: () => null,
   colorHack: (card, state) => first(bestHack(card, state)),
+  // Some Enchanted Evening: when doubling every enchantment is good for the AI's side.
+  doubleText: (card, state) => (ownMain(state) && !inPlay(state, 'o', card.id) && !inPlay(state, 'p', card.id)
+    && boardLead(eveningFalls(withCard(card.id, state))) - boardLead(state) >= 30 ? [] : null),
   magicMarker: (card, state) => (ownMain(state) ? first(bestMark(card, state)) : null),
   // A body worth exiling, of those the one it would miss the least.
   phoenix: (card, state) => (sizeFrom(phoenixFuel(state) ?? { power: 0 }) >= 3 ? [] : null),
@@ -1395,7 +1398,47 @@ const copiesWanted = (card, state) => [...state.o.bf, ...state.p.bf].filter(c =>
  * Color Hack: the word that does the most for the AI, as { iid, place, to, gain }, or null. One of the player's creatures
  * walks past it no more or can't pay for its ability, or one of its own gets past the player or is safe from them.
  */
+// How far ahead the AI's creatures are.
+const boardLead = state => ['o', 'p'].reduce((sum, who) => sum + (who === 'o' ? 1 : -1) * total(creatures(state, who).map(c => ({ damage: value(c, state) }))), 0);
+
+/** What is left once the stack has resolved, a fight whose blocks are made is over, and boosts until end of turn are gone. */
+function played(state) {
+  let s = { ...state, priorityWindow: false };
+  const step = action => { s = { ...duelReducer(s, action), priorityWindow: false }; };
+  for (let i = 0; i < 20 && s.stack.length && !s.pendingChoice && !s.over; i++) step({ type: 'RESOLVE_STACK' });
+  const fight = [PHASE.COMBAT_AFTER_BLOCKERS, PHASE.COMBAT_DAMAGE];
+  for (let i = 0; i < 4 && fight.includes(s.phase) && !s.stack.length && !s.over; i++) step({ type: 'ADVANCE_PHASE' });
+  const side = w => ({ ...s[w], bf: s[w].bf.map(c => (c.eotBuffs ? { ...c, eotBuffs: c.eotBuffs.filter(b => b.until) } : c)) });
+  return { ...s, p: side('p'), o: side('o') };
+}
+/** Negate and Numerical Hack on a spell: they have to win more than the card is worth in hand. */
+function bestSpellNumber(card, state) {
+  const plans = state.stack.filter(i => !i.isAbility).flatMap(item => hackPlaces(item.card, card.textChange).map(({ id, to }) => ({ item, id, to })));
+  if (!plans.length) return null;
+  const now = standing(played(state));
+  const best = bestBy(plans.map(({ item, id, to }) => {
+    const stack = state.stack.map(i => (i === item ? { ...i, card: changeNumber(i.card, id) } : i));
+    return { iid: item.id, place: id, to, gain: standing(played({ ...state, stack })) - now };
+  }), p => p.gain);
+  return best.gain > 40 ? best : null;
+}
+
+/** Negate and Numerical Hack: the spell or permanent and the place in its text that help the AI the most. */
+function bestNumber(card, state) {
+  if (!quiet(state)) return bestSpellNumber(card, state);
+  const plans = [];
+  for (const c of [...state.o.bf, ...state.p.bf].filter(x => canTarget(x, card, state))) {
+    for (const { id, to } of hackPlaces(c, card.textChange)) {
+      const changed = recomputeTypeEffects(rewritten(state, changeNumber(c, id)));
+      plans.push({ iid: c.iid, place: id, to, gain: boardLead(changed) - boardLead(state) });
+    }
+  }
+  const best = ownMain(state) ? bestBy(plans, p => p.gain) : null;
+  return best?.gain >= 30 ? best : null;
+}
+
 function bestHack(card, state) {
+  if (card.textChange) return bestNumber(card, state);
   const lands = (who, type) => landsOf(state, who, type) > 0;
   const makes = color => state.p.bf.some(c => isLand(c) && landColors(c, state).includes(color));
   const plans = [];
@@ -1619,7 +1662,8 @@ function isUsable(card, ability, state) {
   if (ability.sorceryOnly && !ownMain(state)) return false;
   if (ability.blockersStepOnly && state.phase !== PHASE.COMBAT_AFTER_BLOCKERS) return false;
   // The damping fields pay 1 life to save more, so they only have to survive that.
-  if (/payLife(\d)/.test(ability.cost) && state.o.life <= (ability.effect === 'chooseDamageShieldSource' ? 1 : 5)) return false;
+  const toll = Number(/payLife(\d)/.exec(ability.cost)?.[1] ?? 0);
+  if (toll && state.o.life <= (ability.effect === 'chooseDamageShieldSource' ? numberOn(card, 0, toll) : Math.max(5, numberOn(card, 0, toll)))) return false;
   return !(ability.notNew && card.summoningSick) && !isUsedUp(card, ability, state);
 }
 

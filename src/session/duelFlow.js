@@ -19,7 +19,7 @@ import AI, {
 } from '../engine/AI.js';
 import { chooseOption, commandPlan, freeCastPlan, transmutePlan } from '../engine/aiCards.js';
 import {
-  lentCards, abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, bandGroups, canBlockDuel, mostBlocks, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, isQuick, mirrorCost, pitVictims, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, xToPay,
+  auraNumber, numberOn, lentCards, abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, bandGroups, canBlockDuel, mostBlocks, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, isQuick, mirrorCost, pitVictims, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, xToPay,
 } from '../engine/DuelCore.js';
 import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { ALL_CARDS } from '../data/cards.js';
@@ -85,13 +85,13 @@ const UPKEEP = {
   serendibDjinnUpkeep: (_, { bf }) => ({
     title: 'Sacrifice a land. An Island costs you 3 life.', options: bf.filter(isLand).map(c => [c.iid, c.name, c]),
   }),
-  erosionUpkeep: ({ iid }, { bf }) => ({
+  erosionUpkeep: ({ iid }, { bf }, _, s) => ({
     title: `Erosion eats at ${bf.find(c => c.iid === iid)?.name ?? 'your land'}`, cost: '1',
-    options: [['PAY_1'], ['PAY_1_LIFE', 'Pay 1 life'], ['DECLINE', 'Lose the land']],
+    options: [['PAY_1'], ['PAY_1_LIFE', `Pay ${auraNumber(getBF(s, iid), 'Erosion', 0, 1)} life`], ['DECLINE', 'Lose the land']],
   }),
-  curseArtifactUpkeep: ({ iid }, { bf }) => ({
+  curseArtifactUpkeep: ({ iid }, { bf }, _, s) => ({
     title: `${bf.find(c => c.iid === iid)?.name ?? 'Your artifact'} is cursed`,
-    options: [['SACRIFICE', 'Sacrifice it'], ['DECLINE', 'Take 2 damage']],
+    options: [['SACRIFICE', 'Sacrifice it'], ['DECLINE', `Take ${auraNumber(getBF(s, iid), 'Curse Artifact', 0, 2)} damage`]],
   }),
   optionalUntap: ({ cardName }) => ({ title: `Untap ${cardName}?`, options: [['UNTAP', 'Untap it'], ['DECLINE', 'Keep it tapped']] }),
   energyFluxUpkeep: ({ cardName }) => ({
@@ -100,7 +100,7 @@ const UPKEEP = {
   tabernacleUpkeep: ({ cardName, upkeepCost }) => ({
     title: `The Tabernacle: keep ${cardName}?`, cost: upkeepCost, options: [['PAY'], ['DECLINE', 'Let it be destroyed']],
   }),
-  farmsteadUpkeep: () => ({ title: 'Farmstead: gain 1 life?', cost: 'WW', options: [['PAY'], ['DECLINE', 'No']] }),
+  farmsteadUpkeep: ({ iid }, _, __, s) => ({ title: `Farmstead: gain ${auraNumber(getBF(s, iid), 'Farmstead', 0, 1)} life?`, cost: 'WW', options: [['PAY'], ['DECLINE', 'No']] }),
   cosmicHorrorUpkeep: () => ({
     title: 'Cosmic Horror wants its due', cost: '3BBB', options: [['PAY'], ['DECLINE', 'Lose it and take 7 damage']],
   }),
@@ -113,8 +113,8 @@ const UPKEEP = {
   abyssUpkeep: ({ iid }, _, __, s) => ({
     title: 'The Abyss takes one of your creatures', options: abyssTargets(s, getBF(s, iid)).map(c => [c.iid, c.name, c]),
   }),
-  untapOne: ({ cardName, iids }, { bf }) => ({
-    title: `${cardName}: what do you untap?`, options: bf.filter(c => iids.includes(c.iid)).map(c => [c.iid, c.name, c]),
+  untapOne: ({ cardName, iids, left = 1 }, { bf }) => ({
+    title: `${cardName}: untap which?${left > 1 ? ` (${left} to go)` : ''}`, options: bf.filter(c => iids.includes(c.iid)).map(c => [c.iid, c.name, c]),
   }),
   lordsUpkeep: ({ iid }, _, __, s) => ({
     title: 'Lord of the Pit devours a creature', options: pitVictims(s, iid).map(c => [c.iid, c.name, c]),
@@ -147,33 +147,36 @@ const UPKEEP = {
     options: [['DISCARD', `Discard ${hand[hand.length - 1]?.name}`], ['DECLINE', 'Tap it and take 3 damage']],
     only: id => id === 'DECLINE' || hand.length > 0,
   }),
-  livingArtifactUpkeep: () => ({
-    title: 'Living Artifact: turn a counter into 1 life?', options: [['PAY', 'Gain 1 life'], ['DECLINE', 'Keep the counter']],
+  livingArtifactUpkeep: ({ iid }, _, __, s) => ({
+    title: `Living Artifact: turn a counter into ${numberOn(getBF(s, iid), 0, 1)} life?`, options: [['PAY', `Gain ${numberOn(getBF(s, iid), 0, 1)} life`], ['DECLINE', 'Keep the counter']],
   }),
   manaVortexUpkeep: (_, { bf }) => ({ title: 'Mana Vortex: sacrifice a land', options: bf.filter(isLand).map(c => [c.iid, c.name, c]) }),
   safeHavenUpkeep: () => ({
     title: 'Open Safe Haven?', options: [['SACRIFICE', 'Sacrifice it and get its creatures back'], ['DECLINE', 'Not yet']],
   }),
-  psychicAllergyUpkeep: (_, { bf }) => ({
-    title: 'Keep Psychic Allergy?', options: [['SACRIFICE_ISLANDS', 'Sacrifice two Islands'], ['DECLINE', 'Sacrifice it']],
-    only: id => id === 'DECLINE' || islands(bf) >= 2,
+  psychicAllergyUpkeep: ({ iid }, { bf }, _, s) => ({
+    title: 'Keep Psychic Allergy?', options: [['SACRIFICE_ISLANDS', `Sacrifice ${numberOn(getBF(s, iid), 0, 2)} Islands`], ['DECLINE', 'Sacrifice it']],
+    only: id => id === 'DECLINE' || islands(bf) >= numberOn(getBF(s, iid), 0, 2),
   }),
   // These only lead to the question that matters, which the engine asks next.
   tetravusRemoveCountersPrompt: () => ({ options: [] }),
   tetravusExileTokensPrompt: () => ({ options: [] }),
-  powerLeakPrompt: () => ({ title: 'Power Leak drains you', cost: '2', options: [['PAY'], ['DECLINE', 'Take 2 damage']] }),
-  wormsOfTheEarthUpkeep: (_, { bf }) => ({
+  powerLeakPrompt: ({ iid }, _, __, s) => {
+    const leak = auraNumber(getBF(s, iid), 'Power Leak', 0, 2);
+    return { title: 'Power Leak drains you', cost: String(leak), options: [['PAY'], ['DECLINE', `Take ${leak} damage`]] };
+  },
+  wormsOfTheEarthUpkeep: ({ iid }, { bf }, _, s) => ({
     title: 'Be rid of Worms of the Earth?',
-    options: [['SAC_LANDS', 'Sacrifice two lands'], ['TAKE_DAMAGE', 'Take 5 damage'], ['DECLINE', 'Leave it']],
-    only: id => id !== 'SAC_LANDS' || bf.filter(isLand).length >= 2,
+    options: [['SAC_LANDS', `Sacrifice ${numberOn(getBF(s, iid), 0, 2)} lands`], ['TAKE_DAMAGE', `Take ${numberOn(getBF(s, iid), 1, 5)} damage`], ['DECLINE', 'Leave it']],
+    only: id => id !== 'SAC_LANDS' || bf.filter(isLand).length >= numberOn(getBF(s, iid), 0, 2),
   }),
   gabrielAngelfireUpkeep: () => ({
     title: 'Gabriel Angelfire gains',
     options: [['flying', 'Flying'], ['first_strike', 'First strike'], ['trample', 'Trample'], ['rampage_3', 'Rampage 3']],
   }),
-  seasonOfTheWitchUpkeep: (_, { life }) => ({
-    title: 'Keep Season of the Witch?', options: [['PAY_LIFE', 'Pay 2 life'], ['DECLINE', 'Sacrifice it']],
-    only: id => id === 'DECLINE' || life > 2,
+  seasonOfTheWitchUpkeep: ({ iid }, { life }, _, s) => ({
+    title: 'Keep Season of the Witch?', options: [['PAY_LIFE', `Pay ${numberOn(getBF(s, iid), 0, 2)} life`], ['DECLINE', 'Sacrifice it']],
+    only: id => id === 'DECLINE' || life > numberOn(getBF(s, iid), 0, 2),
   }),
 };
 
@@ -196,6 +199,12 @@ export function createDuelFlow(host) {
   // Mana tapped on top of a spell's cost, for the spheres it sets off.
   // The player taps their own mana, as their last play said.
   let manualMana = false;
+  // The player keeps priority after what they played, to add to it before the opponent gets a turn (CR 117.3c).
+  let holding = false;
+  // Something has resolved and more waits below it, so there is a new round of priority (CR 117.3b).
+  let round = false;
+  // The player has handed over what they held. Unless the opponent adds to it, the top of the stack resolves.
+  let passed = false;
   // Something waits for the player to tap its cost, as { name, cost, xVal, except, done }.
   let paying = null;
   // The player tapped by hand since anything else happened, so it can be taken back.
@@ -224,6 +233,9 @@ export function createDuelFlow(host) {
     const moved = Object.keys(after).some(key => key !== 'log' && after[key] !== before[key]);
     if (!moved) return false;
     if (!action.type.startsWith('TAP_')) untappable = false;
+    // Triggers alone are no reason to stop: several of them often wait together.
+    if (action.type === 'RESOLVE_STACK') { round = after.stack.some(i => !i.trigger); passed = false; }
+    else if (after.stack.length > before.stack.length) round = passed = false;
     if (after.outerGame !== before.outerGame) { changeGame(before, after); return true; }
     const searched = before.pendingTutor && !after.pendingTutor;
     events.push(...duelEvents(before, after).map(e => (searched && e.type === 'draw' && e.from === 'lib' ? { ...e, searched } : e)));
@@ -279,9 +291,11 @@ export function createDuelFlow(host) {
 
   // -- Tapping by hand -----------------------------------------------------------
 
-  /** The lands the player could tap now. Other mana sources are among the things to play. */
+  // A Mox or a mana creature, which gives its mana for tapping and can do nothing else.
+  const plainSource = s => s.kind === 'addMana' && !s.useful;
+  /** What the player could tap for mana now. Sources that cost more than the tap are among the things to play. */
   const handSources = () => (NO_TAPPING.has(state().phase) || (!paying && DECLARE_PHASES.has(state().phase)) ? []
-    : sourcesOf(state(), paying?.except).filter(s => s.kind === 'land' || s.kind === 'half'));
+    : sourcesOf(state(), paying?.except).filter(s => s.kind === 'land' || s.kind === 'half' || plainSource(s)));
   const canUntap = () => untappable && Boolean(state().manaTapSnapshot) && !state().stack.length;
   /** What a question says about tapping, if anything. */
   function tapping() {
@@ -334,6 +348,14 @@ export function createDuelFlow(host) {
     return x;
   }
 
+  /** What casting this would tap, one list for each X from 1 on. Nothing if that depends on the target. */
+  function paysFor(card, cost, maxX, fixedX) {
+    if (X_IS_MANA_VALUE.has(card.id) || card.effect === 'semaphore') return null;
+    const plan = x => planPayment(state(), ...spellWithX(card, cost, xToPay(card, state(), x)));
+    const taps = x => (plan(x) ?? []).flatMap(p => p.iids?.map(c => c.iid) ?? p.iid);
+    return { pays: maxX ? Array.from({ length: maxX }, (_, i) => taps(i + 1)) : [taps(fixedX ?? 0)] };
+  }
+
   function spellOption(card, s) {
     const cost = spellCost(card);
     let targets = spellTargets(card, s);
@@ -354,7 +376,7 @@ export function createDuelFlow(host) {
       if (!targets.length) return null;
       maxX = null;
     }
-    return { iid: card.iid, kind: 'spell', targets, maxX, uses: [{ card, effect: card.effect, moments: spellMoments(card), targets }] };
+    return { iid: card.iid, kind: 'spell', targets, maxX, ...paysFor(card, cost, maxX, fixedX), uses: [{ card, effect: card.effect, moments: spellMoments(card), targets }] };
   }
 
   /** What Semaphore could choose together with this permanent. */
@@ -451,6 +473,9 @@ export function createDuelFlow(host) {
       .map(bl => [bl.iid, incoming.filter(at => canBlockDuel(bl, at, s.p.bf, s)).map(at => at.iid)])
       .filter(([, can]) => can.length));
   }
+
+  /** Whether the player could add anything to the stack. */
+  const canAdd = () => options().some(({ uses }) => uses.some(use => !use.mana));
 
   /** Is there anything here worth stopping the player for? */
   function worthReply() {
@@ -979,13 +1004,24 @@ export function createDuelFlow(host) {
     else apply({ type: 'ADVANCE_PHASE' });
   }
 
+  /**
+   * Puts a choice to the player. Permanents are picked on the battlefield, where it shows which copy wears what.
+   * One other answer, such as "None", gets a button. With more of them it takes a list.
+   */
+  function choiceStep({ title, options }) {
+    const s = state();
+    const cards = options.filter(o => o.card);
+    const onTable = cards.length > 0 && options.length - cards.length < 2 && cards.every(o => getBF(s, o.id));
+    return { kind: 'choice', title, options, ...(onTable && { onTable }) };
+  }
+
   /** One automatic step. Returns what the player is being asked, or null if the duel can go on. */
   function step() {
     const s = state();
     if (s.over) return { kind: 'over' };
     if (mulliganOpen) return { kind: 'mulligan' };
     if (!s.p.channelActive && s.p.multichannel === undefined) channeled = false;
-    if (asking) return { kind: 'choice', title: asking.title, options: asking.options };
+    if (asking) return choiceStep(asking);
     if (s.pendingCleanupDiscard?.controller === 'p') {
       return { kind: 'discard', count: s.pendingCleanupDiscard.count, title: s.pendingCleanupDiscard.sourceName ?? '' };
     }
@@ -997,7 +1033,7 @@ export function createDuelFlow(host) {
       return { kind: 'damage', source, damage, recipients, start };
     }
     const choice = playerChoice();
-    if (choice?.options) return { kind: 'choice', title: choice.title, options: choice.options };
+    if (choice?.options) return choiceStep(choice);
     if (choice) { choice.answer(); return null; }
     if (paying) {
       const { name, cost, xVal, except, done } = paying;
@@ -1008,12 +1044,14 @@ export function createDuelFlow(host) {
     const blocked = Object.keys(s).find(key => key.startsWith('pending') && !DELAYED.has(key) && !Array.isArray(s[key]) && s[key]);
     if (blocked) throw new Error(`This duel needs a choice that isn't supported yet: ${blocked}.`);
 
+    if (holding && s.priorityWindow && s.stack.length) return { kind: 'reply', playable: playable(), ...tapping(), ...(round ? { round } : { held: true }) };
     if (s.priorityWindow) {
       // The AI always speaks first. Anything it does reopens the window. It
-      // answers the player, never itself, or it would repeat an ability forever.
+      // answers the player. For a spell of its own it can only change the numbers
+      // in it: an answer to its own abilities would repeat them forever.
       if (s.priorityPasser !== 'o') {
         const top = s.stack[s.stack.length - 1];
-        if ((top ? top.caster : s.active) === 'p' && aiActs()) {
+        if (((top ? top.caster : s.active) === 'p' || (top && !top.isAbility)) && aiActs()) {
           if (!asking && !state().priorityWindow) openWindow();
           return null;
         }
@@ -1022,9 +1060,10 @@ export function createDuelFlow(host) {
       }
       const angel = angelAsks();
       if (angel) { angel(); return null; }
-      if (worthReply()) {
+      const again = round && s.stack.length > 0 && canAdd();
+      if (!passed && (again || worthReply())) {
         const blocksNext = !s.stack.length && s.active === 'o' && s.phase === PHASE.COMBAT_AFTER_ATTACKERS && Object.keys(blocks()).length > 0;
-        return { kind: 'reply', playable: playable(), ...tapping(), ...(blocksNext && { blocksNext }) };
+        return { kind: 'reply', playable: playable(), ...tapping(), ...(blocksNext && { blocksNext }), ...(again && { round }) };
       }
       closeWindow();
       return null;
@@ -1034,6 +1073,8 @@ export function createDuelFlow(host) {
       openWindow();
       // A castle or dungeon of silence lets nobody answer.
       if (!state().priorityWindow) apply({ type: 'RESOLVE_STACK' });
+      // On their own turn the player is the first to get priority.
+      else if (round && s.active === 'p' && canAdd()) holding = true;
       return null;
     }
     sphereMana = 0;
@@ -1170,9 +1211,11 @@ export function createDuelFlow(host) {
     }
     if (card.effect === 'colorHack') {
       const aim = getBF(state(), target) ?? state().stack.find(i => i.card.iid === target)?.card;
-      const places = hackPlaces(aim);
+      const places = hackPlaces(aim, card.textChange);
       const place = places.length === 1 ? places[0] : places.find(p => p.id === known.place);
       if (!place) return pick(`${card.name}: change what on ${aim.name}?`, places.map(p => option(p.id, p.label)), id => ({ place: id }));
+      // A sign or a number can only become one thing.
+      if (!known.hack && place.kind === 'number') return again({ hack: { place: place.id, to: place.to } });
       const name = to => (place.kind === 'land' ? to : place.kind === 'color' ? COLOR_NAMES[to] : `{${to}}`);
       if (!known.hack) return pick(`${place.label} becomes`, hackChoices(place).map(to => option(to, name(to))), to => ({ hack: { place: place.id, to } }));
     }
@@ -1252,8 +1295,9 @@ export function createDuelFlow(host) {
       apply({ type: 'MULLIGAN', who: 'p' });
       mulliganOpen = state().p.hand.length > 0;
     },
-    play({ iid, target = null, x = 0, manual = false }) {
+    play({ iid, target = null, x = 0, manual = false, hold = false }) {
       manualMana = manual;
+      holding = hold;
       const chosen = options().find(o => o.iid === iid);
       if (!chosen) throw new Error("That can't be played now.");
       if (chosen.kind === 'land') {
@@ -1336,7 +1380,11 @@ export function createDuelFlow(host) {
       if (!apply({ type: 'RESOLVE_CHOICE', shares })) throw new Error('All of the damage has to be divided, and only among these creatures.');
     },
     discard({ iids }) { apply({ type: 'RESOLVE_CLEANUP_DISCARD', iids }); },
-    pass() { closeWindow(); },
+    // Passing while holding hands over to the opponent. Nothing resolves yet.
+    pass() {
+      round = false;
+      if (holding) { holding = false; passed = true; } else closeWindow();
+    },
     endTurn() { endedTurn = state().turn; leavePhase(); },
   };
 

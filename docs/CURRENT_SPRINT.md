@@ -2,7 +2,29 @@
 
 ## Focus (priority order)
 
+## Completed (2026-12-31)
+- **A round of priority for each thing on the stack** (Godot) -- Continue hands priority to the opponent, and if they add
+  nothing, only the top of the stack resolves. If more waits, the player can add to it, first on their own turn and after
+  the opponent on theirs. It doesn't stop if they have nothing to play, or if only triggers are left.
+- **The AI changes numbers on the stack** -- it answers a spell with Negate or Numerical Hack, also one of its own, when
+  that kills a creature, turns a fight around or wins the duel.
+- **Number changes, stage 3** -- 39 instants and sorceries take a changed number on the stack: damage, cards drawn, life
+  and boosts. SYSTEMS Section 37 lists what stays as printed. A changed spell reads as printed again in the graveyard.
+- **Third playtest notes** -- Numerical Hack changes the number that Some Enchanted Evening shows; permanents that a
+  card asks about, such as what Smoke untaps or The Abyss takes, are picked on the battlefield (`onTable` on a choice).
+  What a spell would tap glows gold while the player holds or aims it (`pays` on a play option).
+
 ## Completed (2026-12-30)
+- **Number changes, stage 2, the rest** -- 39 more enchantments take a changed number (activated abilities, costs,
+  counts and limits), 103 of 123 in all. SYSTEMS Section 37 lists what stays as printed.
+- **Number changes, stage 2, first part** -- 37 more enchantments take a changed number: the static bonuses and most
+  damage and life gain (SYSTEMS Section 37). The rest, mostly costs, counts and activated abilities, are still to do.
+- **Second notes from the card tests** (Godot) -- holding Ctrl or the right trigger while playing keeps priority, so a
+  spell can be aimed at your own. A card whose text is changed is painted with the new text, and a card with new art is
+  painted again. Moxes tap by hand. Mana Short stops the game in the opponent's upkeep. The AI keeps Wrath of God
+  until it gains about two creatures, unless it is under pressure. The card tests are against the goblins.
+- **Negate, Numerical Hack and Some Enchanted Evening**, stage 1 of 3 -- they change the numbers that are data, among
+  them 27 of the 125 enchantments with numbers (SYSTEMS Section 37). Battle Swap aims at the right creatures again.
 - **Card scripts, the pilot** (`CARD_SCRIPT_LAYER_PROPOSAL.md`, Phase 1) -- spells and abilities can be written as
   steps in the card's data (SYSTEMS Section 36). Eleven new Premodern cards need only data. No card set deals them yet.
 - **Card tests and the first notes from them** (Godot) -- the sandbox has tests of chosen cards. Both players can act

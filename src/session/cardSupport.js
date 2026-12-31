@@ -6,7 +6,7 @@
 // still judges every play. A deck with anything not listed here is refused at
 // the start instead of getting stuck halfway through a duel.
 
-import {
+import { numberOn,
   CAN_COUNTER, abilityManaWith, burnsOf, allBlocks, hasKilled, spiteOf, castableNow, colorWordsOf, counterColorOf, foesOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isAnt, isTimeFor, ownsIt, isChaotic, isColorless, isQuick,
   hasRod, retargets, isPerm, isProtectedFromSource, isSort, isUsedUp, ownAbility, payersFor, blockedByWall, canBeTarget, getBF, inCombat, canReflect, hasBandsWithOther, mostToEnter, hackPlaces, newHostsFor, partnersFor, swapsFor,
 } from '../engine/DuelCore.js';
@@ -39,7 +39,8 @@ export const hostOf = (card, state) => both(state).find(c => c.enchantments?.som
 const aurasOn = where => s => iids(both(s).filter(c => { const host = hostOf(c, s); return host && where(host); }));
 
 // Spells and abilities on the stack are named by their card. The flow turns that into the stack item DuelCore wants.
-const onStack = where => s => s.stack.filter(i => i.caster === 'o' && where(i)).map(i => i.card.iid);
+// The player's own too, which they can aim at while they hold priority.
+const onStack = where => s => s.stack.filter(i => where(i)).map(i => i.card.iid);
 const spells = (where = () => true) => onStack(i => !i.isAbility && where(i.card));
 /** A spell or a permanent, as the elemental blasts and the laces have it. */
 const either = where => (s, card) => [...spells(where)(s), ...permanents(s, card, where)];
@@ -112,7 +113,7 @@ const TARGETS = {
   // Semaphore only chooses them.
   untappedPermanent: s => iids(both(s).filter(c => !c.tapped)),
   // Battle Swap: a blocker, or one of several attackers.
-  swappable: inFight((c, s) => (attacks(c, s) ? s.attackers.length > 1 : blocks(c, s))),
+  tradable: inFight((c, s) => (attacks(c, s) ? s.attackers.length > 1 : blocks(c, s))),
   // Lightning Rod: "target source". Not the same one twice.
   rodSource: (s, card) => [...permanents(s, card), ...onStack(i => !i.isAbility)(s)].filter(iid => !hasRod(s, card.iid, iid, 'p')),
   ownOtherCreature: (s, card) => creatures(s, card, c => isMine(c) && c.iid !== card.iid),
@@ -260,7 +261,8 @@ const TARGETS = {
   // What to copy is chosen, not targeted.
   copyableEnchantment: s => iids(both(s).filter(isEnch)),
   copyableChaotic: s => iids(both(s).filter(isChaotic)),
-  hackable: either(c => hackPlaces(c).length > 0),
+  // Color Hack, Negate and Numerical Hack: only what has something for the spell to change.
+  hackable: (s, card) => either(c => hackPlaces(c, card.textChange).length > 0)(s, card),
   counted: (s, card) => permanents(s, card, c => Object.values(c.counters ?? {}).some(n => n > 0)),
   redPermanent: (s, card) => permanents(s, card, c => hasColor(c, 'R')),
   redThing: either(c => hasColor(c, 'R')),
@@ -288,7 +290,9 @@ const each = (effects, use) => Object.fromEntries(effects.map(effect => [effect,
 const SPELLS = {
   script: 'none', // A card script says it itself (useOf).
   ...each(['damage3','psionicBlast', 'disintegrate', 'drainLife', 'damageX', 'chaosCurse'], 'any abnse'),
-  ...each(['damage5', 'draw3', 'manaShort', 'stormSeeker'], 'player abnse'),
+  ...each(['damage5', 'draw3', 'stormSeeker'], 'player abnse'),
+  // Mana Short also in the opponent's upkeep, before they have used their lands.
+  manaShort: 'player abnseu',
   ...each(['exileCreature', 'enchantCreature', 'stealCreature'], 'creature abnse'),
   pumpCreature: 'pumpable bnse',
   berserk: 'creature bnse',
@@ -325,7 +329,7 @@ const SPELLS = {
   stuntDouble: 'replaceable abns',
   ...each(['enqueue', 'elricsOath', 'spectralChaos'], 'none'),
   highTreason: 'attacker a',
-  battleSwap: 'swappable bn',
+  battleSwap: 'tradable bn',
   pipe: 'retargetable s',
   semaphore: 'untappedPermanent',
   maneuvers: 'none am',
@@ -333,6 +337,7 @@ const SPELLS = {
   brainwash: 'opponentsCreature',
   unnaturalSelection: 'none e',
   colorHack: 'hackable abnse',
+  doubleText: 'none',
   magicMarker: 'counted',
   phoenix: 'none',
   ...each(['drawOnEnter', 'daydream', 'greatFlood', 'massUnsummon', 'massTwiddle'], 'none'),
@@ -967,7 +972,8 @@ const COUNTER_COSTS = { scavengingGhoulRegen: 'CORPSE', matrixRegen: 'MATRIX' };
 /** Can everything but the mana be paid? */
 function canPayRest(card, act, state) {
   if (act.cost.split(',').includes('T') && !canTap(card, state)) return false;
-  if (state.p.life <= Number(act.cost.match(/payLife(\d)/)?.[1] ?? 0)) return false;
+  const life = Number(act.cost.match(/payLife(\d)/)?.[1] ?? 0);
+  if (state.p.life <= (life && numberOn(card, 0, life))) return false;
   if (/discardLastDrawn|discardRandom/.test(act.cost) && !state.p.hand.length) return false;
   if (act.cost.includes('sacArt') && !state.p.bf.some(isArt)) return false;
   if (act.cost.includes('sacCre') && !state.p.bf.some(isCre)) return false;

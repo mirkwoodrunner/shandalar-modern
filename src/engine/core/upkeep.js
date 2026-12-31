@@ -4,12 +4,13 @@
 
 import { applyOvergrowthTap, askLater, attachKudzu, duelReducer, foeOf, gainsLife, kudzuHosts, shuffle, worstLandToLose } from '../DuelCore.js';
 import { makesNoMana } from './lands.js';
+import { auraNumber, numberOn } from './numbers.js';
 import { recolorAtRandom, sleepsBy } from './turn.js';
 import { auraCard, createPendingChoice, stacksTriggers, tawnosCoffinReturn, trigger } from './triggers.js';
 import { addCounters, changeControl, checkControlGrants, checkDeath, destroyLand, destroyPermanent, discardCard, dlog, getBF, getPow, getTou, hurt, hurtCreature, hurtEveryone, isProtectedFromSource, loseLife, noteDestroyed, recomputeTypeEffects, settled, tapPermanent, withoutAuraCard, zMove } from './state.js';
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isLand, isLandOf } from './cardTypes.js';
 import KEYWORDS from '../../data/keywords.js';
-import { canPay, parseMana, payMana, reflectedColor } from './mana.js';
+import { canPay, parseMana, payMana, reflectedColor, tapPain } from './mana.js';
 
 /** What a loss and a gain of life at the same time come to. */
 export const swungLife = (state, who, amount, card) => (amount > 0 ? gainsLife(state, who, amount, card) : loseLife(state, who, -amount, card.name));
@@ -96,7 +97,7 @@ if (w === ns.active && isLand(c) && farmsteadAura) {
   if (w === "o") {
     const paid = aiPaysUpkeep(ns, "WW", { spare: 2 });
     if (paid) {
-      ns = hurt(paid, "o", -1, "Farmstead", { sourceIid: farmsteadAura.iid, sourceType: 'enchantment' });
+      ns = hurt(paid, "o", -auraNumber(c, "Farmstead", 0, 1), "Farmstead", { sourceIid: farmsteadAura.iid, sourceType: 'enchantment' });
     }
   } else {
     ns = queueUpkeepChoice(ns, { cardName: "Farmstead", handlerKey: "farmsteadUpkeep", iid: c.iid });
@@ -114,7 +115,7 @@ if (w === ns.active && isLand(c) && farmsteadAura) {
 // w/warp_artifact.txt, c/cursed_land.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 if (w === ns.active) {
   const curses = (c.enchantments ?? []).filter(e => ["Feedback", "Wanderlust", "Warp Artifact", "Cursed Land"].includes(e.name));
-  for (const curseAura of curses) ns = hurt(ns, w, 1, curseAura.name, { sourceIid: curseAura.iid, sourceType: 'enchantment' });
+  for (const curseAura of curses) ns = hurt(ns, w, numberOn(curseAura.cardData, 0, 1), curseAura.name,{ sourceIid: curseAura.iid, sourceType: 'enchantment' });
 }
 // Illusion: "Enchanted creature has 'Cumulative upkeep - pay {1} or 1 life.'"
 for (const aura of w === ns.active ? (c.enchantments ?? []).filter(e => e.mod?.toll) : []) {
@@ -149,9 +150,10 @@ if (w === ns.active && c.tapped && c.enchantments?.some(e => e.mod?.paralyzed)) 
 const powerLeakAura = c.enchantments?.find(e => e.name === "Power Leak");
 if (w === ns.active && powerLeakAura) {
   if (w === "o") {
-    const x = [2, 1].find(n => aiPaysUpkeep(ns, String(n), { spare: 2 })) ?? 0;
+    const leak = auraNumber(c, "Power Leak", 0, 2);
+    const x = Array.from({ length: leak }, (_, i) => leak - i).find(n => aiPaysUpkeep(ns, String(n), { spare: 2 })) ?? 0;
     if (x) ns = dlog(aiPaysUpkeep(ns, String(x), { spare: 2 }), `Power Leak: opponent pays {${x}}.`, "mana");
-    if (x < 2) ns = hurt(ns, "o", 2 - x, "Power Leak", { sourceIid: powerLeakAura.iid, sourceType: 'enchantment' });
+    if (x < leak) ns = hurt(ns, "o", leak - x, "Power Leak",{ sourceIid: powerLeakAura.iid, sourceType: 'enchantment' });
   } else {
     ns = queueUpkeepChoice(ns, { cardName: "Power Leak", handlerKey: "powerLeakPrompt", iid: c.iid });
   }
@@ -163,11 +165,12 @@ const erosionAura = c.enchantments?.find(e => e.name === "Erosion");
 if (w === ns.active && isLand(c) && erosionAura) {
   if (w === "o") {
     // Mana it can spare, then life, and its last mana only when life won't do.
-    const paid = aiPaysUpkeep(ns, "1", { spare: ns.o.life > 1 ? 2 : 0 });
+    const price = auraNumber(c, "Erosion", 0, 1);
+    const paid = aiPaysUpkeep(ns, "1", { spare: ns.o.life > price ? 2 : 0 });
     if (paid) {
       ns = dlog(paid, "Erosion: opponent pays {1}.", "mana");
-    } else if (ns.o.life > 1) {
-      ns = hurt(ns, "o", 1, "Erosion", { sourceIid: erosionAura.iid, sourceType: 'enchantment' });
+    } else if (ns.o.life > price) {
+      ns = hurt(ns, "o", price, "Erosion",{ sourceIid: erosionAura.iid, sourceType: 'enchantment' });
     } else {
       ns = destroyLand(ns, c.iid, "", { message: "Erosion destroys the enchanted land." });
     }
@@ -273,7 +276,7 @@ if (c.name === "Copper Tablet") {
 // Adapted from Card-Forge/forge (s/storm_world.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 if (c.name === "Storm World") {
   const handSize = ns[ns.active].hand.length;
-  const dmg = Math.max(0, 4 - handSize);
+  const dmg = Math.max(0, numberOn(c, 0, 4) - handSize);
   if (dmg > 0) ns = hurt(ns, ns.active, dmg, "Storm World", { sourceIid: c.iid, sourceType: inferSourceType(c) });
 }
 // Mana Vortex: "At the beginning of each player's upkeep, that player
@@ -569,13 +572,13 @@ case "shockUpkeep": {
   break;
 }
 // Punishment: "that player loses 4 life and gains X life where X is the number of colors of permanents that player controls."
-case "punishmentUpkeep": ns = swungLife(ns, ns.active, [..."WUBRG"].filter(color => ns[ns.active].bf.some(x => hasColor(x, color))).length - 4, c); break;
+case "punishmentUpkeep": ns = swungLife(ns, ns.active, [..."WUBRG"].filter(color => ns[ns.active].bf.some(x => hasColor(x, color))).length - numberOn(c, 0, 4), c); break;
 // Manaddiction, at the beginning of each opponent's upkeep. See the untap step.
-case "manaddictionUpkeep": if (w !== ns.active) ns = swungLife(ns, ns.active, (ns.turnState.tappedBasics ?? 0) - 4, c); break;
+case "manaddictionUpkeep": if (w !== ns.active) ns = swungLife(ns, ns.active, (ns.turnState.tappedBasics ?? 0) - numberOn(c, 0, 4), c); break;
 // White Doom, at the beginning of each player's upkeep.
 case "whiteDoomUpkeep": {
   const n = ns[ns.active].bf.filter(x => hasColor(x, "W")).length;
-  if (n) ns = loseLife(ns, ns.active, n, c.name);
+  if (n) ns = loseLife(ns, ns.active, n * numberOn(c, 0, 1), c.name);
   ns = askLater(ns, 'whiteDoom', { source: c, who: ns.active });
   break;
 }
@@ -668,7 +671,7 @@ break;
 case "ivoryTower": { if (w !== ns.active) break; const gain = Math.max(0, ns[w].hand.length - 4); if (gain > 0) ns = hurt(ns, w, -gain, "Ivory Tower", { sourceIid: c.iid, sourceType: inferSourceType(c) }); break; }
 case "healthUpkeep": { // Health: "each player that controls any plains gains 1 life."
 if (w !== ns.active) break;
-for (const who of [w, foeOf(w)]) if (ns[who].bf.some(x => isLandOf(x, "Plains"))) ns = gainsLife(ns, who, 1, c);
+for (const who of [w, foeOf(w)]) if (ns[who].bf.some(x => isLandOf(x, "Plains"))) ns = gainsLife(ns, who, numberOn(c, 0, 1), c);
 break;
 }
 case "karmaUpkeep": { // each player's upkeep, whoever controls Karma
@@ -681,11 +684,11 @@ case "landTax": {
   const ltOpp = w === "p" ? "o" : "p";
   if (ns[ltOpp].bf.filter(isLand).length > ns[w].bf.filter(isLand).length) {
     if (w === "p") {
-      ns = askLater(ns, 'searchLand', { source: c, who: w, to: "hand", left: 3, may: true });
+      ns = askLater(ns, 'searchLand', { source: c, who: w, to: "hand", left: numberOn(c, 0, 3), may: true });
       break;
     }
     const basics = ns[w].lib.filter(lc => isLand(lc) && lc.subtype?.startsWith("Basic"));
-    const fetched = basics.slice(0, 3);
+    const fetched = basics.slice(0, numberOn(c, 0, 3));
     for (const land of fetched) ns = zMove(ns, land.iid, w, w, "hand");
     if (fetched.length) {
       ns = { ...ns, [w]: { ...ns[w], lib: shuffle(ns[w].lib) } };
@@ -729,7 +732,7 @@ case "livingArtifactUpkeep": {
   if ((c.counters?.VITALITY || 0) <= 0) break;
   if (w === "o") {
     ns = { ...ns, o: { ...ns.o, bf: ns.o.bf.map(x => x.iid === c.iid ? { ...x, counters: { ...x.counters, VITALITY: x.counters.VITALITY - 1 } } : x) } };
-    ns = hurt(ns, "o", -1, c.name, { sourceIid: c.iid, sourceType: 'enchantment' });
+    ns = hurt(ns, "o", -numberOn(c, 0, 1), c.name, { sourceIid: c.iid, sourceType: 'enchantment' });
   } else {
     ns = queueUpkeepChoice(ns, { cardName: c.name, handlerKey: "livingArtifactUpkeep", iid: c.iid });
   }
@@ -942,7 +945,7 @@ case "fastingUpkeep": {
   const hunger = (c.counters?.HUNGER || 0) + 1;
   ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(x => x.iid === c.iid ? { ...x, counters: { ...x.counters, HUNGER: hunger } } : x) } };
   ns = dlog(ns, `Fasting puts a hunger counter on itself (${hunger}).`, "effect");
-  if (hunger >= 5) {
+  if (hunger >= numberOn(c, 0, 5)) {
     ns = zMove(ns, c.iid, w, w, "gy");
     ns = dlog(ns, "Fasting has five or more hunger counters -- destroyed.", "death");
   }
@@ -983,13 +986,14 @@ case "primordialOozeUpkeep": {
 case "psychicAllergyUpkeep": {
   if (w !== ns.active) break;
   const paIslands = ns[w].bf.filter(x => isLandOf(x, "Island"));
+  const need = numberOn(c, 0, 2);
   if (w === "o") {
-    if (paIslands.length >= 2) {
-      for (const isl of paIslands.slice(0, 2)) ns = zMove(ns, isl.iid, w, w, "gy");
-      ns = dlog(ns, "Psychic Allergy: opponent sacrifices two Islands.", "effect");
+    if (paIslands.length >= need) {
+      for (const isl of paIslands.slice(0, need)) ns = zMove(ns, isl.iid, w, w, "gy");
+      ns = dlog(ns, `Psychic Allergy: opponent sacrifices ${need} Islands.`, "effect");
     } else {
       ns = zMove(ns, c.iid, w, w, "gy");
-      ns = dlog(ns, "Psychic Allergy sacrificed -- could not sacrifice two Islands.", "death");
+      ns = dlog(ns, `Psychic Allergy sacrificed -- could not sacrifice ${need} Islands.`, "death");
     }
   } else {
     ns = queueUpkeepChoice(ns, { cardName: "Psychic Allergy", handlerKey: "psychicAllergyUpkeep", iid: c.iid });
@@ -1030,12 +1034,13 @@ case "voodooDollUpkeep": {
 case "seasonOfTheWitchUpkeep": {
   if (w !== ns.active) break;
   if (w === "o") {
-    if (ns.o.life > 2) {
-      ns = hurt(ns, "o", 2, "Season of the Witch", { sourceIid: c.iid, sourceType: inferSourceType(c) });
-      ns = dlog(ns, "Season of the Witch: opponent pays 2 life.", "effect");
+    const toll = numberOn(c, 0, 2);
+    if (ns.o.life > toll) {
+      ns = hurt(ns, "o", toll, "Season of the Witch", { sourceIid: c.iid, sourceType: inferSourceType(c) });
+      ns = dlog(ns, `Season of the Witch: opponent pays ${toll} life.`, "effect");
     } else {
       ns = zMove(ns, c.iid, w, w, "gy");
-      ns = dlog(ns, "Season of the Witch sacrificed -- could not pay 2 life.", "death");
+      ns = dlog(ns, `Season of the Witch sacrificed -- could not pay ${toll} life.`, "death");
     }
   } else {
     ns = queueUpkeepChoice(ns, { cardName: "Season of the Witch", handlerKey: "seasonOfTheWitchUpkeep", iid: c.iid });
@@ -1179,7 +1184,7 @@ export const UPKEEP_CHOICE_HANDLERS = {
       if ((s[owner].mana.W ?? 0) < 2) return dlog(s, "Farmstead: not enough mana to pay {W}{W}.", "info");
       const ns = { ...s, [owner]: { ...s[owner], mana: { ...s[owner].mana, W: s[owner].mana.W - 2 } } };
       const farmsteadAura = getBF(ns, choice.iid)?.enchantments?.find(e => e.name === "Farmstead");
-      return hurt(ns, owner, -1, "Farmstead", farmsteadAura ? { sourceIid: farmsteadAura.iid, sourceType: 'enchantment' } : null);
+      return hurt(ns, owner, -auraNumber(getBF(ns, choice.iid), "Farmstead", 0, 1), "Farmstead",farmsteadAura ? { sourceIid: farmsteadAura.iid, sourceType: 'enchantment' } : null);
     },
   },
   // Erosion: "destroy that land unless that player pays {1} or 1 life." choice.iid is the enchanted land.
@@ -1192,7 +1197,7 @@ export const UPKEEP_CHOICE_HANDLERS = {
       }
       if (action.choice === "PAY_1_LIFE") {
         const erosionAura = getBF(s, choice.iid)?.enchantments?.find(e => e.name === "Erosion");
-        return hurt(s, owner, 1, "Erosion", erosionAura ? { sourceIid: erosionAura.iid, sourceType: 'enchantment' } : null);
+        return hurt(s, owner, auraNumber(getBF(s, choice.iid), "Erosion", 0, 1), "Erosion",erosionAura ? { sourceIid: erosionAura.iid, sourceType: 'enchantment' } : null);
       }
       return destroyLand(s, choice.iid, "", { message: "Erosion destroys the enchanted land." });
     },
@@ -1238,9 +1243,12 @@ export const UPKEEP_CHOICE_HANDLERS = {
   },
   // Winter Orb, Smoke and Damping Field: action.choice is the one permanent that untaps.
   untapOne: {
-    resolve(s, { iids }, action) {
+    resolve(s, { iids, cardName, left = 1 }, action) {
       const card = getBF(s, iids.includes(action.choice) ? action.choice : iids[0]);
-      return card ? UPKEEP_CHOICE_HANDLERS.optionalUntap.resolve(s, { iid: card.iid, cardName: card.name }, { choice: "UNTAP" }) : s;
+      if (!card) return s;
+      const ns = UPKEEP_CHOICE_HANDLERS.optionalUntap.resolve(s, { iid: card.iid, cardName: card.name }, { choice: "UNTAP" });
+      const rest = iids.filter(iid => iid !== card.iid);
+      return left > 1 && rest.length ? queueUpkeepChoice(ns, { cardName, handlerKey: "untapOne", iids: rest, left: left - 1 }) : ns;
     },
   },
   // Lord of the Pit: action.choice is the creature.
@@ -1337,7 +1345,7 @@ export const UPKEEP_CHOICE_HANDLERS = {
       const laSrc = getBF(s, choice.iid);
       if (!laSrc || (laSrc.counters?.VITALITY || 0) <= 0) return s;
       const ns = { ...s, [owner]: { ...s[owner], bf: s[owner].bf.map(c => c.iid === choice.iid ? { ...c, counters: { ...c.counters, VITALITY: c.counters.VITALITY - 1 } } : c) } };
-      return hurt(ns, owner, -1, choice.cardName, { sourceIid: laSrc.iid, sourceType: 'enchantment' });
+      return hurt(ns, owner, -numberOn(laSrc, 0, 1), choice.cardName, { sourceIid: laSrc.iid, sourceType: 'enchantment' });
     },
   },
   // Elder Spawn: "unless you sacrifice an Island, sacrifice this creature and
@@ -1366,7 +1374,7 @@ export const UPKEEP_CHOICE_HANDLERS = {
         return dlog(zMove(s, choice.iid, owner, owner, "gy"), `${choice.cardName} sacrificed (Curse Artifact).`, "death");
       }
       const caSrc = getBF(s, choice.iid)?.enchantments?.find(e => e.name === "Curse Artifact");
-      return hurt(s, owner, 2, "Curse Artifact", caSrc ? { sourceIid: caSrc.iid, sourceType: 'enchantment' } : null);
+      return hurt(s, owner, auraNumber(getBF(s, choice.iid), "Curse Artifact", 0, 2), "Curse Artifact",caSrc ? { sourceIid: caSrc.iid, sourceType: 'enchantment' } : null);
     },
   },
   // Serendib Djinn: "sacrifice a land. If you sacrifice an Island this way,
@@ -1469,7 +1477,7 @@ export const UPKEEP_CHOICE_HANDLERS = {
         kind: 'numberChoice',
         handlerKey: 'powerLeakPay',
         forPlayer: 'p',
-        options: Array.from({ length: Math.min(totalMana, 2) + 1 }, (_, n) => ({ id: String(n), label: `Pay ${n}` })),
+        options: Array.from({ length: Math.min(totalMana, auraNumber(getBF(s, choice.iid), "Power Leak", 0, 2)) + 1 }, (_, n) => ({ id: String(n), label: `Pay ${n}` })),
       });
     },
   },
@@ -1549,10 +1557,11 @@ export const UPKEEP_CHOICE_HANDLERS = {
       const owner = s.p.bf.some(c => c.iid === choice.iid) ? 'p' : 'o';
       if (action.choice === "SACRIFICE_ISLANDS") {
         const islands = s[owner].bf.filter(x => isLandOf(x, "Island"));
-        if (islands.length < 2) return s;
+        const need = numberOn(getBF(s, choice.iid), 0, 2);
+        if (islands.length < need) return s;
         let ns = s;
-        for (const isl of islands.slice(0, 2)) ns = zMove(ns, isl.iid, owner, owner, "gy");
-        return dlog(ns, "Psychic Allergy: sacrifices two Islands.", "effect");
+        for (const isl of islands.slice(0, need)) ns = zMove(ns, isl.iid, owner, owner, "gy");
+        return dlog(ns, `Psychic Allergy: sacrifices ${need} Islands.`, "effect");
       }
       return dlog(zMove(s, choice.iid, owner, owner, "gy"), "Psychic Allergy sacrificed.", "death");
     },
@@ -1562,9 +1571,10 @@ export const UPKEEP_CHOICE_HANDLERS = {
   seasonOfTheWitchUpkeep: {
     resolve(s, choice, action) {
       const owner = s.p.bf.some(c => c.iid === choice.iid) ? 'p' : 'o';
-      if (action.choice === "PAY_LIFE" && s[owner].life > 2) {
-        const swSrc = getBF(s, choice.iid);
-        return hurt(s, owner, 2, choice.cardName, swSrc ? { sourceIid: swSrc.iid, sourceType: 'enchantment' } : null);
+      const swSrc = getBF(s, choice.iid);
+      const toll = numberOn(swSrc, 0, 2);
+      if (action.choice === "PAY_LIFE" && s[owner].life > toll) {
+        return hurt(s, owner, toll,choice.cardName, swSrc ? { sourceIid: swSrc.iid, sourceType: 'enchantment' } : null);
       }
       return dlog(zMove(s, choice.iid, owner, owner, "gy"), "Season of the Witch sacrificed.", "death");
     },
@@ -1582,15 +1592,16 @@ export const UPKEEP_CHOICE_HANDLERS = {
       const owner = 'p';
       if (action.choice === "SAC_LANDS") {
         const lands = s[owner].bf.filter(isLand);
-        if (lands.length < 2) return s;
+        const need = numberOn(getBF(s, choice.iid), 0, 2);
+        if (lands.length < need) return s;
         let ns = s;
-        for (const l of lands.slice(0, 2)) ns = zMove(ns, l.iid, owner, owner, "gy");
-        ns = dlog(ns, "Worms of the Earth: sacrifices two lands.", "effect");
+        for (const l of lands.slice(0, need)) ns = zMove(ns, l.iid, owner, owner, "gy");
+        ns = dlog(ns, `Worms of the Earth: sacrifices ${need} lands.`, "effect");
         return zMove(ns, choice.iid, getBF(ns, choice.iid)?.controller ?? owner, getBF(ns, choice.iid)?.controller ?? owner, "gy");
       }
       if (action.choice === "TAKE_DAMAGE") {
         const wSrc = getBF(s, choice.iid);
-        let ns = hurt(s, owner, 5, choice.cardName, wSrc ? { sourceIid: wSrc.iid, sourceType: 'enchantment' } : null);
+        let ns = hurt(s, owner, numberOn(wSrc, 1, 5), choice.cardName,wSrc ? { sourceIid: wSrc.iid, sourceType: 'enchantment' } : null);
         return zMove(ns, choice.iid, wSrc?.controller ?? owner, wSrc?.controller ?? owner, "gy");
       }
       return dlog(s, "Worms of the Earth remains on the battlefield.", "info");
@@ -1663,6 +1674,8 @@ export function aiPaysUpkeep(state, cost, { spare = 0, landsOnly = false } = {})
     if (s.o.bf.some(c => c.iid === iid && !c.tapped)) return null;
   }
   if (spare && s.o.bf.filter(c => isLand(c) && !c.tapped).length < spare) return null;
+  const pain = tapPain(state, "o", state.o.bf.filter(c => !c.tapped && s.o.bf.some(x => x.iid === c.iid && x.tapped)).map(c => c.iid));
+  if (pain && pain >= state.o.life) return null;
   return { ...s, o: { ...s.o, mana: payMana(s.o.mana, cost) } };
 }
 

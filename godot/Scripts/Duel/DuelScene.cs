@@ -382,6 +382,7 @@ public partial class DuelScene : Node3D
         var step = await next;
         _log.AddRange(step.Log);
         _view = step.View;
+        await CardFaces.Shared.PrepareAsync(GetParent(), step.View.Reworded, _closing.Token);
         return step;
     }
 
