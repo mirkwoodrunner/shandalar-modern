@@ -133,6 +133,15 @@ const TARGETS = {
   thing: (s, card) => permanents(s, card, c => isArt(c) || isCre(c) || isLand(c)),
   buriedCreature: s => iids([...s.o.gy, ...s.p.gy].filter(isCre)),
   ownBuriedCard: s => iids(s.p.gy),
+  ownBuriedCreature: s => iids(s.p.gy.filter(isCre)),
+  ownBuriedArtifact: s => iids(s.p.gy.filter(isArt)),
+  ownBuriedLand: s => iids(s.p.gy.filter(isLand)),
+  ownBuriedInstant: s => iids(s.p.gy.filter(isInst)),
+  ownBuriedSorcery: s => iids(s.p.gy.filter(isSort)),
+  ownThing: (s, card) => permanents(s, card, c => isMine(c) && (isArt(c) || isCre(c) || isLand(c))),
+  itsBlocker: (s, card) => (fighting(s) ? creatures(s, card, c => blocks(c, s) && allBlocks(s).some(([blId, attId]) => blId === c.iid && attId === card.iid)) : []),
+  hurtCreature: (s, card) => creatures(s, card, c => c.damage > 0),
+  nonbasicLand: (s, card) => permanents(s, card, c => isLand(c) && !c.subtype?.includes('Basic')),
   walker: (s, card) => creatures(s, card, (c, now) => !c.tapped && !flies(c, now)),
   weakCreature: (s, card) => creatures(s, card, (c, now) => getPow(c, now) <= 2),
   bandingCreature: (s, card) => creatures(s, card, (c, now) => hasKw(c, KEYWORDS.BANDING.id, now) || hasBandsWithOther(c, now)),
@@ -258,7 +267,7 @@ const TARGETS = {
   coloredSpell: (s, card) => spells(c => Boolean(c.color?.includes(counterColorOf(card))))(s),
   ownArtifactSpell: s => s.stack.filter(i => i.caster === 'p' && !i.isAbility && isArt(i.card)).map(i => i.card.iid),
   /** Flash Counter, Mana Drain, Avoid Fate, Rust and Ring of Immortals. DuelCore knows what each may counter. */
-  counterable: (s, card) => onStack(i => CAN_COUNTER[card.effect in CAN_COUNTER ? card.effect : card.activated.effect](i, s, 'p'))(s),
+  counterable: (s, card) => onStack(i => CAN_COUNTER[[card, card.activated, ...(card.activatedAbilities ?? [])].find(a => a?.effect in CAN_COUNTER).effect](i, s, 'p'))(s),
   artifactAbility: onStack(i => i.isAbility && isArt(i.card)),
   // Equinox gives its ability to a land, and Reflecting Mirror turns back what is aimed at the player.
   landBreaker: s => onStack(i => CAN_COUNTER.counterLandDestruction(i, s, 'p'))(s),
@@ -657,6 +666,7 @@ const ABILITIES = {
   payToUntapSelf: 'none e',
 
   counterAimedAtYours: 'counterable s',
+  counterNoncreature: 'counterable s', // Null Brooch
   powerSink: 'spell s',
   bounceLegend: 'legend abnse',
   pumpSmallCreature: 'oneOne bns',
@@ -709,7 +719,7 @@ function scriptUse({ aim, steps = [] } = {}) {
   const has = op => steps.some(s => s.op === op);
   // Shroud answers a spell. Tapping is for the opponent's upkeep and attack, and for before your own.
   const shrouds = steps.some(s => s.op === 'grantKeyword' && s.keyword === KEYWORDS.SHROUD.id);
-  const moments = ['damage', 'destroy', 'gainLife', 'bounce', 'toLibraryTop', 'sacrifice'].some(has) ? 'abnse' : has('prevent') ? 'bns' : has('pump') ? 'bn'
+  const moments = ['damage', 'destroy', 'gainLife', 'bounce', 'toLibraryTop', 'sacrifice'].some(has) ? 'abnse' : has('prevent') || has('regenerate') ? 'bns' : has('pump') ? 'bn'
     : shrouds ? 'abns' : has('grantKeyword') ? 'abn' : has('tap') || has('tapOrUntap') ? 'uab' : 'e';
   return `${aim ?? 'none'} ${moments}`;
 }
@@ -1014,6 +1024,8 @@ export function sacrificesFor(card, state, target, use) {
   if (use.price === 'untappedBasic') return walksFor(card, state);
   // Land's Edge does nothing with a nonland card.
   if (use.price === 'cardFromHand') return payersFor(card, use, state, 'p').filter(isLand);
+  // That isn't a choice.
+  if (use.price === 'randomCard' || use.price === 'wholeHand') return null;
   if (use.price) return payersFor(card, use, state, 'p').sort((a, b) => Boolean(b.tapped) - Boolean(a.tapped));
   if (use.abilityId && use.abilityId !== 'second') return null;
   const kind = /sac(Art|Cre)/.exec((use.abilityId ? card.secondAbility : card.activated)?.cost ?? '')?.[1];
@@ -1094,10 +1106,11 @@ function sideAbility(card, ab, state, sorcerySpeed) {
     return pins > 0 && !card.tapped ? { ...ability, cost: String(pins * 2) } : null;
   }
   if (ab.sorceryOnly && !sorcerySpeed) return null;
+  if (ab.life && state.p.life <= ab.life) return null;
   if (Object.entries(ab.needs ?? {}).some(([kind, n]) => !(card.counters?.[kind] >= n))) return null;
   if (ab.price) {
     const payers = payersFor(card, ab, state, 'p');
-    if (!payers.length) return null;
+    if (payers.length < ({ twoCreatures: 2, wholeHand: 0 }[ab.price] ?? 1)) return null;
     ability.price = ab.price;
     // Vile Incantation costs more with a tougher creature. What counts here is the cheapest one.
     if (ab.xIsToughness) {

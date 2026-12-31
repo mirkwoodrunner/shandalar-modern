@@ -563,6 +563,7 @@ const SIDE_ABILITIES = new Set([
   "addStorageCounter", "gainThreeLife", "regenerateBlack", "pumpOtherOrcs", "growFromExiled", "forestFromHand", "goblinFromHand",
   "wardGoblin", "creatureFromHand", "hatchFromGraveyard", "vaultOpen", "overTheEdge",
   "damage1", "damage2Any", // Ronnam Longbowman, Heavy Crossbowman, and Forbidden Knowledge
+  "counterNoncreature", // Null Brooch
   "pumpHostBy", "forkSpell", "hardenAtACost", "recolorSelf", // Green cards of Spectral Chaos
   "hardenSelf", // Mist
   "flySelf", "regenerateSelf", "vileIncantation", // Black cards of Spectral Chaos
@@ -724,6 +725,7 @@ export const foesOf = (state, iid) => allBlocks(state)
 /** What each of these may counter, given an item on the stack. `who` is the caster. */
 export const CAN_COUNTER = {
   counterInstant: i => !i.isAbility && isInst(i.card),
+  counterNoncreature: i => !i.isAbility && !isCre(i.card),
   manaDrain: i => !i.isAbility,
   undo: i => !i.isAbility,
   counterAimedAtYours: (i, state, who) => !i.isAbility && (isInst(i.card) || Boolean(i.card.subtype?.includes("Aura")))
@@ -780,6 +782,14 @@ export const ABILITY_PRICES = {
   creature: { from: "bf", to: "gy", fits: isCre }, // Vile Incantation
   livingCreature: { from: "bf", to: "gy", fits: c => isCre(c) && !hasColor(c, "B") && !isArt(c) }, // Soul Sucker
   graveyardCreature: { from: "gy", to: "exile", fits: isCre },
+  enchantment: { from: "bf", to: "gy", fits: isEnch }, // Auratog
+  goblin: { from: "bf", to: "gy", fits: c => isCre(c) && isOfType(c, "Goblin") },
+  twoCreatures: { from: "bf", to: "gy", fits: isCre, two: true }, // Tooth and Claw. The second one is action.sacIid2.
+  card: { from: "hand", to: "discard", fits: () => true },
+  creatureCard: { from: "hand", to: "discard", fits: isCre },
+  landCard: { from: "hand", to: "discard", fits: isLand },
+  randomCard: { from: "hand", to: "discard", fits: () => true, random: true },
+  wholeHand: { from: "hand", to: "discard", fits: () => true, all: true }, // Null Brooch. An empty hand is fine.
   cardFromHand: { from: "hand", to: "discard", fits: () => true },
   // Keldon Walker: "Tap a basic land you control". It isn't tapped for mana.
   untappedBasic: { from: "bf", to: "tapped", fits: c => isLand(c) && !c.tapped && /\bBasic\b/.test(`${c.type} ${c.subtype}`) },
@@ -6520,7 +6530,13 @@ case "ACTIVATE_ABILITY": {
     // stack: Rainbow Knights, Necropolis of Azar and the mana batteries. A battery gives
     // up xVal - 1 counters for xVal mana, which doesn't use the stack (rule 605.3b).
     if (SIDE_ABILITIES.has(ab.effect)) {
-      const payer = ab.price ? payersFor(card, ab, s, w).find(c => c.iid === action.sacIid) : null;
+      const payers = ab.price ? payersFor(card, ab, s, w) : [];
+      const { random, two, all } = ABILITY_PRICES[ab.price] ?? {};
+      const payer = (random ? payers.length && pickRandom(payers) : payers.find(c => c.iid === action.sacIid)) || null;
+      const second = two ? payers.find(c => c.iid === action.sacIid2 && c !== payer) : null;
+      if (two && !second) return dlog(s, `${card.name}: nothing chosen to pay with.`, "info");
+      if (ab.life && s[w].life <= ab.life) return dlog(s, `${card.name}: not enough life to pay the cost.`, "info");
+      if (ab.handSize !== undefined && s[w].hand.length !== ab.handSize) return dlog(s, `${card.name} can only be activated with ${ab.handSize} cards in hand.`, "info");
       const mana = applyCostTax(payer ? abilityManaWith(ab, payer, s) : ab.mana ?? "", card, s, true);
       const has = ab.removes ? (card.counters?.[ab.removes] ?? 0) : 0;
       const isMana = SIDE_MANA.has(ab.effect);
@@ -6535,7 +6551,7 @@ case "ACTIVATE_ABILITY": {
       if (lacks) return dlog(s, `${card.name} needs ${lacks[1]} ${lacks[0].toLowerCase()} counters.`, "info");
       if (ab.sorceryOnly && !(s.active === w && SORCERY_SPEED_PHASES.includes(s.phase) && !s.stack.length)) return dlog(s, `${card.name}: only as a sorcery.`, "info");
       if (isUsedUp(card, ab, s)) return dlog(s, `${card.name} can't be activated again this turn.`, "info");
-      if (ab.price && !payer) return dlog(s, `${card.name}: nothing chosen to pay with.`, "info");
+      if (ab.price && !all && !payer) return dlog(s, `${card.name}: nothing chosen to pay with.`, "info");
       if (ab.myUpkeepOnly && (s.phase !== PHASE.UPKEEP || s.active !== w)) return dlog(s, `${card.name}: only during your upkeep.`, "info");
       if ((ab.targets || ab.aim) && !tgt) return dlog(s, `No target selected for ${card.name}.`, "info");
       if ((ab.targets || ab.aim) && getBF(s, tgt) && isProtectedFromSource(getBF(s, tgt), card, s)) return dlog(s, `${card.name} can't target ${getBF(s, tgt).name} (protection).`, "rule");
@@ -6546,13 +6562,14 @@ case "ACTIVATE_ABILITY": {
         : processTriggerQueue(emitEvent(ns, { type: 'ON_ABILITY_ACTIVATED_NO_TAP', payload: { cardId: iid, controller: w } }));
       if (spent) ns = addCounters(ns, iid, ab.removes, -spent);
       const noteSacrifice = id => { ns = { ...ns, turnState: { ...ns.turnState, sacrificedIids: [...(ns.turnState.sacrificedIids || []), id] } }; };
-      if (payer) {
+      for (const paid of all ? payers : [payer, second].filter(Boolean)) {
         const { to } = ABILITY_PRICES[ab.price];
-        if (to === "gy") noteSacrifice(payer.iid);
-        if (to === "tapped") ns = dlog(tapPermanent(ns, w, payer.iid), `${w} taps ${payer.name} for ${card.name}.`, "info");
-        else if (to === "discard") ns = dlog(discardCard(ns, w, payer.iid, { cause: 'cost', sourceName: card.name }), `${card.name}: ${w} discards ${payer.name}.`, "info");
-        else ns = dlog(zMove(ns, payer.iid, w, w, to),`${w} ${to === "gy" ? "sacrifices" : "exiles"} ${payer.name} for ${card.name}.`, "info");
+        if (to === "gy") noteSacrifice(paid.iid);
+        if (to === "tapped") ns = dlog(tapPermanent(ns, w, paid.iid), `${w} taps ${paid.name} for ${card.name}.`, "info");
+        else if (to === "discard") ns = dlog(discardCard(ns, w, paid.iid, { cause: 'cost', sourceName: card.name }), `${card.name}: ${w} discards ${paid.name}.`, "info");
+        else ns = dlog(zMove(ns, paid.iid, w, w, to),`${w} ${to === "gy" ? "sacrifices" : "exiles"} ${paid.name} for ${card.name}.`, "info");
       }
+      if (ab.life) ns = dlog({ ...ns, [w]: { ...ns[w], life: ns[w].life - ab.life } }, `${w} pays ${ab.life} life for ${card.name}.`, "info");
       if (ab.cost?.sac) {
         noteSacrifice(iid);
         ns = dlog(zMove(ns, iid, w, w, "gy"), `${w} sacrifices ${card.name}.`, "info");

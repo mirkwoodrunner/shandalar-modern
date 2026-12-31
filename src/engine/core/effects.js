@@ -203,7 +203,7 @@ export const inGraveyard = (state, iid) => { const who = ["p", "o"].find(w => st
 /** Each gets the state and { card, caster, tgt, target, xVal, item }: `target` is the permanent that `tgt` names, if it is still there. */
 export const MORE_EFFECTS = {
   // A card script: the spell or ability brings its own steps.
-  script: (ns, { card, caster, item }) => runScript(ns, card, { card, caster, targets: item.targets, xVal: item.xVal, paid: item.additionalCostPaid?.card }),
+  script: (ns, { card, caster, item }) => runScript(ns, card, { card, caster, targets: item.targets, xVal: item.xVal, paid: item.additionalCostPaid?.card ?? item.sacrificedCard }),
   destroyColorOrReturnLand(ns, { card, caster, target }) {
     const { color, land } = card.strikes;
     if (!target) return fizzles(ns, card);
@@ -235,6 +235,7 @@ export const MORE_EFFECTS = {
   recallCards: (ns, { card, caster, xVal }) => askRecall(ns, { who: caster, source: card, stage: "discard", left: xVal }),
 
   counterInstant: counters,
+  counterNoncreature: counters,
   counterAimedAtYours: counters,
   counterArtifactAbility: countered((ns, ability, card) => dlog({ ...ns, stack: ns.stack.filter(i => i.id !== ability.id) }, `${card.name} counters the ability of ${ability.card.name}.`, "effect")),
   manaDrain: countered((ns, spell, card, caster) => {

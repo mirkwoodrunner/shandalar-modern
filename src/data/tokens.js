@@ -162,6 +162,10 @@ export const TOKEN_DB = [
     color: "",
     keywords: [],
   },
+  // Pegasus Refuge
+  { tokenId: "pegasus", name: "Pegasus", type: "Creature", subtype: "Pegasus", power: 1, toughness: 1, color: "W", keywords: [KEYWORDS.FLYING.id] },
+  // Tooth and Claw
+  { tokenId: "carnivore", name: "Carnivore", type: "Creature", subtype: "Beast", power: 3, toughness: 1, color: "R", keywords: [] },
   // Not a token: what a creature card looks like that Illusionary Mask hides. See castMasked in DuelCore.
   {
     tokenId: "face_down",

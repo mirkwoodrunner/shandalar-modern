@@ -8,6 +8,8 @@
   134 cards of "Small additions".
 - **Tempest, step 1, instants and sorceries** -- 34 of the 134 cards of "Small additions": extra costs, groups, counted
   amounts, several targets, land searches and cards in graveyards. The AI tries a spell out before it casts it.
+- **Tempest, step 1, activated abilities** -- 47 more of the 134: sacrifices, discards and life as a cost, and Auras and creatures
+  that return to the hand. Up next: the other 53, most of them triggers.
 - **The owner's first Spectral Ascent** -- acts have eight steps instead of five, with a camp on the way. Basic lands can be added
   and taken out one by one. Lighter decks for Sylvara, Mortis, Karag and Delenia, and a third less
   life for Mortis and Karag. A creature shows abilities that it has

@@ -4,7 +4,8 @@
 
 /** What a spell or ability with a script may be aimed at: its `aim`. */
 export const AIMS = ['any', 'player', 'creature', 'land', 'artifact', 'enchantment', 'flyer', 'legend',
-  'grounded', 'nonblack', 'tappedCreature', 'blocker', 'blockedCreature', 'thing', 'buriedCreature', 'ownBuriedCard'];
+  'grounded', 'nonblack', 'tappedCreature', 'blocker', 'blockedCreature', 'thing', 'ownThing', 'attacker', 'itsBlocker', 'hurtCreature', 'nonbasicLand',
+  'buriedCreature', 'ownBuriedCard', 'ownBuriedCreature', 'ownBuriedArtifact', 'ownBuriedLand', 'ownBuriedInstant', 'ownBuriedSorcery'];
 
 /** Each op, with the fields it needs and the ones it may have. */
 export const OPS = {
@@ -16,6 +17,9 @@ export const OPS = {
   bounce: { needs: ['to'] },
   toLibraryTop: { needs: ['to'] },
   reanimate: { needs: ['to'] },
+  regrow: { needs: ['to'] },
+  mill: { needs: ['amount'], may: ['who'] },
+  regenerate: { needs: ['to'] },
   sacrifice: { needs: ['amount'], may: ['who'] },
   searchLand: { needs: ['amount'], may: ['tapped', 'may'] },
   cantBlock: { needs: ['to'] },

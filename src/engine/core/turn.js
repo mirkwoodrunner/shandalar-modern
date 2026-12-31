@@ -634,7 +634,7 @@ if (meekstoneOut && getPow(c, ns) >= 3) return base;
 if (magneticMountainOut && hasColor(c, "U")) return base;
 if (arenaOut && isLegendary(c)) return base;
 // Paralyze: doesn't untap here, only when its controller pays {4} in the upkeep (auraUpkeep)
-if (c.paralyzed || c.counters?.PARALYSIS > 0 || c.enchantments?.some(e => e.mod?.paralyzed)) return base;
+if (c.paralyzed || c.counters?.PARALYSIS > 0 || c.enchantments?.some(e => e.mod?.paralyzed || e.mod?.staysTapped)) return base; // staysTapped: Shackles
 // Weakstone, Lucky Number, Python and its prey
 if (sleepers.some(src => sleepsBy(ns, src, c)) || isPrey(ns, c)) return base;
 if (c.optionalUntap && c.optionalUntapAlways && !holdsNobody(ns, c)) return base; // stays tapped; choice queued below

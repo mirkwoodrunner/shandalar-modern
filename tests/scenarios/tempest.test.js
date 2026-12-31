@@ -263,3 +263,107 @@ describe('Tempest spells with a script', () => {
     expect([targets('coercion', { hand: ['shock'] }), targets('coercion', {}), targets('sift', {})]).toEqual([[], null, []]);
   });
 });
+
+describe('Tempest abilities with a price', () => {
+  const abilityOf = id => CARD_DB_TEMPEST.find(c => c.id === id).activatedAbilities.at(-1).id;
+  /** Uses the last ability of the player's card `id`. */
+  const activate = (s, id, tgt = null, more = {}) => use(s, `p-${id}`, tgt, { abilityId: abilityOf(id), ...more });
+  const zones = s => [ids(s.p.hand), ids(s.p.gy)];
+
+  it.each([
+    ['altar_of_dementia', ['hill_giant'], 'o', { sacIid: 'p-hill_giant' }, s => [s.o.gy.length, ids(s.p.gy)], [3, ['p-hill_giant']]],
+    ['amok', ['hill_giant'], 'p-hill_giant', {}, s => [size(s, 'p-hill_giant'), ids(s.p.gy)], [[4, 4], ['p-shock']]],
+    ['auratog', ['warmth'], null, { sacIid: 'p-warmth' }, s => size(s, 'p-auratog'), [3, 4]],
+    ['canyon_drake', [], null, {}, s => size(s, 'p-canyon_drake'), [3, 2]],
+    ['ephemeron', [], null, { sacIid: 'p-shock' }, zones, [['p-ephemeron'], ['p-shock']]],
+    ['gerrards_battle_cry', ['hill_giant', 'o-hill_giant'], null, {}, s => [size(s, 'p-hill_giant'), size(s, 'o-hill_giant')], [[4, 4], [3, 3]]],
+    ['goblin_bombardment', ['hill_giant'], 'o', { sacIid: 'p-hill_giant' }, s => s.o.life, 19],
+    ['heartwood_giant', ['forest'], 'o', { sacIid: 'p-forest' }, s => [s.o.life, ids(s.p.gy)], [18, ['p-forest']]],
+    ['mage_il_vec', [], 'o', {}, s => [s.o.life, ...zones(s)], [19, [], ['p-shock']]],
+    ['marsh_lurker', ['swamp'], null, { sacIid: 'p-swamp' }, s => words(s, 'p-marsh_lurker'), ['FEAR']],
+    ['medicine_bag', ['hill_giant'], 'p-hill_giant', { sacIid: 'p-shock' }, s => find(s, 'p-hill_giant').regenerating, true],
+    ['mind_over_matter', ['o-forest'], 'o-forest', { sacIid: 'p-shock' }, s => find(s, 'o-forest').tapped, true],
+    ['mogg_raider', ['hill_giant'], 'p-hill_giant', { sacIid: 'p-mogg_raider' }, s => size(s, 'p-hill_giant'), [4, 4]],
+    ['mogg_raider', ['hill_giant'], 'p-hill_giant', { sacIid: 'p-hill_giant' }, s => size(s, 'p-hill_giant'), [3, 3]],
+    ['morgue_thrull', [], null, {}, s => s.p.gy.length, 4],
+    ['opportunist', [], 'o-craw_wurm', {}, s => find(s, 'o-craw_wurm').damage, 2, { o: [theirs('craw_wurm', { damage: 1 })] }],
+    ['patchwork_gnomes', [], null, { sacIid: 'p-shock' }, s => find(s, 'p-patchwork_gnomes').regenerating, true],
+    ['peace_of_mind', [], null, { sacIid: 'p-shock' }, s => s.p.life, 23],
+    ['pegasus_refuge', [], null, { sacIid: 'p-shock' }, s => s.p.bf.map(c => c.name), ['Pegasus Refuge', 'Pegasus']],
+    ['rats_of_rath', ['forest', 'o-forest'], 'p-forest', {}, s => [s.p.bf.length, s.o.bf.length], [1, 1]],
+    ['rats_of_rath', ['forest', 'o-forest'], 'o-forest', {}, s => [s.p.bf.length, s.o.bf.length], [2, 1]],
+    ['rootwater_diver', [], 'p-sol_ring', {}, zones, [['p-shock', 'p-sol_ring'], ['p-rootwater_diver']], { pGy: [mine('sol_ring')] }],
+    ['seismic_assault', [], 'o', { sacIid: 'p-shock' }, s => s.o.life, 20],
+    ['seismic_assault', [], 'o', { sacIid: 'p-forest' }, s => s.o.life, 18, { hand: ['forest'] }],
+    ['selenia_dark_angel', [], null, {}, s => [s.p.life, s.p.bf.length], [18, 0]],
+    ['skyshaper', ['hill_giant', 'o-hill_giant'], null, {}, s => [words(s, 'p-hill_giant'), words(s, 'o-hill_giant')], [['FLYING'], []]],
+    ['skyshroud_archer', ['o-air_elemental'], 'o-air_elemental', {}, s => size(s, 'o-air_elemental'), [3, 3]],
+    ['souldrinker', [], null, {}, s => [s.p.life, size(s, 'p-souldrinker')], [17, [3, 3]]],
+    ['stronghold_assassin', ['o-hill_giant'], 'o-hill_giant', { sacIid: 'p-stronghold_assassin' }, s => [s.p.bf.length, s.o.bf.length], [0, 0]],
+    ['tooth_and_claw', ['hill_giant', 'grizzly_bears'], null, { sacIid: 'p-hill_giant', sacIid2: 'p-grizzly_bears' }, s => s.p.bf.map(c => c.name), ['Tooth and Claw', 'Carnivore']],
+    ['tooth_and_claw', ['hill_giant'], null, { sacIid: 'p-hill_giant', sacIid2: 'p-hill_giant' }, s => s.p.bf.length, 2],
+    ['tortured_existence', [], 'p-craw_wurm', { sacIid: 'p-hill_giant' }, zones, [['p-craw_wurm'], ['p-hill_giant']], { hand: ['hill_giant'], pGy: [mine('craw_wurm')] }],
+    ['vampire_hounds', [], null, { sacIid: 'p-shock' }, s => size(s, 'p-vampire_hounds'), [2, 2]],
+    ['volraths_stronghold', [], 'p-craw_wurm', {}, s => s.p.lib[0].iid, 'p-craw_wurm', { pGy: [mine('craw_wurm')] }],
+    ['wasteland', ['o-ancient_tomb', 'o-forest'], 'o-ancient_tomb', {}, s => [s.p.bf.length, ids(s.o.bf)], [0, ['o-forest']]],
+    ['wayward_soul', [], null, {}, s => [s.p.bf.length, s.p.lib[0].iid], [0, 'p-wayward_soul']],
+  ])('uses %s with %j on %s', (id, cards, tgt, more, seen, expected, over = {}) => {
+    expect(seen(activate(table([id, ...cards], { hand: ['shock'], ...over }), id, tgt, more))).toEqual(expected);
+  });
+
+  it('draws and then asks what to discard', () => {
+    const s = activate(table(['merfolk_looter'], { hand: ['shock'] }), 'merfolk_looter');
+    expect([s.p.hand.length, (s.pendingCleanupDiscard ?? s.pendingChoice)?.controller]).toEqual([2, 'p']);
+    expect(activate(table(['fools_tome'], { hand: ['shock'] }), 'fools_tome').p.hand).toHaveLength(1);
+    expect(activate(table(['fools_tome']), 'fools_tome').p.hand).toHaveLength(1);
+  });
+
+  it('returns Auras to the hand, and holds a creature with Shackles', () => {
+    const worn = casts(table(['o-hill_giant'], { hand: ['shackles'] }), 'p-shackles', 'o-hill_giant');
+    expect(find(worn, 'o-hill_giant').tapped).toBe(false);
+    const tapped = { ...worn, phase: PHASE.END, o: { ...worn.o, bf: worn.o.bf.map(c => ({ ...c, tapped: true })) } };
+    const later = advanceTo(tapped, PHASE.MAIN_1);
+    expect([later.active, find(later, 'o-hill_giant').tapped, later.pendingUpkeepChoice ?? null]).toEqual(['o', true, null]);
+    const home = activate(worn, 'shackles');
+    expect([ids(home.p.hand), find(home, 'o-hill_giant').enchantments]).toEqual([['p-shackles'], []]);
+    const crowned = casts(table(['hill_giant'], { hand: ['crown_of_flames'] }), 'p-crown_of_flames', 'p-hill_giant');
+    expect(size(use(crowned, 'p-crown_of_flames', null, { abilityId: 'crown_of_flames_pump' }), 'p-hill_giant')).toEqual([4, 3]);
+  });
+
+  it('counters a noncreature spell for the whole hand', () => {
+    const stack = id => ({ hand: ['shock', 'forest'], stack: [{ id: 's', caster: 'o', card: theirs(id), targets: id === 'shock' ? ['p'] : [], xVal: 0 }] });
+    const paid = activate(table(['null_brooch'], stack('shock')), 'null_brooch', 's');
+    expect([paid.p.life, ids(paid.o.gy), paid.p.hand]).toEqual([20, ['o-shock'], []]);
+    expect(ids(activate(table(['null_brooch'], stack('hill_giant')), 'null_brooch', 's').o.gy)).toEqual([]);
+  });
+
+  it('works on attackers and blockers in a fight', () => {
+    const fight = (id, over = {}) => table([], { phase: PHASE.COMBAT_AFTER_BLOCKERS, p: [mine(id), mine('forest')], o: [theirs('hill_giant'), theirs('craw_wurm')], fights: [[`p-${id}`, 'o-hill_giant']], ...over });
+    expect(ids(activate(fight('knight_of_dusk'), 'knight_of_dusk', 'o-hill_giant').o.bf)).toEqual(['o-craw_wurm']);
+    expect(ids(activate(fight('knight_of_dusk'), 'knight_of_dusk', 'o-craw_wurm').o.bf)).toHaveLength(2);
+    expect(find(activate(fight('flowstone_salamander'), 'flowstone_salamander', 'o-hill_giant'), 'o-hill_giant').damage).toBe(1);
+    const raid = { active: 'o', fights: [['o-hill_giant', null]] };
+    expect(size(activate(fight('elven_palisade', raid), 'elven_palisade', 'o-hill_giant', { sacIid: 'p-forest' }), 'o-hill_giant')).toEqual([0, 3]);
+    expect(size(activate(table([], { phase: PHASE.COMBAT_AFTER_BLOCKERS, p: [mine('grizzly_bears'), mine('rabid_rats')], o: [theirs('hill_giant')], fights: [['p-grizzly_bears', 'o-hill_giant']] }), 'rabid_rats', 'o-hill_giant'), 'o-hill_giant')).toEqual([2, 2]);
+  });
+
+  it('has the AI use them where they help', () => {
+    const plan = (cards, more = {}) => { const a = planAbility(table(cards, { active: 'o', ...more })); return a && [a.sourceId, a.targets?.[0] ?? null, a._extra?.sacIid ?? null]; };
+    const terror = (iid, by = 'terror') => ({ active: 'p', stack: [{ id: 's', caster: 'p', card: mine(by), targets: [iid], xVal: 0 }] });
+    const end = { active: 'p', phase: PHASE.END };
+    expect(plan(['o-goblin_bombardment', 'o-hill_giant'], { pLife: 1 })).toEqual(['o-goblin_bombardment', 'p', 'o-hill_giant']);
+    expect(plan(['o-goblin_bombardment', 'o-hill_giant'])).toBeNull();
+    expect(plan(['o-goblin_bombardment', 'o-hill_giant', 'fireslinger'], terror('o-hill_giant'))).toEqual(['o-goblin_bombardment', 'p-fireslinger', 'o-hill_giant']);
+    expect(plan(['o-selenia_dark_angel'], terror('o-selenia_dark_angel', 'swords_to_plowshares'))).toEqual(['o-selenia_dark_angel', null, null]);
+    expect(plan(['o-selenia_dark_angel'])).toBeNull();
+    expect(plan(['o-wayward_soul'], terror('o-wayward_soul'))).toEqual(['o-wayward_soul', null, null]);
+    expect(plan(['o-stronghold_assassin', 'o-raging_goblin', 'craw_wurm'])).toEqual(['o-stronghold_assassin', 'p-craw_wurm', 'o-raging_goblin']);
+    expect(plan(['o-seismic_assault', 'hill_giant'], { oHand: ['forest'], p: [mine('serra_angel', { damage: 2 })] })).toEqual(['o-seismic_assault', 'p-serra_angel', 'o-forest']);
+    expect(plan(['o-merfolk_looter'], end)).toEqual(['o-merfolk_looter', null, null]);
+    expect(plan(['o-wasteland', 'o-forest', 'o-forest', 'o-forest', 'ancient_tomb'])).toEqual(['o-wasteland', 'p-ancient_tomb', null]);
+    expect(plan(['o-volraths_stronghold'], { ...end, oGy: [theirs('craw_wurm')] })).toEqual(['o-volraths_stronghold', 'o-craw_wurm', null]);
+    const fight = id => ({ phase: PHASE.COMBAT_AFTER_BLOCKERS, p: [mine('craw_wurm')], o: [theirs(id)], fights: [[`o-${id}`, 'p-craw_wurm']] });
+    expect(plan([], fight('knight_of_dusk'))).toEqual(['o-knight_of_dusk', 'p-craw_wurm', null]);
+    expect(plan([], { ...fight('patchwork_gnomes'), oHand: ['forest'] })?.[0]).toBe('o-patchwork_gnomes');
+  });
+});

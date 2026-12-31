@@ -20,7 +20,7 @@
 import KEYWORDS from '../data/keywords.js';
 import {
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
-  isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, counterColorOf, blockedByWall, willRegenerate,
+  ABILITY_PRICES, isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, counterColorOf, blockedByWall, willRegenerate,
   blocksOf, canReflect, castableNow, payMana, numberOn, disguised, duelReducer,hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
   isSort, retargets, xToPay, meldedOf, tradedPlaces, waitsInLine, TRIBUTES, gearOf, hasRod, twinsOf, abilityManaWith, burnsOf, dearestArtifacts, recomputeTypeEffects, floats, fuelIn, hasKilled, inCombat, isAnt, isMad, isTimeFor, ownsIt, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, changeNumber, eveningFalls, rewritten, manaMade, parseMana,
 } from './DuelCore.js';
@@ -118,6 +118,9 @@ const AURAS = {
   paralyze: { foe: (c, state) => (c.paralyzed || c.counters?.PARALYSIS || c.enchantments?.some(e => e.mod?.paralyzed) ? 0 : value(c, state) * 0.7) },
   // -- Tempest --
   pacifism: { foe: (c, state) => (c.enchantments?.some(e => e.mod?.cantAttack) ? 0 : value(c, state) * 0.75) },
+  // Only a tapped creature is held.
+  shackles: { foe: (c, state) => (c.tapped && !c.enchantments?.some(e => e.mod?.staysTapped || e.mod?.paralyzed) ? value(c, state) * 0.7 : 0) },
+  crown_of_flames: { own: (c, state) => (blockable(c, state) ? 30 : 55) },
   // For one that gets through, or to finish off one of the player's.
   flowstone_blade: { own: (c, state) => (blockable(c, state) || toughnessLeft(c, state) < 2 ? 0 : 35), foe: (c, state) => (sourcesOf('R', state) > toughnessLeft(c, state) ? value(c, state) * 0.8 : 0) },
   spirit_shackle: { foe: (c, state) => (getPow(c, state) > 0 ? value(c, state) * 0.4 : 0) },
@@ -407,6 +410,12 @@ const cursed = state => creatures(state, 'o').filter(c => !c.owner && !c.isToken
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
   // -- Tempest --
+  ...Object.fromEntries(['altar_of_dementia', 'goblin_bombardment', 'skyshaper', 'medicine_bag'].map(id => [id, state => state.o.bf.some(isCre)])),
+  gerrards_battle_cry: state => creatures(state, 'o').length >= 2,
+  tooth_and_claw: state => creatures(state, 'o').length >= 3,
+  elven_palisade: state => landsOf(state, 'o', 'Forest') >= 3,
+  tortured_existence: state => state.o.gy.some(isCre),
+  ...Object.fromEntries(['null_brooch', 'amok', 'emmessi_tome', 'fools_tome', 'mind_over_matter', 'peace_of_mind', 'pegasus_refuge', 'seismic_assault'].map(id => [id, true])),
   fevered_convulsions: state => sourcesOf('B', state) >= 2,
   puppet_strings: true,
   scalding_tongs: true,
@@ -738,7 +747,11 @@ export function transmutePlan(state, given = null, cost = '') {
 const SCRIPT_AIMS = { land: isLand, creature: isCre, artifact: isArt, enchantment: isEnch, flyer: (c, _, state) => isCre(c) && flies(c, state), legend: c => isCre(c) && isLegendary(c),
   grounded: (c, _, state) => isCre(c) && !flies(c, state), nonblack: c => isCre(c) && !hasColor(c, 'B'), tappedCreature: c => isCre(c) && c.tapped,
   blocker: (c, _, state) => combats(state).some(f => f.blockers.some(b => b.iid === c.iid)), blockedCreature: (c, _, state) => blocked(state, c),
-  thing: c => isArt(c) || isCre(c) || isLand(c) };
+  thing: c => isArt(c) || isCre(c) || isLand(c), ownThing: c => c.controller === 'o' && (isArt(c) || isCre(c) || isLand(c)),
+  attacker: (c, _, state) => combats(state).some(f => f.att.iid === c.iid), hurtCreature: c => isCre(c) && c.damage > 0,
+  itsBlocker: (c, card, state) => combats(state).some(f => f.att.iid === card.iid && f.blockers.some(b => b.iid === c.iid)),
+  nonbasicLand: c => isLand(c) && !c.subtype?.includes('Basic') };
+const OWN_BURIED = { ownBuriedCard: () => true, ownBuriedCreature: isCre, ownBuriedArtifact: isArt, ownBuriedLand: isLand, ownBuriedInstant: isInst, ownBuriedSorcery: isSort };
 const stepOf = (thing, op) => thing.steps.find(s => s.op === op);
 
 /** Where to cast a scripted spell, null to keep it. A creature is always worth casting. */
@@ -781,6 +794,11 @@ function scriptSpell(card, state) {
 
 /** A keyword for all of the AI's creatures. Its worth shows only in the attack, or the blocks, that come after it. */
 function rally(card, state) {
+  // Skyshaper: enough of them get past everybody who can block.
+  if (stepOf(card, 'grantKeyword').keyword === KEYWORDS.FLYING.id) {
+    const winged = attackers(state).filter(c => !blockable(withBuff(c, { keywords: [KEYWORDS.FLYING.id] }), state));
+    return beforeAttack(state) && totalPower(winged, state) >= state.p.life ? [] : null;
+  }
   const { power = 0 } = stepOf(card, 'pump') ?? {};
   const { keyword } = stepOf(card, 'grantKeyword');
   // Overrun: enough damage tramples over everybody who can block.
@@ -804,6 +822,7 @@ const MIN_SCRIPT_GAIN = 20;
 /** What a scripted spell may be aimed at, as lists of targets. The best two or three go together. */
 function scriptAims(card, state) {
   if (!card.aim) return [[]];
+  if (OWN_BURIED[card.aim]) return state.o.gy.filter(OWN_BURIED[card.aim]).map(c => [c.iid]);
   if (card.aim === 'buriedCreature') return [...state.o.gy, ...state.p.gy].filter(isCre).map(c => [c.iid]);
   const players = card.aim === 'player' || card.aim === 'any' ? [['p']] : [];
   if (card.aim === 'player') return players;
@@ -872,8 +891,75 @@ function scriptBuff(thing) {
 // How much more than itself a creature's victim has to be worth for it to give itself up.
 const WORTH_A_CREATURE = 40;
 
+// What the AI would give up for a use of an ability. The first few are enough to try.
+const LESSER = { hand: (c, state) => (isCre(c) ? presence(c, state) : isLand(c) ? 20 : 10 * (c.cmc ?? 0) + 30), bf: (c, state) => worthOf(c, state), gy: (c, state) => presence(c, state) };
+function abilityFuel(card, state, ability) {
+  if (!ability.price) return [[]];
+  const { from, two, random } = ABILITY_PRICES[ability.price];
+  const able = payersFor(card, ability, state, 'o').sort((a, b) => LESSER[from](a, state) - LESSER[from](b, state));
+  if (two) return able.length > 1 ? [able.slice(0, 2)] : [];
+  if (random) return able.slice(0, 1).map(c => [c]);
+  // One that is about to die costs nothing.
+  const lost = able.filter(c => isDoomed(c, state));
+  return [...new Set([...lost, ...able])].slice(0, 3).map(c => [c]);
+}
+const isDoomed = (c, state) => dying(state).some(d => d.c.iid === c.iid) || (top(state)?.caster === 'p' && Boolean(top(state).targets?.includes(c.iid)));
+
+/** Tries out a use of a scripted ability with each target and each thing to give up. See scriptPlan. */
+function abilityPlan(card, state, ability) {
+  if (!(ownMain(state) || blocksMade(state) || spareMana(state) || state.stack.length)) return null;
+  if (ability.life && state.o.life <= ability.life + 3) return null;
+  const otherwise = played(state);
+  const now = standing(otherwise);
+  const has = op => stepOf(ability, op);
+  // Selenia, Conviction, Wayward Soul: they leave only when they would be lost anyway. The better the card, the more that saves.
+  const leaves = ['bounce', 'toLibraryTop'].some(op => has(op)?.to === 'self');
+  if (leaves && otherwise.o.bf.some(c => c.iid === card.iid)) return null;
+  const fuels = abilityFuel(card, state, ability);
+  // Goblin Bombardment: enough of them at once win the duel.
+  const damage = has('damage');
+  if (damage && ability.price && (ability.aim === 'any' || ability.aim === 'player') && !ability.cost?.tap && !ability.mana
+    && payersFor(card, ability, state, 'o').length * damage.amount >= state.p.life) return { targets: ['p'], extra: { sacIid: fuels[0][0].iid }, urgent: true };
+  const plans = fuels.flatMap(fuel => scriptAims({ ...card, ...ability, moreTargets: undefined }, state).filter(targets => !fuel.some(c => targets.includes(c.iid))).map(targets => {
+    const spent = new Set([...fuel.map(c => c.iid), ...(ability.cost?.sac ? [card.iid] : [])]);
+    const without = list => list.filter(c => !spent.has(c.iid));
+    const item = { id: 'plan', card: { ...card, effect: 'script', steps: ability.steps, aim: ability.aim }, caster: 'o', targets, xVal: 0, isAbility: true, ...(fuel[0] && { sacrificedCard: fuel[0] }) };
+    const paid = { ...state, stack: [...state.stack, item], o: { ...state.o, life: state.o.life - (ability.life ?? 0), hand: without(state.o.hand),
+      bf: without(state.o.bf).map(c => (c.iid === card.iid && ability.cost?.tap ? { ...c, tapped: true } : c)) } };
+    let gain = standing(played(paid)) - now;
+    if (has('mill')) gain += targets[0] === 'p' ? 8 * Math.max(0, getPow(fuel[0] ?? card, state)) : 0;
+    // A better card in hand than the one that it cost.
+    if (has('regrow') && isCre(fuel[0] ?? {})) gain += (presence(state.o.gy.find(c => c.iid === targets[0]), state) - presence(fuel[0], state)) / 2;
+    if (has('gainLife') && state.o.life <= 6) gain += 30;
+    if (leaves) gain += worthOf(card, state) / 2;
+    return { targets, fuel, gain };
+  }));
+  const best = bestBy(plans, p => p.gain);
+  if (!(best?.gain >= MIN_SCRIPT_GAIN)) return null;
+  return { targets: best.targets, extra: { ...(best.fuel[0] && { sacIid: best.fuel[0].iid }), ...(best.fuel[1] && { sacIid2: best.fuel[1].iid }) }, urgent: !ownMain(state) };
+}
+
 /** One use of a scripted ability that is worth it now, or null. A pump of its own source is planPump's (AI.js). */
 function scriptAbility(card, state, ability) {
+  const does = op => stepOf(ability, op);
+  if (does('grantKeyword')?.to?.whose === 'caster') return rally({ ...card, steps: ability.steps }, state) && { targets: [] };
+  // Marsh Lurker gets past everybody for the last points.
+  if (does('grantKeyword')?.to === 'self' && ability.price) {
+    const past = beforeAttack(state) && attackers(state).includes(card) && blockable(card, state) && !blockable(withBuff(card, { keywords: [does('grantKeyword').keyword] }), state);
+    return past && getPow(card, state) >= state.p.life ? { extra: { sacIid: abilityFuel(card, state, ability)[0][0].iid } } : null;
+  }
+  if (ability.price && does('tapOrUntap')) {
+    const targets = state.o.hand.length > 1 && tapTarget(card, state);
+    return targets ? { targets, extra: { sacIid: abilityFuel(card, state, ability)[0][0].iid } } : null;
+  }
+  if (does('toLibraryTop') && ability.aim) {
+    const best = spareMana(state) ? bestBy(state.o.gy.filter(isCre), c => presence(c, state)) : null;
+    return best && presence(best, state) >= 100 ? { targets: [best.iid] } : null;
+  }
+  // Wasteland, once there are lands to spare.
+  if (ability.aim === 'nonbasicLand') return count(state, 'o', isLand) >= 4 && ownMain(state) ? at(theirLand(card, state, c => SCRIPT_AIMS.nonbasicLand(c))) : null;
+  if (does('loot') || (does('draw') && !ability.aim)) return spareMana(state) && state.o.lib.length > 5 ? {} : null;
+  if (ability.price || ability.life || ability.steps.some(s => OUTCOMES.includes(s.op) || ['regrow', 'mill', 'regenerate'].includes(s.op) || s.to?.whose) || ['attacker', 'itsBlocker', 'hurtCreature', 'blocker', 'flyer', 'ownThing', 'player'].includes(ability.aim) && !does('discard') && !does('tap')) return abilityPlan(card, state, ability);
   const costsItself = typeof ability.cost === 'string' && ability.cost.split(',').includes('sac');
   // Damage will kill it, or the player has aimed something at it: what it gives up for the ability is lost anyway.
   const aimed = costsItself && top(state)?.caster === 'p' && top(state).targets?.includes(card.iid);
@@ -1810,6 +1896,8 @@ function isUsable(card, ability, state) {
   if (ability.makes?.perCounter && !(card.counters?.[ability.makes.perCounter] > 0)) return false;
   if (/sacArt/.test(ability.cost) && !state.o.bf.some(isArt)) return false;
   if (/sacCre/.test(ability.cost) && !creatures(state, 'o').length) return false;
+  if (ability.price && ability.effect === 'script' && payersFor(card, ability, state, 'o').length < (ability.price === 'twoCreatures' ? 2 : 1)) return false;
+  if (ability.handSize !== undefined && state.o.hand.length !== ability.handSize) return false;
   if (Object.entries(ability.needs ?? {}).some(([kind, n]) => !(card.counters?.[kind] >= n))) return false;
   if (ability.sorceryOnly && !ownMain(state)) return false;
   if (ability.blockersStepOnly && state.phase !== PHASE.COMBAT_AFTER_BLOCKERS) return false;
@@ -1863,6 +1951,9 @@ function protectFrom(color, card, state, may = () => true) {
 const ABILITIES = {
   script: scriptAbility,
   // Ertai counters what is worth his four mana.
+  // Null Brooch costs the whole hand: for a big spell, or with little to lose.
+  counterNoncreature: (card, state) => (top(state)?.caster === 'p' && !top(state).isAbility && !top(state).trigger && !isCre(top(state).card)
+    && (top(state).card.cmc ?? 0) >= 2 + 2 * state.o.hand.length ? { targets: [top(state).id], urgent: true } : null),
   counter: (card, state) => (top(state)?.caster === 'p' && !top(state).isAbility && !top(state).trigger && (top(state).card.cmc ?? 0) >= 2 ? { targets: [top(state).id], urgent: true } : null),
   // Instigator sends the player's creatures into the AI's guards.
   instigate: (card, state) => (theirPhase(state, PHASE.UPKEEP) && lured(state, card.iid).length ? {} : null),

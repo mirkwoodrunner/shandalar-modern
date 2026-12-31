@@ -1120,8 +1120,9 @@ export function createDuelFlow(host) {
     const pick = (title, choices, answer) => ask(title, [...choices, CANCEL], id => { if (id !== 'cancel') activate(use, target, x, { ...known, ...answer(id) }); });
     const priced = iid => applyCostTax(use.costWith[iid], card, state(), true);
     const lost = sacrificesFor(card, state(), target, use)?.filter(c => !use.costWith || affords(priced(c.iid), 0, card.iid));
-    const giveUp = use.price === 'cardFromHand' ? 'discard' : /^untapped/.test(use.price) ? 'tap' : /^(exile|graveyard)/.test(use.price) ? 'exile' : 'sacrifice';
+    const giveUp = /^(card|creatureCard|landCard)/.test(use.price) ? 'discard' : /^untapped/.test(use.price) ? 'tap' : /^(exile|graveyard)/.test(use.price) ? 'exile' : 'sacrifice';
     if (lost && !known.sacIid) return pick(`${card.name}: ${giveUp} which one?`, lost.map(cardOption), sacIid => ({ sacIid }));
+    if (use.price === 'twoCreatures' && !known.sacIid2) return pick(`${card.name}: and which other one?`, lost.filter(c => c.iid !== known.sacIid).map(cardOption), sacIid2 => ({ sacIid2 }));
     if (use.costWith) cost = priced(known.sacIid);
     const act = abilityId === 'second' ? card.secondAbility : card.activated;
     if (effect === 'paidMana' && act.mana === 'any' && !known.chosenColor) {

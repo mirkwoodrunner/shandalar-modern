@@ -75,4 +75,34 @@ export const TEST_DECKS = [
       'Fevered Convulsions shrinks your creatures. Cat Burglar makes you discard, and you pick the card.',
     ],
   },
+  {
+    id: 'tempest-sacrifice', name: 'Tempest: sacrifices as a cost', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'mox_emerald', 'mox_emerald', 'forest', 'forest', 'grizzly_bears', 'grizzly_bears', 'goblin_bombardment', 'altar_of_dementia', 'mogg_raider', 'stronghold_assassin', 'tooth_and_claw', 'elven_palisade', 'wasteland'],
+    check: [
+      'Goblin Bombardment and Altar of Dementia ask which creature to sacrifice. The Altar mills cards equal to its power.',
+      'Tooth and Claw asks for two creatures, one after the other, and gives you a 3/1 Beast named Carnivore.',
+      'Mogg Raider may sacrifice itself. Stronghold Assassin destroys nonblack creatures only.',
+      'Elven Palisade asks for a Forest when the opponent attacks.',
+    ],
+  },
+  {
+    id: 'tempest-discards', name: 'Tempest: discards as a cost, and returning to your hand', deck: 'BLUE_CONTROL', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_sapphire', 'mox_sapphire', 'mox_pearl', 'mox_pearl', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mountain', 'mountain', 'seismic_assault', 'pegasus_refuge', 'patchwork_gnomes', 'merfolk_looter', 'canyon_drake', 'conviction', 'null_brooch', 'hill_giant'],
+    check: [
+      'Seismic Assault offers only the lands in your hand. Pegasus Refuge and Patchwork Gnomes offer every card.',
+      'Canyon Drake discards at random, so it asks for nothing.',
+      'Conviction returns to your hand for {W}. Merfolk Looter draws first and then asks what to discard.',
+      'Null Brooch discards your whole hand and counters a noncreature spell.',
+    ],
+  },
+  {
+    id: 'tempest-ai-abilities', name: 'Tempest: the opponent uses abilities with a cost', deck: 'WHITE_WEENIE', opponent: 'BLACK_REANIMATOR',
+    hand: ['mox_pearl', 'mox_pearl', 'mox_pearl', 'savannah_lions', 'serra_angel', 'swords_to_plowshares', 'swords_to_plowshares', 'disenchant'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_pearl', 'mox_pearl', 'raging_goblin', 'raging_goblin', 'goblin_bombardment', 'stronghold_assassin', 'selenia_dark_angel', 'wasteland'],
+    check: [
+      'Cast Swords to Plowshares on Selenia: the opponent pays 2 life and returns her to their hand.',
+      'Stronghold Assassin gives up a weak creature to destroy a better one of yours.',
+      'Goblin Bombardment uses creatures that would die anyway, or finishes you off.',
+    ],
+  },
 ];

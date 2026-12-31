@@ -4384,7 +4384,7 @@ Costs, limits, timing, the stack and countering are those of any other spell or 
 
 ## 36.2 Aim and steps
 
-`aim` is one of `any` (a creature or a player), `player`, `creature`, `land`, `artifact`, `enchantment`, `flyer`, `legend` (a legendary creature), `grounded` (a creature without flying), `nonblack`, `tappedCreature`, `blocker`, `blockedCreature`, `thing` (an artifact, creature or land), `buriedCreature` (a creature card in any graveyard), `ownBuriedCard`. If the target
+`aim` is one of `any` (a creature or a player), `player`, `creature`, `land`, `artifact`, `enchantment`, `flyer`, `legend` (a legendary creature), `grounded` (a creature without flying), `nonblack`, `tappedCreature`, `blocker`, `blockedCreature`, `thing` (an artifact, creature or land), `ownThing` (one of those that the controller of the source controls), `attacker`, `itsBlocker` (a creature that blocks the source), `hurtCreature` (a creature with damage on it), `nonbasicLand`, `buriedCreature` (a creature card in any graveyard), `ownBuriedCard`, `ownBuriedCreature`, `ownBuriedArtifact`, `ownBuriedLand`, `ownBuriedInstant`, `ownBuriedSorcery`. If the target
 no longer fits it, or is protected from the source, the whole script does nothing.
 
 | Op | Fields |
@@ -4393,8 +4393,11 @@ no longer fits it, or is protected from the source, the whole script does nothin
 | `draw`, `gainLife` | `amount`; `who`: `caster` (default), `opponent`, `target` |
 | `loseLife` | `amount`; `who` |
 | `destroy` | `to`: `target`, or a group; `buried`: it can't be regenerated |
-| `bounce` | `to`: `target`, or a group. To the owner's hand |
-| `toLibraryTop` | `to: "target"`: a permanent, or a card in a graveyard |
+| `bounce` | `to`: `target`, `self`, or a group. To the owner's hand |
+| `toLibraryTop` | `to`: `self` or `target`: a permanent, or a card in a graveyard |
+| `regrow` | `to: "target"`: a card from a graveyard to its owner's hand |
+| `mill` | `amount`; `who` |
+| `regenerate` | `to`: `self` or `target` |
 | `reanimate` | `to: "target"`: onto the battlefield under the caster's control |
 | `sacrifice` | `amount`; `who`. That player chooses the creatures |
 | `searchLand` | `amount` basic lands onto the battlefield; `tapped`; `may` stop early |
@@ -4412,6 +4415,10 @@ no longer fits it, or is protected from the source, the whole script does nothin
 
 An `amount` is a number, or `"x"` for the X that was paid. The set of ops is closed: adding one changes this table and
 `src/data/cardScripts.js`. A card that needs something the ops can't say stays in code.
+
+An entry of `activatedAbilities` with a script can cost more than mana and {T}: `price` names a kind in `ABILITY_PRICES`
+(`DuelCore.js`), such as `creature`, `twoCreatures`, `forest`, `landCard`, `randomCard` or `wholeHand`, and `life` is an amount
+of life. The player picks what to give up, except for `randomCard` and `wholeHand`.
 
 ## 36.3 Who reads a script
 

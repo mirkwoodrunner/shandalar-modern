@@ -2,9 +2,9 @@
 // Runs a card script: the steps that a spell, ability or trigger has in its card's data (docs/SYSTEMS.md S36).
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
-import { everyone, hasColor, hasKw, isArt, isCre, isEnch, isLand, isLegendary } from './cardTypes.js';
+import { everyone, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLegendary, isSort } from './cardTypes.js';
 import { altered, askLater, buffed, burn, createToken, destroyIfAble, fizzles, foeOf, gainsLife, pickRandom } from '../DuelCore.js';
-import { isBlocked } from './combat.js';
+import { blocksOf, isBlocked } from './combat.js';
 import { addCounters, checkControlGrants, checkDeath, discardCard, dlog, drawD, getBF, getPow, hurtCreatures, isProtectedFromSource, loseLife, performDraws, tapPermanent, zMove } from './state.js';
 
 const isPlayer = id => id === 'p' || id === 'o';
@@ -19,6 +19,12 @@ const KINDS = {
   blockedCreature: (c, state) => isCre(c) && c.attacking && isBlocked(state, c.iid),
   // "Artifact, creature, or land"
   thing: c => isArt(c) || isCre(c) || isLand(c),
+  ownThing: (c, _, card) => (isArt(c) || isCre(c) || isLand(c)) && c.controller === card.controller,
+  attacker: c => isCre(c) && c.attacking,
+  itsBlocker: (c, state, card) => isCre(c) && blocksOf(state, c.iid).includes(card.iid),
+  // SIMPLIFICATION: damage that a regeneration has removed doesn't count.
+  hurtCreature: c => isCre(c) && c.damage > 0,
+  nonbasicLand: c => isLand(c) && !c.subtype?.includes('Basic'),
 };
 /** All permanents that a step means with `{ each, whose?, keyword?, without?, color?, tapped?, nonbasic?, bare? }`. `whose` is caster, opponent or target. */
 const groupOf = (state, { each, whose, keyword, without, color, tapped, nonbasic, bare }, { caster, tgt } = {}) => everyone(state).filter(c => KINDS[each](c, state)
@@ -27,7 +33,11 @@ const groupOf = (state, { each, whose, keyword, without, color, tapped, nonbasic
   && (!tapped || c.tapped) && (!nonbasic || !c.subtype?.includes('Basic')) && (!bare || !c.enchantments?.length));
 
 /** Cards in graveyards that an aim allows. `own` is only for the caster's. */
-const BURIED = { buriedCreature: { is: isCre }, ownBuriedCard: { is: () => true, own: true } };
+const BURIED = {
+  buriedCreature: { is: isCre }, ownBuriedCard: { is: () => true, own: true },
+  ownBuriedCreature: { is: isCre, own: true }, ownBuriedArtifact: { is: isArt, own: true }, ownBuriedLand: { is: isLand, own: true },
+  ownBuriedInstant: { is: isInst, own: true }, ownBuriedSorcery: { is: isSort, own: true },
+};
 const inGraveyard = (state, iid) => ['p', 'o'].flatMap(w => state[w].gy.filter(c => c.iid === iid).map(c => ({ card: c, owner: w })))[0] ?? null;
 
 /** Is this still something the aim allows? */
@@ -39,7 +49,7 @@ function fits(state, aim, id, card, caster) {
   }
   const target = id && getBF(state, id);
   if (!target || aim === 'player' || isProtectedFromSource(target, card, state)) return false;
-  return (aim === 'any' ? isCre : KINDS[aim])(target, state);
+  return (aim === 'any' ? isCre : KINDS[aim])(target, state, card);
 }
 
 /** The number that an amount stands for: itself, "x", or something counted as the spell or ability resolves. */
@@ -72,10 +82,13 @@ const OPS = {
     return getBF(state, tgt) ? kill(state, getBF(state, tgt)) : state;
   },
   /** Permanents go back to their owners' hands. */
-  bounce: (state, { to }, { card, caster, tgt }) => (to?.each ? groupOf(state, to, { caster, tgt }) : [getBF(state, tgt)].filter(Boolean))
+  bounce: (state, { to }, { card, caster, tgt }) => (to?.each ? groupOf(state, to, { caster, tgt }) : [getBF(state, to === 'self' ? card.iid : tgt)].filter(Boolean))
     .reduce((s, c) => (getBF(s, c.iid) ? dlog(zMove(s, c.iid, c.controller, c.owner ?? c.controller, 'hand'), `${card.name} returns ${c.name}.`, 'effect') : s), state),
   /** A permanent, or a card in a graveyard, goes on top of its owner's library. */
-  toLibraryTop(state, _, { card, tgt }) {
+  toLibraryTop(state, { to }, { card, tgt: aimed }) {
+    const tgt = to === 'self' ? card.iid : aimed;
+    // A creature that has died since then stays where it is.
+    if (to === 'self' && !getBF(state, tgt)) return state;
     const c = getBF(state, tgt);
     const found = c ? { card: c, from: c.controller, owner: c.owner ?? c.controller } : (f => f && { ...f, from: f.owner })(inGraveyard(state, tgt));
     if (!found) return state;
@@ -84,6 +97,20 @@ const OPS = {
     const top = lib.find(x => x.iid === tgt);
     const ns = top ? { ...moved, [found.owner]: { ...moved[found.owner], lib: [top, ...lib.filter(x => x !== top)] } } : moved;
     return dlog(ns, `${card.name} puts ${found.card.name} on top of ${found.owner}'s library.`, 'effect');
+  },
+  /** A card goes from its owner's graveyard to their hand. */
+  regrow(state, _, { card, tgt }) {
+    const found = inGraveyard(state, tgt);
+    return found ? dlog(zMove(state, tgt, found.owner, found.owner, 'hand'), `${card.name} returns ${found.card.name} to ${found.owner}'s hand.`, 'effect') : state;
+  },
+  mill(state, { who = 'caster' }, { card, caster, tgt, amount }) {
+    const w = { caster, opponent: foeOf(caster), target: tgt }[who];
+    const milled = state[w].lib.slice(0, amount);
+    return dlog(milled.reduce((s, c) => zMove(s, c.iid, w, w, 'gy'), state), `${card.name}: ${w} mills ${milled.length} card(s).`, 'effect');
+  },
+  regenerate(state, { to }, { card, tgt }) {
+    const c = getBF(state, to === 'self' ? card.iid : tgt);
+    return c ? dlog(altered(state, c.iid, () => ({ regenerating: true })), `${c.name} will regenerate.`, 'effect') : state;
   },
   /** "Put target creature card from a graveyard onto the battlefield under your control." */
   reanimate(state, _, { card, caster, tgt }) {

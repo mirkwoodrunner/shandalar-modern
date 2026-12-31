@@ -376,3 +376,27 @@ describe('@engine The second and third batch in the duel flow', () => {
     expect(lines).toContain('The duel is a draw.');
   });
 });
+
+describe('@engine Prices of Tempest abilities in the duel flow', () => {
+  it('asks what to give up, and offers an ability only if its price can be paid', () => {
+    const lions = { bf: [real('goblin_bombardment'), real('tooth_and_claw'), real('hill_giant')] };
+    expect(offer(start(lions), 'tooth_and_claw')).toEqual([]);
+    expect(offer(start(lions), 'goblin_bombardment')).toHaveLength(1);
+    start({ bf: [...lions.bf, real('air_elemental'), real('giant_spider')] });
+    expect([ids(play('tooth_and_claw')), ids(choose('hill_giant'))]).toEqual([['hill_giant', 'air_elemental', 'giant_spider'], ['air_elemental', 'giant_spider']]);
+    choose('air_elemental');
+    expect(host.current().p.bf.map(c => c.name)).toEqual(['Goblin Bombardment', 'Tooth and Claw', 'Giant Spider', 'Carnivore']);
+    const assault = { hand: [real('shock'), real('forest'), real('mountain')], bf: [real('seismic_assault')] };
+    start(assault);
+    const asked = play('seismic_assault', { target: 'o' });
+    expect([asked.waiting.title, ids(asked)]).toEqual(['Seismic Assault: discard which one?', ['forest', 'mountain']]);
+    expect(offer(start({ ...assault, hand: [real('shock')] }), 'seismic_assault')).toEqual([]);
+  });
+
+  it('offers abilities for a fight only on those who are in it', () => {
+    const fight = id => start({ bf: [real('rabid_rats'), real('knight_of_dusk', 'p', { attacking: true, tapped: true }), ...copies('mox_jet', 2)] },
+      { bf: [real('grizzly_bears', 'o', { blocking: true }), real('hill_giant', 'o')] },
+      { phase: 'COMBAT_AFTER_BLOCKERS', priorityWindow: true, attackers: ['knight_of_dusk'], blockers: { grizzly_bears: 'knight_of_dusk' } });
+    expect(['rabid_rats', 'knight_of_dusk'].map(id => offer(fight(id), id)[0]?.targets)).toEqual([['grizzly_bears'], ['grizzly_bears']]);
+  });
+});

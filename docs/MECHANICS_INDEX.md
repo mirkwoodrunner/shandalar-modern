@@ -7874,3 +7874,17 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 
 - **Simplification:** Tidal Surge needs at least one target.
 - **Tests:** `tests/scenarios/tempest.test.js`.
+
+## Tempest, activated abilities -- 2026-12-31 (TEMPEST-ABILITIES-1)
+
+| What | Where |
+|---|---|
+| Sacrifices, discards and life as a cost | `ABILITY_PRICES` and `life` in the side abilities of `ACTIVATE_ABILITY`, `DuelCore.js` |
+| Asking what to give up | `sacrificesFor` in `cardSupport.js`; `activate` in `duelFlow.js` (`sacIid`, `sacIid2`) |
+| Milling, regenerating, cards from the graveyard to the hand | `mill`, `regenerate`, `regrow` in `core/scripts.js` |
+| Null Brooch | `counterNoncreature` in `CAN_COUNTER` |
+| Shackles | `mod.staysTapped`, read in the untap step (`core/turn.js`) |
+| The AI tries out an ability with each target and the cheapest things to give up | `abilityPlan`, `abilityFuel` in `aiCards.js` |
+
+- **Simplifications:** Opportunist looks for damage that is still on the creature. Life can be paid only if some is left.
+- **Tests:** `tests/scenarios/tempest.test.js`.
