@@ -466,7 +466,7 @@ public partial class Hud : CanvasLayer
     {
         // As big as fits beside each other, clear of the buttons on the right.
         var wide = Math.Min(150, 700f / Math.Max(1, won.Length + gone.Length));
-        foreach (var (text, color, cards) in new[] { ("Yours to keep", new Color("ffd98a"), won), ("Lost for good", new("ff9a80"), gone) })
+        foreach (var (text, color, cards) in new[] { ("Yours to keep", new Color("ffd98a"), won), ("Lost permanently", new("ff9a80"), gone) })
         {
             if (cards.Length == 0) continue;
             var group = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };

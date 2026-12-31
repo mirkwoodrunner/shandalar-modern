@@ -41,9 +41,9 @@ public class CampaignFileTests
         Assert.That(save, Does.Contain("\"ante\":false,"));
         file.Write(save.Replace("\"ante\":false,", ""));
         Assert.That(file.Look()!.Ante, Is.False);
-        await game.StartAsync(new(7, Ante: true));
+        await game.StartAsync(new(7, Ante: true, Cards: "SPECTRAL_CHAOS"));
         file.Write(await game.SaveAsync());
-        Assert.That(file.Look()!.Ante, Is.True);
+        Assert.That((file.Look()!.Ante, file.Look()!.Cards), Is.EqualTo((true, "SPECTRAL_CHAOS")));
     }
 
     [Test]
@@ -63,7 +63,7 @@ public class CampaignFileTests
         // As from when the rules were chosen without the cards.
         file.Write((await game.SaveAsync()).Replace("\"cards\":\"CLASSIC\",\"ruleset\":\"CLASSIC\"", "\"ruleset\":\"MODERN\""));
         var saved = file.Look()!;
-        Assert.That((saved.Name, saved.Color, saved.Level, saved.Ante), Is.EqualTo(("Tala", "G", 3, false)));
+        Assert.That((saved.Name, saved.Color, saved.Level, saved.Ante, saved.Cards), Is.EqualTo(("Tala", "G", 3, false, "CLASSIC")));
 
         using var later = new OverworldGame(Generated.Bundle);
         var back = (await later.ResumeAsync(file.Read())).View;

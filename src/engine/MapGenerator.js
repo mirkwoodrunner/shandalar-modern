@@ -473,7 +473,7 @@ if (!p) continue;
 claim(p.x, p.y);
 towns.push(p);
 const stock = shopCardPool.length
-? [...shopCardPool].sort(() => rng() - 0.5).slice(0, 6 + Math.floor(rng() * 5))
+? shopCardPool.filter(c => !c.veryRare || rng() < 0.5).sort(() => rng() - 0.5).slice(0, 6 + Math.floor(rng() * 5))
 : [];
 tiles[p.y][p.x].structure = "TOWN";
 tiles[p.y][p.x].townData = {

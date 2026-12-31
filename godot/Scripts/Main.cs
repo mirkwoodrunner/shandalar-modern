@@ -17,6 +17,7 @@ namespace ShandalarModern;
 /// -- --walk           go straight to the map (see MapScene)
 /// -- --continue       go on with the saved campaign
 /// -- --duel           go straight to the duel, or with --duel=sandbox to the sandbox. Any argument of DuelScene does the same
+/// -- --cards=<id>     the card set for any of these, for example SPECTRAL_CHAOS
 /// -- --test=<id>      go straight to a card test of the sandbox (src/session/testDecks.js)
 /// -- --ascent         go straight to an Ascent (see AscentScene)
 /// -- --tour           go through the menus and the map with a gamepad (see PadTour). Needs --save
@@ -86,8 +87,8 @@ public partial class Main : Node
         _climb = Argument("save") is { Length: > 0 } beside ? new(beside + ".ascent") : walk || tour || ascent ? null : new(ProjectSettings.GlobalizePath("user://ascent.json"));
         _records = Argument("save") is { Length: > 0 } own ? new(own + ".records") : walk || tour || ascent ? null : new(ProjectSettings.GlobalizePath("user://records.json"));
         if (Argument("continue") is not null && _store is not null) Walk(null);
-        else if (walk) Walk(new(Seed(), Argument("color") ?? "R", Argument("difficulty") ?? "APPRENTICE", Argument("ante") is not null));
-        else if (ascent) Climb(new(Seed(), Argument("color") ?? "R", Mode: "ascent", Level: (Argument("level") ?? "0").ToInt()));
+        else if (walk) Walk(new(Seed(), Argument("color") ?? "R", Argument("difficulty") ?? "APPRENTICE", Argument("ante") is not null, Cards: Argument("cards")));
+        else if (ascent) Climb(new(Seed(), Argument("color") ?? "R", Mode: "ascent", Cards: Argument("cards"), Level: (Argument("level") ?? "0").ToInt()));
         else if (Argument("duel") == "sandbox" || Argument("test") is not null) Duel(sandbox: true);
         else if (new[] { "duel", "autoplay", "you", "opponent", "from-turn" }.Any(a => Argument(a) is not null)) Duel();
         else Menu();
@@ -164,7 +165,7 @@ public partial class Main : Node
     {
         var level = climbs ? saved.Level == 0 ? "" : $" level {saved.Level}" : " " + (Difficulties.FirstOrDefault(d => d.Id == saved.Difficulty)?.Name ?? saved.Difficulty);
         var mages = saved.Defeated.Length switch { 0 => "", 1 => ", 1 mage defeated", var n => $", {n} mages defeated" };
-        return $"{(saved.Name.Length > 0 ? $"{saved.Name}. " : "")}{Magics.FirstOrDefault(m => m.Color == saved.Color).Name}{level}, {saved.Life} of {saved.MaxLife} life{mages}{(saved.Ante ? ", for ante" : "")}";
+        return $"{(saved.Name.Length > 0 ? $"{saved.Name}. " : "")}{Magics.FirstOrDefault(m => m.Color == saved.Color).Name}{level}, {saved.Life} of {saved.MaxLife} life{mages}{(saved.Ante ? ", for ante" : "")}{(Start.DuelSets.FirstOrDefault(s => s.Id == saved.Cards) is { } set ? $", {set.Name} cards" : "")}";
     }
 
     private static int Seed() => Argument("seed") is { } wanted ? wanted.ToInt() : (int)(GD.Randi() % 1_000_000) + 1;
@@ -181,7 +182,8 @@ public partial class Main : Node
     private sealed record Difficulty(string Id, string Name, string Description, int Life);
     private sealed record Relic(string Id, string Name);
     private sealed record CardSet(string Id, string Name, string Effect);
-    private sealed record StartData(Difficulty[] Difficulties, Relic[] Relics, CardSet[] CardSets, string[] Levels, string[] Opponents);
+    private sealed record DuelSet(string Id, string Name, string Effect, string Ruleset, bool Hidden, string[] Decks);
+    private sealed record StartData(Difficulty[] Difficulties, Relic[] Relics, CardSet[] CardSets, DuelSet[] DuelSets, string[] Levels, string[] Opponents);
     private static readonly StartData Start = JsonSerializer.Deserialize<StartData>(EngineFiles.Read("start.json"), JsonSerializerOptions.Web)!;
     private static Difficulty[] Difficulties => Start.Difficulties;
 
@@ -223,7 +225,7 @@ public partial class Main : Node
         else AskDifficulty(color);
     }, AskMagic, color);
 
-    private int LevelOf(string color) => Math.Min(Start.Levels.Length, _records?.LevelOf(color) ?? 0);
+    private int LevelOf(string color) => Math.Min(Start.Levels.Length, _records?.LevelOf(_cards, color) ?? 0);
 
     /// <summary>How hard an Ascent is. The next level opens by completing the highest one so far.</summary>
     /// <param name="chosen">What the player pressed to get here.</param>
@@ -259,7 +261,7 @@ public partial class Main : Node
     /// <summary>Asks whether the relics of earlier campaigns come along, if there are any.</summary>
     private void AskRelics(string color, string difficulty, bool ante)
     {
-        void Go(string[] relics) => Walk(new(Seed(), color, difficulty, ante, relics, _records?.Best ?? 0, _name, Cards: _cards));
+        void Go(string[] relics) => Walk(new(Seed(), color, difficulty, ante, relics, _records?.BestOf(_cards) ?? 0, _name, Cards: _cards));
         var known = Start.Relics.Where(r => _records?.Relics.Contains(r.Id) == true).ToArray();
         if (known.Length == 0) { Go([]); return; }
         _title.Ask("Bring your relics?", $"You took these from the mages you defeated: {string.Join(", ", known.Select(r => r.Name))}.",
@@ -328,18 +330,31 @@ public partial class Main : Node
         Held.Close();
     }
 
-    /// <summary>A duel outside a campaign.</summary>
-    private void AskDuel() => _title.Ask("Duel", "",
+    /// <summary>The card sets for a single duel. A set that isn't finished is only there with its own art.</summary>
+    private static DuelSet[] DuelSets => [.. Start.DuelSets.Where(s => !s.Hidden || CardArt.HasShipped)];
+
+    /// <summary>A duel outside a campaign. Asks which cards there should be, if there is more than one set.</summary>
+    private void AskDuel()
+    {
+        _cards = DuelSets[0].Id;
+        if (DuelSets.Length == 1) AskTable();
+        else _title.Ask("Which cards?", "Both of you play with them, by the rules that come with them.",
+            [.. DuelSets.Select(s => new TitleChoice(s.Id, s.Name, s.Effect))], id => { _cards = id; AskTable(); }, Menu);
+    }
+
+    private void AskTable() => _title.Ask("Duel", "",
         [
             new("decks", "Two decks", "Pick a deck for you and one for your opponent."),
             new("sandbox", "Sandbox", "Start with the cards you want in your hand."),
         ],
-        id => Duel(id == "sandbox"), Menu);
+        id => Duel(id == "sandbox"), DuelSets.Length > 1 ? AskDuel : Menu);
 
     private void Duel(bool sandbox = false)
     {
         var duel = Held.Load<PackedScene>("res://Scenes/Duel.tscn").Instantiate<DuelScene>();
-        (duel.Left, duel.Sandbox, duel.Ruleset, duel.Unattended) = (Menu, sandbox, Argument("rules"), Argument("tour") is not null);
+        var set = Start.DuelSets.First(s => s.Id == (Argument("cards") ?? (_cards.Length > 0 ? _cards : "CLASSIC")));
+        (duel.Cards, duel.Usual) = (set.Id, set.Decks);
+        (duel.Left, duel.Sandbox, duel.Ruleset, duel.Unattended) = (Menu, sandbox, Argument("rules") ?? set.Ruleset, Argument("tour") is not null);
         Open(duel);
     }
 }

@@ -7752,6 +7752,55 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 
 ---
 
+## Spectral Chaos starting decks, themes and prizes -- 2026-12-31 (SC-WORLD-2)
+
+`docs/SYSTEMS.md`, Sections 8.5, 35.1, 35.3 and 35.6.
+
+| What | Where |
+|---|---|
+| Cards that do nothing alone, and a friend for a second color | `LONELY` in `startingDeck.js`; `FRIENDS` in `difficulties.js` |
+| The first deck of the Ascent | `DEALS` in `ascent.js` |
+| Themes | `SPECTRAL_THEMES`, `themesIn` in `ascentThemes.js` |
+| The second color | `second`, `drawColors`, `run.second` in `ascent.js`; `landFor` in `lands.js` |
+| Treasures and quest prizes | `treasures`, `instead` in `cardSets.js`; `treasureLands` in `cardPool.js`; `quests` in `campaignPlaces.js` |
+| Very rare cards | `veryRare` in `cardsSpectralChaos.js`; `byChance` in `cardPool.js`; `cardPrice`; the stock in `MapGenerator.js` |
+| Records for each card set | `CampaignRecords.cs`; `cards` in the view of a journey |
+
+- **Tests:** `cardSets.test.js`, `ascent.test.js`, `campaign.test.js` in `src/session/__tests__/`; `CampaignRecordsTests.cs`.
+
+---
+
+## Card sets for single duels and the sandbox -- 2026-12-31 (SC-WORLD-3)
+
+`docs/SYSTEMS.md`, Sections 8.4, 8.5 and 34.11.
+
+| What | Where |
+|---|---|
+| The sets on offer, and the decks a duel starts with | `DUEL_SETS`, `usualDecks` in `rules.js`; `duelSets` in `start.json` |
+| The question | `AskDuel`, `DuelSets` in `Main.cs`; `--cards=<id>` skips it |
+| Decks of the set | `Cards`, `Usual` in `DuelScene.cs`; `set` in `deckList` (`duelView.js`) |
+| A table for each set | `tables` in `sandbox.js` |
+
+- **Tests:** `sandbox.test.js` in `src/session/__tests__/`; `--tour`.
+
+---
+
+## Longer acts, lands by hand and lasting abilities -- 2026-12-31 (ASCENT-LONGER-1)
+
+`docs/SYSTEMS.md`, Sections 35.2 and 35.3.
+
+| What | Where |
+|---|---|
+| Eight steps, camps on the way | `STEPS`, `stopsWith`, `tierAt` in `ascentMap.js`; the camera in `AscentScene.cs` |
+| Adding and taking out basic lands | `lands` in `ascent.js` |
+| Abilities gained for good | `gainedForGood`, `modsOf` in `duelView.js`; `Gained` in `CardNode.cs` |
+| Lighter mages | `BOSS_WHITE`, `BOSS_BLACK`, `BOSS_RED`, `BOSS_GREEN` in `decksSpectralChaos.js`; `mageLife` in `ascentLevels.js` |
+| Inferno only for the player | `powerOf`, `sparesMage` in `ascent.js`; `core/turn.js` |
+
+- **Tests:** `ascent.test.js`, `lands.test.js`, `spectralChaos.test.js` in `src/session/__tests__/`.
+
+---
+
 ## Godot playtest requests -- 2026-12-29
 
 | What | Where |

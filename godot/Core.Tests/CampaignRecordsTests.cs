@@ -29,9 +29,10 @@ public class CampaignRecordsTests
         records.Note(first with { Relics = ["ward"] });
         records.Note(first with { Relics = ["boots", "ward"], Over = "won", Score = 1200 });
         records.Note(first with { Relics = [], Over = "lost", Score = 90 });
+        records.Note(first with { Cards = "SPECTRAL_CHAOS", Over = "lost", Score = 300 });
         records = new(_path);
         Assert.That(records.Relics, Is.EqualTo(new[] { "ward", "boots" }));
-        Assert.That(records.Best, Is.EqualTo(1200));
+        Assert.That((records.Best, records.BestOf("CLASSIC"), records.BestOf("SPECTRAL_CHAOS")), Is.EqualTo((1200, 1200, 300)));
 
         var next = (await game.StartAsync(new(8, Relics: records.Relics, Best: records.Best))).View;
         Assert.That(next.Relics, Is.EquivalentTo(records.Relics));
@@ -39,18 +40,20 @@ public class CampaignRecordsTests
     }
 
     [Test]
-    public void Each_color_opens_its_own_ascension_levels()
+    public void Each_card_set_and_color_opens_its_own_ascension_levels()
     {
         // From before there were any.
         File.WriteAllText(_path, "{ \"relics\": [\"ward\"], \"best\": 90 }");
         var records = new CampaignRecords(_path);
-        Assert.That(records.LevelOf("R"), Is.EqualTo(0));
-        records.Climbed("R", 0);
-        records.Climbed("R", 1);
-        records.Climbed("R", 0);
-        records.Climbed("G", 0);
+        Assert.That(records.LevelOf("CLASSIC", "R"), Is.EqualTo(0));
+        records.Climbed("CLASSIC", "R", 0);
+        records.Climbed("CLASSIC", "R", 1);
+        records.Climbed("CLASSIC", "R", 0);
+        records.Climbed("CLASSIC", "G", 0);
+        records.Climbed("SPECTRAL_CHAOS", "U", 0);
         records = new(_path);
-        Assert.That((records.LevelOf("R"), records.LevelOf("G"), records.LevelOf("U")), Is.EqualTo((2, 1, 0)));
+        Assert.That((records.LevelOf("CLASSIC", "R"), records.LevelOf("CLASSIC", "G"), records.LevelOf("CLASSIC", "U")), Is.EqualTo((2, 1, 0)));
+        Assert.That((records.LevelOf("SPECTRAL_CHAOS", "R"), records.LevelOf("SPECTRAL_CHAOS", "U")), Is.EqualTo((0, 1)));
         Assert.That((records.Relics[0], records.Best), Is.EqualTo(("ward", 90)));
     }
 

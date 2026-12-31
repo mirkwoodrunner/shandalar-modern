@@ -23,6 +23,21 @@ describe('balanced lands', () => {
     ['cards without a color', of(3, 'ornithopter'), of(2, 'plains')],
   ])('%s', (_, deck, expected) => expect(lands(deck, 'W')).toEqual(expected));
 
+  it('come and go one by one, except the one of an ascension level', () => {
+    const ascent = createAscent();
+    ascent.start(JSON.stringify({ seed: 5, color: 'R', level: 10 }));
+    const run = ascent.current();
+    run.page = null;
+    run.deck = ['mountain', run.curse, 'lightning_bolt'];
+    ascent.open('deck');
+    ascent.choose('in:mountain');
+    ascent.choose('in:mountain');
+    ascent.choose('out:mountain');
+    expect(run.deck.filter(isBasic).sort()).toEqual([run.curse, 'mountain', 'mountain'].sort());
+    expect(() => ascent.choose(`out:${run.curse}`)).toThrow();
+    expect(() => ascent.choose('lightning_bolt')).toThrow();
+  });
+
   it('keeps the land that an ascension level put into the deck', () => {
     const ascent = createAscent();
     ascent.start(JSON.stringify({ seed: 5, color: 'R', level: 10 }));

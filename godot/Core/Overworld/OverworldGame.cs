@@ -65,6 +65,8 @@ public sealed record MapView
     public ActView? Act { get; init; }
     /// <summary>won or lost, once the campaign has ended.</summary>
     public string? Over { get; init; }
+    /// <summary>The card set it is played with (src/data/cardSets.js).</summary>
+    public string Cards { get; init; } = "CLASSIC";
     /// <summary>The ids of the relics the player carries.</summary>
     public string[] Relics { get; init; } = [];
     /// <summary>What the campaign was worth, once it has ended.</summary>

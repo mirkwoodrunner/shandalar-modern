@@ -234,6 +234,11 @@ describe('@engine @overworld Campaign', () => {
       expect(view.window.lines).toEqual(['Arzakon is defeated.']);
     });
 
+    it('counts the treasures of the card set', () => {
+      const { window } = end({ cards: 'SPECTRAL_CHAOS' }, { binder: ['thought_stone', 'discovered_country', 'black_lotus'] });
+      expect(window.rows.map(r => `${r.text} ${r.note}`)).toContain('Of the Nine Treasures: 2 200');
+    });
+
     it('is never below zero, and says how it compares', () => {
       expect(end({ best: 1003 }, { seized: 0 }).window.lines[1]).toBe('Your best score so far. It was 1,003.');
       expect(end({ best: 2000 }, {}).window.lines[1]).toBe('Your best score is 2,000.');

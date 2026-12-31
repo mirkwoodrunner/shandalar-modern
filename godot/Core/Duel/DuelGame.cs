@@ -27,7 +27,7 @@ public sealed class DuelGame(string bundle, Action<string, string>? log = null) 
         DuelJson.Read<CardView[]>(await _script.CallAsync<string>("deckFaces", DuelJson.Write(decks)));
 
     /// <summary>The sandbox (src/session/sandbox.js), where the player picks a hand to start with.</summary>
-    public Task<SandboxStep> OpenSandboxAsync() => Sandbox("openSandbox");
+    public Task<SandboxStep> OpenSandboxAsync(string cards = "CLASSIC") => Sandbox("openSandbox", cards);
     /// <summary>Answers the sandbox's window with the id of a choice or a card.</summary>
     public Task<SandboxStep> ChooseSandboxAsync(string id) => Sandbox("chooseSandbox", id);
 
@@ -47,7 +47,7 @@ public sealed record SandboxStep(MapWindow? Window, SandboxDuel? Duel);
 public sealed record SandboxDuel(string PlayerArchetype, string Opponent, bool Ante, string[]? Hand = null, string[]? FoeHand = null);
 
 /// <param name="Color">The deck's colors as letters from WUBRG. Empty for artifacts.</param>
-public sealed record DeckInfo(string Id, string Name, string Color, string? Set = null);
+public sealed record DeckInfo(string Id, string Name, string Color, string Set);
 
 /// <param name="Log">What has happened since the last step, in words.</param>
 public sealed record DuelStep(DuelEvent[] Events, DuelView View, Waiting? Waiting, LogLine[] Log);
@@ -242,6 +242,8 @@ public sealed record CardView
     /// <summary>What this Aura enchants.</summary>
     public string? AttachedTo { get; init; }
     public string[] Keywords { get; init; } = [];
+    /// <summary>Abilities it has gained for good, in words. Nothing else on the table shows them.</summary>
+    public string[] Gained { get; init; } = [];
     public string[] Auras { get; init; } = [];
     /// <summary>The counters on it, in a few words.</summary>
     public string Counters { get; init; } = "";

@@ -31,3 +31,35 @@ export const THEMES = {
     Auras: ['verduran_enchantress', 'rabid_wombat', 'aspect_of_wolf', 'instill_energy', 'web', 'venom', 'regeneration', 'lure'],
   },
 };
+
+/** Those of Spectral Chaos. Here a card can be in two themes. docs/SPECTRAL_CHAOS_WORLD_PLAN.md, Section 3. */
+export const SPECTRAL_THEMES = {
+  W: {
+    Riders: ['ghost_rider', 'pegasus_rider', 'telmarian_ambassador', 'great_cat_armand', 'northern_ranger', 'fallen_angel_spectral', 'archangel_spectral', 'shiva_the_destroyer', 'halo'],
+    Cloaks: ['blue_cloak', 'red_cloak', 'white_cloak', 'black_cloak', 'green_cloak', 'halo', 'colorless_ward', 'pages_ward', 'telmarian_ambassador'],
+    Acolytes: ['crimson_acolyte_spectral', 'obsidian_acolyte_spectral', 'jade_acolyte', 'river_acolyte', 'ebony_acolyte', 'telmarian_acolyte', 'northern_ranger', 'northern_paladin_spectral', 'swords_to_plowshares_spectral'],
+  },
+  U: {
+    'The Deep': ['white_dolphin', 'dolphin_king', 'tadpole', 'ravenous_shark', 'blue_whale', 'refraction_beast', 'kraken', 'phantasmal_terrain_spectral'],
+    Storms: ['psionic_surge', 'psychic_ripple', 'rapid_flight', 'mass_unsummon', 'great_flood', 'updraft_spectral', 'the_north_wind', 'refraction_beast'],
+    Riddles: ['power_sink', 'spell_blast', 'copy_enchantment', 'twiddlebug', 'copy_spell', 'pipe', 'sayers_influence', 'mimic', 'mnemosyne'],
+  },
+  B: {
+    'The Bog': ['shadow', 'vampire_bat', 'slimeballs', 'giant_bat', 'graveyard_vulture', 'floating_skull', 'nightfall', 'medusa', 'black_widow'],
+    Demons: ['shadow', 'slimeballs', 'wall_of_death', 'hand_of_anubis', 'lesser_black_demon', 'groaning_demon', 'soul_sucker', 'martyr'],
+    Plagues: ['injury', 'vile_incantation', 'wall_of_death', 'deathshriek', 'starvation', 'lunacy', 'satans_reward', 'white_doom', 'pteryx'],
+  },
+  R: {
+    Swordsmen: ['apprentice_swordsman', 'master_swordsman', 'energy_boost', 'novice_swordsman', 'dead_orc_swordsman', 'swordsman_lord', 'spirit_of_excalibur'],
+    Embers: ['fireblast_spectral', 'plasma_balls', 'grenade', 'orcish_flamethrower', 'prismatic_blast', 'shock_wave', 'flame_strike', 'starburst'],
+    'Stone and Scale': ['dragon_pup', 'killer_bee', 'acid_dragon', 'thorgar_the_huge', 'mossy_rolling_stone', 'unnatural_rock_formation', 'dusk_gargoyle', 'lesser_red_demon', 'red_elemental', 'koskite_wyvern'],
+  },
+  G: {
+    Archers: ['frinn_jee_archer', 'malec_hi_shortbowman', 'hanging_vines', 'tempest', 'ronnam_longbowman', 'heavy_crossbowman', 'archdruid'],
+    Druids: ['earth_priest', 'leigh_druid', 'wildfire_spectral', 'worshipper_of_the_holy_flame', 'spectral_growth', 'archdruid', 'alter_land', 'mother_nature', 'atlas'],
+    Beasts: ['lemming', 'snapping_turtle', 'craw_chameleon', 'spider_monkey', 'immense_spider', 'caterpillar', 'tree_herder', 'king_of_the_jungle', 'green_elemental'],
+  },
+};
+
+/** The themes in an Ascent with these cards. */
+export const themesIn = cards => (cards === 'SPECTRAL_CHAOS' ? SPECTRAL_THEMES : THEMES);

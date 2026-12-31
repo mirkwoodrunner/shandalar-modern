@@ -1,7 +1,7 @@
 # Spectral Chaos: a world of its own (proposal)
 
-Status: proposed on 2026-12-28. Parts 1 and 2 are built, and the pictures of part 5. It is the rest of step 2 in `docs/CARD_SETS_PLAN.md`: 426 of the
-429 cards work, but the set stays hidden until it has enemies, starting decks, themes and prizes of its own.
+Status: proposed on 2026-12-28. All six parts are built. The set has been visible since 2026-12-31. It is the rest of step 2 in `docs/CARD_SETS_PLAN.md`: 426 of the
+429 cards work, but the set needed enemies, starting decks, themes and prizes of its own first.
 
 The world stays the one of today: the same map, towns, dungeons, mages, figures and music. What changes is what everybody
 plays, and what there is to win. The rules are the Classic ones, with mana burn.
@@ -81,11 +81,11 @@ and 50%. Machines has burn spells now and wins 55%. The tables have the decks as
 
 | Enemy | Deck | Colors | Cards |
 |---|---|---|---|
-| Delenia | Aegis of Dawn | white | 1 Great Cat Armand, 2 Telmarian Ambassador, 4 Ghost Rider, 3 Telmarian Acolyte, 3 Pegasus Rider, 2 Fallen Angel, 2 Archangel, 1 Shiva the Destroyer, 4 Swords to Plowshares, 1 Disenchant, 1 Pure Stone, 16 Plains |
+| Delenia | Aegis of Dawn | white | 1 Great Cat Armand, 4 Telmarian Ambassador, 4 Ghost Rider, 3 Telmarian Acolyte, 3 Northern Ranger, 2 Pegasus Rider, 1 Fallen Angel, 1 Archangel, 2 Swords to Plowshares, 2 Disenchant, 1 Pure Stone, 16 Plains |
 | Xylos | Mind of the Maelstrom | blue | 3 White Dolphin, 3 Dolphin King, 3 Refraction Beast, 4 Ravenous Shark, 1 Blue Elemental, 1 The North Wind, 2 Power Sink, 4 Psionic Surge, 1 Mass Unsummon, 1 Mnemosyne, 1 Thought Stone, 16 Island |
-| Mortis | Grasp of Midnight | black | 4 Shadow, 4 Vampire Bat, 4 Giant Bat, 2 Graveyard Vulture, 1 Groaning Demon, 2 Lesser Black Demon, 2 Soul Sucker, 1 Black Widow, 3 Injury, 1 Deathshriek, 1 Death Stone, 15 Swamp |
-| Karag | Inferno Sovereign | red | 4 Novice Swordsman, 2 Dragon Pup, 3 Dead Orc Swordsman, 3 Apprentice Swordsman, 2 Master Swordsman, 1 Swordsman Lord, 3 Fireblast, 3 Plasma Balls, 3 Flame Strike, 1 Earth Stone, 15 Mountain |
-| Sylvara | Heart of the Wilds | green | 4 Lemming, 3 Spider Monkey, 3 Frinn-Jee Archer, 2 Tree Herder, 3 Craw Chameleon, 2 King of the Jungle, 1 Mother Nature, 2 Green Elemental, 2 Immense Spider, 1 Tempest, 1 Life Stone, 1 Atlas, 15 Forest |
+| Mortis | Grasp of Midnight | black | 2 Shadow, 1 Vampire Bat, 1 Giant Bat, 3 Floating Skull, 3 Slimeballs, 2 Wall of Death, 2 Medusa, 2 Graveyard Vulture, 1 Groaning Demon, 2 Soul Sucker, 1 Pteryx, 3 Injury, 1 Deathshriek, 1 Death Stone, 15 Swamp |
+| Karag | Inferno Sovereign | red | 4 Novice Swordsman, 4 Dragon Pup, 4 Bog Orcs, 2 Goblin Foresters, 2 Dead Orc Swordsman, 3 Apprentice Swordsman, 1 Master Swordsman, 1 Fireblast, 1 Plasma Balls, 2 Flame Strike, 1 Earth Stone, 15 Mountain |
+| Sylvara | Heart of the Wilds | green | 2 Earth Priest, 4 Lemming, 3 Snapping Turtle, 3 Spider Monkey, 3 Frinn-Jee Archer, 2 Tree Herder, 3 Craw Chameleon, 1 King of the Jungle, 1 Green Elemental, 1 Immense Spider, 1 Tempest, 1 Life Stone, 15 Forest |
 | Arzakon | Chaos Unbound | all five | 1 Spectral Chaos, 3 Shylock's Mazer, 4 Scroll of Parchment, 2 Promontory, 2 Mesa, 2 Fen, 2 Bog, 2 Coral Reef, 1 Archangel, 2 Life Leech, 3 Greisen Ibex, 4 Werewolf, 3 Ghost Rider, 2 Wailing Banshee, 3 Fidget, 2 Swords to Plowshares, 2 Gybe's Psychic Crush, 3 Flame Strike, 1 Great Bearded Hulker, 1 Copy Chaos, 3 Plains, 3 Island, 4 Swamp, 3 Mountain, 2 Forest |
 
 Numbers may still change while the decks are tested. The colors and the idea of each deck stay as they are here.
@@ -102,6 +102,15 @@ Classic. Two things need a change, because the set has few common cards (7 to 12
 
 **Ascent.** As today: 29 cards of one color, 12 of them lands, 10 creatures and 7 other spells, all common or uncommon. If a
 color wins clearly fewer first duels than the others in tests, some of its cards are fixed, as for white and black in Classic.
+
+**How it did** (2026-12-31). First duels, played by a simple test player, 58 to 153 for each color:
+
+| | White | Blue | Black | Red | Green |
+|---|---|---|---|---|---|
+| Drawn freely | 90% | 54% | 60% | 79% | 59% |
+| With fixed cards for blue, black and green | 90% | 71% | 77% | 79% | 74% |
+
+The same player wins about 94% in Classic, in every color. So an Ascent starts harder here.
 
 ## 3. The Ascent
 
@@ -158,7 +167,7 @@ Before, there were only two ways to get a land in a campaign: the starting deck,
 Spectral Chaos has lands for two colors only for enemy pairs, and a player can control only one of each. So allied pairs live
 from basic lands here, and from cards such as Scroll of Papyrus.
 
-Still to come, with the second color of the Ascent (part 3): a land that comes with a new card is of the color that is
+Built on 2026-12-31, with the second color of the Ascent (part 3): a land that comes with a new card is of the color that is
 shorter of lands, and shops have the two-color land of the pair if the set has one.
 
 ## 6. Which cards for a single duel
@@ -174,7 +183,8 @@ Built on 2026-12-28. RagingRiver gave permission to use the pictures (confirmed 
 
 - The art is cut out of the full pictures by `scripts/chaos-art.py`, into `godot/ChaosArt`. It is not in the repository, and
   ships with every release, so the player does nothing to get it, on Windows or on the Steam Deck.
-- Three cards have no picture and show their text: Caterpillar, Tadpole and Orcish Canal.
+- Every card has a picture. The owner added those of Orcish Canal, Tadpole and Caterpillar and of the backs,
+  Giant Frog and Moth, on 2026-12-31. `chaos-art.py` knows no backs, so keep `giant_frog.jpg` and `moth.jpg`.
 - Cards of this set don't name the artist, and neither do the credits (the owner's decision, 2026-12-28).
 - **Credits** name Barry Reich for the design, and RagingRiver for the reconstruction and the look of the cards.
 
@@ -183,9 +193,9 @@ Built on 2026-12-28. RagingRiver gave permission to use the pictures (confirmed 
 1. Built. The decks, their place on the map, in dungeons and in the Ascent, with tests in the engine. This needs two small changes in
    the protected `src/data/cards.js`, so that the game knows the new decks. They are in a file of their own.
 2. Lands for more than one color, in Classic as well. Built.
-3. Starting decks, themes, the second color and prizes. Then whole campaigns and Ascents that play themselves, for each color.
-4. The question for single duels and the sandbox.
+3. Built. Starting decks, themes, the second color and prizes. Then whole campaigns and Ascents that play themselves, for each color.
+4. Built. The question for single duels and the sandbox.
 5. Pictures and credits (both built).
-6. The set becomes visible to players.
+6. Built. The set becomes visible to players.
 
 Each part is checked before the next one starts, and the set stays hidden until the last one.

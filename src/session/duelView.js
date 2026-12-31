@@ -95,10 +95,14 @@ function givenBy(card, state) {
 /** How long a boost that sits on a permanent lasts, as the engine drops it. */
 function lasting(buff) {
   if (buff.scope === 'combat') return 'Until end of combat';
+  if (buff.until === 'gone') return 'Permanent effect';
   if (buff.until === 'p') return 'Until your next upkeep';
   if (buff.until === 'o') return "Until your opponent's next upkeep";
   return buff.until ? 'While it lasts' : 'Until end of turn';
 }
+
+/** Abilities it has gained for as long as it stays, such as defender from Medusa. No card on the battlefield shows them. */
+const gainedForGood = card => (card.eotBuffs ?? []).filter(b => b.until === 'gone').flatMap(b => b.layerDef?.addKeywords ?? []).filter(k => KEYWORDS[k]).map(k => KEYWORDS[k].name);
 
 /** Everything that changes this permanent from what is printed on it, in words. */
 function modsOf(card, state) {
@@ -106,7 +110,7 @@ function modsOf(card, state) {
   const buffs = (card.eotBuffs ?? []).map(b => {
     const does = [
       ...(b.power || b.toughness ? [`${signed(b.power ?? 0)}/${signed(b.toughness ?? 0)}`] : []),
-      ...(b.keywords ?? []).filter(k => KEYWORDS[k]).map(keywordName),
+      ...[...(b.keywords ?? []), ...(b.layerDef?.addKeywords ?? [])].filter(k => KEYWORDS[k]).map(keywordName),
     ].join(', ');
     return does && `${lasting(b)}: ${does}`;
   });
@@ -173,6 +177,7 @@ function cardView(card, state, onBattlefield = false, sides = true) {
     keywords: creature ? KEYWORD_IDS.filter(id => hasKw(card, id, state)) : [],
     auras: (card.enchantments ?? []).map(e => e.name).filter(Boolean),
     counters: countersOn(card).map(([kind, n]) => `${counterName(kind)}${n > 1 ? ` x${n}` : ''}`).join(', '),
+    gained: gainedForGood(card),
     mods: modsOf(card, state),
   };
 }
@@ -222,8 +227,8 @@ export function deckFaces(keys) {
 
 /** Every deck the host can offer, for a player to pick from. */
 export function deckList() {
-  // set: a deck with other cards than those of Classic. The host says whether the player may pick it.
-  return Object.entries(ARCHETYPES).map(([id, a]) => ({ id, name: a.name, color: a.color, set: a.set }));
+  // set: the card set it is from.
+  return Object.entries(ARCHETYPES).map(([id, a]) => ({ id, name: a.name, color: a.color, set: a.set ?? 'CLASSIC' }));
 }
 
 /** Everything the player may see. The opponent's hand is card backs, except for those `shown` to both players. */

@@ -1,13 +1,13 @@
 /**
  * @module-tag engine
  */
-// Spectral Chaos in the Godot duel: what the player is offered, and that the set stays hidden until it is finished.
+// Spectral Chaos in the Godot duel: what the player is offered.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getCardById } from '../../data/cards.js';
 import { CARD_DB_SPECTRAL_CHAOS } from '../../data/cardsSpectralChaos.js';
 import { unsupportedCards } from '../cardSupport.js';
-import { landColors } from '../../engine/DuelCore.js';
+import { changedForGood, landColors } from '../../engine/DuelCore.js';
 import { createDuelFlow } from '../duelFlow.js';
 import { createDuelHost } from '../duelHost.js';
 import { deckFaces, duelView } from '../duelView.js';
@@ -47,9 +47,9 @@ beforeEach(() => {
 afterEach(() => host.end());
 
 describe('@engine Spectral Chaos in the duel', () => {
-  it('has every card, and nobody gets to choose the set yet', () => {
+  it('has every card, and a journey can start with it', () => {
     expect(unsupportedCards(CARD_DB_SPECTRAL_CHAOS, false)).toEqual([]);
-    expect(SET_CHOICES.map(s => s.id ?? s.value)).toEqual(['CLASSIC']);
+    expect(SET_CHOICES.map(s => s.id ?? s.value)).toEqual(['CLASSIC', 'SPECTRAL_CHAOS']);
   });
 
   const choose = label => { const asked = act({ type: 'choose', id: label }); void asked; return untilAsked(); };
@@ -200,6 +200,12 @@ describe('@engine Spectral Chaos in the duel', () => {
     play('wildfire_spectral', { target: 'p-forest' });
     host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { p: { ...now().p, bf: now().p.bf.filter(c => c.iid !== 'p-forest5').map(c => ({ ...c, tapped: false })), hand: cards(['craw_wurm'], 'p') } } });
     expect(offered(untilAsked())).toContain('craw_wurm');
+  });
+
+  it('Medusa: a creature says that it has defender permanently', () => {
+    start({ p: { bf: ['medusa'] }, o: { bf: ['grizzly_bears'] } });
+    host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { o: changedForGood(now(), 'o-grizzly_bears', { layer: 6, addKeywords: ['DEFENDER'] }).o } });
+    expect(duelView(now()).battlefield.find(c => c.id === 'grizzly_bears')).toMatchObject({ gained: ['Defender'], mods: ['Permanent effect: defender'] });
   });
 
   it('Homesickness: a creature says what it has now, and attacks only where it is at home', () => {

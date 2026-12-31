@@ -65,6 +65,9 @@ public partial class PadTour : Node
             await Until(() => Start.FindChoice("walk") is not null, "B did not go back to the start");
             await Picture("start");
             await Pick("walk");
+            await Until(() => Start.FindChoice("SPECTRAL_CHAOS") is not null, "A campaign does not ask which cards");
+            await Picture("cards");
+            await Pick("SPECTRAL_CHAOS");
             await Until(() => Start.FindChoice("G") is not null, "The colors did not open");
             foreach (var color in "WUBRG")
             {
@@ -209,7 +212,33 @@ public partial class PadTour : Node
     private async Task Sandbox()
     {
         await Pick("duel");
-        await Until(() => Start.FindChoice("sandbox") is not null, "The duels did not open");
+        await Until(() => Start.FindChoice("sandbox") is not null || Start.FindChoice("SPECTRAL_CHAOS") is not null, "The duels did not open");
+        // It only asks which cards if there is more than one set.
+        if (Start.FindChoice("SPECTRAL_CHAOS") is not null)
+        {
+            await Picture("duel-cards");
+            await Pick("SPECTRAL_CHAOS");
+            await Pick("sandbox");
+            await Until(() => Duel?.Table.Open is not null, "The sandbox of Spectral Chaos did not open");
+            Check(Duel!.Table.Find("in:serra_angel") is null && Duel.Table.Open!.Cards.Any(c => c.Card == "ghost_rider"), "The sandbox has the cards of another set");
+            await Picture("sandbox-chaos");
+            await PadCheck.FocusOn(this, Duel.Table.Find("deck")!);
+            await Press(JoyButton.A);
+            await Until(() => Duel.Table.Open?.Kind == "decks", "The decks of Spectral Chaos did not open");
+            Check(Duel.Table.Open!.Choices.Count(c => c.Id.StartsWith("SC_")) == 32, "Not every deck of Spectral Chaos is there");
+            await Picture("sandbox-chaos-decks");
+            await Press(JoyButton.B);
+            await Until(() => Duel.Table.Open?.Kind == "sandbox", "B did not go back to the cards of Spectral Chaos");
+            await Press(JoyButton.B);
+            await Until(() => Start.FindChoice("walk") is not null, "B did not leave the sandbox of Spectral Chaos");
+            await Pick("duel");
+            await Pick("CLASSIC");
+            await Until(() => Start.FindChoice("sandbox") is not null, "It does not go on after the cards");
+            await Press(JoyButton.B);
+            await Until(() => Start.FindChoice("CLASSIC") is not null, "B did not go back to the card sets");
+            await Pick("CLASSIC");
+            await Until(() => Start.FindChoice("sandbox") is not null, "It does not go on after the cards");
+        }
         await Picture("duel");
         await Pick("sandbox");
         await Until(() => Duel?.Table.Open is not null, "The sandbox did not open");
@@ -254,10 +283,15 @@ public partial class PadTour : Node
         await Until(() => Start.FindChoice("new") is not null, "The Ascent did not open");
         await Picture("ascent");
         await Pick("new");
+        await Until(() => Start.FindChoice("CLASSIC") is not null, "The Ascent does not ask which cards");
+        await Pick("CLASSIC");
         await Until(() => Start.FindChoice("R") is not null, "The Ascent does not ask for a color");
+        await Press(JoyButton.B);
+        await Until(() => Start.FindChoice("CLASSIC") is not null, "B did not go back to the card sets");
         await Press(JoyButton.B);
         await Until(() => Start.FindChoice("new") is not null, "B did not go back to the Ascent");
         await Pick("new");
+        await Pick("CLASSIC");
         await Pick("R");
         await Until(() => Start.Field is not null, "The Ascent does not ask for a name");
         await Pick("go");
@@ -277,7 +311,14 @@ public partial class PadTour : Node
         await Picture("ascent-gift");
         await Press(JoyButton.A);
         // Some wishes ask for cards first.
-        for (var i = 0; i < 4 && !Ascent()!.Choosing; i++) { await Until(() => Ascent()!.Choosing || Ascent()!.Window.Open is not null, "Nothing came of the wish"); if (!Ascent()!.Choosing) await Press(JoyButton.A); await Seconds(0.3); }
+        for (var i = 0; i < 4 && !Ascent()!.Choosing; i++)
+        {
+            await Until(() => Ascent()!.Choosing || Ascent()!.Window.Open is not null, "Nothing came of the wish");
+            // The page to forget a card starts on the way back.
+            if (Ascent()!.Window.Open is { Cards: [var card, ..] }) await PadCheck.FocusOn(this, Ascent()!.Window.Find(card.Id)!);
+            if (!Ascent()!.Choosing) await Press(JoyButton.A);
+            await Seconds(0.3);
+        }
         await Until(() => Ascent()!.Choosing, "The wish did not end");
         await Picture("ascent-act");
         Check(Ascent()!.View!.Act!.Level == (opened ? 1 : 0), $"It set out on level {Ascent()!.View!.Act!.Level}");
