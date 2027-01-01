@@ -3,6 +3,8 @@
 ## Focus (priority order)
 
 ## Completed (2027-01-01)
+- **Urza's block, step 4, white** -- 36 cards with rules of their own. The AI plays them. Up next: blue (49), black (40),
+  red (41), green (31), artifacts, lands and multicolor (50), and the four that needed a decision.
 - **Urza's block, step 3** (`URZA_PLAN.md`) -- 48 cards: Auras that come back, verse and sleeping enchantments, and free
   spells. The AI plays them. Up next: step 4, the cards with code of their own and the four that needed a decision.
 - **Urza's block, step 2** (`URZA_PLAN.md`) -- the 82 cards with cycling or echo. The AI cycles and pays echo. Up next:

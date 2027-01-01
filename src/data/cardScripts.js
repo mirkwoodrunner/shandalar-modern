@@ -3,7 +3,7 @@
 // everything else only reads it.
 
 /** What a spell or ability with a script may be aimed at: its `aim`. */
-export const AIMS = ['nonartifactNonblack', 'bigCreature', 'smallCreature', 'cheapBuriedCreature', 'wall', 'inCombat', 'groundedAttacker', 'greenCreature', 'whiteCreature', 'artifactOrEnchantment', 'landOrNonblack', 'creatureAura', 'ownBuriedEnchantment', 'foesNonblack', 'any', 'player', 'opponent', 'permanent', 'creature', 'land', 'artifact', 'enchantment', 'flyer', 'legend',
+export const AIMS = ['nontoken', 'flyingAttacker', 'nonartifactNonblack', 'bigCreature', 'smallCreature', 'cheapBuriedCreature', 'wall', 'inCombat', 'groundedAttacker', 'greenCreature', 'whiteCreature', 'artifactOrEnchantment', 'landOrNonblack', 'creatureAura', 'ownBuriedEnchantment', 'foesNonblack', 'any', 'player', 'opponent', 'permanent', 'creature', 'land', 'artifact', 'enchantment', 'flyer', 'legend',
   'grounded', 'nonblack', 'tappedCreature', 'blocker', 'blockedCreature', 'thing', 'ownThing', 'attacker', 'itsBlocker', 'hurtCreature', 'nonbasicLand',
   'shadowed', 'shadowAttacker', 'firstStriker', 'trampler', 'ownCreature', 'foesEnchantment', 'ownAttacker', 'reflection', 'quickSpell', 'anySpell',
   'artifactOrCreature', 'nontokenCreature', 'allured', 'playerSpell', 'atSelf', 'bountied', 'accompanied', 'fighter', 'foesCreature',
@@ -57,7 +57,7 @@ export const OPS = {
   grantKeyword: { needs: ['to', 'keyword'] },
   addCounters: { needs: ['to', 'counter', 'amount'] },
   addMana: { needs: ['mana'], may: ['who'] },
-  createToken: { needs: ['token', 'amount'], may: ['doomed'] },
+  createToken: { needs: ['token', 'amount'], may: ['doomed', 'fleeting'] },
   discard: { needs: ['amount'], may: ['who', 'picks', 'only', 'upTo'] },
   extraTurn: { needs: [], may: ['who'] },
   prevent: { needs: ['to', 'amount'], may: ['grows'] },
@@ -161,13 +161,22 @@ export const OPS = {
   purge: { needs: ['to'] },
   animateTurn: { needs: [], may: ['power', 'toughness', 'amount', 'color', 'subtype', 'keywords', 'gains', 'artifact'] },
   switchSize: { needs: ['to'] },
+  // Urza's block, the white cards with a rule of their own.
+  rector: { needs: [] },
+  catastrophe: { needs: [] },
+  flicker: { needs: ['to'] },
+  planarBirth: { needs: [] },
+  replenish: { needs: [] },
+  fetchDead: { needs: [] },
+  humble: { needs: ['to'] },
+  petrify: { needs: ['to'] },
   // Steps for a second target.
   thenAim: { needs: ['aim', 'steps'], may: ['ask'] },
 };
 
-const WHO = ['caster', 'opponent', 'target', 'eventPlayer'];
+const WHO = ['caster', 'opponent', 'target', 'eventPlayer', 'targetOwner'];
 /** Amounts that are counted as the spell or ability resolves. `{ count: group, times? }`, `{ buried: name, plus }`, `{ counters: kind }` and `{ perRemoved: n }` are others. */
-const COUNTED = ['x', 'sacrificedPower', 'sacrificedToughness', 'targetHand', 'targetValue', 'eventAmount', 'attackers', 'ownCounters', 'ownHand', 'share'];
+const COUNTED = ['x', 'sacrificedPower', 'sacrificedToughness', 'targetHand', 'targetValue', 'eventAmount', 'attackers', 'ownCounters', 'ownHand', 'share', 'eventToughness', 'sacrificedValue'];
 
 /** Every list of steps on a card: [{ where, steps, aim }]. */
 export function scriptsOf(card) {
@@ -197,7 +206,7 @@ export function scriptErrors(card) {
       const known = ['op', ...op.needs, ...(op.may ?? [])];
       for (const field of Object.keys(step)) if (!known.includes(field)) bad(`${step.op} has no field ${field}`);
       for (const field of op.needs) if (step[field] === undefined) bad(`${step.op} needs ${field}`);
-      if (step.amount !== undefined && !COUNTED.includes(step.amount) && !step.amount.count && !step.amount.buried && !step.amount.counters && !step.amount.perRemoved && !Number.isInteger(step.amount)) bad(`amount ${step.amount}`);
+      if (step.amount !== undefined && !COUNTED.includes(step.amount) && !step.amount.count && !step.amount.buried && !step.amount.counters && !step.amount.perRemoved && !step.amount.auraCounters && !Number.isInteger(step.amount)) bad(`amount ${step.amount}`);
       if (step.who !== undefined && !WHO.includes(step.who)) bad(`who ${step.who}`);
       const usesTarget = step.to === 'target' || step.who === 'target';
       // "Up to X" gives its own steps their target.

@@ -74,6 +74,14 @@ export function evaluateCondition(state, card, condition, payload) {
   if (condition.type === 'hostAttacks') return payload.attackerIids.some(iid => getBF(state, iid)?.enchantments?.some(e => e.iid === card.iid));
   if (condition.type === 'hostBlocks') return payload.first && Boolean(getBF(state, payload.blockerId)?.enchantments?.some(e => e.iid === card.iid));
   if (condition.type === 'creatureEnters') return isCre(getBF(state, payload.cardId) ?? {}); // Intruder Alarm
+  // Angelic Chorus: "Whenever a creature you control enters"
+  if (condition.type === 'ownCreatureEnters') return isCre(getBF(state, payload.cardId) ?? {}) && getBF(state, payload.cardId).controller === card.controller;
+  if (condition.type === 'creaturesAtLeast') return everyone(state).filter(isCre).length >= condition.amount; // Planar Collapse
+  // Sanctimony: "Whenever an opponent taps a Mountain for mana". SIMPLIFICATION: any tapping counts, as for Lifetap.
+  if (condition.type === 'foeTaps') {
+    const tapped = getBF(state, payload.cardId);
+    return payload.controller !== card.controller && isLand(tapped) && (tapped.subtypeEff ?? tapped.subtype ?? '').includes(condition.land);
+  }
   if (condition.type === 'handAtMost') return state[card.controller].hand.length <= condition.amount; // Scalding Tongs
   if (condition.type === 'handAtLeast') return state[card.controller].hand.length >= condition.amount; // Thumbscrews
   if (condition.type === 'lifeAtMost') return state[card.controller].life <= condition.amount; // Convalescence
@@ -1283,7 +1291,7 @@ export function findEmblem(state, id) {
   return null;
 }
 
-const ASKED_AGAIN = new Set(['handAtMost', 'handAtLeast', 'lifeAtMost', 'noneOfType', 'allNonlandOfColor', 'foesHaveNoCreatures']);
+const ASKED_AGAIN = new Set(['handAtMost', 'handAtLeast', 'lifeAtMost', 'creaturesAtLeast', 'noneOfType','allNonlandOfColor', 'foesHaveNoCreatures']);
 
 export function resolveTrigger(state, inst) {
   const allBf = [...state.p.bf, ...state.o.bf];

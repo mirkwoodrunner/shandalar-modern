@@ -906,6 +906,9 @@ if (amt > 0 && meta?.sourceIid) {
     }
   }
 }
+// Pariah: "All damage that would be dealt to you is dealt to enchanted creature instead."
+const pariah = amt > 0 && !meta?.isLifeLoss && [...s.p.bf, ...s.o.bf].find(c => c.enchantments?.some(e => e.mod?.takesOwnerDamage && getBF(s, e.iid)?.controller === who));
+if (pariah) return hurtCreature(dlog(s, `Pariah: ${pariah.name} takes the ${amt} damage.`, 'damage'), pariah.iid, amt, src, meta);
 if (amt > 0) {
   const redirectTarget = getDamageRedirectTarget(s, who, meta);
   if (redirectTarget) {

@@ -8118,3 +8118,13 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | Counted mana, counters, blocking, global effects, half life as a cost | `DuelCore.js`, `core/state.js`, `core/triggers.js`, `core/upkeep.js`, `layers.js` (`docs/SYSTEMS.md` S36.13) |
 | What the AI does with them | `src/engine/aiCards.js` (`URZA_SPELLS`, `URZA_ABILITIES`, `WHEN`, `ANSWERS`), `AI.js` (counted mana) |
 | Tests | `tests/scenarios/urza.test.js`, card tests `urza-counted`, `urza-reveal`, `urza-sacrifice`, `urza-hands`, `urza-ai` |
+
+## Urza's block, step 4: the white cards -- 2027-01-01
+
+| What | Where |
+|---|---|
+| The 36 white cards with a rule of their own | `cardsUrza.js`; new ops `rector`, `catastrophe`, `flicker`, `planarBirth`, `replenish`, `fetchDead`, `humble`, `petrify` in `core/scripts.js` |
+| Pariah, Worship, Tethered Griffin, Serra Avatar, Waylay | `hurt` in `core/state.js`; `getLifeFloor` and `ownRules` in `DuelCore.js`; cleanup in `core/turn.js` |
+| Opalescence | `nonAuraEnchantment` and `sizedByValue` in `layers.js` |
+| The AI's use of them | `URZA_SPELLS`, `URZA_ABILITIES` in `aiCards.js` |
+| Tests | `tests/scenarios/urza-own.test.js`; card tests `urza-white`, `urza-ai-white` |

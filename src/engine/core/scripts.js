@@ -3,7 +3,7 @@
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
 import { everyone, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLegendary, isOfType, isSort } from './cardTypes.js';
-import { COLOR_WORDS, becomeCreature, resolveEff, shuffle, altered,applyPermanentCopy, askLater, buffed, burn, canBeTarget, changedForGood, counterSpell, createToken, destroyIfAble, fizzles, flipFor, foeOf, gainsLife, outOfCombat, pickRandom, printedOf } from '../DuelCore.js';
+import { COLOR_WORDS, becomeCreature, resolveEff, shuffle, altered,applyPermanentCopy, askLater, buffed, burn, canBeTarget, changedForGood, counterSpell, createToken, destroyIfAble, fizzles, flipFor, foeOf, gainsLife, hostsFor, outOfCombat, pickRandom, printedOf } from '../DuelCore.js';
 import { blocksOf, isBlocked } from './combat.js';
 import { askFromHand, without } from './effects.js';
 import { askLibraryOrder } from './triggers.js';
@@ -58,6 +58,8 @@ const KINDS = {
   landOrNonblack: c => isLand(c) || (isCre(c) && !hasColor(c, 'B')), // Befoul
   nonartifactNonblack: c => isCre(c) && !isArt(c) && !hasColor(c, 'B'), // Expunge, Bone Shredder
   bigCreature: (c, state) => isCre(c) && getPow(c, state) >= 4, // Radiant's Judgment
+  nontoken: c => !c.isToken, // Flicker
+  flyingAttacker: (c, state) => isCre(c) && c.attacking && hasKw(c, 'FLYING', state), // Songstitcher
   smallCreature: (c, state) => isCre(c) && getPow(c, state) <= 2, // Swat
 };
 /** The permanent that an Aura is on, for an Aura that is kept with what it enchants. */
@@ -71,6 +73,18 @@ const subjectOf = event => event?.targetId ?? event?.cardId;
 /** The permanent that a step means with `to`. `host` is what an Aura enchants, and `attacker`, `blocker` and `subject` are those of the event. */
 const permanentOf = (state, to, { card, tgt, event }) => (to === 'host' ? everyone(state).find(c => c.enchantments?.some(e => e.iid === card.iid))
   : getBF(state, to === 'self' ? card.iid : to === 'attacker' ? event.attackerId : to === 'blocker' ? event.blockerId : to === 'subject' ? subjectOf(event) : tgt));
+/**
+ * A card goes from `zone` onto the battlefield under `who`'s control. An Aura needs something to enchant, and stays
+ * where it is without it (CR 303.4g). Its controller chooses what it goes on.
+ */
+function arrive(state, iid, who, zone) {
+  const card = state[who][zone].find(c => c.iid === iid);
+  if (!card) return state;
+  const aura = card.subtype?.includes('Aura');
+  if (aura && !hostsFor(state, { ...card, controller: who }).length) return state;
+  const ns = zMove(state, iid, who, who, 'bf');
+  return aura ? askLater(ns, 'copyHost', { iid }) : ns;
+}
 /** All permanents that a step means with `{ each, whose?, keyword?, without?, color?, tapped?, nonbasic?, bare?, other? }`. `whose` is a player as for `who`. */
 const groupOf = (state, { each, whose, keyword, without, color, tapped, nonbasic, bare, other, subtype }, { card, caster, tgt, event } = {}) => everyone(state).filter(c => KINDS[each](c, state)
   && (!subtype || (c.subtypeEff ?? c.subtype ?? '').includes(subtype)) // Corrupt: Swamps
@@ -132,6 +146,10 @@ function countOf(state, amount, { card, caster, tgt, xVal, paid, event }) {
   if (amount === 'sacrificedToughness') return paid ? Math.max(0, getTou(paid, state)) : 0;
   if (amount === 'targetHand') return state[tgt]?.hand.length ?? 0;
   if (amount === 'targetValue') return (getBF(state, tgt) ?? inGraveyard(state, tgt)?.card)?.cmc ?? 0;
+  // Faith Healer, Angelic Chorus and Archery Training
+  if (amount === 'sacrificedValue') return paid?.cmc ?? 0;
+  if (amount === 'eventToughness') return Math.max(0, getTou(getBF(state, event?.cardId) ?? {}, state));
+  if (amount?.auraCounters) return (getBF(state, card.iid)?.enchantments ?? []).reduce((sum, e) => sum + (getBF(state, e.iid)?.counters?.[amount.auraCounters] ?? 0), 0);
   return amount?.count ? groupOf(state, amount.count, { card, caster, tgt, event }).length * (amount.times ?? 1) : amount;
 }
 
@@ -210,7 +228,7 @@ const OPS = {
   draw: (state, { who = 'caster' }, { caster, tgt, amount, event }) => drawD(state, playerOf(who, { caster, tgt, event }), amount),
   /** "Draw three cards, then discard a card." The caster chooses which. */
   loot: (state, { discard = 1 }, { card, caster, amount }) => performDraws(state, caster, amount, [{ id: 'discardChosen', count: discard, sourceName: card.name }]),
-  gainLife: (state, { who = 'caster' },{ card, caster, tgt, amount }) => gainsLife(state, { caster, opponent: foeOf(caster), target: tgt }[who], amount, card),
+  gainLife: (state, { who = 'caster' },{ card, caster, tgt, amount }) => gainsLife(state, who === 'targetOwner' ? (c => c?.owner ?? c?.controller)(getBF(state, tgt)) : { caster, opponent: foeOf(caster), target: tgt }[who], amount, card),
   loseLife: (state, { who = 'caster' }, { card, caster, tgt, amount, event }) => loseLife(state, playerOf(who, { caster, tgt, event }), amount, card.name),
   destroy(state, { to, buried }, { card, caster, tgt, event }) {
     // "They can't be regenerated."
@@ -790,6 +808,44 @@ const OPS = {
     const c = permanentOf(state, to, { card, tgt });
     return c ? checkDeath(dlog(addCounters(state, c.iid, counter, amount), `${c.name} gets ${amount} ${counter} counter(s).`, 'effect')) : state;
   },
+  /** Academy Rector: "you may exile it. If you do, search your library for an enchantment card". */
+  rector(state, _, { card, caster }) {
+    const found = inGraveyard(state, card.iid);
+    return found ? askLater(dlog(zMove(state, card.iid, found.owner, found.owner, 'exile'), `${card.name} is exiled.`, 'effect'), 'searchLand', { source: card, who: caster, to: 'bf', left: 1, type: 'Enchantment', may: true }) : state;
+  },
+  catastrophe: (state, _, { card, caster }) => askLater(state, 'catastrophe', { source: card, who: caster }),
+  /** "Exile target nontoken permanent, then return it to the battlefield under its owner's control." */
+  flicker(state, { to }, ctx) {
+    const c = permanentOf(state, to, ctx);
+    if (!c) return state;
+    const owner = c.owner ?? c.controller;
+    const gone = dlog(zMove(state, c.iid, c.controller, owner, 'exile'), `${ctx.card.name} flickers ${c.name}.`, 'effect');
+    return arrive(gone, c.iid, owner, 'exile');
+  },
+  /** "Return all basic land cards from all graveyards to the battlefield tapped under their owners' control." */
+  planarBirth: (state, _, { card }) => ['p', 'o'].reduce((ns, w) => state[w].gy.filter(c => isLand(c) && c.subtype?.startsWith('Basic'))
+    .reduce((s, c) => altered(zMove(s, c.iid, w, w, 'bf'), c.iid, () => ({ tapped: true })), ns), dlog(state, `${card.name} returns the basic lands.`, 'effect')),
+  replenish: (state, _, { card, caster }) => state[caster].gy.filter(isEnch)
+    .reduce((s, c) => arrive(s, c.iid, caster, 'gy'), dlog(state, `${card.name} returns the enchantments.`, 'effect')),
+  /** Remembrance: a card with the name of the creature that died. */
+  fetchDead(state, _, { card, caster, event }) {
+    const name = inGraveyard(state, event?.cardId)?.card.name ?? event?.name;
+    return name ? askLater(state, 'searchLand', { source: card, who: caster, to: 'hand', left: 1, named: name, may: true }) : state;
+  },
+  /** "Until end of turn, target creature loses all abilities and has base power and toughness 0/1." */
+  humble(state, { to }, ctx) {
+    const c = permanentOf(state, to, ctx);
+    if (!c) return state;
+    const bare = becomes(state, c.iid, { layer: 6, wipeAbilities: true });
+    return checkDeath(dlog(becomes(bare, c.iid, { layer: '7b', setPower: 0, setToughness: 1 }), `${ctx.card.name}: ${c.name} is a 0/1 without abilities until end of turn.`, 'effect'));
+  },
+  /** Soul Sculptor. It ends when a creature spell is cast: see CAST_SPELL. */
+  petrify(state, { to }, ctx) {
+    const c = permanentOf(state, to, ctx);
+    if (!c) return state;
+    const stone = changedForGood(state, c.iid, { layer: 4, setTypes: ['Enchantment'] }, 'petrified');
+    return checkDeath(dlog(changedForGood(stone, c.iid, { layer: 6, wipeAbilities: true }, 'petrifiedMute'), `${ctx.card.name}: ${c.name} becomes an enchantment.`, 'effect'));
+  },
   addMana(state, { mana, who = 'caster' }, { card, caster, event }) {
     const w = playerOf(who, { caster, event }); // Eladamri's Vineyard: the player whose main phase it is.
     const pool = { ...state[w].mana };
@@ -797,10 +853,11 @@ const OPS = {
     return dlog({ ...state, [w]: { ...state[w], mana: pool } }, `${card.name}: ${w} gets +${mana}.`, 'mana');
   },
   /** `doomed`: "Destroy it at the beginning of the next end step." (Hornet Cannon) */
-  createToken(state, { token, doomed }, { card, caster, amount }) {
+  createToken(state, { token, doomed, fleeting }, { card, caster, amount }) {
     const ns = createToken(state, token, amount, caster, card.iid);
-    if (!doomed) return ns;
-    return ns[caster].bf.slice(state[caster].bf.length).reduce((s, c) => altered(s, c.iid, () => ({ destroyAtNextEnd: true })), ns);
+    if (!doomed && !fleeting) return ns;
+    // `fleeting`: Waylay's Knights are exiled at the next cleanup step.
+    return ns[caster].bf.slice(state[caster].bf.length).reduce((s, c) => altered(s, c.iid, () => (fleeting ? { exileAtCleanup: true } : { destroyAtNextEnd: true })), ns);
   },
 };
 

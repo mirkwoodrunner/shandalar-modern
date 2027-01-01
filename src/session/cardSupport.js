@@ -172,6 +172,8 @@ const TARGETS = {
   untappedWall: (s, card) => creatures(s, card, c => isWall(c) && !c.tapped),
   ownCreature: (s, card) => creatures(s, card, isMine),
   nonartifactNonblack: (s, card) => creatures(s, card, c => !isArt(c) && !hasColor(c, 'B')),
+  nontoken: (s, card) => both(s).filter(c => !c.isToken && canBeTarget(c, card, s)).map(c => c.iid), // Flicker
+  flyingAttacker: (s, card) => creatures(s, card, c => attacks(c, s) && flies(c, s)), // Songstitcher
   bigCreature: (s, card) => creatures(s, card, (c, now) => getPow(c, now) >= 4),
   smallCreature: (s, card) => creatures(s, card, (c, now) => getPow(c, now) <= 2),
   cheapBuriedCreature: s => iids(s.p.gy.filter(c => isCre(c) && (c.cmc ?? 0) <= 3)),

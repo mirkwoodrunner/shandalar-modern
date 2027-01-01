@@ -573,6 +573,26 @@ export const TEST_DECKS = [
     ],
   },
   {
+    id: 'urza-white', name: 'Urza: white enchantments and protection', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_pearl', 'mox_pearl', 'mox_pearl', 'mox_pearl', 'mox_pearl', 'mox_pearl', 'mox_emerald', 'grizzly_bears', 'pariah', 'worship', 'opalescence', 'humble', 'flicker', 'replenish', 'waylay', 'catastrophe'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'hill_giant', 'gray_ogre', 'lightning_bolt', 'mox_pearl', 'mox_pearl', 'disenchant'],
+    check: [
+      'Damage to you goes to the creature with Pariah, and with Worship you stay at 1 life while you have a creature.',
+      'Opalescence makes your other enchantments creatures, and Replenish brings enchantments back.',
+      'Waylay\'s Knights are exiled at the cleanup step, and Catastrophe asks whether to destroy lands or creatures.',
+    ],
+  },
+  {
+    id: 'urza-ai-white', name: 'Urza: the opponent has white cards', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'grizzly_bears', 'craw_wurm', 'hill_giant', 'giant_growth'],
+    foeHand: ['mox_pearl', 'mox_pearl', 'mox_pearl', 'mox_pearl', 'mox_pearl', 'plains', 'plains', 'soul_sculptor', 'intrepid_hero', 'serra_advocate', 'path_of_peace', 'pariah', 'waylay'],
+    check: [
+      'Your opponent turns your best creature into an enchantment, until you cast a creature spell.',
+      'Its Pariah goes on your creature, which then takes its damage.',
+      'It casts Waylay when you attack, and blocks with the Knights.',
+    ],
+  },
+  {
     id: 'urza-auras', name: 'Urza: Auras that come back, and free spells', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
     hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'grizzly_bears', 'rancor', 'launch', 'momentum', 'treachery', 'peregrine_drake', 'snap'],
     foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'hill_giant', 'gray_ogre', 'lightning_bolt', 'terror'],

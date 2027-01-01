@@ -138,6 +138,17 @@ export const TOKEN_DB = [
     color: "B",
     keywords: [],
   },
+  // Waylay: "Create three 2/2 white Knight creature tokens."
+  {
+    tokenId: "waylay_knight",
+    name: "Knight",
+    type: "Creature",
+    subtype: "Knight",
+    power: 2,
+    toughness: 2,
+    color: "W",
+    keywords: [],
+  },
   // Master of the Hunt: "Create a 1/1 green Wolf creature token named Wolves of the Hunt." See bandsWithOther in DuelCore.
   {
     tokenId: "wolves_of_the_hunt",

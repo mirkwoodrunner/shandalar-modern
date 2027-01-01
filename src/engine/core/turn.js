@@ -1013,6 +1013,8 @@ if (changedBack) ns = recomputeTypeEffects(ns); // Mishra's Factory
 ns = endBorrowing(ns);
 // Cunning goes once damage has worn off. Interdict and what was paid for Volrath's Curse last until end of turn.
 for (const c of everyone(ns).filter(x => x.goesAtCleanup)) ns = zMove(dlog(ns, `${c.controller} sacrifices ${c.name}.`, "effect"), c.iid, c.controller, c.owner ?? c.controller, "gy");
+// Waylay: "Exile them at the beginning of the next cleanup step."
+for (const c of everyone(ns).filter(x => x.exileAtCleanup)) ns = zMove(dlog(ns, `${c.name} is exiled.`, "effect"), c.iid, c.controller, c.owner ?? c.controller, "exile");
 for (const c of everyone(ns).filter(x => x.hushed || x.ignoredCurses)) ns = altered(ns, c.iid, () => ({ hushed: undefined, ignoredCurses: undefined }));
 for (const w of ["p","o"]) if (ns[w].northStar) ns = { ...ns, [w]: { ...ns[w], northStar: undefined } };
 // Emblems: endOfTurn-duration emblems expire at cleanup (Titania's Song's

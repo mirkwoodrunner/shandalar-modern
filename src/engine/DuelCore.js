@@ -62,6 +62,7 @@ return r;
 // engine changes are needed for future cards using this pattern.
 export function getLifeFloor(s, who) {
   const floors = (s[who]?.bf || [])
+    .filter(c => !c.lifeFloorNeedsCreature || (!c.abilitiesLost && s[who].bf.some(isCre))) // Worship
     .map(c => c.lifeFloor)
     .filter(f => typeof f === 'number');
   if (!floors.length) return null;
@@ -885,6 +886,7 @@ export const ABILITY_PRICES = {
   // Keldon Walker: "Tap a basic land you control". It isn't tapped for mana.
   untappedBasic: { from: "bf", to: "tapped", fits: c => isLand(c) && !c.tapped && /\bBasic\b/.test(`${c.type} ${c.subtype}`) },
   untappedCreature: { from: "bf", to: "tapped", fits: (c, card) => isCre(c) && !c.tapped && c.iid !== card.iid }, // Gymnasium
+  tapCreature: { from: "bf", to: "tapped", fits: c => isCre(c) && !c.tapped }, // Field Surgeon, who may tap itself
   untappedCreatures: { from: "bf", to: "tapped", fits: (c, card) => isCre(c) && !c.tapped && c.iid !== card.iid, two: true }, // Tradewind Rider
   anyPermanent: { from: "bf", to: "gy", fits: () => true }, // Volrath's Curse
   creatureCounter: { from: "bf", to: "counter", fits: c => isCre(c) && c.counters?.P1P1 > 0 }, // Spike Rogue
@@ -5563,6 +5565,27 @@ const withoutSpent = state => ['reflections', 'boosts', 'voids'].reduce((ns, kin
   ? { ...ns, turnState: { ...ns.turnState, [kind]: ns.turnState[kind].filter(r => !r.used) } } : ns), state);
 
 /**
+ * Rules of single cards that are looked at after every action.
+ * Tethered Griffin: "When you control no enchantments, sacrifice this creature."
+ * Serra Avatar: "When Serra Avatar is put into a graveyard from anywhere, shuffle it into its owner's library."
+ * SIMPLIFICATION: both happen at once instead of using the stack.
+ */
+function ownRules(state) {
+  let ns = state;
+  for (const w of ['p', 'o']) {
+    for (const c of ns[w].bf.filter(x => x.sacrificeIfNoEnchantments && !x.abilitiesLost)) {
+      if (!ns[w].bf.some(isEnch)) ns = zMove(dlog(ns, `${c.name}: sacrificed (no enchantments).`, 'effect'), c.iid, w, c.owner ?? w, 'gy');
+    }
+    for (const c of ns[w].gy.filter(x => x.returnsToLibrary)) {
+      const lib = [...ns[w].lib, c];
+      ns = { ...ns, [w]: { ...ns[w], gy: ns[w].gy.filter(x => x.iid !== c.iid), lib: shuffle(lib) } };
+      ns = dlog(ns, `${c.name} is shuffled into the library.`, 'effect');
+    }
+  }
+  return ns;
+}
+
+/**
  * Volrath's Shapeshifter: "As long as the top card of your graveyard is a creature card, this creature has the full
  * text of that card and has the text '{2}: Discard a card.'" `ownCard` is the card itself, which is what leaves.
  */
@@ -5588,7 +5611,7 @@ function shifted(state) {
 export function duelReducer(before, action) {
   const state = withColorBlindness(before);
   const acted = shifted(withColorBlindness(afterSubgame(unmasked(state, outOfLife(dryAcidRain(stirring(buryShrunken(eveningFalls(signaled(staffed(askWaiting(whenUntapped(state, queenStirs(unlocked(cured(withoutSpent(frightened(moonlit(state, sacrificeKept(state, reduceAction(state, action), action), action)))))), action))))), action))))))));
-  const ns = targeted(state, acted);
+  const ns = targeted(state, ownRules(acted));
   if (!stacksTriggers(ns)) return ns === acted ? ns : processTriggerQueue(ns);
   if (NO_PRIORITY_AFTER.has(action.type)) return ns;
   // An ability that resolved without the stack was for mana.
@@ -6152,6 +6175,12 @@ case "CAST_SPELL": {
     flies: Boolean(c.keywords?.includes('FLYING')),
     colors: c.color ? c.color.split('') : [],
   } });
+  // Soul Sculptor: its creatures are creatures again once a creature spell is cast.
+  if (isCre(c)) {
+    for (const stone of [...castState.p.bf, ...castState.o.bf].filter(x => x.eotBuffs?.some(b => b.petrified))) {
+      castState = recomputeTypeEffects(altered(castState, stone.iid, x => ({ eotBuffs: x.eotBuffs.filter(b => !b.petrified && !b.petrifiedMute) })));
+    }
+  }
   castState = notedDeed(processTriggerQueue(castState), w);
   const { spellsCast } = castState.turnState;
   castState = { ...castState, turnState: { ...castState.turnState, spellsCast: { ...spellsCast, [w]: (spellsCast?.[w] ?? 0) + 1 },

@@ -174,7 +174,7 @@ export const QUESTIONS = {
   // `land`: Wood Elves look for a Forest, which doesn't have to be basic. `named`: Welkin Hawk looks for another one.
   // `creature`: Survival of the Fittest looks for any creature card.
   searchLand(ns, { source, who, to, left, may, tapped, land, named, creature, any, type, taken = 0 }) {
-    const found = ns[who].lib.filter(c => (named ? c.name === named : creature ? isCre(c) : type ? isOfType(c, type) : isLand(c) && (any || (land ? c.subtype?.split(" ").includes(land) : c.subtype?.startsWith("Basic")))));
+    const found = ns[who].lib.filter(c => (named ? c.name === named : creature ? isCre(c) : type === 'Enchantment' ? isEnch(c) && (!c.subtype?.includes('Aura') || hostsFor(ns, { ...c, controller: who }).length > 0) : type ? isOfType(c, type) : isLand(c) && (any || (land ? c.subtype?.split(" ").includes(land) : c.subtype?.startsWith("Basic")))));
     const what = named ?? (creature ? "creature card" : type ? `${type} card` : any ? "land card" : land ? `${land} card` : "basic land card");
     const args = { to, left, may, tapped, land, named, creature, any, type, taken };
     // Whoever finds nothing still gets to see that.
@@ -263,6 +263,11 @@ export const QUESTIONS = {
     const hosts = copy ? hostsFor(ns, copy) : [];
     return hosts.length ? askWhich(ns, 'copyHost', copy.controller, copy, copy.subtype?.includes("Aura") ? "choose a permanent to enchant" : "choose a creature", hosts, { iid }) : ns;
   },
+  // "Destroy all lands or all creatures." Chosen as it resolves.
+  catastrophe: (ns, { source, who }) => createPendingChoice(ns, {
+    kind: 'catastrophe', controller: who, sourceCardId: source.iid, source, prompt: `${source.name}: destroy all lands or all creatures`,
+    options: [{ id: 'creatures', label: 'All creatures' }, { id: 'lands', label: 'All lands' }],
+  }),
   // Illusion: "Cumulative upkeep - pay {1} or 1 life." In any mix, for each age counter.
   toll(ns, { source, iid }) {
     const host = getBF(ns, iid);
@@ -1181,6 +1186,9 @@ export const SECOND_ANSWERS = {
     const done = runScript(ns, { steps }, { card: source, caster: who, targets: [id] });
     return askLater(done, 'upTo', { source, who, kind, does, steps, left: left - 1 });
   },
+  // "Creatures destroyed this way can't be regenerated."
+  catastrophe: (ns, { source }, id) => checkDeath(everyone(ns).filter(id === 'lands' ? isLand : isCre).reduce((s, c) => destroyIfAble(
+    id === 'lands' ? s : altered(s, c.iid, () => ({ regenerating: false })), id === 'lands' ? c : { ...c, regenerating: false }, source), dlog(ns, `${source.name} destroys all ${id}.`, 'effect'))),
   keepOrSacrifice(ns, choice, id) {
     const { controller: who, source, iid } = choice;
     const paid = paidFor(ns, choice, id);
@@ -1447,7 +1455,9 @@ export const MORE_ANSWERS = {
     const next = { source, who, to, may, tapped, land, named, creature, any, type };
     if (id === "NONE") return askLater(ns, 'searchLand', { ...next, left: 0, taken });
     const moved = zMove(ns, id, who, who, to);
-    return askLater(tapped ? altered(moved, id, () => ({ tapped: true })) : moved, 'searchLand', { ...next, left: left - 1, taken: taken + 1 });
+    // Academy Rector can put an Aura onto the battlefield, and then it needs something to enchant.
+    const asked = to === 'bf' && getBF(moved, id)?.subtype?.includes('Aura') ? askLater(moved, 'copyHost', { iid: id }) : moved;
+    return askLater(tapped ? altered(asked, id, () => ({ tapped: true })) : asked, 'searchLand', { ...next, left: left - 1, taken: taken + 1 });
   },
   cleansing(ns, { controller: who, source, saved, waiting }, id) {
     if (id === "DONE") return askCleansing(ns, { source, saved, waiting: waiting.slice(1) });

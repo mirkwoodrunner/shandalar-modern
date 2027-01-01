@@ -126,6 +126,7 @@ const AURAS = {
   fiery_mantle: { own: (c, state) => (sourcesOf('R', state) ? 30 + 6 * sourcesOf('R', state) : 0) },
   fortitude: { own: c => (c.toughness >= 2 ? 30 : 0) },
   momentum: { own: () => 45 },
+  archery_training: { own: c => (c.activated ? 10 : 45) },
   // A creature that can tap for a point of damage.
   hermetic_study: { own: c => (c.activated ? 0 : 60) },
   // Its own creature gets bigger with red or white mana, and a small one of the player's dies with black.
@@ -275,6 +276,9 @@ function goblinHill(card, state) {
 }
 
 const OTHER_AURAS = {
+  // Pariah is best on a creature of theirs, which then takes their opponent's damage.
+  pariah: (card, state) => first(hosts(card, state, 'p', isCre).sort((a, b) => toughnessLeft(b, state) - toughnessLeft(a, state))[0])
+    ?? first(hosts(card, state, 'o', isCre).sort((a, b) => toughnessLeft(b, state) - toughnessLeft(a, state))[0]),
   power_taint: (card, state) => first(hosts(card, state, 'p', isEnch)[0]),
   // A land of theirs that makes something else than Islands.
   lingering_mirage: (card, state) => theirLand(card, state, c => !(c.subtype ?? '').includes('Island')),
@@ -477,6 +481,13 @@ const WHEN = {
     'opal_acrolith', 'opal_archangel', 'opal_avenger', 'opal_caryatid', 'opal_champion', 'opal_gargoyle', 'opal_titan', 'veil_of_birds', 'veiled_apparition', 'veiled_crocodile', 'veiled_sentry',
   ].map(id => [id, true])),
   veiled_serpent: true, ring_of_gix: true, urzas_blueprints: true,
+  angelic_chorus: state => creatures(state, 'o').length > 0,
+  martyrs_cause: state => creatures(state, 'o').length >= 2,
+  opalescence: state => count(state, 'o', isEnch) > count(state, 'p', isEnch),
+  planar_collapse: state => creatures(state, 'p').length - creatures(state, 'o').length >= 2,
+  remembrance: state => creatures(state, 'o').length > 0,
+  sanctimony: state => state.p.bf.some(c => isLand(c) && (c.subtype ?? '').includes('Mountain')),
+  worship: state => creatures(state, 'o').length > 0,
   // Echo creatures that destroy something as they enter wait for a target of the player's.
   bone_shredder: state => creatures(state, 'p').some(c => !isArt(c) && !hasColor(c, 'B')),
   avalanche_riders: state => state.p.bf.some(isLand),
@@ -945,6 +956,8 @@ const SCRIPT_AIMS = { permanent: () => true, land: isLand, creature: isCre, arti
   ownCreature: c => isCre(c) && c.controller === 'o', ownAttacker: c => isCre(c) && c.attacking && c.controller === 'o', reflection: c => isOfType(c, 'Reflection'), foesEnchantment: c => isEnch(c) && c.controller === 'p',
   artifactOrCreature: c => isArt(c) || isCre(c), nontokenCreature: c => isCre(c) && !c.isToken, allured: (c, card, state) => isCre(c) && getPow(c, state) <= (card.counters?.TREASURE ?? 0),
   bountied: c => isCre(c) && c.counters?.BOUNTY > 0, accompanied: (c, _, state) => isCre(c) && creatures(state, c.controller).length > 1,
+  nontoken: c => !c.isToken,
+  flyingAttacker: (c, _, state) => flies(c, state) && combats(state).some(f => f.att.iid === c.iid),
   fighter: (c, _, state) => combats(state).some(f => f.att.iid === c.iid || f.blockers.some(b => b.iid === c.iid)), foesCreature: c => isCre(c) && c.controller === 'p' };
 const OWN_BURIED = { cheapBuriedCreature: c => isCre(c) && c.cmc <= 3, ownBuriedCard: () => true, ownBuriedCreature: isCre, ownBuriedArtifact: isArt, ownBuriedLand: isLand, ownBuriedInstant: isInst, ownBuriedSorcery: isSort };
 const stepOf = (thing, op) => thing.steps.find(s => s.op === op);
@@ -962,7 +975,38 @@ const growFor = (card, state, n) => (n > 0 ? trickTarget(card, state, () => ({ p
 const purges = aim => (card, state) => (ownMain(state) || state.stack.length || spareMana(state) ? destroys(SCRIPT_AIMS[aim])(card, state)?.targets ?? null : null);
 const SPENDS_FOR_MANA = new Set(['blood_vassal', 'skirge_familiar', 'phyrexian_tower']);
 const theirsMinusOwn = (state, is) => count(state, 'p', is) - count(state, 'o', is);
+// The white cards with a rule of their own.
+const ownDoomed = (card, state) => creatures(state, 'o').filter(c => isDoomed(c, state) && canTarget(c, card, state));
+/** A source of the player's that is about to hurt badly, for "a source of your choice": the ability is worth using. */
+const heavyHit = state => incoming(state).some(h => h.damage >= 3) || total(incoming(state)) >= state.o.life;
 const URZA_SPELLS = {
+  blessed_reversal: (card, state) => (state.active === 'p' && blocksMade(state) && state.attackers.length >= (state.o.life <= 8 ? 1 : 3) ? [] : null),
+  // A creature that has attacked is untapped again, to block.
+  burst_of_energy: (card, state) => (state.active === 'o' && state.phase === PHASE.MAIN_2 && quiet(state) ? first(bestOf(creatures(state, 'o').filter(c => c.tapped && canTarget(c, card, state)), state)) ?? null : null),
+  catastrophe: (card, state) => (ownMain(state) && (theirsMinusOwn(state, isCre) >= 2 || theirsMinusOwn(state, isLand) >= 3) ? [] : null),
+  // A creature does its entering once more.
+  flicker: (card, state) => (ownMain(state) ? first(creatures(state, 'o').find(c => c.triggeredAbilities?.some(a => a.condition?.type === 'selfEnters') && canTarget(c, card, state))) ?? null : null),
+  hope_and_glory: (card, state) => {
+    const fighters = blocksMade(state) ? creatures(state, 'o').filter(c => canTarget(c, card, state) && combats(state).some(f => f.att.iid === c.iid || f.blockers.some(b => b.iid === c.iid))) : [];
+    return fighters.length >= 2 && fighters.some(c => isDoomed(c, state) && toughnessLeft(c, state) + 1 > 0) ? [fighters[0].iid, fighters[1].iid] : null;
+  },
+  humble: (card, state) => {
+    if (!blocksMade(state)) return null;
+    const foes = creatures(state, 'p').filter(c => canTarget(c, card, state) && getPow(c, state) >= 3 && combats(state).some(f => f.att.iid === c.iid && f.blockers.length));
+    return first(bestOf(foes, state)) ?? null;
+  },
+  path_of_peace: (card, state) => (ownMain(state) ? first(bestOf(creatures(state, 'p').filter(c => canTarget(c, card, state) && value(c, state) >= 60), state)) ?? null : null),
+  planar_birth: (card, state) => {
+    const basics = who => state[who].gy.filter(c => isLand(c) && c.subtype?.startsWith('Basic')).length;
+    return ownMain(state) && basics('o') - basics('p') >= 2 ? [] : null;
+  },
+  redeem: (card, state) => {
+    const saved = ownDoomed(card, state).slice(0, 2);
+    return saved.length ? saved.map(c => c.iid) : null;
+  },
+  replenish: (card, state) => (ownMain(state) && state.o.gy.filter(isEnch).length ? [] : null),
+  // Three blockers that weren't there.
+  waylay: (card, state) => (state.active === 'p' && quiet(state) && state.phase === PHASE.COMBAT_AFTER_ATTACKERS && state.attackers.length ? [] : null),
   frantic_search: (card, state) => (ownMain(state) || spareMana(state) ? [] : null),
   rewind: (card, state) => (theirSpell(state) ? [theirSpell(state).id] : null),
   snap: purges('creature'),
@@ -1025,6 +1069,22 @@ const verses = card => card.counters?.VERSE ?? 0;
 const ripe = (card, state, n) => verses(card) >= n || (verses(card) > 0 && isDoomed(card, state));
 const theirCount = (state, is) => count(state, 'p', is);
 const URZA_ABILITIES = {
+  martyrs_cause: (card, state, ability) => {
+    const fuel = payersFor(card, ability, state, 'o').find(c => isDoomed(c, state));
+    return fuel && heavyHit(state) ? { extra: { sacIid: fuel.iid }, urgent: true } : null;
+  },
+  sanctum_guardian: (card, state) => (heavyHit(state) || isDoomed(card, state) && incoming(state).length ? { urgent: true } : null),
+  faith_healer: (card, state, ability) => {
+    const fuel = payersFor(card, ability, state, 'o').find(c => isDoomed(c, state));
+    return fuel ? { extra: { sacIid: fuel.iid }, urgent: true } : null;
+  },
+  field_surgeon: (card, state, ability) => {
+    const saved = bestOf(savedByOne(state).filter(c => canTarget(c, card, state)), state);
+    const fuel = saved && payersFor(card, ability, state, 'o')[0];
+    return fuel ? { targets: [saved.iid], extra: { sacIid: fuel.iid }, urgent: true } : null;
+  },
+  soul_sculptor: (card, state) => (ownMain(state) ? at(first(bestOf(creatures(state, 'p').filter(c => canTarget(c, card, state) && value(c, state) >= 60), state))) : null),
+  tragic_poet: (card, state) => (state.o.gy.some(isEnch) && (spareMana(state) || isDoomed(card, state)) ? at(first(state.o.gy.find(isEnch))) : null),
   discordant_dirge: (card, state) => (ownMain(state) && state.p.hand.length > 0 && ripe(card, state, Math.min(3, state.p.hand.length)) ? {} : null),
   lilting_refrain: (card, state) => at(cantPay(state, verses(card))),
   midsummer_revel: (card, state) => ((spareMana(state) && verses(card) >= 2) || (verses(card) > 0 && isDoomed(card, state)) ? {} : null),
@@ -4180,6 +4240,7 @@ const inPlayOf = (state, ids) => [...state.o.bf, ...state.p.bf].filter(c => ids.
 
 /** Answers to the questions of single cards, by the kind of the choice. */
 const ANSWERS = {
+  catastrophe: (choice, state) => (theirsMinusOwn(state, isCre) >= theirsMinusOwn(state, isLand) ? 'creatures' : 'lands'),
   untapLands: (choice, state, ids) => ids[0],
   // The best creature card of theirs, and then no more.
   decay: (choice, state, ids) => bestBy(state[choice.from].gy.filter(c => ids.includes(c.iid) && isCre(c)), c => c.cmc ?? 0)?.iid ?? 'NONE',

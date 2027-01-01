@@ -4688,3 +4688,17 @@ if anything else happened because it left the battlefield.
   (Discordant Dirge), `perGrowth` (Momentum).
 
 # End of SYSTEMS v1.12
+
+## 36.17 Rules of the white cards of Urza's block with code of their own
+
+- **Pariah:** damage that would be dealt to the Aura's controller is dealt to the enchanted creature instead.
+- **Worship:** the life floor of 1 holds only while the controller has a creature (`lifeFloorNeedsCreature`).
+- **Opalescence:** each other non-Aura enchantment is a creature with the size of its mana value. An enchantment that
+  pumps creatures pumps itself once it is one.
+- **Cards that return enchantments** (Replenish, Academy Rector, Flicker): an Aura arrives only if there is something
+  that it can enchant, and its controller chooses what.
+- **Humble and Soul Sculptor:** the creature loses all abilities. Soul Sculptor's lasts until a creature spell is cast.
+- **Waylay:** the Knights are exiled at the next cleanup step.
+- SIMPLIFICATION: Tethered Griffin's sacrifice and Serra Avatar's return to the library happen at once, without the
+  stack.
+- SIMPLIFICATION: for Sanctimony, any tapping of a Mountain counts, as for Lifetap.

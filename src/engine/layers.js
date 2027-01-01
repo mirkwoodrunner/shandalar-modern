@@ -64,6 +64,7 @@ export const CDA_EVALUATORS = {
   allCreatures:   (card, state) => [...state.p.bf, ...state.o.bf].filter(isCre).length, // Beast of Burden
   allHands:       (card, state) => state.p.hand.length + state.o.hand.length, // Multani
   treefolk:       () => 2, // Treefolk Seedlings' power
+  controllerLife: (card, state) => Math.max(0, state[card.controller].life), // Serra Avatar
   enchantress:    (card, state) => 2 + [...state.p.bf, ...state.o.bf].reduce((n, x) => n + ((x.type ?? '').includes('Enchantment') ? 1 : 0) + (x.enchantments?.length ?? 0), 0), // Yavimaya Enchantress
   radiant:        (card, state) => 3 + [...state.p.bf, ...state.o.bf].filter(x => x.iid !== card.iid && isCre(x) && hasKw(x, 'FLYING')).length,
   plagueRats:     (card, state) =>[...state.p.bf, ...state.o.bf].filter(x => x.name === 'Plague Rats').length,
@@ -169,6 +170,8 @@ function matchesGlobalTypeFilter(card, filter) {
   }
   // Humility: what is a creature now, animated or not.
   if (filter === 'creature') return (card.typeEff ?? card.type ?? '').includes('Creature');
+  // Opalescence: "Each other non-Aura enchantment"
+  if (filter === 'nonAuraEnchantment') return (card.type ?? '').includes('Enchantment') && !card.subtype?.includes('Aura');
   const baseType = card.type ?? '';
   const isBaseLand =baseType === 'Land' || baseType.includes('Land');
   if (!isBaseLand) return false;
@@ -210,7 +213,8 @@ function collectEffects(card, state) {
   const allBf = [...(state.p?.bf ?? []), ...(state.o?.bf ?? [])];
   for (const src of allBf) {
     // Gahchgah One-Eye and Dead Orc Swordsman say "all", which counts them too.
-    if (src.iid === card.iid && !src.lordItself) continue;
+    // An enchantment that pumps creatures pumps itself too, once Opalescence has made it one.
+    if (src.iid === card.iid && !src.lordItself && !(src.effect === 'globalPump' && src.type === 'Enchantment')) continue;
     if (src.abilitiesLost) continue; // Simplicity
 
     if (src.effect === 'lordEffect' || src.effect === 'globalPump') {
@@ -578,6 +582,8 @@ function collectEffects(card, state) {
       effects.push({ layer: 5, setColor: gte.setColor, enterTs: srcTs });
     }
     if (gte.protection) effects.push({ layer: 6, addProtection: gte.protection, enterTs: srcTs }); // Absolute Law, Absolute Grace
+    // Opalescence: "base power and base toughness each equal to its mana value"
+    if (gte.sizedByValue) effects.push({ layer: '7b', setPower: card.cmc ?? 0, setToughness: card.cmc ?? 0, enterTs: srcTs });
     if (gte.setPower !== undefined || gte.setToughness !== undefined) {
       effects.push({ layer: '7b', setPower: numberOn(src, 0, gte.setPower), setToughness: numberOn(src, 1, gte.setToughness), enterTs: srcTs });
     }
