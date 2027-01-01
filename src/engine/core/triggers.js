@@ -29,6 +29,14 @@ export function evaluateCondition(state, card, condition, payload) {
     return isLand(land) && (payload.who === card.controller) === own && (!own || isCre(getBF(state, card.iid)))
       && (!condition.nonbasic || !land.subtype?.includes('Basic'));
   }
+  // The black cards of Urza's block.
+  if (condition.type === 'greenCreatureDied') return Boolean(payload.wasGreen); // Bereavement
+  if (condition.type === 'raisedDied') return payload.cardId === card.raisedIid; // Diabolic Servitude
+  if (condition.type === 'selfDealtToFoe') return payload.sourceId === card.iid && payload.targetId !== card.controller; // Flesh Reaver
+  if (condition.type === 'creatureHurtYou') return payload.targetId === card.controller && isCre(getBF(state, payload.sourceId)); // No Mercy
+  if (condition.type === 'hasOtherNonland') return state[card.controller].bf.some(c => c.iid !== card.iid && !isLand(c)); // Reclusive Wight
+  if (condition.type === 'hostHadHurtIt') return state.turnState.damageLog.some(entry => entry.targetId === payload.cardId
+    && getBF(state, entry.sourceId)?.enchantments?.some(e => e.iid === card.iid)); // Vampiric Embrace
   if (condition.type === 'foesCreatureBuried') return payload.wasCreature && payload.destination === 'gy' && payload.owner !== card.controller;
   if (condition.type === 'awake') return isCre(getBF(state, card.iid));
   // ON_PERMANENT_ENTERS: Ankh of Mishra and Electric Eel.

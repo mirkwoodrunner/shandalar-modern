@@ -27,7 +27,7 @@ import { manaFor, tally, DISCARD_REPLACEMENTS, UNTIL_END_OF_TURN, outdone,addCou
 import { NO_PRIORITY_AFTER, applyHellsCaretakerReturn, applyRegrowthCreatureReturn, applyRegrowthReturn, askLibraryOrder, auraCard, balanceFrom, createPendingChoice, delayedSource, emitEvent, findLeftBattlefieldCard, offerCopy, processTriggerQueue, resolveTriggeredEffect, snapshotAndExileCreature, stackTriggers, stacksTriggers, takklemaggotDeathTrigger, tawnosCoffinReturn, trigger, triggerDamage, TRIGGER_RUNS } from './core/triggers.js';
 import { allBlocks, bandGroups, blocksOf, currentFights, finishCombatDamagePostSteps, getEffectiveBlockers, hasBandsWithOther, isBlocked, isDivision, mostBlocks, resolveCombat } from './core/combat.js';
 import { COMBAT_PHASES, PHASE_LBL, PHASE_SEQ, advPhase, drawForTurn, exchangeAtRandom, forcedBlocks, lemmingsJoin, loneOf, maxHandSize, offerSylvan, putOnLibrary, recolorAtRandom, skipDrawToFast, sleepsBy, sylvanReturn } from './core/turn.js';
-import { LAND_TYPE_MANA, basicTypeOf, curseOn, invertedColors, isBasicLand, isHushed, isMad, landColors, makesNoMana } from './core/lands.js';
+import { LAND_TYPE_MANA, basicTypeOf, contaminated, curseOn, invertedColors,isBasicLand, isHushed, isMad, landColors, makesNoMana } from './core/lands.js';
 export { LAND_TYPE_MANA, basicTypeOf, curseOn, invertedColors, isBasicLand, isHushed, isMad, landColors, makesNoMana };
 export { COMBAT_PHASES, PHASE_LBL, PHASE_SEQ, advPhase, drawForTurn, exchangeAtRandom, loneOf, maxHandSize, offerSylvan, recolorAtRandom, sleepsBy, sylvanReturn };
 export { allBlocks, bandGroups, blocksOf, currentFights, getEffectiveBlockers, hasBandsWithOther, isBlocked, mostBlocks, resolveCombat };
@@ -220,7 +220,7 @@ export function paidAttackers(state, cards) {
 
 // How much mana of its color this land makes by itself. City of Shadows: "{T}: Add {C} for each storage counter on this land."
 // Waterfall: "Enchanted land has '{T}: Add {U}{U}' and loses all other mana abilities."
-export const manaPerTap = (land, state) => (land.enchantments?.some(e => e.mod?.makesInstead) ? land.enchantments.findLast(e => e.mod?.makesInstead).mod.makes ?? 1 : land.manaCounter && !land.landTypeOverride ? land.counters?.[land.manaCounter] ?? 0
+export const manaPerTap = (land, state) => (contaminated(state) ? 1 : land.enchantments?.some(e => e.mod?.makesInstead) ? land.enchantments.findLast(e => e.mod?.makesInstead).mod.makes ?? 1 : land.manaCounter && !land.landTypeOverride ? land.counters?.[land.manaCounter] ?? 0
   : land.mixes && !land.landTypeOverride ? land.mixes // Dale, Moor
   : land.manaPer && !land.landTypeOverride ? tally(state, land.manaPer, land.controller) // Gaea's Cradle
   : land.id === "mishrass_workshop" ? 3 : state.castleMod?.name === "Overgrowth" ? 2 : 1);
@@ -258,7 +258,7 @@ const colors = landColors({ ...c, controller: who }, s);
 if (!colors.length) return s;
 // Dale: "Add {R/G/W}{R/G/W}." The two can be different, and then `mana` names both.
 const mix = c.mixes > 1 && mana?.length === manaPerTap(c, s) && [...mana].every(color => colors.includes(color)) ? mana : null;
-const m = mix ? mix[0] : colors.includes(mana) || (mana?.length === 1 && !c.randomMana && !c.landTypeOverride && !c.bleached && !c.enchantments?.some(e => e.mod?.makesInstead) && !s[who].deepWater && !invertedColors(c, s)) ? mana : colors[0] ?? "C";
+const m = mix ? mix[0] : colors.includes(mana) || (mana?.length === 1 && !c.randomMana && !c.landTypeOverride && !c.bleached && !c.enchantments?.some(e => e.mod?.makesInstead) && !s[who].deepWater && !invertedColors(c, s) && !contaminated(s)) ? mana : colors[0] ?? "C";
 // Mishra's Workshop: {T}: Add {C}{C}{C}.
 // Adapted from Card-Forge/forge (m/mishras_workshop.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 // SIMPLIFICATION: the "spend this mana only to cast artifact spells" restriction
@@ -294,6 +294,8 @@ const addMana = (color, name) => {
   ns = dlog(ns, `${name}: ${who} gets +1${color}.`, "mana");
 };
 for (const _ of allBF_tap.filter(x => x.id === "mana_flare")) addMana(m, "Mana Flare");
+// Bubbling Muck: "whenever a player taps a Swamp for mana, that player adds an additional {B}."
+for (let n = isLandOf(c, "Swamp") ? ns.turnState.muck ?? 0 : 0; n > 0; n--) addMana("B", "Bubbling Muck");
 for (const barbs of allBF_tap.filter(x => x.id === "manabarbs")) ns = triggerDamage(ns, barbs, barbs.controller, who, numberOn(barbs, 0, 1));
 // Wild Growth: enchanted land produces +1G when tapped
 for (const _ of (c.enchantments ?? []).filter(e => e.mod?.wildGrowth)) addMana("G", "Wild Growth");
@@ -5577,6 +5579,13 @@ const withoutSpent = state => ['reflections', 'boosts', 'voids'].reduce((ns, kin
 function ownRules(before, state) {
   let ns = state;
   for (const w of ['p', 'o']) {
+    // Planar Void: "Whenever another card is put into a graveyard from anywhere, exile that card."
+    const voids = everyone(ns).filter(c => c.exilesGraveward && !c.abilitiesLost);
+    if (voids.length) {
+      for (const c of ns[w].gy.filter(x => !before[w].gy.some(y => y.iid === x.iid) && !voids.some(v => v.iid === x.iid))) {
+        ns = zMove(ns, c.iid, w, w, 'exile');
+      }
+    }
     // Energy Field: "When a card is put into your graveyard from anywhere, sacrifice this enchantment."
     const held = before[w].bf.filter(c => c.wardsOutside && !c.abilitiesLost);
     if (held.length && ns[w].gy.some(c => !before[w].gy.some(x => x.iid === c.iid))) {

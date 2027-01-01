@@ -226,7 +226,12 @@ public partial class MouseCheck : Node
     protected virtual Task GiveRest(string iid) => Click(Hud.Damage.Buttons(iid).Card.GetGlobalRect().GetCenter());
     protected virtual Task Change(string iid, int by) => Click((by > 0 ? Hud.Damage.Buttons(iid).More : Hud.Damage.Buttons(iid).Less).GetGlobalRect().GetCenter());
     /// <summary>Picks from a list.</summary>
-    protected virtual Task Choose(string id) => Click(OnChoice(id));
+    protected virtual async Task Choose(string id)
+    {
+        OnChoice(id); // A long list scrolls to it, which takes a frame.
+        await Frames(1);
+        await Click(OnChoice(id));
+    }
 
     private string Where(string? iid) => Board.Find(iid) is { } card ? $"{card.Data?.Name} in {card.Zone} at {On(card)}, topmost there: {Topmost(On(card))}" : iid ?? "nothing";
     private string Topmost(Vector2 at) => TopCard(at) is { } top ? $"{top.Data?.Name} in {top.Zone}" : "nothing";

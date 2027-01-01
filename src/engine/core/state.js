@@ -599,6 +599,9 @@ export function hurtCreature(state, targetIid, amt, src = "", meta = null, { set
     console.error(`[DuelCore] hurtCreature: target ${targetIid} not found`);
     return state;
   }
+  // Treacherous Link: "All damage that would be dealt to enchanted creature is dealt to its controller instead."
+  const linked = amt > 0 && getBF(state, targetIid).enchantments?.some(e => e.mod?.sendsDamageToController);
+  if (linked) return hurt(dlog(state, `Treacherous Link: the ${amt} damage goes to the controller.`, 'damage'), inP ? 'p' : 'o', amt, src, meta ?? {});
   // Illusionary Mask: "would ... be dealt damage ... instead it's turned face up and ... is dealt damage".
   if (amt > 0 && getBF(state, targetIid).masked) state = turnUp(state, targetIid);
   // Indestructible Aura / Silhouette / Maze of Ith / Glyph of Destruction:
@@ -1410,6 +1413,8 @@ if (fromZone === 'bf' && tz !== 'bf' && !opts.suppressLeaveEvent) {
     owner: card.owner ?? fw,
     destination: tz,
   } });
+  // No Rest for the Wicked: the creature cards that went to a graveyard from the battlefield this turn.
+  if (isCre(card) && tz === 'gy' && !card.isToken) moved = { ...moved, turnState: { ...moved.turnState, fell: [...(moved.turnState.fell ?? []), iid] } };
   // A creature dies, whether by damage, by a spell or as a sacrifice. blockingId and blockedByIds are for Abu Ja'far.
   if (isCre(card) && tz === 'gy') {
     moved = emitEvent(moved, { type: 'ON_CREATURE_DIES', leaver: card, payload: {
@@ -1418,6 +1423,7 @@ if (fromZone === 'bf' && tz !== 'bf' && !opts.suppressLeaveEvent) {
       owner: card.owner ?? fw,
       wasToken: Boolean(card.isToken),
       hadShadow: hasKw(card, 'SHADOW', s), // Dauthi Ghoul
+      wasGreen: hasColor(card, 'G'), // Bereavement
       blockingId: card.blocking || null,
       ...(card.blocking && s.alsoBlocks?.[iid] && { alsoBlockingIds: s.alsoBlocks[iid] }),
       blockedByIds: [...moved.p.bf, ...moved.o.bf].filter(x => x.blocking && (x.blocking === iid || s.alsoBlocks?.[x.iid]?.includes(iid))).map(x => x.iid),

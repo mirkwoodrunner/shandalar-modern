@@ -515,6 +515,11 @@ if (next === PHASE.END) {
       ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(x => x.iid === c.iid ? { ...x, exileAtNextEnd: undefined } : x) } };
       ns = trigger(ns, { card: c, controller: w, run: 'exile', text: "It is exiled at the beginning of the end step." }, { iid: c.iid, message: `${c.name} is exiled.` });
     }
+    // Apprentice Necromancer: "At the beginning of the next end step, sacrifice it."
+    for (const c of ns[w].bf.filter(x => x.sacrificeAtNextEnd)) {
+      ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(x => x.iid === c.iid ? { ...x, sacrificeAtNextEnd: undefined } : x) } };
+      ns = trigger(ns, { card: c, controller: w, run: 'sacrifice', text: "It is sacrificed at the beginning of the end step." }, { iid: c.iid, message: `${c.name} is sacrificed.` });
+    }
     // Glyph of Destruction: "destroy it at the beginning of the next end step."
     for (const c of [...ns[w].bf].filter(x => x.destroyAtNextEnd)) {
       ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(x => x.iid === c.iid ? { ...x, destroyAtNextEnd: false } : x) } };

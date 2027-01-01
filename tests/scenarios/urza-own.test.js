@@ -4,8 +4,9 @@
 // Urza's block, the cards with a rule of their own (docs/URZA_PLAN.md step 4). One test for each rule.
 
 import { aiDecide } from '../../src/engine/AI.js';
+import { chooseOption } from '../../src/engine/aiCards.js';
 import { describe, expect, it } from 'vitest';
-import { canBlockDuel, getPow, getTou, isCre } from '../../src/engine/DuelCore.js';
+import { canBlockDuel, getPow, getTou, hasKw, isCre } from '../../src/engine/DuelCore.js';
 import { advanceTo, answer, at, cast, casts, find, go, ids, mine, resolve, theirs, use } from './_table.js';
 
 const table = (cards, more = {}) => at({ p: cards.filter(id => !id.startsWith('o-')).map(id => mine(id)), o: cards.filter(id => id.startsWith('o-')).map(id => theirs(id.slice(2))), ...more });
@@ -144,5 +145,110 @@ describe('Urza block: blue', () => {
     expect([find(s, 'o-grizzly_bears').tapped, find(s, 'o-forest').tapped]).toEqual([true, false]);
     const home = answer(answer(play(['gray_ogre', 'o-grizzly_bears'], 'curfew'), 'p-gray_ogre'), 'o-grizzly_bears');
     expect([ids(home.p.bf), ids(home.o.bf)]).toEqual([[], []]);
+  });
+});
+
+describe('Urza block: black', () => {
+  it('sacrifices the Apprentice to bring a creature back with haste for a turn', () => {
+    let s = at({ p: [mine('apprentice_necromancer')], pGy: [mine('craw_wurm')] });
+    s = use(s, 'p-apprentice_necromancer', 'p-craw_wurm');
+    expect(hasKw(find(s, 'p-craw_wurm'), 'HASTE', s)).toBe(true);
+    expect(ids(advanceTo(s, 'CLEANUP').p.gy)).toContain('p-craw_wurm');
+  });
+
+  it('lends a creature to Diabolic Servitude until it dies or the enchantment leaves', () => {
+    const back = () => casts(table([], { hand: ['diabolic_servitude'], pGy: [mine('grizzly_bears')] }), 'p-diabolic_servitude');
+    expect(ids(back().p.bf).sort()).toEqual(['p-diabolic_servitude', 'p-grizzly_bears']);
+    const dies = casts({ ...back(), p: { ...back().p, hand: [mine('lightning_bolt')] } }, 'p-lightning_bolt', 'p-grizzly_bears');
+    expect([ids(dies.p.exile), ids(dies.p.hand)]).toEqual([['p-grizzly_bears'], ['p-diabolic_servitude']]);
+    const gone = casts({ ...back(), p: { ...back().p, hand: [mine('disenchant')] } }, 'p-disenchant', 'p-diabolic_servitude');
+    expect(ids(gone.p.exile)).toEqual(['p-grizzly_bears']);
+  });
+
+  it('exiles Body Snatcher without a creature card to discard, and gets one back when it dies', () => {
+    expect(ids(play([], 'body_snatcher').p.exile)).toEqual(['p-body_snatcher']);
+    let s = casts(at({ hand: ['body_snatcher', 'craw_wurm'] }), 'p-body_snatcher');
+    s = answer(s, 'p-craw_wurm');
+    s = casts({ ...s, p: { ...s.p, hand: [mine('lightning_bolt')] } }, 'p-lightning_bolt', 'p-body_snatcher');
+    s = answer(s, 'p-craw_wurm');
+    expect([ids(s.p.bf), ids(s.p.exile)]).toEqual([['p-craw_wurm'], ['p-body_snatcher']]);
+  });
+
+  it('shrinks the chosen creature type with Engineered Plague', () => {
+    const s = answer(play(['o-grizzly_bears', 'o-gray_ogre'], 'engineered_plague'), 'Bear');
+    expect([size(s, 'o-grizzly_bears'), size(s, 'o-gray_ogre')]).toEqual([[1, 1], [2, 2]]);
+  });
+
+  it('turns all lands to black with Contamination, which wants a creature every upkeep', () => {
+    let s = table(['contamination', 'forest']);
+    s = go({ ...s, p: { ...s.p, mana: {} } }, { type: 'TAP_LAND', who: 'p', iid: 'p-forest', mana: 'G' });
+    expect([s.p.mana.B, s.p.mana.G ?? 0]).toEqual([1, 0]);
+    const next = resolve(advanceTo(advanceTo(table(['contamination']), 'CLEANUP'), 'UPKEEP'));
+    expect(ids(advanceTo(advanceTo(next, 'CLEANUP'), 'UPKEEP').p.bf)).toEqual([]);
+  });
+
+  it('brings creatures back for both players with Exhume and for the caster with Victimize', () => {
+    const s = casts(at({ hand: ['exhume'], pGy: [mine('craw_wurm')], oGy: [theirs('gray_ogre')] }), 'p-exhume');
+    const both = answer(answer(s, 'p-craw_wurm'), 'o-gray_ogre');
+    expect([ids(both.p.bf), ids(both.o.bf)]).toEqual([['p-craw_wurm'], ['o-gray_ogre']]);
+    const v = casts(table(['grizzly_bears'], { hand: ['victimize'], pGy: [mine('craw_wurm'), mine('gray_ogre')] }), 'p-victimize', 'p-craw_wurm', { tgt2: 'p-gray_ogre' });
+    expect(ids(answer(v, 'p-grizzly_bears').p.bf).sort()).toEqual(['p-craw_wurm', 'p-gray_ogre']);
+  });
+
+  it('empties both hands and returns cards with Ill-Gotten Gains', () => {
+    let s = casts(at({ hand: ['ill_gotten_gains', 'craw_wurm'], oHand: ['gray_ogre'] }), 'p-ill_gotten_gains');
+    s = answer(answer(s, 'p-craw_wurm'), 'o-gray_ogre');
+    expect([ids(s.p.hand), ids(s.o.hand), ids(s.p.exile)]).toEqual([['p-craw_wurm'], ['o-gray_ogre'], ['p-ill_gotten_gains']]);
+  });
+
+  it('answers damage: Flesh Reaver, No Mercy, Phyrexian Negator and Treacherous Link', () => {
+    const ping = (cards, tgt) => use(table([...cards, 'o-prodigal_sorcerer']), 'o-prodigal_sorcerer', tgt, {}, 'o');
+    const hit = ping(['phyrexian_negator', 'forest'], 'p-phyrexian_negator');
+    expect(hit.pendingChoice?.kind).toBe('forfeit');
+    expect(ids(answer(hit, 'p-forest').p.bf)).toEqual(['p-phyrexian_negator']);
+    expect(ids(ping(['no_mercy'], 'p').o.bf)).toEqual([]);
+    const linked = casts({ ...table(['grizzly_bears'], { hand: ['treacherous_link'] }) }, 'p-treacherous_link', 'p-grizzly_bears');
+    const pinged = use({ ...linked, o: { ...linked.o, bf: [theirs('prodigal_sorcerer')] } }, 'o-prodigal_sorcerer', 'p-grizzly_bears', {}, 'o');
+    expect([pinged.p.life, find(pinged, 'p-grizzly_bears').damage]).toEqual([19, 0]);
+    const reaver = advanceTo(table(['flesh_reaver'], { phase: 'COMBAT_AFTER_BLOCKERS', fights: [['p-flesh_reaver']] }), 'MAIN_2');
+    expect([reaver.o.life, reaver.p.life]).toEqual([16, 16]);
+  });
+
+  it('makes players pay for what they do: Oppression, Tainted Aether, Carnival of Souls and the Edict', () => {
+    const s = casts(table(['oppression'], { hand: ['grizzly_bears', 'gray_ogre'] }), 'p-grizzly_bears');
+    expect([s.p.hand.length, s.pendingChoice?.kind ?? null]).toEqual([0, null]);
+    const t = play(['forest', 'tainted_aether', 'carnival_of_souls'], 'grizzly_bears');
+    expect([t.p.life, t.pendingChoice?.kind]).toEqual([19, 'taint']);
+    expect(ids(answer(t, 'p-forest').p.bf)).not.toContain('p-forest');
+    const w = casts(table(['o-yawgmoths_edict'], { hand: ['white_knight'] }), 'p-white_knight');
+    expect([w.p.life, w.o.life]).toEqual([19, 21]);
+  });
+
+  it('exiles what goes to a graveyard under Planar Void, and brings back what died with No Rest', () => {
+    const s = casts(table(['planar_void', 'o-grizzly_bears'], { hand: ['lightning_bolt'] }), 'p-lightning_bolt', 'o-grizzly_bears');
+    expect([ids(s.o.exile), s.p.gy.length]).toEqual([['o-grizzly_bears'], 0]);
+    let r = casts(table(['no_rest_for_the_wicked', 'grizzly_bears'], { hand: ['lightning_bolt'] }), 'p-lightning_bolt', 'p-grizzly_bears');
+    r = use(r, 'p-no_rest_for_the_wicked', null, { abilityId: 'no_rest_for_the_wicked_return' });
+    expect(ids(r.p.hand)).toEqual(['p-grizzly_bears']);
+  });
+
+  it('has its other abilities: Carrion Beetles, Phyrexian Reclamation and a Swamp tapped under Bubbling Muck', () => {
+    let s = at({ p: [mine('carrion_beetles'), mine('phyrexian_reclamation'), mine('swamp')], hand: ['bubbling_muck'], pGy: [mine('craw_wurm')], oGy: [theirs('gray_ogre')] });
+    s = answer(use(s, 'p-carrion_beetles', 'o'), 'o-gray_ogre');
+    expect(ids(s.o.exile)).toEqual(['o-gray_ogre']);
+    s = use(s, 'p-phyrexian_reclamation', 'p-craw_wurm');
+    expect([s.p.life, ids(s.p.hand)]).toEqual([18, ['p-bubbling_muck', 'p-craw_wurm']]);
+    s = casts(s, 'p-bubbling_muck');
+    expect(go({ ...s, p: { ...s.p, mana: {} } }, { type: 'TAP_LAND', who: 'p', iid: 'p-swamp' }).p.mana.B).toBe(2);
+  });
+
+  it('takes only a creature card with Ostracize', () => {
+    const s = casts(at({ hand: ['ostracize'], oHand: ['lightning_bolt', 'gray_ogre'] }), 'p-ostracize', 'o');
+    expect(s.pendingChoice.options.map(o => o.id)).toEqual(['o-gray_ogre']);
+  });
+
+  it('has the AI answer what black asks', () => {
+    const s = casts(at({ hand: ['exhume'], oGy: [theirs('gray_ogre'), theirs('craw_wurm')] }), 'p-exhume');
+    expect(chooseOption(s.pendingChoice, s)).toBe('o-craw_wurm');
   });
 });

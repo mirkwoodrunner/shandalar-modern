@@ -143,7 +143,7 @@ export const askWhich = (state, kind, who, source, prompt, cards, args = {}, non
 // A triggered ability on the stack: it takes the target that was chosen for it, or leaves the stack without one.
 const aimStacked = (state, itemId, id) => ({ ...state, stack: state.stack.map(i => (i.id === itemId ? { ...i, targets: [id], aimed: true } : i)) });
 const unstack = (state, itemId) => ({ ...state, stack: state.stack.filter(i => i.id !== itemId) });
-const TAKEABLE = { noncreatureNonland: c => !isCre(c) && !isLand(c), nonbasicLand: c => isLand(c) && !c.subtype?.startsWith("Basic") };
+const TAKEABLE = { creature: isCre, noncreatureNonland: c => !isCre(c) && !isLand(c),nonbasicLand: c => isLand(c) && !c.subtype?.startsWith("Basic") };
 
 /** What "up to X targets" allows, for `upTo`. */
 const UP_TO = {
@@ -262,6 +262,55 @@ export const QUESTIONS = {
     const copy = getBF(ns, iid);
     const hosts = copy ? hostsFor(ns, copy) : [];
     return hosts.length ? askWhich(ns, 'copyHost', copy.controller, copy, copy.subtype?.includes("Aura") ? "choose a permanent to enchant" : "choose a creature", hosts, { iid }) : ns;
+  },
+  // -- Black cards of Urza's block --
+  plagueType: (ns, { source, who }) => createPendingChoice(ns, {
+    kind: 'plagueType', controller: who, sourceCardId: source.iid, source, prompt: `${source.name}: choose a creature type`,
+    options: creatureTypesKnown(ns).map(type => ({ id: type, label: type })),
+  }),
+  // "Each player puts a creature card from their graveyard onto the battlefield."
+  exhume(ns, { source, players: [who, ...rest] }) {
+    if (!who) return ns;
+    const dead = ns[who].gy.filter(isCre);
+    return dead.length ? askWhich(ns, 'exhume', who, source, "choose a creature card to return to the battlefield", dead, { rest }) : askLater(ns, 'exhume', { source, players: rest });
+  },
+  illGotten(ns, { source, players: [who, ...rest], left }) {
+    if (!who) return ns;
+    const cards = ns[who].gy.filter(c => c.iid !== source.iid);
+    return left > 0 && cards.length ? askWhich(ns, 'illGotten', who, source, `choose a card to return to your hand (${left} left)`, cards, { players: [who, ...rest], left }, "Done")
+      : askLater(ns, 'illGotten', { source, players: rest, left: 3 });
+  },
+  // Body Snatcher: "exile it unless you discard a creature card."
+  snatch(ns, { source, who }) {
+    const self = getBF(ns, source.iid);
+    if (!self) return ns;
+    const cards = ns[who].hand.filter(isCre);
+    if (!cards.length) return dlog(zMove(ns, self.iid, who, self.owner ?? who, "exile"), `${source.name} is exiled.`, "effect");
+    return askWhich(ns, 'snatch', who, source, "choose a creature card to discard", cards, {}, `Exile ${source.name}`);
+  },
+  beetles(ns, { source, who, from, left }) {
+    const cards = ns[from].gy;
+    return left > 0 && cards.length ? askWhich(ns, 'beetles', who, source, "choose a card to exile", cards, { from, left }, "Done") : ns;
+  },
+  contaminationToll(ns, { source, who }) {
+    const self = getBF(ns, source.iid);
+    if (!self) return ns;
+    const own = ns[who].bf.filter(isCre);
+    if (!own.length) return dlog(zMove(ns, self.iid, who, self.owner ?? who, "gy"), `${source.name} is sacrificed.`, "effect");
+    return askWhich(ns, 'contaminationToll', who, source, "choose a creature to sacrifice", own, {}, `Sacrifice ${source.name}`);
+  },
+  forfeit(ns, { source, who, left }) {
+    const own = ns[who].bf;
+    return left > 0 && own.length ? askWhich(ns, 'forfeit', who, source, `choose a permanent to sacrifice (${left} to go)`, own, { left }) : ns;
+  },
+  // "Sacrifice a creature. If you do, return the chosen cards to the battlefield tapped."
+  victimize(ns, { source, who, iids }) {
+    const own = ns[who].bf.filter(isCre);
+    return own.length ? askWhich(ns, 'victimize', who, source, "choose a creature to sacrifice", own, { iids }) : ns;
+  },
+  taint(ns, { source, who }) {
+    const own = ns[who].bf.filter(c => isCre(c) || isLand(c));
+    return own.length ? askWhich(ns, 'taint', who, source, "choose a creature or land to sacrifice", own) : ns;
   },
   // -- Blue cards of Urza's block --
   dressSelf(ns, { source, who, from }) {
@@ -1218,6 +1267,42 @@ export const SECOND_ANSWERS = {
     if (id === "NONE") return ns;
     const done = runScript(ns, { steps }, { card: source, caster: who, targets: [id] });
     return askLater(done, 'upTo', { source, who, kind, does, steps, left: left - 1 });
+  },
+  plagueType: (ns, { source }, id) => checkDeath(recomputeTypeEffects(dlog(altered(ns, source.iid, () => ({ chosenType: id })), `${source.name}: ${id}.`, "effect"))),
+  exhume(ns, { controller: who, source, rest }, id) {
+    return askLater(dlog(zMove(ns, id, who, who, "bf"), `${source.name}: a creature returns for ${who}.`, "effect"), 'exhume', { source, players: rest });
+  },
+  illGotten(ns, { controller: who, source, players, left }, id) {
+    if (id === "NONE") return askLater(ns, 'illGotten', { source, players: players.slice(1), left: 3 });
+    return askLater(zMove(ns, id, who, who, "hand"), 'illGotten', { source, players, left: left - 1 });
+  },
+  snatch(ns, { controller: who, source }, id) {
+    const self = getBF(ns, source.iid);
+    if (id !== "NONE") return discardCard(ns, who, id, { cause: 'effect', sourceName: source.name });
+    return self ? dlog(zMove(ns, self.iid, who, self.owner ?? who, "exile"), `${source.name} is exiled.`, "effect") : ns;
+  },
+  beetles(ns, { controller: who, source, from, left }, id) {
+    if (id === "NONE") return ns;
+    return askLater(dlog(zMove(ns, id, from, from, "exile"), `${source.name} exiles a card.`, "effect"), 'beetles', { source, who, from, left: left - 1 });
+  },
+  contaminationToll(ns, { controller: who, source }, id) {
+    const c = getBF(ns, id === "NONE" ? source.iid : id);
+    return c ? dlog(zMove(ns, c.iid, who, c.owner ?? who, "gy"), `${who} sacrifices ${c.name}.`, "effect") : ns;
+  },
+  forfeit(ns, { controller: who, source, left }, id) {
+    const c = getBF(ns, id);
+    return c ? askLater(dlog(zMove(ns, id, who, c.owner ?? who, "gy"), `${who} sacrifices ${c.name}.`, "effect"), 'forfeit', { source, who, left: left - 1 }) : ns;
+  },
+  victimize(ns, { controller: who, source, iids }, id) {
+    const c = getBF(ns, id);
+    if (!c) return ns;
+    const paid = dlog(zMove(ns, id, who, c.owner ?? who, "gy"), `${source.name}: ${who} sacrifices ${c.name}.`, "effect");
+    return iids.filter(iid => paid[who].gy.some(x => x.iid === iid))
+      .reduce((s, iid) => altered(zMove(s, iid, who, who, "bf"), iid, () => ({ tapped: true })), paid);
+  },
+  taint(ns, { controller: who, source }, id) {
+    const c = getBF(ns, id);
+    return c ? dlog(zMove(ns, id, who, c.owner ?? who, "gy"), `${source.name}: ${who} sacrifices ${c.name}.`, "effect") : ns;
   },
   dressSelf(ns, { controller: who, source }, id) {
     if (id === "NONE") return ns;

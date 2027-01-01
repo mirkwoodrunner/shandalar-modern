@@ -347,6 +347,12 @@ function collectEffects(card, state) {
     }
   }
 
+  // Engineered Plague: "All creatures of the chosen type get -1/-1."
+  const subs = (card.subtypeEff ?? card.subtype ?? '').split(' ');
+  for (const plague of [...state.p.bf, ...state.o.bf].filter(x => x.plaguesType && x.chosenType && !x.abilitiesLost && subs.includes(x.chosenType))) {
+    effects.push({ layer: '7c', power: -1, toughness: -1, enterTs: plague.enterTs ?? 0 });
+  }
+
   // Fledgling Osprey: "has flying as long as it's enchanted."
   if (card.flyingWhileEnchanted && card.enchantments?.length && !card.abilitiesLost) effects.push({ layer: 6, addKeywords: ['FLYING'], enterTs: card.enterTs ?? 0 });
 

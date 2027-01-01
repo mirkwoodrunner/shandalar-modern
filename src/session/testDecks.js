@@ -613,6 +613,26 @@ export const TEST_DECKS = [
     ],
   },
   {
+    id: 'urza-black', name: 'Urza: black spells and creatures', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_emerald', 'grizzly_bears', 'body_snatcher', 'craw_wurm', 'apprentice_necromancer', 'diabolic_servitude', 'engineered_plague', 'phyrexian_negator', 'exhume', 'victimize', 'contamination', 'ill_gotten_gains', 'no_rest_for_the_wicked', 'carrion_beetles', 'treacherous_link'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'hill_giant', 'gray_ogre', 'goblin_balloon_brigade', 'lightning_bolt', 'terror'],
+    check: [
+      'Apprentice Necromancer, Diabolic Servitude, Exhume and Victimize bring creatures back from the graveyard.',
+      'Body Snatcher asks for a creature card to discard. Engineered Plague asks for a creature type.',
+      'Phyrexian Negator makes you sacrifice a permanent for each damage dealt to it.',
+    ],
+  },
+  {
+    id: 'urza-ai-black', name: 'Urza: the opponent has black cards', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_ruby', 'mox_ruby', 'grizzly_bears', 'craw_wurm', 'hill_giant', 'giant_growth', 'lightning_bolt'],
+    foeHand: ['mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'swamp', 'swamp', 'flesh_reaver', 'no_mercy', 'oppression', 'tainted_aether', 'unnerve', 'ostracize', 'twisted_experiment', 'vampiric_embrace', 'phyrexian_negator', 'subversion'],
+    check: [
+      'Your opponent takes cards from your hand with Unnerve, Ostracize and Oppression.',
+      'Flesh Reaver deals its damage to your opponent too.',
+      'No Mercy destroys your creature when it damages your opponent.',
+    ],
+  },
+  {
     id: 'urza-auras', name: 'Urza: Auras that come back, and free spells', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
     hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'grizzly_bears', 'rancor', 'launch', 'momentum', 'treachery', 'peregrine_drake', 'snap'],
     foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'hill_giant', 'gray_ogre', 'lightning_bolt', 'terror'],

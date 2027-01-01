@@ -4713,3 +4713,14 @@ if anything else happened because it left the battlefield.
 - **Fatigue:** the player skips their next draw step.
 - SIMPLIFICATION: Gilded Drake's creature, and what Donate gives, are chosen as the ability or spell resolves.
 - SIMPLIFICATION: Energy Field's sacrifice happens at once, without the stack.
+
+## 36.19 Rules of the black cards of Urza's block with code of their own
+
+- **Contamination:** a land tapped for mana makes one {B}, whatever it made before (`contaminated` in `core/lands.js`).
+- **Engineered Plague:** the type is chosen as it enters, and creatures of that type get -1/-1.
+- **Treacherous Link:** damage to the enchanted creature goes to its controller.
+- **Planar Void:** a card that goes to a graveyard is exiled at once (`ownRules`).
+- **Diabolic Servitude:** it remembers the creature that it brought back, and the two leave together.
+- **Apprentice Necromancer:** the creature has haste and is sacrificed at the next end step.
+- SIMPLIFICATION: Planar Void's exile happens at once, without the stack.
+- SIMPLIFICATION: Carrion Beetles, Gilded Drake and Victimize's sacrifice choose their cards as they resolve.

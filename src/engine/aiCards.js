@@ -119,6 +119,12 @@ const MIN_AURA_GAIN = 25;
 export const isIdle = c => Boolean(curseOn(c)) || ['cantAttack', 'cantBlock'].every(ban => c.enchantments?.some(e => e.mod?.[ban]));
 
 const AURAS = {
+  // Black Auras of Urza's block. Damage to a Linked creature goes to its controller.
+  twisted_experiment: { own: c => (c.toughness >= 2 ? 35 : 0), foe: (c, state) => (toughnessLeft(c, state) <= 1 ? value(c, state) : 0) },
+  vampiric_embrace: { own: () => 55 },
+  treacherous_link: { foe: (c, state) => value(c, state) * 0.3 },
+  festering_wound: { foe: () => 30 },
+  dying_wail: { foe: () => 30 },
   sigil_of_sleep: { own: c => (c.activated ? 40 : 30) },
   // One of theirs that has to fight, or one of the AI's own that will.
   private_research: { own: () => 25 },
@@ -280,6 +286,9 @@ function goblinHill(card, state) {
 }
 
 const OTHER_AURAS = {
+  // Its creature takes one of the player's with it when it dies.
+  chime_of_night: (card, state) => (creatures(state, 'p').some(c => !hasColor(c, 'B'))
+    ? first(bestBy([...hosts(card, state, 'o', isCre), ...hosts(card, state, 'p', isCre)], c => -value(c, state))) : null),
   // Its creature then costs its owner its price again every upkeep.
   pendrell_flux: (card, state) => first(bestBy(hosts(card, state, 'p', isCre), c => c.cmc ?? 0)),
   // Pariah is best on a creature of theirs, which then takes their opponent's damage.
@@ -481,6 +490,23 @@ const sharedTypes = (state, who) => creatures(state, who).reduce((sum, c) => sum
 
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
+  // Black cards of Urza's block
+  phyrexian_reclamation: true, subversion: true,
+  bereavement: state => state.p.bf.some(c => isCre(c) && hasColor(c, 'G')),
+  body_snatcher: state => state.o.hand.some(c => isCre(c) && c.id !== 'body_snatcher'),
+  brink_of_madness: state => state.o.hand.length <= 2,
+  carnival_of_souls: state => state.o.life >= 12 && state.o.hand.filter(isCre).length >= 2,
+  contamination: state => creatures(state, 'o').length > 0 && count(state, 'p', c => isLand(c) && !isLandOf(c, 'Swamp')) >= 2,
+  diabolic_servitude: state => state.o.gy.some(isCre),
+  engineered_plague: state => creatures(state, 'p').some(c => c.subtype),
+  no_mercy: state => creatures(state, 'p').length > 0,
+  no_rest_for_the_wicked: state => creatures(state, 'o').length >= 2,
+  oppression: state => state.o.hand.length <= state.p.hand.length,
+  planar_void: state => state.p.gy.length > state.o.gy.length + 2,
+  reclusive_wight: state => state.o.bf.every(isLand),
+  spined_fluke: state => creatures(state, 'o').some(c => value(c, state) <= 60),
+  tainted_aether: state => state.o.hand.filter(isCre).length <= 1 && state.p.hand.length > 0,
+  yawgmoths_edict: state => state.p.bf.some(c => hasColor(c, 'W')),
   // Blue cards of Urza's block
   arcane_laboratory: true, energy_field: true, attunement: true, delusions_of_mediocrity: true, douse: true, mental_discipline: true, second_chance: true,
   aura_flux: state => count(state, 'p', isEnch) > count(state, 'o', isEnch),
@@ -993,6 +1019,25 @@ const heavyHit = state => incoming(state).some(h => h.damage >= 3) || total(inco
 // Untapped again after it has attacked, to block.
 const untapsToBlock = (card, state) => (card.tapped && state.active === 'o' && state.phase === PHASE.MAIN_2 && quiet(state) ? {} : null);
 const URZA_SPELLS = {
+  // Black cards of Urza's block
+  ostracize: (card, state) => (ownMain(state) && state.p.hand.length ? ['p'] : null),
+  unnerve: (card, state) => (ownMain(state) && state.p.hand.length >= 2 ? [] : null),
+  exhume: (card, state) => {
+    const best = who => Math.max(0, ...state[who].gy.filter(isCre).map(c => c.cmc ?? 0));
+    return ownMain(state) && best('o') > best('p') ? [] : null;
+  },
+  // Best with an empty hand of its own.
+  ill_gotten_gains: (card, state) => (ownMain(state) && state.o.hand.length <= 2 && state.p.hand.length >= 2 ? [] : null),
+  victimize: (card, state) => {
+    const back = state.o.gy.filter(isCre).sort((a, b) => (b.cmc ?? 0) - (a.cmc ?? 0)).slice(0, 2);
+    const fuel = weakest(state);
+    return ownMain(state) && fuel && back.length === 2 && back[0].cmc + back[1].cmc > (fuel.cmc ?? 0) + 1 ? back.map(c => c.iid) : null;
+  },
+  bubbling_muck: (card, state) => {
+    const lands = untappedLands(state, 'o');
+    const swamps = count(state, 'o', c => isLandOf(c, 'Swamp') && !c.tapped);
+    return ownMain(state) && state.o.hand.some(c => c.iid !== card.iid && !isLand(c) && c.cmc > lands - 1 && c.cmc <= lands - 1 + swamps) ? [] : null;
+  },
   // Each side gives one up: worth it when the player's cheapest is worth more than the AI's.
   curfew: (card, state) => {
     const cheapest = who => Math.min(...creatures(state, who).map(c => value(c, state)));
@@ -1105,6 +1150,21 @@ const verses = card => card.counters?.VERSE ?? 0;
 const ripe = (card, state, n) => verses(card) >= n || (verses(card) > 0 && isDoomed(card, state));
 const theirCount = (state, is) => count(state, 'p', is);
 const URZA_ABILITIES = {
+  // Black cards of Urza's block
+  apprentice_necromancer: (card, state) => {
+    const back = bestBy(state.o.gy.filter(isCre), c => c.cmc ?? 0);
+    return beforeAttack(state) && back && (back.power ?? 0) >= 3 ? at([back.iid]) : null;
+  },
+  carrion_beetles: (card, state) => (spareMana(state) && state.p.gy.some(isCre) ? at(['p']) : null),
+  mana_leech: (card, state) => (theirPhase(state, PHASE.UPKEEP) ? at(first(state.p.bf.find(c => isLand(c) && !c.tapped && canTarget(c, card, state)))) : null),
+  plague_dogs: (card, state) => (isDoomed(card, state) ? { urgent: true } : null),
+  phyrexian_reclamation: (card, state) => {
+    const back = bestBy(state.o.gy.filter(isCre), c => c.cmc ?? 0);
+    return spareMana(state) && back && state.o.life > 8 ? at([back.iid]) : null;
+  },
+  no_rest_for_the_wicked: (card, state) => (spareMana(state) && state.o.gy.some(c => state.turnState.fell?.includes(c.iid)) ? {} : null),
+  // Using it would give the player a 4/4.
+  witch_engine: () => null,
   attunement: (card, state) => (spareMana(state) && state.o.hand.length <= 4 && state.o.lib.length > 12 ? {} : null),
   anthroplasm: (card, state, ability) => {
     if (!spareMana(state)) return null;
@@ -4324,6 +4384,23 @@ const inPlayOf = (state, ids) => [...state.o.bf, ...state.p.bf].filter(c => ids.
 
 /** Answers to the questions of single cards, by the kind of the choice. */
 const ANSWERS = {
+  // Black cards of Urza's block
+  plagueType: (choice, state, ids) => bestBy(ids, type => {
+    const of = who => creatures(state, who).filter(c => c.subtype?.split(' ').includes(type)).length;
+    return of('p') - of('o');
+  }),
+  exhume: (choice, state, ids) => bestBy(state.o.gy.filter(c => ids.includes(c.iid)), c => c.cmc ?? 0).iid,
+  illGotten: (choice, state, ids) => bestBy(state.o.gy.filter(c => ids.includes(c.iid)), c => c.cmc ?? 0)?.iid ?? 'NONE',
+  snatch: (choice, state, ids) => bestBy(state.o.hand.filter(c => ids.includes(c.iid)), c => c.cmc ?? 0)?.iid ?? 'NONE',
+  beetles: (choice, state, ids) => bestBy(state.p.gy.filter(c => ids.includes(c.iid)), c => (isCre(c) ? 10 : 0) + (c.cmc ?? 0))?.iid ?? 'NONE',
+  // A cheap creature keeps Contamination, a good one doesn't.
+  contaminationToll: (choice, state, ids) => {
+    const cheap = bestBy(inPlayOf(state, ids), c => -value(c, state));
+    return cheap && value(cheap, state) <= 60 ? cheap.iid : 'NONE';
+  },
+  forfeit: (choice, state, ids) => bestBy(inPlayOf(state, ids), c => -worthOf(c, state)).iid,
+  victimize: (choice, state, ids) => bestBy(inPlayOf(state, ids), c => -value(c, state)).iid,
+  taint: (choice, state, ids) => bestBy(inPlayOf(state, ids), c => -worthOf(c, state)).iid,
   // Blue cards of Urza's block
   dressSelf: (choice, state, ids) => bestBy([...state.o.hand, ...state.o.gy, ...state.p.gy].filter(c => ids.includes(c.iid)), c => c.cmc ?? 0)?.iid ?? 'NONE',
   curfew: (choice, state, ids) => bestBy(inPlayOf(state, ids), c => -value(c, state)).iid,

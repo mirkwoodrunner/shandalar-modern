@@ -68,12 +68,12 @@ const wearerOf = (state, iid) => everyone(state).find(c => c.enchantments?.some(
 /** The player of the event that set off a trigger: who cast, discarded, played a land or took damage, or whose turn it is. */
 const playerOfEvent = event => event?.who ?? event?.casterId ?? event?.activePlayer ?? event?.controller;
 /** The player that a step means. */
-const playerOf = (who, { caster, tgt, event }) => ({ caster, opponent: caster && foeOf(caster), target: tgt, eventPlayer: playerOfEvent(event), victim: event?.targetController }[who]);
+const playerOf = (who, { caster, tgt, event }) => ({ caster, opponent: caster && foeOf(caster), target: tgt, eventPlayer: playerOfEvent(event), victim: event?.targetController, deadController: event?.previousController }[who]);
 /** The card that the event is about: what was dealt damage or died. */
 const subjectOf = event => event?.targetId ?? event?.cardId;
 /** The permanent that a step means with `to`. `host` is what an Aura enchants, and `attacker`, `blocker` and `subject` are those of the event. */
 const permanentOf = (state, to, { card, tgt, event }) => (to === 'host' ? everyone(state).find(c => c.enchantments?.some(e => e.iid === card.iid))
-  : getBF(state, to === 'self' ? card.iid : to === 'attacker' ? event.attackerId : to === 'blocker' ? event.blockerId : to === 'subject' ? subjectOf(event) : tgt));
+  : getBF(state, to === 'self' ? card.iid : to === 'attacker' ? event.attackerId : to === 'blocker' ? event.blockerId : to === 'subject' ? subjectOf(event) : to === 'dealer' ? event.sourceId : tgt));
 /**
  * A card goes from `zone` onto the battlefield under `who`'s control. An Aura needs something to enchant, and stays
  * where it is without it (CR 303.4g). Its controller chooses what it goes on.
@@ -895,6 +895,67 @@ const OPS = {
     return drawD(hand.reduce((s, c) => discardCard(s, caster, c.iid, { cause: 'effect', sourceName: card.name }), state), caster, hand.length);
   },
   turnabout: (state, _, { card, caster, tgt }) => askLater(state, 'turnabout', { source: card, who: caster, target: tgt }),
+  // -- Black cards of Urza's block --
+  /** Apprentice Necromancer: the creature comes back with haste and is sacrificed at the next end step. */
+  necromancy(state, _, { card, caster, tgt }) {
+    const found = inGraveyard(state, tgt);
+    if (!found) return state;
+    const ns = dlog(zMove(state, tgt, found.owner, caster, 'bf'), `${card.name} returns ${found.card.name}.`, 'effect');
+    return altered(changedForGood(ns, tgt, { layer: 6, addKeywords: ['HASTE'] }), tgt, () => ({ sacrificeAtNextEnd: true }));
+  },
+  /** Diabolic Servitude: the enchantment remembers what it brought back. */
+  enthrall(state, _, { card, caster, tgt }) {
+    const found = inGraveyard(state, tgt);
+    if (!found || !getBF(state, card.iid)) return state;
+    const ns = dlog(zMove(state, tgt, found.owner, caster, 'bf'), `${card.name} returns ${found.card.name}.`, 'effect');
+    return altered(ns, card.iid, () => ({ raisedIid: tgt }));
+  },
+  servitudeEnds(state, _, { card }) {
+    const self = getBF(state, card.iid);
+    const dead = self && inGraveyard(state, self.raisedIid);
+    if (!self) return state;
+    const ns = dead ? zMove(state, self.raisedIid, dead.owner, dead.owner, 'exile') : state;
+    return dlog(zMove(ns, self.iid, self.controller, self.owner ?? self.controller, 'hand'), `${self.name} returns to hand.`, 'effect');
+  },
+  servitudeLeaves(state, _, { card, event }) {
+    const c = getBF(state, card.raisedIid ?? event?.leaver?.raisedIid);
+    return c ? dlog(zMove(state, c.iid, c.controller, c.owner ?? c.controller, 'exile'), `${card.name}: ${c.name} is exiled.`, 'effect') : state;
+  },
+  /** Engineered Plague: "As this enchantment enters, choose a creature type." */
+  chooseType: (state, _, { card, caster }) => askLater(state, 'plagueType', { source: card, who: caster }),
+  exhume: (state, _, { card, caster }) => askLater(state, 'exhume', { source: card, players: [caster, foeOf(caster)] }),
+  /** Ill-Gotten Gains: "Each player discards their hand, then returns up to three cards from their graveyard to their hand." */
+  illGotten(state, _, { card, caster }) {
+    const emptied = [caster, foeOf(caster)].reduce((s, w) => s[w].hand.reduce((t, c) => discardCard(t, w, c.iid, { cause: 'effect', sourceName: card.name }), s), state);
+    return askLater(emptied, 'illGotten', { source: card, players: [caster, foeOf(caster)], left: 3 });
+  },
+  /** No Rest for the Wicked */
+  restless(state, _, { card, caster }) {
+    const fell = state.turnState.fell ?? [];
+    return state[caster].gy.filter(c => fell.includes(c.iid))
+      .reduce((s, c) => dlog(zMove(s, c.iid, caster, caster, 'hand'), `${card.name} returns ${c.name}.`, 'effect'), state);
+  },
+  snatch: (state, _, { card, caster }) => askLater(state, 'snatch', { source: card, who: caster }),
+  /** Body Snatcher dying: it is exiled, and the chosen creature card returns. */
+  snatchBack(state, _, { card, caster, tgt }) {
+    const self = inGraveyard(state, card.iid);
+    const found = inGraveyard(state, tgt);
+    if (!self || !found || tgt === card.iid) return state;
+    return dlog(zMove(zMove(state, card.iid, self.owner, self.owner, 'exile'), tgt, found.owner, caster, 'bf'), `${card.name} returns ${found.card.name}.`, 'effect');
+  },
+  muck: state => ({ ...state, turnState: { ...state.turnState, muck: (state.turnState.muck ?? 0) + 1 } }),
+  /** Carrion Beetles: "Exile up to three target cards from a single graveyard." The cards are chosen as this resolves. */
+  beetles: (state, _, { card, caster, tgt }) => askLater(state, 'beetles', { source: card, who: caster, from: tgt, left: 3 }),
+  /** Contamination: "sacrifice this enchantment unless you sacrifice a creature." */
+  contaminationToll: (state, _, { card, caster }) => askLater(state, 'contaminationToll', { source: card, who: caster }),
+  /** Phyrexian Negator: "sacrifice that many permanents." */
+  forfeit: (state, _, { card, caster, amount }) => askLater(state, 'forfeit', { source: card, who: caster, left: amount }),
+  doomAfterCombat: (state, _, { card }) => (getBF(state, card.iid)
+    ? { ...state, turnState: { ...state.turnState, endOfCombatDestroy: [...new Set([...(state.turnState.endOfCombatDestroy ?? []), card.iid])] } } : state),
+  /** Victimize: "Sacrifice a creature. If you do, return the chosen cards to the battlefield tapped." */
+  victimize: (state, _, { card, caster, targets }) => askLater(state, 'victimize', { source: card, who: caster, iids: targets }),
+  /** Tainted Aether: the entering creature's controller sacrifices a creature or land. */
+  taint: (state, _, { card, event }) => askLater(state, 'taint', { source: card, who: playerOfEvent(event) }),
   addMana(state, { mana, who = 'caster' }, { card, caster, event }) {
     const w = playerOf(who, { caster, event }); // Eladamri's Vineyard: the player whose main phase it is.
     const pool = { ...state[w].mana };

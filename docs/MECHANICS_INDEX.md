@@ -8140,6 +8140,16 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | The AI's use of them | `URZA_SPELLS`, `URZA_ABILITIES`, `ANSWERS` in `aiCards.js` |
 | Tests | `tests/scenarios/urza-own.test.js`; card tests `urza-blue`, `urza-ai-blue` |
 
+## Urza's block, step 4: the black cards -- 2027-01-01
+
+| What | Where |
+|---|---|
+| The 40 black cards with a rule of their own | `cardsUrza.js`; new ops in `core/scripts.js`, new questions in `core/questions.js`, new conditions in `core/triggers.js` |
+| Contamination, Bubbling Muck, Planar Void | `contaminated` in `core/lands.js`; `manaPerTap`, `TAP_LAND` and `ownRules` in `DuelCore.js` |
+| Engineered Plague, Treacherous Link, Apprentice Necromancer | `layers.js`, `hurtCreature` in `core/state.js`, `core/turn.js` |
+| The AI's use of them | `AURAS`, `WHEN`, `URZA_SPELLS`, `URZA_ABILITIES`, `ANSWERS` in `aiCards.js` |
+| Tests | `tests/scenarios/urza-own.test.js`; card tests `urza-black`, `urza-ai-black` |
+
 ## Playtest notes on the Tempest card tests -- 2027-01-01
 
 | What | Where |

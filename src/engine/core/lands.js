@@ -17,7 +17,11 @@ export const INVERTED = { Island: ["R", "G"], Swamp: ["G", "W"], Mountain: ["W",
 /** The colors that a land makes under Mana Inversion, or null without one. */
 export const invertedColors = (land, state) => (everyone(state).some(c => c.id === "mana_inversion" && !c.abilitiesLost) ? INVERTED[basicTypeOf(land)] ?? ["C"] : null);
 
+/** Contamination: "If a land is tapped for mana, it produces {B} instead of any other type and amount." */
+export const contaminated = state => everyone(state).some(c => c.contaminates && !c.abilitiesLost);
+
 export function landColors(land, state) {
+  if (contaminated(state)) return ['B'];
   const { deepWater, swapsWhiteAndRed, bf } = state[land.controller];
   // Deep Water: "it produces {U} instead of any other type."
   // Blood Moon / Evil Presence: a land whose subtype was fully replaced by a basic
