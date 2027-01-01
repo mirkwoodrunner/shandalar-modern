@@ -70,7 +70,7 @@ public class DuelGameTests
     {
         var step = await _game.BeginAsync(Setup(3) with { CastleMod = System.Text.Json.JsonSerializer.SerializeToElement(new { name = "Inferno", desc = "It burns." }) });
         Assert.That(step.View.Rule, Is.EqualTo(new DuelRule("Inferno", "It burns.")));
-        Assert.That(step.Log[^1], Is.EqualTo(new LogLine("p", "Turn 1, your turn", true)));
+        Assert.That(step.Log[^1], Is.EqualTo(new LogLine("p", "Turn 1, player", true)));
         step = await _game.ActAsync(new("forfeit"));
         Assert.That((step.Waiting?.Kind, step.View.Winner), Is.EqualTo(("over", "o")));
         Assert.That(step.Log.Select(l => l.Text), Is.EqualTo(new[] { "You concede.", "You lose." }));

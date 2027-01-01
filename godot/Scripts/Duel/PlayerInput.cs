@@ -55,7 +55,7 @@ public partial class PlayerInput : Node
         Arrow.Visible = false;
         Hud.Clear();
         Glow();
-        answer?.TrySetResult(action);
+        answer?.TrySetResult(action with { EveryStep = !GameSettings.AutoPass });
     }
 
     /// <summary>Gives the duel up, if it is asking something. If not, there is nothing here to take back.</summary>
@@ -74,19 +74,22 @@ public partial class PlayerInput : Node
     /// <summary>What the button says that plays nothing more.</summary>
     public static string PassLabel(Waiting ask) => ask.BlocksNext ? "Choose blockers" : "Continue";
 
+    public const string PassTurn = "Pass until my turn";
+
     private void Refresh()
     {
         switch (_ask.Kind)
         {
             case "mulligan":
-                Hud.Ask("Keep this hand?", ("Keep", () => Answer(new("keep"))), ("Mulligan", () => Answer(new("mulligan"))));
+                Hud.Ask("Keep this hand or take a mulligan", ("Keep", () => Answer(new("keep"))), ("Mulligan", () => Answer(new("mulligan"))));
                 break;
             case "main":
                 if (_ask.CanAttack) Hud.Ask("", ("Attack", () => Answer(new("toCombat"))), ("End turn", () => Answer(new("endTurn"))));
                 else Hud.Ask("", ("End turn", () => Answer(new("endTurn"))));
                 break;
             case "reply":
-                Hud.Ask(_ask.Held ? "You hold priority" : _ask.Round ? "Add to the stack?" : Board.View?.Stack.Length > 0 ? "Respond?" : "You have priority", (PassLabel(_ask), () => Answer(new("pass"))));
+                Hud.Ask(_ask.Held ? "You hold priority" : _ask.Round ? "You may add to the stack" : Board.View?.Stack.Length > 0 ? "You may respond" : "You have priority", (PassLabel(_ask), () => Answer(new("pass"))),
+                    _ask.CanPassTurn ? (PassTurn, () => Answer(new("passTurn"))) : null);
                 break;
             case "pay":
                 Hud.Ask(_ask.Title, null, ("Cancel", () => Answer(new("cancel"))));
@@ -99,13 +102,13 @@ public partial class PlayerInput : Node
                     ("No attacks", () => Answer(new("attack") { Iids = [] })));
                 break;
             case "band":
-                Hud.Ask(_picked.Count == 0 ? "Form a band? Choose the creatures." : "A creature that blocks one of them blocks the whole band",
+                Hud.Ask(_picked.Count == 0 ? "Choose creatures to form a band" : "A creature that blocks one of them blocks the whole band",
                     _picked.Count == 0 ? ("No band", () => Answer(new("band") { Iids = [] }))
                         : _ask.IsBand(_picked) ? ("Form band", () => Answer(new("band") { Iids = [.. _picked] })) : null,
                     _picked.Count == 0 ? null : ("Cancel", () => { _picked.Clear(); Refresh(); }));
                 break;
             case "block":
-                Hud.Ask(_blocker is null ? $"Choose {UpTo}blockers" : BlocksOne ? "Block another attacker?" : "Block which attacker?",
+                Hud.Ask(_blocker is null ? $"Choose {UpTo}blockers" : BlocksOne ? "You may choose another attacker to block" : "Choose an attacker to block",
                     (Board.Blocks.Count == 0 ? "No blocks" : "Confirm blocks", () => Answer(new("block") { Blocks = new(Board.Blocks) })));
                 break;
             case "discard":
@@ -116,16 +119,48 @@ public partial class PlayerInput : Node
         if (_ask.Kind == "damage") Hud.Damage.Open(_ask, Board.View!, id => Board.Faces[id].Full, shares => Answer(new("divide") { Shares = shares }));
         if (_ask is { Kind: "choice", OnTable: true })
             Hud.Ask(_ask.Title, null, _ask.Options.FirstOrDefault(o => o.Card is null) is { } none ? (none.Label, () => Answer(new("choose") { Id = none.Id })) : null);
-        else if (_ask.Kind == "choice") Pick(_ask.Title, _ask.Options, id => Answer(new("choose") { Id = id }));
-        if (_aiming is not null) Hud.Ask("Choose a target", null, ("Cancel", Cancel));
+        else if (_ask.Kind == "choice") Offer();
+        if (_aiming is not null) Hud.Ask(ChooseTarget, null, ("Cancel", Cancel));
         Hud.Undo(_ask.CanUntap && _aiming is null && _ask.Kind is "main" or "reply" ? () => Answer(new("untap")) : null);
         Glow();
     }
 
+    private const string ChooseTarget = "Choose a target";
+
+    /// <summary>Shows what there is to choose from: a graveyard if that is where the cards are, or else a list.</summary>
+    private void Offer()
+    {
+        void Done(string id) => Answer(new("choose") { Id = id });
+        var cards = _ask.Options.Where(o => o.Card is not null).Select(o => o.Id).ToHashSet();
+        var rest = _ask.Options.Where(o => o.Card is null).ToList();
+        var graves = Board.View!.You.Graveyard.Concat(Board.View.Opponent.Graveyard).Select(c => c.Iid);
+        if (cards.Count > 0 && rest.Count < 2 && cards.IsSubsetOf(graves))
+            Graveyard(_ask.Title, cards, Done, rest.Count == 0 ? null : (rest[0].Label, () => Done(rest[0].Id)));
+        else Pick(_ask.Title, _ask.Options, Done, others: _ask.Others);
+    }
+
     /// <summary>Offers a list. Copies of the same card are shown once, with a count, unless their labels tell them apart.</summary>
-    private void Pick(string question, IEnumerable<ChoiceOption> options, Action<string> picked, (string, Action)? cancel = null) =>
-        Hud.Choose(question, options.GroupBy(o => (o.Card?.Id ?? o.Id, o.Card is null ? "" : o.Label))
-            .Select(g => new Choice(g.First().Id, g.First().Label, g.First().Card is { } card ? Board.Faces[card.Id].Full : null, g.Count())).ToList(), picked, cancel);
+    /// <param name="others">Cards to show after those, which can't be picked.</param>
+    private void Pick(string question, IEnumerable<ChoiceOption> options, Action<string> picked, (string, Action)? cancel = null, IEnumerable<CardView>? others = null) =>
+        Hud.Choose(question, [.. options.GroupBy(o => (o.Card?.Id ?? o.Id, o.Card is null ? "" : o.Label))
+            .Select(g => new Choice(g.First().Id, g.First().Label, g.First().Card is { } card ? Board.Faces[card.Id].Full : null, g.Count())),
+            .. (others ?? []).GroupBy(c => c.Id).Select(g => new Choice(g.First().Iid, g.First().Name, Board.Faces[g.Key].Full, g.Count(), ToSee: true))], picked, cancel);
+
+    /// <summary>
+    /// Offers the cards of a graveyard that can be chosen, the newest first, and then shows the rest of it. A button goes
+    /// over to the other graveyard. It starts with the player's own if something there can be chosen.
+    /// </summary>
+    private void Graveyard(string question, IReadOnlySet<string> legal, Action<string> picked, (string, Action)? cancel, string? who = null)
+    {
+        var (yours, theirs) = (Board.View!.You.Graveyard, Board.View.Opponent.Graveyard);
+        who ??= yours.Any(c => legal.Contains(c.Iid)) ? "p" : "o";
+        var (pile, other) = who == "p" ? (yours, theirs) : (theirs, yours);
+        Hud.Choose($"{question} ({(who == "p" ? "your" : "opponent's")} graveyard)",
+            [.. pile.Reverse().OrderBy(c => !legal.Contains(c.Iid)).Select(c => new Choice(c.Iid, c.Name, Board.Faces[c.Id].Full, ToSee: !legal.Contains(c.Iid)))], picked, cancel,
+            flip: other.Length == 0 ? null : (GraveLabel(who == "p" ? "o" : "p", other), () => Graveyard(question, legal, picked, cancel, who == "p" ? "o" : "p")));
+    }
+
+    private static string GraveLabel(string who, CardView[] pile) => $"{(who == "p" ? "Your" : "Opponent's")} graveyard ({pile.Length})";
 
     private void AttackWithAll()
     {
@@ -255,11 +290,14 @@ public partial class PlayerInput : Node
             Board.Layout();
         }
         // Only while the player is deciding, so it never hides what is happening.
+        var aimed = _aiming is null ? null : Pad.InUse ? _spot : TargetAt(mouse);
         var show = _answer is not null && card is { Data: not null } && (card.Zone is Zone.Battlefield or Zone.Graveyard or Zone.Ante or Zone.Library || card is { Who: "o", Shown: true }) && _hoveredFor > 0.22f && _aiming is null;
         var seen = show ? card!.Data!.Hidden ?? card.Data : null;
         var other = seen?.Other is { } side ? Board.Faces[side.Id].Full : null;
+        // While aiming, the card that would be the target, so that there is no doubt which of two neighbors it is.
+        if (Board.Find(aimed)?.Data is { } target) Hud.Preview(Board.Faces[(target.Hidden ?? target).Key].Full, !UnderThePreview(Board.Find(aimed)!), small: true);
         // A card in the hand is large already, so only what is on its back.
-        if (raised is { Data.Other: { } back } && _answer is not null && _hoveredFor > 0.22f) Hud.Preview(Hud.Pointed ?? Board.Faces[back.Id].Full, Hud.Pointed is null && OnTheLeft(raised, false));
+        else if (raised is { Data.Other: { } back } && _answer is not null && _hoveredFor > 0.22f) Hud.Preview(Hud.Pointed ?? Board.Faces[back.Id].Full, Hud.Pointed is null && OnTheLeft(raised, false));
         else Hud.Preview(Hud.Pointed ?? (seen is null ? null : Board.Faces[seen.Key].Full), show && Hud.Pointed is null && (card!.Zone == Zone.Ante || OnTheLeft(card, other is not null)), Hud.Pointed is null ? other : null,
             show && Hud.Pointed is null ? card!.Data!.Mods : null);
 
@@ -277,12 +315,29 @@ public partial class PlayerInput : Node
         if (PaysNow() != _pays) Glow();
         if (_aiming is not null && Board.Find(_aiming.Iid) is { } source && !Hud.PickingX)
         {
-            var target = Pad.InUse ? _spot : TargetAt(mouse);
-            Arrow.Point(source.Centre, target is null ? OnTable(mouse) : target is "p" or "o" ? Players[target].GlobalPosition + Vector3.Up * 0.3f : Board.Find(target)!.Centre,
-                target is null ? new("b06a4a") : CanTarget);
+            Arrow.Point(source.Centre, aimed is null ? OnTable(mouse) : SpotOf(aimed) ?? OnTable(mouse), aimed is null ? new("b06a4a") : CanTarget);
+            Hud.Prompt(aimed is null ? ChooseTarget : $"Target: {Named(aimed, true)}");
+            Board.Mark(aimed is null ? [] : [aimed]);
         }
         else if (_blocker is not null) Arrow.Point(_blocker.Centre, Pad.InUse && Board.Find(_spot) is { } attacker ? attacker.Centre : OnTable(mouse), CanPlay);
+        else if (_answer is not null) ShowTargets(card);
     }
+
+    /// <summary>While the player decides: what the top of the stack targets, or what the spell that they point at does.</summary>
+    private void ShowTargets(CardNode? pointed)
+    {
+        var stack = Board.View?.Stack ?? [];
+        var item = stack.FirstOrDefault(i => pointed is { Zone: Zone.Stack } && pointed.Iid == NodeId(i)) ?? stack.LastOrDefault();
+        Board.Mark(item?.Targets ?? []);
+        Arrow.Visible = false;
+        if (item is { Targets.Length: > 0 } && Board.Find(NodeId(item)) is { } from && SpotOf(item.Targets[0]) is { } to) Arrow.Point(from.Centre, to, CanTarget);
+    }
+
+    private static string NodeId(StackItem item) => item.Ability ? item.Id : item.Card.Iid;
+    private Vector3? SpotOf(string target) => Players.TryGetValue(target, out var player) ? player.GlobalPosition + Vector3.Up * 0.3f : Board.Find(target)?.Centre;
+    private string Named(string target, bool heading) => Board.Named(target) is var name && heading ? char.ToUpperInvariant(name[0]) + name[1..] : name;
+    /// <summary>Whether it lies where the large picture is on the right.</summary>
+    private bool UnderThePreview(CardNode card) => card.Corners.Max(c => Board.Camera.UnprojectPosition(c).X) > GetViewport().GetVisibleRect().Size.X - 310;
 
     private bool InPlay(Vector2 mouse) => mouse.Y < GetViewport().GetVisibleRect().Size.Y * 0.74f;
     /// <summary>
@@ -399,9 +454,15 @@ public partial class PlayerInput : Node
     private void LookThrough(CardNode card)
     {
         if (card.Zone != Zone.Graveyard || _aiming is not null || _blocker is not null) return;
-        var pile = card.Who == "p" ? Board.View!.You.Graveyard : Board.View!.Opponent.Graveyard;
-        var title = $"{(card.Who == "p" ? "Your" : "Your opponent's")} graveyard, {pile.Length} card{(pile.Length == 1 ? "" : "s")}";
-        Hud.Look(title, [.. pile.Reverse().Select(c => new Choice(c.Iid, c.Name, Board.Faces[c.Id].Full))]);
+        LookThrough(card.Who);
+    }
+
+    private void LookThrough(string who)
+    {
+        var (yours, theirs) = (Board.View!.You.Graveyard, Board.View.Opponent.Graveyard);
+        var (pile, other, whose) = who == "p" ? (yours, theirs, "o") : (theirs, yours, "p");
+        Hud.Look($"{(who == "p" ? "Your" : "Your opponent's")} graveyard, {pile.Length} card{(pile.Length == 1 ? "" : "s")}",
+            [.. pile.Reverse().Select(c => new Choice(c.Iid, c.Name, Board.Faces[c.Id].Full))], other.Length == 0 ? null : (GraveLabel(whose, other), () => LookThrough(whose)));
     }
 
     private bool CanToggle(CardNode card) => _ask.Kind switch
@@ -450,10 +511,7 @@ public partial class PlayerInput : Node
     private void Play(PlayOption option, CardNode card)
     {
         if (option.TargetsGraveyard(Board.View!))
-        {
-            var cards = option.GraveyardTargets(Board.View!).Select(c => new ChoiceOption(c.Iid, c.Name, c));
-            Pick("Choose a card from the graveyard", cards, target => Commit(option, target), ("Cancel", Cancel));
-        }
+            Graveyard(ChooseTarget, option.Targets!.ToHashSet(), target => Commit(option, target), ("Cancel", Cancel));
         else if (NeedsAim(option)) StartAiming(option, card);
         else Commit(option, option.Targets?[0]);
     }

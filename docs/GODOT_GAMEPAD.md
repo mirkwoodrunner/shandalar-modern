@@ -14,7 +14,7 @@ Steam, choose the Gamepad template.
 | A | Play or use the card, choose the target, or pick an attacker, a blocker or a discard. On a graveyard, look through it |
 | B | Cancel what you started, or untap what you tapped by hand |
 | X | The large button: Attack, End turn, Pass, Confirm blocks |
-| Y | The small button above it, such as End turn, No attacks or Mulligan |
+| Y | The small button above it, such as End turn, No attacks or Mulligan. In a graveyard, go over to the other player's |
 | L1, R1 | Go to the previous or next card you can use, or the next target |
 | Menu button | The settings, and giving up the duel |
 | View button | The duel log. Up and down scroll it |

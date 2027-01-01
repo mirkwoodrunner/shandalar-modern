@@ -36,7 +36,9 @@ export function getBandMemberIds(ns, attId) {
 // Two-Headed Giant of Foriys: "This creature can block an additional creature each combat." The first creature that
 // it blocks is in `blockers`, like everybody's, and the others are a list in `alsoBlocks`, which only exists if there are any.
 // Three-Headed Cyclops: "can block up to two additional creatures."
-export const mostBlocks = card => (card.abilitiesLost ? 1 : 1 + (card.blocksMore ?? (/this creature can block an additional creature/i.test(card.text ?? '') ? 1 : 0)));
+// High Ground gives one more to all of its controller's creatures, and Mounted Archers get one more for each {W}.
+export const mostBlocks = (card, state = null) => (card.abilitiesLost ? 1 : 1 + (card.blocksMore ?? (/this creature can block an additional creature(?! this turn)/i.test(card.text ?? '') ? 1 : 0)))
+  + (card.eotBuffs ?? []).reduce((sum, b) => sum + (b.blocksMore ?? 0), 0) + (state?.[card.controller]?.bf.filter(c => c.teamBlocksMore && !c.abilitiesLost).length ?? 0);
 
 /** The attackers that this creature was declared to block, also if it has left combat since. */
 export const blocksOf = (state, blId) => [state.blockers?.[blId], ...(state.alsoBlocks?.[blId] ?? [])].filter(Boolean);

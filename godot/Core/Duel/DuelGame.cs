@@ -75,6 +75,9 @@ public sealed record Waiting
     /// <summary>For a reply: the player kept priority after what they played, and continuing hands it over.</summary>
     public bool Held { get; init; }
 
+    /// <summary>For a reply: the player can pass priority until their next turn.</summary>
+    public bool CanPassTurn { get; init; }
+
     /// <summary>For a reply: something has resolved, and more waits on the stack.</summary>
     public bool Round { get; init; }
     /// <summary>What can attack, or for a band: the declared attackers that are in none yet.</summary>
@@ -99,6 +102,8 @@ public sealed record Waiting
     /// <summary>For a choice: the question and what can be picked. For a discard: the card that causes it, if one does.</summary>
     public string Title { get; init; } = "";
     public ChoiceOption[] Options { get; init; } = [];
+    /// <summary>For a choice: the other cards of the same place, such as the rest of a library. The player sees them, but can't pick them.</summary>
+    public CardView[] Others { get; init; } = [];
     /// <summary>For a choice: every card among the options is on the battlefield, and the player points at one there. One option can be no card.</summary>
     public bool OnTable { get; init; }
 
@@ -153,6 +158,8 @@ public sealed record PlayerAction(string Type)
     public bool Manual { get; init; }
     /// <summary>For play: the player keeps priority afterwards, to add to it before the opponent can.</summary>
     public bool Hold { get; init; }
+    /// <summary>For any: the duel stops in every step from now on, even where the player can do nothing.</summary>
+    public bool EveryStep { get; init; }
     public string[]? Iids { get; init; }
     /// <summary>What each blocker blocks: one attacker, or more for those in <see cref="Waiting.Several"/>.</summary>
     public Dictionary<string, string[]>? Blocks { get; init; }

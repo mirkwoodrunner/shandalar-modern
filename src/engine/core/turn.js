@@ -5,7 +5,7 @@
 import { everyone, hasColor, hasKw, homeLand, homeMissing, isArt, isCre, isInst, isLand, isLandOf, isLegendary, isSort } from './cardTypes.js';
 import { numberOn, rewritten } from './numbers.js';
 import { burnMana, canBlockDuel, changeControl, checkDeath, checkLegendRule, checkWinConditions, destroyPermanent, discardCard, dlog, drawD, endBorrowing, getBF, getPow, getTou, hurt, isProtectedFromSource, manaSurge, performDraws, recomputeTypeEffects, shackle, tapPermanent, zMove } from './state.js';
-import { COLOR_WORDS, altered, askLater, attackBan, duelReducer, flipCoin, foeOf, pickRandom, randomColor, reduceAction, whenBlocksAreFinal, whenCombatEnds, whenImprisonedActs } from '../DuelCore.js';
+import { COLOR_WORDS, altered, askLater, attackBan, duelReducer, flipCoin, foeOf, heldByDefender, ordersNow, pickRandom, randomColor, reduceAction, whenBlocksAreFinal, whenCombatEnds, whenImprisonedActs } from '../DuelCore.js';
 import { basicTypeOf, isMad } from './lands.js';
 import { createPendingChoice, delayedSource, emitEvent, processTriggerQueue, tawnosCoffinReturn, trigger, triggerDamage } from './triggers.js';
 import { PHASE, PHASE_SEQUENCE } from '../phases.js';
@@ -71,7 +71,7 @@ export function offerSylvan(state, who, before, left) {
   if (who === "o") return performDraws(state, who, numberOn(library, 0, 2), [{ id: "sylvanReturn", before, left: left - 1, toReturn: numberOn(library, 1, 2) }]);
   return createPendingChoice(state, {
     kind: 'sylvanDraw', controller: who, before, left: left - 1, sourceCardId: state[who].bf.find(c => c.drawStep === "sylvanLibrary")?.iid,
-    prompt: 'Sylvan Library: draw two more cards?',
+    prompt: 'Sylvan Library: you may draw two more cards',
     options: [{ id: 'DRAW', label: `Draw ${numberOn(library, 0, 2)}. Then put ${numberOn(library, 1, 2)} back, or pay ${numberOn(library, 2, 4)} life for each` }, { id: 'NO', label: 'No' }],
   });
 }
@@ -239,7 +239,7 @@ if (turnChange && !s.timeVaultAnswer) {
   if (vault) {
     return createPendingChoice(s, {
       kind: 'timeVaultSkip', controller: 'p', sourceCardId: vault.iid,
-      prompt: 'Time Vault: skip your turn to untap it?',
+      prompt: 'Time Vault: you may skip your turn to untap it',
       options: [{ id: 'TAKE', label: 'Take the turn' }, { id: 'SKIP', label: 'Skip the turn and untap Time Vault' }],
     });
   }
@@ -303,7 +303,11 @@ if (next === PHASE.COMBAT_ATTACKERS) {
   const frenzied = everyone(ns).some(c => c.allAttack && !c.abilitiesLost);
   if (frenzied || ns[activeWho].bf.some(isMad)) {
     ns = { ...ns, [activeWho]: { ...ns[activeWho], bf: ns[activeWho].bf.map(c => ((frenzied || isMad(c)) && isCre(c) && !c.tapped && (!c.summoningSick || hasKw(c, KEYWORDS.HASTE.id, ns))
-      && (!hasKw(c, KEYWORDS.DEFENDER.id, ns) || c.canAttackDespiteDefender) && !attackBan(ns, c) ? { ...c, mustAttack: true } : c)) } };
+      && !heldByDefender(ns, c) && !attackBan(ns, c) ? { ...c, mustAttack: true } : c)) } };
+  }
+  // Oracle en-Vec: "the chosen creatures attack if able."
+  for (const c of ordersNow(ns).flatMap(o => o.iids).map(iid => getBF(ns, iid)).filter(x => x?.controller === activeWho && !x.tapped && (!x.summoningSick || hasKw(x, KEYWORDS.HASTE.id, ns)))) {
+    ns = altered(ns, c.iid, () => ({ mustAttack: true }));
   }
   // The victims of Nettling Imp and Siren's Call attack if they are able to, which an ordinary declaration
   // judges. Nobody has to pay a cost for it.
@@ -447,6 +451,10 @@ if (next === PHASE.COMBAT_END) {
 // Beginning-of-end-step delayed effects: Rakalite returns to hand, Xenic
 // Poltergeist's animated artifact reverts.
 if (next === PHASE.END) {
+  // Oracle en-Vec: "destroy each of the chosen creatures that didn't attack this turn." See destroyIfIdleAtEnd below.
+  const done = ordersNow(ns);
+  for (const iid of done.flatMap(o => o.iids)) ns = altered(ns, iid, () => ({ destroyIfIdleAtEnd: true }));
+  if (done.length) ns = { ...ns, orders: ns.orders.filter(o => !done.includes(o)) };
   for (const w of ['p', 'o']) {
     for (const c of [...ns[w].bf].filter(x => x.returnToHandNextEnd)) {
       ns = trigger(ns, { card: c, controller: w, run: 'returnToHand', text: "It returns to its owner's hand at the beginning of the end step." }, { iid: c.iid });
@@ -544,7 +552,7 @@ ns = { ...ns, active: nx };
 ns = dlog(ns, `-- Turn ${ns.turn + 1} — ${nx} --`, "phase");
 }
 ns = { ...ns, turn: ns.turn + 1, landsPlayed: 0, attackers: [], blockers: {}, ...(ns.alsoBlocks && { alsoBlocks: {} }), spellsThisTurn: 0,
-  turnState: { ...ns.turnState, noEvasion: undefined, traitors: undefined, stayBlocked: undefined, waltzed: undefined, lifeDoubled: undefined, sorceries: undefined, martyrs: undefined, drewInDrawStep: undefined, creatureHits: undefined, shrieks: undefined, killers: undefined, fights: undefined, lastBlocks: undefined, glyphsOfLife: undefined, glyphsOfDoom: undefined, authority: undefined, didSomething: undefined, noAttacks: undefined, tabernacleSettled: undefined, damageTakers: undefined, instantsCast: undefined, rods: undefined, manaExplosions: undefined, tappedBasics: undefined, lastAttackers: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], combatDamageShares: {}, bandOf: {} } };
+  turnState: { ...ns.turnState, muted: undefined, voids: undefined, noEvasion: undefined, traitors: undefined, stayBlocked: undefined, waltzed: undefined, lifeDoubled: undefined, sorceries: undefined, martyrs: undefined, drewInDrawStep: undefined, creatureHits: undefined, shrieks: undefined, killers: undefined, fights: undefined, lastBlocks: undefined, glyphsOfLife: undefined, glyphsOfDoom: undefined, authority: undefined, didSomething: undefined, noAttacks: undefined, tabernacleSettled: undefined, damageTakers: undefined, instantsCast: undefined, rods: undefined, manaExplosions: undefined, tappedBasics: undefined, lastAttackers: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], combatDamageShares: {}, bandOf: {} } };
 // Time Vault: "If you would begin your turn while this artifact is tapped,
 // you may skip that turn instead. If you do, untap this artifact."
 // The player was asked at the top of advPhase. The AI always skips.
@@ -868,7 +876,7 @@ if (!(ns.turn === 1 && !ns.ruleset.drawOnFirstTurn && ns.active === "p")) {
   if (sanctuary && ns.active === 'p') {
     ns = createPendingChoice(ns, {
       kind: 'islandSanctuaryDraw', controller: 'p', sourceCardId: sanctuary.iid,
-      prompt: 'Island Sanctuary: skip your draw?',
+      prompt: 'Island Sanctuary: you may skip your draw',
       options: [
         { id: 'SKIP', label: 'Skip it. Until your next turn, only flying and islandwalking creatures can attack you' },
         { id: 'DRAW', label: 'Draw a card' },
@@ -882,7 +890,7 @@ if (!(ns.turn === 1 && !ns.ruleset.drawOnFirstTurn && ns.active === "p")) {
     // Drawing destroys it (see performDraws).
     ns = createPendingChoice(ns, {
       kind: 'fastingDraw', controller: 'p', sourceCardId: ns.p.bf.find(c => c.name === "Fasting").iid,
-      prompt: 'Fasting: skip your draw?',
+      prompt: 'Fasting: you may skip your draw',
       options: [
         { id: 'SKIP', label: 'Skip it and gain 2 life' },
         { id: 'DRAW', label: 'Draw a card and lose Fasting' },
@@ -985,7 +993,7 @@ for (const w of ["p","o"]) {
   if (ns[w].multichannel !== undefined) ns = { ...ns, [w]: { ...ns[w], multichannel: undefined }};
   if (ns[w].deepWater) ns = { ...ns, [w]: { ...ns[w], deepWater: false }};
   if (ns[w].swapsWhiteAndRed) ns = { ...ns, [w]: { ...ns[w], swapsWhiteAndRed: undefined }};
-  ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => (c.damageShield || c.preventCombatDamageDealt || c.preventAllDamageToThisTurn || c.preventAllDamageByThisTurn || c.cantPreventOrRedirectDamage || c.exileOnDeathThisTurn) ? { ...c, damageShield: 0, preventCombatDamageDealt: false, preventAllDamageToThisTurn: false, preventAllDamageByThisTurn: false, cantPreventOrRedirectDamage: false, exileOnDeathThisTurn: false } : c) } };
+  ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => (c.growingShield ? { ...c, growingShield: undefined } : c)).map(c => (c.damageShield || c.preventCombatDamageDealt || c.preventAllDamageToThisTurn || c.preventAllDamageByThisTurn || c.cantPreventOrRedirectDamage || c.exileOnDeathThisTurn) ? { ...c, damageShield: 0, preventCombatDamageDealt: false, preventAllDamageToThisTurn: false, preventAllDamageByThisTurn: false, cantPreventOrRedirectDamage: false, exileOnDeathThisTurn: false } : c) } };
   // Player-level "prevent the next N damage this turn" shield (Alabaster Potion,
   // Conservator, etc.) and Forcefield's identity-scoped combat shield both expire
   // unconditionally at end of turn, whether or not they were consumed.

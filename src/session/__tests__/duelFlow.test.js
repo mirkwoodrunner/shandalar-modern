@@ -133,7 +133,7 @@ describe('@engine Duel flow', () => {
 
     it('offers to untap Mana Vault in the upkeep, and pays for it', () => {
       const asked = upkeep(4);
-      expect(asked.waiting).toMatchObject({ kind: 'choice', title: 'Untap Mana Vault?' });
+      expect(asked.waiting).toMatchObject({ kind: 'choice', title: 'You may untap Mana Vault' });
       act({ type: 'choose', id: 'PAY' });
       const { view, waiting } = untilAsked();
       expect(waiting.kind).toBe('main');

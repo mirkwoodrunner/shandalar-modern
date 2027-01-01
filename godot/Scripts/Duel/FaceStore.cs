@@ -18,7 +18,7 @@ namespace ShandalarModern;
 public static class FaceStore
 {
     /// <summary>Raise this when cards are painted in another way.</summary>
-    private const int Look = 3;
+    private const int Look = 4;
     private static readonly string Folder = $"{CardArt.Root}/faces";
     private static readonly int Threads = Math.Clamp(System.Environment.ProcessorCount - 2, 1, 6);
     private static readonly SemaphoreSlim Lines = new(Threads);

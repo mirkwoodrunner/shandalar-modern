@@ -1591,7 +1591,7 @@ triggers resolve at once as described above.
 
 **Simplification:** these still resolve at once: the coin flips of Mijae Djinn and Ydwen Efreet, Elder Land Wurm, Giant Slug, Siren's Call, Season of the Witch at the end step, Lich, and the "when
 ... , sacrifice" abilities of Pestilence, Drop of Honey, Goblins of the Flarg, Serendib Djinn and Jihad. "When you control
-no Islands" does use the stack, but is only checked at the end of each turn. The color spheres, such as Iron Star, ask without using the stack.
+no Islands" does use the stack, but is only checked at the end of each turn.
 
 ---
 
@@ -3276,68 +3276,15 @@ button.
 
 ---
 
-# Section 25 — Cast-Triggered Optional Payment (pendingSphereTrigger)
+# Section 25 -- Color Spheres: a payment when a spell is cast
 
-## Overview
+Crystal Rod (blue), Iron Star (red), Ivory Cup (white), Throne of Bone (black) and Wooden Sphere (green): "Whenever a player
+casts a [color] spell, you may pay {1}. If you do, you gain 1 life."
 
-Batch A4 establishes a reusable pattern for artifacts that trigger an optional payment
-whenever a spell of a specific color is cast by either player. This is distinct from
-`pendingConditionalCounter` (which triggers on stack resolution for Force Spike/Power Sink)
-because the trigger fires at cast time, before the spell resolves or is countered.
-
-## State Shape
-
-```
-pendingSphereTrigger: {
-  sphereCardId:   string,   // e.g. 'crystal_rod'
-  sphereCardName: string,   // display name
-  controller:     'p'|'o', // whose optional pay it is
-  queue:          Array<{ sphereCardId, sphereCardName, controller }>,
-}
-```
-
-Multiple spheres may trigger off the same cast (e.g. both players own Crystal Rod and a
-blue spell is cast). The first trigger is in `pendingSphereTrigger`; the rest are in `queue`.
-Resolving the first dequeues the next, and so on until the queue is empty (`null`).
-
-## Trigger Site
-
-`CAST_SPELL` reducer in `DuelCore.js`, after the spell item is pushed to the stack and
-the priority window is opened. The scan covers both `s.p.bf` and `s.o.bf` in that order.
-A sphere controller with 0 total mana is silently skipped (no decision to present).
-
-## Resolution Action
-
-`SPHERE_TRIGGER_RESOLVE { paid: boolean }` — handled in `DuelCore.js`.
-- `paid: true`: deducts 1 generic mana from the trigger controller; gains 1 life via `hurt(ns, controller, -1, name)`.
-- `paid: false`: no state change beyond clearing the trigger.
-
-## Phase-Advance Gate
-
-`ADVANCE_PHASE` is blocked while `pendingSphereTrigger` is set, parallel to the
-`pendingUpkeepChoice` and `pendingConditionalCounter` guards.
-
-## Human/AI Resolution
-
-- Human controller (`'p'`): `SphereTriggerModal.tsx` renders on both `DuelScreen.tsx` and
-  `DuelScreenMobile.tsx` (shared component, identical `data-testid`).
-- AI controller (`'o'`): Auto-resolved in the `useDuelController.ts` AI main loop.
-  Heuristic: always pay if able. No downside to paying, so no bluff-aware logic needed.
-
-## Implemented Cards
-
-| Card | Trigger Color | Card ID |
-|---|---|---|
-| Crystal Rod | Blue (U) | `crystal_rod` |
-| Iron Star | Red (R) | `iron_star` |
-| Ivory Cup | White (W) | `ivory_cup` |
-| Wooden Sphere | Green (G) | `wooden_sphere` |
-
-## Compatibility with Other Pending States
-
-`pendingSphereTrigger` is set during `CAST_SPELL`. `pendingConditionalCounter` is set during
-`RESOLVE_STACK`. `pendingUpkeepChoice` is set during upkeep. These three states cannot be
-simultaneously active in a legal game sequence and do not conflict.
+- They are normal triggered abilities (Section 17.4): the ability goes on the stack above the spell, and there is a round of
+  priority. As it resolves, its controller is asked whether to pay.
+- The AI pays when it can spare the mana (`canSpare` in `aiCards.js`).
+- The former state `pendingSphereTrigger` and the action `SPHERE_TRIGGER_RESOLVE` are gone from the engine.
 
 # Section 26 — Ante System (Complete)
 
@@ -3835,7 +3782,7 @@ still uses the original `while` loop discarding the last N cards.
 ## Phase-Advance Gate
 
 `ADVANCE_PHASE` is blocked while `pendingCleanupDiscard` is set, parallel to the
-`pendingUpkeepChoice`/`pendingConditionalCounter`/`pendingSphereTrigger` guards.
+`pendingUpkeepChoice`/`pendingConditionalCounter` guards.
 The rest of the CLEANUP block (EOT buff expiry, emblem expiry, Pestilence-style
 sacrifice checks) still runs unconditionally in the same `advPhase` call --
 only the transition out of CLEANUP into the next turn's UNTAP waits.
@@ -4413,7 +4360,7 @@ no longer fits it, or is protected from the source, the whole script does nothin
 | `loot` | draw `amount`, then discard `discard` (1) |
 | `discard` | `amount`; `who`. The player picks the cards, the AI discards at random. `picks: "caster"`: the caster sees the hand and chooses one. `picks: "random"`: at random |
 | `extraTurn` | `who` |
-| `prevent` | `to: "target"`; `amount`: the next damage this turn |
+| `prevent` | `to: "target"`; `amount`: the next damage this turn. `grows`: each 1 prevented becomes a +1/+1 counter |
 | `tap`, `tapOrUntap` | `to: "target"` |
 | `pump` | `to`: `self` or `target`; `power`, `toughness`, until end of turn |
 | `grantKeyword` | `to`; `keyword`, until end of turn |
@@ -4432,6 +4379,19 @@ no longer fits it, or is protected from the source, the whole script does nothin
 | `thenAim` | `aim`, `steps`, `ask`: steps for a second target, which is chosen as the ability resolves |
 | `cantAttack`, `mustAttack` | `to: "target"`, this turn |
 | `animate` | `to: "target"`; `power`, `toughness`: also a creature of that size, a permanent effect |
+| `digFor` | `find`: `white`, `land` or `basicLand`. Reveals cards from the library until that one: it goes to `to`, the others to `rest` |
+| `fetchSame` | searches the library for a card with the source's name |
+| `returnLost` | the land of the event comes back from its owner's graveyard |
+| `strikeItself` | `to: "target"` deals damage to itself equal to its power |
+| `stopFighting` | `to: "target"` deals no combat damage this turn |
+| `withdraw` | `to: "target"`: out of combat, and untapped |
+| `protect` | `to`; protection from a color of the caster's choice until end of turn |
+| `blockMore` | `to`; it can block an additional creature this turn |
+| `guard` | prevents the next damage of a source of the caster's choice, to `to` or to anybody; `colors` limits the source |
+| `chant` | within `thenAim`: all damage that a chosen source would deal to the first target this turn is dealt to the second |
+| `mute` | `to: "target"`, a spell: it deals no damage this turn |
+| `keepOnly` | `kinds`; `among`: each player chooses one permanent of each kind, and sacrifices the others |
+| `giveOrders` | `to: "target"`, an opponent: chooses the creatures that attack on their next turn |
 | `dance` | the top creature card of the caster's graveyard onto the battlefield with haste, exiled at the next end step |
 
 An `amount` is a number, or `"x"` for the X that was paid. The set of ops is closed: adding one changes this table and
@@ -4475,6 +4435,17 @@ resolves. Countered, or with all of its targets gone, it goes to the graveyard a
 - The AI pays when nothing better is left to cast with the mana. It keeps its last lands, and its life when that is low (`buyingBack` in
   `AI.js`, `buybackFuel` in `aiCards.js`).
 - **Simplifications:** life can be paid only if some is left. When Whim of Volrath ends, other changes to that card's words from the same turn end too.
+
+## 36.6 Rules that came with the white cards of Tempest
+
+- **Becomes the target:** the event `ON_TARGETED` is emitted for each permanent that a spell or ability newly put on the stack targets
+  (`targeted` in `DuelCore.js`).
+- **Lasting effects of permanents**, each a field on the card: `teamBlocksMore` (High Ground), `dazzles` (Light of Day: creatures of that color can't
+  attack or block), `wallsAttack` (Rolling Stones), `landLimit` (Limited Resources), `nets` (Wall of Nets), `studiesForDraws` (Pursuit of Knowledge).
+- **`price: "cardOnTop"`** is a card from the hand, put on top of its owner's library.
+- **Oracle en-Vec:** `state.orders` holds the chosen creatures until the end step of that player's next turn.
+- **"You may" as a creature dies:** the ability still resolves after the source has left the battlefield.
+- **Simplifications:** the second target of Kor Chant is chosen on resolution. Scapegoat needs at least one target.
 
 # 37. Numbers in texts
 

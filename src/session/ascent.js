@@ -492,14 +492,14 @@ export function createAscent() {
   });
 
   const copy = () => ({
-    kind: 'copy', title: 'The mirror pool', lines: ['Which card do you hold over the water?'],
+    kind: 'copy', title: 'The mirror pool', lines: ['Choose a card to hold over the water.'],
     cards: spread(id => { add(CARDS.get(id)); close(); }),
     choices: [{ id: 'back', label: 'Back', tone: 'leave', do: () => show('event', 'mirror') }],
   });
 
   /** A card becomes another one, more often a better one. */
   const change = () => ({
-    kind: 'change', title: 'The moonlit forge', lines: ['Which card do you lay on the anvil?'],
+    kind: 'change', title: 'The moonlit forge', lines: ['Choose a card to lay on the anvil.'],
     cards: spread(id => {
       const { rarity } = CARDS.get(id);
       forget(id);
@@ -511,7 +511,7 @@ export function createAscent() {
 
   /** Which card starts in the player's hand. */
   const call = foe => ({
-    kind: 'call', title: 'Scroll of Calling', lines: ['Which card do you want in your opening hand?'],
+    kind: 'call', title: 'Scroll of Calling', lines: ['Choose a card for your opening hand.'],
     cards: spread(id => { use('calling'); show('encounter', { ...foe, first: id }); }).filter(c => !isLand(CARDS.get(c.card))),
     choices: [{ id: 'back', label: 'Back', tone: 'leave', do: () => show('encounter', foe) }],
   });

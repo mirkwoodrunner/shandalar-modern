@@ -164,6 +164,8 @@ export const TOKEN_DB = [
   },
   // Pegasus Refuge
   { tokenId: "pegasus", name: "Pegasus", type: "Creature", subtype: "Pegasus", power: 1, toughness: 1, color: "W", keywords: [KEYWORDS.FLYING.id] },
+  // Spirit Mirror
+  { tokenId: "reflection", name: "Reflection", type: "Creature", subtype: "Reflection", power: 2, toughness: 2, color: "W", keywords: [] },
   // Lab Rats
   { tokenId: "rat", name: "Rat", type: "Creature", subtype: "Rat", power: 1, toughness: 1, color: "B", keywords: [] },
   // Tooth and Claw

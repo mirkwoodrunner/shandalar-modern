@@ -41,7 +41,7 @@ describe('@engine Duel log', () => {
   it('starts with the stakes and the first turn', () => {
     const { log, view } = begin({ ante: true });
     expect(texts(log)).toEqual([
-      `You stake ${view.ante.yours[0].name}.`, `Your opponent stakes ${view.ante.theirs[0].name}.`, 'Turn 1, your turn',
+      `You stake ${view.ante.yours[0].name}.`, `Your opponent stakes ${view.ante.theirs[0].name}.`, 'Turn 1, player',
     ]);
     expect(log[2].heading).toBe(true);
   });

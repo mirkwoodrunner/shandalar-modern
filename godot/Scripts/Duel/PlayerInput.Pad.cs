@@ -17,6 +17,7 @@ public partial class PlayerInput
 
     /// <summary>For the check that plays with a gamepad.</summary>
     public string? Spot => _spot;
+    public bool Aiming => _aiming is not null;
     public Vector2 WhereIs(string spot) => Players.TryGetValue(spot, out var player) ? Board.Camera.UnprojectPosition(player.GlobalPosition)
         : Board.Find(spot) is not { } card ? Vector2.Zero
         // A graveyard belongs to the row of the creatures beside it.
@@ -73,7 +74,7 @@ public partial class PlayerInput
     /// How far up or down still counts as the same row. Creatures that fly or attack are a little higher up in theirs.
     /// In a fight those who have no part in it make a row of their own, close behind.
     /// </summary>
-    public float RowHeight => GetViewport().GetVisibleRect().Size.Y * (Board.InCombat ? 0.065f : 0.11f);
+    public float RowHeight => GetViewport().GetVisibleRect().Size.Y * (Board.InCombat ? 0.045f : 0.11f);
 
     /// <summary>
     /// The next spot in a direction, or null. Left and right stay in the row as long as it goes on. Up and down lead to
@@ -89,7 +90,7 @@ public partial class PlayerInput
         if (way.Y == 0)
         {
             var same = ahead.Where(s => s.Aside <= row).ToList();
-            if (same.Count > 0) return same.MinBy(s => s.Along + s.Aside * 0.5f).Spot;
+            if (same.Count > 0) return same.MinBy(s => s.Along + s.Aside).Spot;
             var straight = ahead.Where(s => s.Aside <= s.Along * 1.6f).ToList();
             return straight.Count == 0 ? null : straight.MinBy(s => s.Along + s.Aside * 1.8f).Spot;
         }

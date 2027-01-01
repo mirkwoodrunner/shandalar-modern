@@ -60,9 +60,13 @@ export function getDisplayPT(c) {
 /** High Treason: does this attacker attack its own controller? */
 export const isTraitor = (state, iid) => Boolean(state.turnState?.traitors?.includes(iid));
 
+/** Light of Day: "Black creatures can't attack or block." */
+export const dazzled = (state, c) => everyone(state).some(x => x.dazzles && !x.abilitiesLost && hasColor(c, x.dazzles));
+
 export function canBlockDuel(bl, at, defBf, state = null) {
 // MTG rule 509.1a: blocking creatures must be untapped.
 if (bl.tapped) return false;
+if (state && dazzled(state, bl)) return false;
 // Ydwen Efreet: lost the coin flip this combat -- can't block again this turn.
 if (bl.cantBlockThisTurn) return false;
 if (bl.cantBlock && !bl.abilitiesLost) return false; // Craven Giant
@@ -239,6 +243,15 @@ export const storeShield = (state, who, entry) => ({ ...state, turnState: { ...s
 // source (if the source is a creature) or to that source's controller." What it deals to several at once is all sent
 // back, so a reflection that is `used` lasts until the action is over: see duelReducer. Null if nothing is reflected.
 export function reflected(state, amt, meta) {
+  // Hidden Retreat: "Prevent all damage that would be dealt by target instant or sorcery spell this turn."
+  const muted = amt > 0 && meta?.sourceIid && !meta.isLifeLoss && state.turnState.muted?.find(m => m.iid === meta.sourceIid);
+  if (muted) return dlog(state, `${muted.by} prevents ${amt} damage.`, 'effect');
+  // Penance: "The next time a black or red source of your choice would deal damage this turn, prevent that damage."
+  const voided = amt > 0 && meta?.sourceIid && !meta.isLifeLoss && state.turnState.voids?.find(v => v.iid === meta.sourceIid);
+  if (voided) {
+    const voids = state.turnState.voids.map(v => (v === voided ? { ...v, used: true } : v));
+    return dlog({ ...state, turnState: { ...state.turnState, voids } }, `${voided.by} prevents ${amt} damage.`, 'effect');
+  }
   const reflection = amt > 0 && meta?.sourceIid && !meta.reflected && !meta.isLifeLoss
     && state.turnState.reflections?.find(r => r.chosenSourceIid === meta.sourceIid);
   if (!reflection) return null;
@@ -346,6 +359,12 @@ export function dmgWithShield(c, amount) {
   // "prevent all damage to it this turn" -- checked here for combat damage,
   // and in hurtCreature() for non-combat damage. See docs/SYSTEMS.md.
   if (takesNoDamage(c) && amount > 0) return { damage: c.damage };
+  // Temper: each 1 damage that it prevents becomes a +1/+1 counter.
+  const grown = Math.min(c.growingShield || 0, Math.max(0, amount));
+  if (grown) {
+    const { growingShield, ...plain } = c;
+    return { ...dmgWithShield(plain, amount - grown), growingShield: growingShield - grown, counters: { ...c.counters, P1P1: (c.counters?.P1P1 ?? 0) + grown } };
+  }
   const shield = c.damageShield || 0;
   if (shield <= 0 || amount <= 0) return { damage: c.damage + amount };
   const prevented = Math.min(shield, amount);
@@ -464,11 +483,14 @@ export function applyCreatureDamageShields(state, targetIid, amt, srcMeta) {
 
   // Exact-source pass first (Jade Monolith): consumes the whole event.
   // Martyr takes it instead (redirectToCreatureIid), if it is still there.
-  const exactIdx = shields.findIndex(sh => ['redirect', 'burst'].includes(sh.mode) && sh.chosenSourceIid === srcMeta?.sourceIid && (!sh.redirectToCreatureIid || getBF(ns, sh.redirectToCreatureIid)));
+  const exactIdx = shields.findIndex(sh => ['redirect', 'burst', 'guard'].includes(sh.mode) && sh.chosenSourceIid === srcMeta?.sourceIid && (!sh.redirectToCreatureIid || getBF(ns, sh.redirectToCreatureIid)));
   if (exactIdx >= 0) {
     const shield = shields[exactIdx];
-    const remaining = [...shields.slice(0, exactIdx), ...shields.slice(exactIdx + 1)];
+    // `lasts`: Kor Chant is for all damage of the turn, not only for the next.
+    const remaining = shield.lasts ? shields : [...shields.slice(0, exactIdx), ...shields.slice(exactIdx + 1)];
     ns = { ...ns, turnState: { ...ns.turnState, creatureDamageShields: { ...ns.turnState.creatureDamageShields, [targetIid]: remaining } } };
+    // Samite Blessing: "prevent that damage."
+    if (shield.mode === 'guard') return { state: dlog(ns, `${shield.shieldSourceName} prevents ${amt} damage to ${targetCreature.name}.`, 'effect'), remainingAmt: 0 };
     // Starburst: "prevent that damage. Starburst deals damage to each creature equal to half the damage prevented this way, rounded down."
     if (shield.mode === 'burst') {
       const half = Math.floor(amt / 2);
@@ -1017,10 +1039,14 @@ export function runDrawFollowUps(ns, who, followUps) {
 }
 
 // `chained` is how many Chains of Mephistopheles have replaced the first of these draws already.
-export function performDraws(s, who, n, followUps = [], chained = 0) {
+// `studied`: the player has said no to Pursuit of Knowledge for the first of them.
+export function performDraws(s, who, n, followUps = [], chained = 0, studied = false) {
   let ns = s;
   let replaced = chained;
   for (let i = 0; i < n; i++) {
+    // Pursuit of Knowledge: "If you would draw a card, you may put a study counter on this enchantment instead."
+    const pursuit = !(studied && i === 0) && ns[who].bf.find(c => c.studiesForDraws && !c.abilitiesLost);
+    if (pursuit) return askLater(ns, 'study', { who, iid: pursuit.iid, left: n - i, followUps, chained: replaced });
     // Ring of Ma'ruf: draw replacement. Consumed BEFORE Aladdin's Lamp when both
     // are pending (documented ordering simplification -- real rules would let the
     // player order simultaneous replacements). See docs/ENGINE_CONTRACT_SPEC.md.

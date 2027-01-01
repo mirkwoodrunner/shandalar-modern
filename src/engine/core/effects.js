@@ -162,7 +162,7 @@ export function askFromHand(state, who, source, fits) {
   if (!cards.length) return dlog(state, `${source.name}: there is no such card in ${who}'s hand.`, "effect");
   return createPendingChoice(state, {
     kind: "putFromHand", controller: who, sourceCardId: source.iid, source,
-    prompt: `${source.name}: put which card onto the battlefield?`, options: [...cards.map(c => ({ id: c.iid, label: c.name })), { id: "NONE", label: "None" }],
+    prompt: `${source.name}: you may choose a card to put onto the battlefield`, options: [...cards.map(c => ({ id: c.iid, label: c.name })), { id: "NONE", label: "None" }],
   });
 }
 
@@ -336,7 +336,7 @@ export const MORE_EFFECTS = {
     if (!flock.length || !getBF(ns, card.iid)?.tapped) return fizzles(ns, card);
     return createPendingChoice(ns, {
       kind: "preacher", controller: foe, sourceCardId: card.iid, source: card, taker: caster,
-      prompt: `${card.name}: which of your creatures follows it?`, options: flock.map(c => ({ id: c.iid, label: c.name })),
+      prompt: `${card.name}: choose one of your creatures to follow it`, options: flock.map(c => ({ id: c.iid, label: c.name })),
     });
   },
   matchFoe: toCreature(() => true, (ns, { card, target }) => {

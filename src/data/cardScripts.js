@@ -3,9 +3,9 @@
 // everything else only reads it.
 
 /** What a spell or ability with a script may be aimed at: its `aim`. */
-export const AIMS = ['any', 'player', 'permanent', 'creature', 'land', 'artifact', 'enchantment', 'flyer', 'legend',
+export const AIMS = ['any', 'player', 'opponent', 'permanent', 'creature', 'land', 'artifact', 'enchantment', 'flyer', 'legend',
   'grounded', 'nonblack', 'tappedCreature', 'blocker', 'blockedCreature', 'thing', 'ownThing', 'attacker', 'itsBlocker', 'hurtCreature', 'nonbasicLand',
-  'shadowed', 'shadowAttacker', 'firstStriker', 'trampler', 'ownCreature', 'foesEnchantment',
+  'shadowed', 'shadowAttacker', 'firstStriker', 'trampler', 'ownCreature', 'foesEnchantment', 'ownAttacker', 'reflection', 'quickSpell',
   'buriedCreature', 'ownBuriedCard', 'ownBuriedCreature', 'ownBuriedArtifact', 'ownBuriedLand', 'ownBuriedInstant', 'ownBuriedSorcery'];
 
 /** Each op, with the fields it needs and the ones it may have. */
@@ -16,7 +16,7 @@ export const OPS = {
   loseLife: { needs: ['amount'], may: ['who'] },
   destroy: { needs: ['to'], may: ['buried'] },
   bounce: { needs: ['to'] },
-  toLibraryTop: { needs: ['to'] },
+  toLibraryTop: { needs: ['to'], may: ['buried'] },
   reanimate: { needs: ['to'] },
   regrow: { needs: ['to'] },
   mill: { needs: ['amount'], may: ['who'] },
@@ -37,7 +37,7 @@ export const OPS = {
   createToken: { needs: ['token', 'amount'] },
   discard: { needs: ['amount'], may: ['who', 'picks'] },
   extraTurn: { needs: [], may: ['who'] },
-  prevent: { needs: ['to', 'amount'] },
+  prevent: { needs: ['to', 'amount'], may: ['grows'] },
   tap: { needs: ['to'] },
   tapOrUntap: { needs: ['to'] },
   hold: { needs: ['to'] },
@@ -46,6 +46,19 @@ export const OPS = {
   outOfTheFight: { needs: ['to'] },
   strikeInstead: { needs: ['to'] },
   passDamage: { needs: ['to'] },
+  stopFighting: { needs: ['to'] },
+  withdraw: { needs: ['to'] },
+  strikeItself: { needs: ['to'] },
+  protect: { needs: ['to'] },
+  blockMore: { needs: ['to'] },
+  keepOnly: { needs: ['kinds'], may: ['among'] },
+  digFor: { needs: ['find'], may: ['to', 'rest'] },
+  fetchSame: { needs: [], may: ['to'] },
+  returnLost: { needs: [] },
+  giveOrders: { needs: ['to'] },
+  guard: { needs: [], may: ['to', 'colors'] },
+  chant: { needs: ['to'] },
+  mute: { needs: ['to'] },
   preventCombat: { needs: [] },
   gatherCounters: { needs: [] },
   // The steps after it are for "If you do".
@@ -68,6 +81,7 @@ export function scriptsOf(card) {
     // "You may ...": the yes of the question has the steps.
     ...(card.triggeredAbilities ?? []).flatMap(t => (t.effect?.options ?? []).map(o => o.effect?.type === 'script' && { where: 'trigger', steps: o.effect.steps })),
     card.lordSideAbility?.effect === 'script' && { where: 'ability', steps: card.lordSideAbility.steps, aim: card.lordSideAbility.aim },
+    card.mod?.lends?.effect === 'script' && { where: 'ability', steps: card.mod.lends.steps, aim: card.mod.lends.aim },
     card.mod?.whenHostDies && { where: 'trigger', steps: card.mod.whenHostDies },
   ].filter(Boolean);
 }

@@ -20,7 +20,7 @@ import { selfPumpOf } from '../data/cardScripts.js';
 import {
   isLand, isLandOf, isCre, isInst, isSort, isArt, isEnch, isPerm,
   hasColor, getBF, getPow, getTou, canBlockDuel, isMad, mostBlocks, getEffectiveBlockers, isBlocked,
-  parseMana, reflectedColor, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
+  parseMana, reflectedColor, burnsOf, canPayToAttack, heldByDefender, landBan, landDrops, xLimitsOf, xSymbols, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
   applyCostTax, xToPay, spellTaxes, castableNow, isBottled, isOneTooMany, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
   dolphinHelp, halfPairs, makesHalf, moonGift, isTraitor, lentCards, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, tapPain, invertedColors, explosionOf, numberOn, withBuyback,
 } from './DuelCore.js';
@@ -100,6 +100,9 @@ export function evaluateCreatureValue(c, state) {
   if (hasKw(c, KEYWORDS.DEFENDER.id, state)) value -= (power * 9) + 40;
 
   if (!c.tapped) value += 1;
+
+  // Ball Lightning is sacrificed at the end of the turn: it is worth one attack.
+  if (c.triggeredAbilities?.some(t => t.trigger?.event === 'ON_END_STEP' && t.effect?.type === 'sacrificeSelf')) value = Math.min(value, power * 12);
 
   // Pacifism: it is out of the fight, so there is little to win by helping or killing it.
   return cards.isIdle(c) ? value * 0.3 : value;
@@ -1210,7 +1213,7 @@ function planMain(state, profile, phase) {
   const landsInHand = state.o.hand.filter(c => isLand(c) && !isBottled(c, state) && !isOneTooMany(c, state, 'o'));
   // Dale and Moor let no other land follow them, so they come last.
   const land = landsInHand.find(c => !c.noMana && !c.noLandPlays) ?? landsInHand.find(c => !c.noMana) ?? landsInHand[0];
-  if (land && state.landsPlayed < landDrops(state, 'o')) {
+  if (land && state.landsPlayed < landDrops(state, 'o') && !landBan(state)) {
     actions.push({ type: 'PLAY_CARD', cardId: land.iid, targets: [], isLand: true });
     virtualState = {
       ...virtualState,
@@ -1905,7 +1908,7 @@ function keepBlockersHome(attackerIds, state) {
 }
 
 // The other reasons for which the engine refuses an attacker.
-const staysHome = (c, state) => (hasKw(c, KEYWORDS.DEFENDER.id, state) && !c.canAttackDespiteDefender)
+const staysHome = (c, state) => heldByDefender(state, c)
   || Boolean(c.resting) || c.cantAttackTurn >= state.turn || !canPayToAttack(state, c) || Boolean(c.enchantments?.some(e => e.mod?.cantAttack || e.mod?.cantAttackUnlessPay))
   || (!hasKw(c, KEYWORDS.FLYING.id, state) && [...state.p.bf, ...state.o.bf].some(x => x.name === 'Moat'));
 
@@ -2172,7 +2175,7 @@ function planBlock(state, profile) {
   }
 
   // Two-Headed Giant of Foriys takes on a second attacker if it survives both, or if the AI is in danger. Three-Headed Cyclops also a third.
-  for (const giant of available.filter(c => alreadyBlocking.has(c.iid)).flatMap(c => Array(mostBlocks(c) - 1).fill(c))) {
+  for (const giant of available.filter(c => alreadyBlocking.has(c.iid)).flatMap(c => Array(mostBlocks(c, state) - 1).fill(c))) {
     const risk = blockActions.filter(b => b.blockerId === giant.iid).reduce((sum, b) => sum + getBandRiskPower(getBF(state, b.attackerId), state), 0);
     const inDanger = state.o.life - unblockedDamage <= 4;
     const second = bestBy(incomingAttackerIds.filter(id => !blocked.has(id)).map(id => getBF(state, id)).filter(att => att

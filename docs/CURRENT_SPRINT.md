@@ -17,6 +17,10 @@
   other. Up next: step 3, Buyback and the cards with code of their own.
 - **Tempest, step 3, Buyback** -- 29 cards, so 350 of 589 are built. The player is asked whether to pay, and the AI pays when it can spare
   it. Up next: the 207 cards with code of their own, color by color.
+- **Tempest, step 3, white** -- 27 cards with rules of their own, so 377 of 589 are built. The AI plays all of them. Up next: blue.
+- **Rules, targets and libraries** (`MECHANICS_INDEX.md`, TEMPEST-NOTES-3) -- fifteen notes of the owner: Premodern plays by Modern rules,
+  searches show the whole library, both graveyards are one button apart, auto-pass can be turned off, targets stand out, and Force of
+  Nature has an entrance.
 - **Choices and wording** (`MECHANICS_INDEX.md`, TEMPEST-NOTES-2) -- the player picks the land for Exalted Dragon and Rampant Growth, and
   prompts and buttons use Magic's own terms.
 - **The owner's notes on the card tests** (`MECHANICS_INDEX.md`, TEMPEST-NOTES-1) -- texts for Auras, priority after a creature enters,

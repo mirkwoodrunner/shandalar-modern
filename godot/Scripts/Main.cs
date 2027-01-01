@@ -125,7 +125,7 @@ public partial class Main : Node
         {
             switch (id)
             {
-                case "continue" when kept.Length > 1: AskSave("Which campaign?", "", kept, () => Walk(null)); break;
+                case "continue" when kept.Length > 1: AskSave("Choose a campaign", "", kept, () => Walk(null)); break;
                 case "continue": Walk(null); break;
                 case "ascent": AskAscent(); break;
                 case "duel": AskDuel(); break;
@@ -134,7 +134,7 @@ public partial class Main : Node
                 case "updates": _updates!.OpenPage(); break;
                 case "quit": GetTree().Quit(); break;
                 case "walk" when exists && kept.Length == _slots.Length:
-                    AskSave("Replace which?", "Every save is taken. The one you choose ends here.", kept, () => NewJourney(false)); break;
+                    AskSave("Choose a save to replace", "Every save is taken. The one you choose ends here.", kept, () => NewJourney(false)); break;
                 default:
                     if (id == "walk") _store = _slots.FirstOrDefault(s => !s.Exists);
                     NewJourney(false);
@@ -216,7 +216,7 @@ public partial class Main : Node
             [.. Magics.Select(m => new TitleChoice(m.Color, m.Name, climbs && LevelOf(m.Color) is > 0 and var level ? $"Up to level {level}. {m.Motto}" : m.Motto, m.Color))], AskName, Start.CardSets.Length > 1 ? () => NewJourney(climbs) : Back);
     }
 
-    private void AskName(string color) => _title.AskWords("What is your name?", "", GameSettings.PlayerName, $"The {Magics.First(m => m.Color == color).Name} Mage", 24, name =>
+    private void AskName(string color) => _title.AskWords("Enter your name", "", GameSettings.PlayerName, $"The {Magics.First(m => m.Color == color).Name} Mage", 24, name =>
     {
         _name = name;
         // Not the one that goes with a color, or it would stay for the next.
@@ -251,7 +251,7 @@ public partial class Main : Node
         [.. Difficulties.Select(d => new TitleChoice(d.Id, d.Name, $"{d.Description} {d.Life} life."))],
         difficulty => AskAnte(color, difficulty), () => AskName(color), color);
 
-    private void AskAnte(string color, string difficulty) => _title.Ask("Play for ante?", "Some rare cards only turn up when you do. You can change your mind on the way, under Rules in the menu.",
+    private void AskAnte(string color, string difficulty) => _title.Ask("Choose whether to play for ante", "Some rare cards only turn up when you do. You can change your mind on the way, under Rules in the menu.",
         [
             new("safe", "No", "Your cards are yours, whoever wins."),
             new("ante", "Yes", "Each player antes a card, and the winner keeps both."),
@@ -264,7 +264,7 @@ public partial class Main : Node
         void Go(string[] relics) => Walk(new(Seed(), color, difficulty, ante, relics, _records?.BestOf(_cards) ?? 0, _name, Cards: _cards));
         var known = Start.Relics.Where(r => _records?.Relics.Contains(r.Id) == true).ToArray();
         if (known.Length == 0) { Go([]); return; }
-        _title.Ask("Bring your relics?", $"You took these from the mages you defeated: {string.Join(", ", known.Select(r => r.Name))}.",
+        _title.Ask("Choose whether to bring your relics", $"You took these from the mages you defeated: {string.Join(", ", known.Select(r => r.Name))}.",
             [
                 new("bring", "Yes", "They work from the first step on."),
                 new("leave", "No", "Start with nothing. You keep them for another time."),

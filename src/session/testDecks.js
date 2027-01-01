@@ -8,6 +8,26 @@
 
 export const TEST_DECKS = [
   {
+    id: 'force-of-nature', name: 'Force of Nature comes into play', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['black_lotus', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'forest', 'force_of_nature', 'altar_of_dementia', 'giant_growth'],
+    check: [
+      'Force of Nature rises out of its card and slams its fists on the table, as Serra Angel and Shivan Dragon do in their own way.',
+      'Altar of Dementia: the cards fly from the library to the graveyard, one after the other.',
+      'Giant Growth: the creature under the arrow rises, gets a bright outline, and its name stands above the buttons.',
+    ],
+  },
+  {
+    id: 'graveyards', name: 'Two graveyards, and the opponent\'s hand', deck: 'BLACK_REANIMATOR', opponent: 'GOBLIN_RAIDER',
+    hand: ['black_lotus', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_ruby', 'mox_ruby', 'mox_emerald', 'mox_emerald', 'grizzly_bears', 'fling', 'coercion', 'reanimate', 'reanimate'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'ball_lightning', 'hill_giant', 'hill_giant', 'iron_star'],
+    check: [
+      'Coercion shows the cards in your opponent\'s hand.',
+      'Reanimate: a button goes over to the other graveyard. Cards that you can\'t target are there too, but darker.',
+      'Iron Star: your opponent pays {1} for 1 life when they can spare it.',
+      'Settings: with auto-pass off, the duel stops in every step. "Pass until my turn" ends that for the turn.',
+    ],
+  },
+  {
     id: 'tempest-spells', name: 'Tempest: spells and Auras', deck: 'WHITE_WEENIE', opponent: 'GOBLIN_RAIDER',
     hand: ['mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_jet', 'savannah_lions', 'angelic_blessing', 'leap', 'dismiss', 'pacifism', 'robe_of_mirrors', 'cursed_flesh', 'time_warp'],
     check: [
@@ -77,12 +97,14 @@ export const TEST_DECKS = [
   },
   {
     id: 'tempest-sacrifice', name: 'Tempest: sacrifices as a cost', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    foeHand: ['mishrass_factory', 'mishrass_factory', 'caldera_lake', 'scabland'],
     hand: ['mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'mox_emerald', 'mox_emerald', 'forest', 'forest', 'grizzly_bears', 'grizzly_bears', 'goblin_bombardment', 'altar_of_dementia', 'mogg_raider', 'stronghold_assassin', 'tooth_and_claw', 'elven_palisade', 'wasteland'],
     check: [
       'Goblin Bombardment and Altar of Dementia ask which creature to sacrifice. The Altar mills cards equal to its power.',
       'Tooth and Claw asks for two creatures, one after the other, and gives you a 3/1 Beast named Carnivore.',
       'Mogg Raider may sacrifice itself. Stronghold Assassin destroys nonblack creatures only.',
       'Elven Palisade asks for a Forest when the opponent attacks.',
+      'The opponent has nonbasic lands for Wasteland to destroy.',
     ],
   },
   {
@@ -97,12 +119,13 @@ export const TEST_DECKS = [
   },
   {
     id: 'tempest-ai-abilities', name: 'Tempest: the opponent uses abilities with a cost', deck: 'WHITE_WEENIE', opponent: 'BLACK_REANIMATOR',
-    hand: ['mox_pearl', 'mox_pearl', 'mox_pearl', 'savannah_lions', 'serra_angel', 'swords_to_plowshares', 'swords_to_plowshares', 'disenchant'],
+    hand: ['mox_pearl', 'mox_pearl', 'mox_pearl', 'mishrass_factory', 'savannah_lions', 'serra_angel', 'swords_to_plowshares', 'swords_to_plowshares', 'disenchant'],
     foeHand: ['mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_pearl', 'mox_pearl', 'raging_goblin', 'raging_goblin', 'goblin_bombardment', 'stronghold_assassin', 'selenia_dark_angel', 'wasteland'],
     check: [
       'Cast Swords to Plowshares on Selenia: the opponent pays 2 life and returns her to their hand.',
       'Stronghold Assassin gives up a weak creature to destroy a better one of yours.',
       'Goblin Bombardment uses creatures that would die anyway, or finishes you off.',
+      "Play Mishra's Factory to give the opponent a target for Wasteland.",
     ],
   },
   {
@@ -216,6 +239,41 @@ export const TEST_DECKS = [
     check: [
       'The opponent bounces your permanents with Capsize, and pays its buyback cost when they can.',
       'They cast Whispers of the Muse at the end of your turn.',
+    ],
+  },
+  {
+    id: 'tempest-white', name: 'Tempest: white choices', deck: 'WHITE_WEENIE', opponent: 'GOBLIN_RAIDER',
+    hand: ['black_lotus', 'black_lotus', 'mox_pearl', 'mox_pearl', 'mox_pearl', 'mox_pearl', 'savannah_lions', 'oracle_en_vec', 'pursuit_of_knowledge', 'knight_of_dawn', 'scapegoat', 'penance', 'cataclysm'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'hill_giant', 'monss_goblin_raiders', 'shock'],
+    check: [
+      'Pursuit of Knowledge: each time you would draw a card, you can put a study counter on it instead. Remove three and sacrifice it to draw seven cards.',
+      'Oracle en-Vec: your opponent chooses which creatures attack next turn. The others can\'t attack, and a chosen one that stays at home is destroyed.',
+      'Penance: you choose the card that goes on top of your library, and the black or red source.',
+      'Scapegoat: sacrifice one creature and return any number of others to your hand.',
+      'Cataclysm: each player chooses an artifact, a creature, an enchantment and a land to keep.',
+    ],
+  },
+  {
+    id: 'tempest-white-combat', name: 'Tempest: white combat tricks', deck: 'WHITE_WEENIE', opponent: 'GOBLIN_RAIDER',
+    hand: ['black_lotus', 'black_lotus', 'mox_pearl', 'mox_pearl', 'mox_pearl', 'mox_pearl', 'mounted_archers', 'wall_of_nets', 'high_ground', 'reconnaissance', 'safeguard', 'kor_chant', 'temper', 'samite_blessing'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'hill_giant', 'monss_goblin_raiders', 'monss_goblin_raiders', 'gray_ogre'],
+    check: [
+      'High Ground and Mounted Archers let a creature block more than one attacker.',
+      'Wall of Nets exiles what it blocked at end of combat.',
+      'Reconnaissance: an attacker leaves combat and untaps, also once blocks are declared.',
+      'Kor Chant: you choose the creature that is dealt the damage instead, then the source.',
+      'Temper: each 1 damage that it prevents becomes a +1/+1 counter.',
+    ],
+  },
+  {
+    id: 'tempest-ai-white', name: 'Tempest: the opponent has the white cards', deck: 'GREEN_STOMPY', opponent: 'PM_KNIGHT_OF_THE_KEEP',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'grizzly_bears', 'craw_wurm', 'hill_giant', 'shock', 'mox_ruby'],
+    foeHand: ['mox_pearl', 'mox_pearl', 'mox_pearl', 'mox_pearl', 'mox_pearl', 'safeguard', 'knight_of_dawn', 'oracle_en_vec', 'kor_chant', 'reconnaissance', 'spirit_mirror'],
+    check: [
+      'Knight of Dawn gains protection from the color of what would destroy it.',
+      'Safeguard stops your biggest attacker.',
+      'Oracle en-Vec: you choose which of your creatures attack on your next turn.',
+      'They take a losing attacker back with Reconnaissance.',
     ],
   },
 ];

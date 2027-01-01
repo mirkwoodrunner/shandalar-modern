@@ -56,6 +56,24 @@ public partial class MouseCheck : Node
         }
     }
 
+    /// <summary>Picks a card, in the other graveyard if it isn't in this one. What is there only to look at can't be picked.</summary>
+    private async Task ChooseFrom(string id, string label, Task<PlayerAction> answer)
+    {
+        if (Hud.Seen is { } seen)
+        {
+            await Choose(seen);
+            if (!Hud.Choosing || answer.IsCompleted) throw new InvalidOperationException("A card that is only shown could be picked");
+        }
+        if (label != "" && Hud.FindChoice(id) is null && Hud.Find(label) is { } button && button != Hud.Flip) { await Press(label); return; }
+        if (Hud.FindChoice(id) is null && Hud.Flip is { } flip)
+        {
+            await Press(flip.Text);
+            GD.Print("Went over to the other graveyard");
+        }
+        await Choose(id);
+    }
+
+    private bool _passed;
     private readonly HashSet<int> _swept = [];
 
     /// <summary>Moves along the hand from left to right and back, once for each size. Every card has to rise in its turn.</summary>
@@ -88,12 +106,18 @@ public partial class MouseCheck : Node
     {
         await Frames(3);
         foreach (var card in Board.Cards.Where(c => c is { Zone: Zone.Hand, Who: "p" })) StaysClear(card);
+        if (ask.CanPassTurn && !_passed)
+        {
+            _passed = true;
+            await Press(PlayerInput.PassTurn);
+            return await answer;
+        }
         if (await Other(ask)) return await answer;
         await LookThrough(ask, answer);
         if (Drags && ask.Kind == "main") await Sweep();
         switch (wanted.Type)
         {
-            case "play": await Play(wanted, ask.Playable.First(o => o.Iid == wanted.Iid)); break;
+            case "play": await Play(wanted, ask.Playable.First(o => o.Iid == wanted.Iid), answer); break;
             case "attack":
                 if (wanted.Iids!.Length == ask.Attackers.Length && ask.Attackers.Length > 1) await Press("Attack with all");
                 else foreach (var iid in wanted.Iids) await Tap(iid);
@@ -120,7 +144,7 @@ public partial class MouseCheck : Node
                 else await Tap(wanted.Id!);
                 GD.Print($"Picked on the battlefield: {ask.Title}");
                 break;
-            case "choose": await Choose(wanted.Id!); break;
+            case "choose": await ChooseFrom(wanted.Id!, ask.Options.First(o => o.Id == wanted.Id).Label, answer); break;
             case "tap": await Tap(wanted.Iid!); break;
             case "cancel": await Press("Cancel"); break;
             case "discard":
@@ -161,7 +185,7 @@ public partial class MouseCheck : Node
         GD.Print($"Divided {ask.Damage} damage: {string.Join(" and ", ask.Recipients.Select(r => shares[r.Iid] + (r.Player ? " to the opponent" : "")))}");
     }
 
-    private async Task Play(PlayerAction wanted, PlayOption option)
+    private async Task Play(PlayerAction wanted, PlayOption option, Task<PlayerAction> answer)
     {
         var card = Card(wanted.Iid!);
         var drag = Drags && card.Zone == Zone.Hand && _plays++ % 2 == 0;
@@ -173,7 +197,7 @@ public partial class MouseCheck : Node
             await Tap(card.Iid);
             if (aims) await Tap(wanted.Target!);
         }
-        if (option.TargetsGraveyard(Board.View!)) await Choose(wanted.Target!);
+        if (option.TargetsGraveyard(Board.View!)) await ChooseFrom(wanted.Target!, "", answer);
         if (option.MaxX is null) return;
         while (Hud.X > wanted.X) await Press("-");
         await Press("Cast for");

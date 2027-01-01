@@ -21,7 +21,7 @@ function listed(names) {
   return all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}` : all[0];
 }
 
-export const turnHeading = (turn, who) => ({ who, text: `Turn ${turn}, ${WHOSE[who]} turn`, heading: true });
+export const turnHeading = (turn, who) => ({ who, text: `Turn ${turn}, ${who === 'p' ? 'player' : 'opponent'}`, heading: true });
 
 function endOf({ winner, reason = '' }) {
   if (!OTHER[winner]) return 'the duel is a draw';
@@ -97,6 +97,7 @@ export function duelLog(events, cards, over = null) {
                 : to === 'lib' ? `${card} goes into the library` : `${card} is gone`);
         }
         break;
+      case 'mill': add(e.who, `${listed(e.cards.map(c => c.name))} ${e.cards.length > 1 ? 'go' : 'goes'} from ${WHOSE[e.who]} library ${e.to === 'gy' ? 'to the graveyard' : 'into exile'}`); break;
       case 'discard': add(e.who, `${does(e.who, 'discard')} ${listed(e.cards.map(c => c.name))}`); break;
       // Shahrazad: with a winner, it has just ended.
       case 'subgame':

@@ -30,7 +30,7 @@ export const CARD_SETS = {
     pairs: true,
   },
   PREMODERN: {
-    id: 'PREMODERN', name: 'Premodern', about: 'From Fourth Edition to Scourge. More cards are still being added.', ruleset: 'CLASSIC',
+    id: 'PREMODERN', name: 'Premodern', about: 'From Fourth Edition to Scourge. More cards are still being added.', ruleset: 'MODERN',
     has: card => card.set === 'PREMODERN' || (!card.set && PREMODERN_LEGAL.has(card.id)),
     treasures: { name: 'Treasures', cards: [] },
     hidden: true,

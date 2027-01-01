@@ -7,7 +7,7 @@
 // iid in every zone, which is what makes the comparison reliable.
 
 import { computeCharacteristics } from '../engine/layers.js';
-import { auraCard, blocksOf, hasKw, homesGained, getBF, isCre, isLand, isRevealed, lentCards, numberOn, topIsRevealed } from '../engine/DuelCore.js';
+import { auraCard, blocksOf, hasKw, homesGained, getBF, isBlocked, isCre, isLand, isRevealed, lentCards, numberOn, topIsRevealed } from '../engine/DuelCore.js';
 import { dungeonRule } from '../engine/MapGenerator.js';
 import { ALL_CARDS, ARCHETYPES, getCardById } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
@@ -150,7 +150,7 @@ function cardView(card, state, onBattlefield = false, sides = true) {
     iid: card.iid,
     id: card.faceId ?? card.id ?? card.tokenId,
     name: card.name,
-    type: card.type,
+    type: card.isToken ? `Token ${card.type}` : card.type,
     subtype: card.subtype ?? '',
     color: card.color ?? '',
     // Nothing is printed on the back.
@@ -158,6 +158,8 @@ function cardView(card, state, onBattlefield = false, sides = true) {
     text: card.text ?? '',
     // Changed by Negate and its like: the card is painted with this instead of its printed text.
     ...((card.evening || card.printedWords) && getCardById(card.id) && getCardById(card.id).text !== card.text && { reworded: card.text ?? '' }),
+    // A token that is a copy of a card has the type line of a token, so it can't share that card's picture.
+    ...(card.isToken && getCardById(card.id) && { reworded: card.text ?? '' }),
     land: isLand(card),
     creature,
     power: creature ? numeric(live?.power ?? card.power) : 0,
@@ -234,7 +236,7 @@ export function deckFaces(keys) {
   const cards = ALL_CARDS.filter(c => ids.has(c.id));
   const scripted = cards.flatMap(scriptsOf).flatMap(({ steps }) => steps.map(s => s.token));
   const tokens = new Set([...[...ids].flatMap(id => MAKES_TOKEN[id] ?? []), ...scripted]);
-  return [...cards, ...cards.map(otherSide).filter(Boolean), ...TOKEN_DB.filter(t => tokens.has(t.tokenId)).map(t => ({ ...t, id: t.tokenId }))]
+  return [...cards, ...cards.map(otherSide).filter(Boolean), ...TOKEN_DB.filter(t => tokens.has(t.tokenId)).map(t => ({ ...t, id: t.tokenId, isToken: true }))]
     .map(c => cardView({ ...c, iid: c.faceId ?? c.id }, null, false, !c.faceId));
 }
 
@@ -355,13 +357,16 @@ function hitEvents(prev, next, resolving) {
       hits.push({ source: d.sourceId, target: d.targetId, amount: d.amount });
     }
   }
-  const unclaimed = combat ? [...prev.attackers] : [];
+  // An attacker that was blocked only hits the player if it tramples. The log names cards, so two of the same name are told apart by that.
+  const [stopped, free] = [true, false].map(is => prev.attackers.filter(iid => isBlocked(prev, iid) === is));
+  const unclaimed = combat ? [...free, ...stopped] : [];
   for (const { text } of newLog(prev, next)) {
     const hit = /^([po]) takes (\d+) damage(?: from (.+))?\.$/.exec(text);
     if (!hit) continue;
     // What tramples over is logged as "Name (trample)".
     const name = hit[3]?.replace(/ \(trample\)$/, '');
-    const from = unclaimed.findIndex(iid => prev[prev.active].bf.find(c => c.iid === iid)?.name === name);
+    const called = unclaimed.filter(iid => prev[prev.active].bf.find(c => c.iid === iid)?.name === name);
+    const from = unclaimed.indexOf(hit[3]?.endsWith(' (trample)') ? called.findLast(iid => stopped.includes(iid)) ?? called[0] : called[0]);
     // Upkeep damage names the permanent that dealt it. Mana burn has no card at all.
     const permanent = () => SIDES.flatMap(w => prev[w].bf).find(c => c.name === name)?.iid ?? null;
     const source = from >= 0 ? unclaimed.splice(from, 1)[0] : (resolving?.card.iid ?? permanent());
@@ -466,6 +471,13 @@ export function duelEvents(prev, next) {
   }
   const discarded = moved.filter(m => m.from === 'hand' && (m.zone === 'gy' || m.zone === 'exile'));
   if (discarded.length) events.push({ type: 'discard', who: discarded[0].who, cards: discarded.map(m => show(m.iid)) });
+  // Cards that go from a library to its graveyard, or into exile, where everybody sees them.
+  for (const w of SIDES) {
+    for (const to of ['gy', 'exile']) {
+      const milled = moved.filter(m => m.from === 'lib' && m.zone === to && before.get(m.iid).who === w);
+      if (milled.length) events.push({ type: 'mill', who: w, to, cards: milled.map(m => show(m.iid)) });
+    }
+  }
 
   const untapped = flipped(false);
   if (untapped.length) events.push({ type: 'untap', iids: untapped });

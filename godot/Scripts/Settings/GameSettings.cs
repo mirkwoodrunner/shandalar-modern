@@ -20,7 +20,7 @@ public static class GameSettings
 
     private static string? _file;
     private static bool _fullScreen, _checkUpdates = true, _cardArt = true;
-    private static bool _manualMana;
+    private static bool _manualMana, _autoPass = true;
     private static int _duelSpeed, _soundVolume = 2, _musicVolume = 2;
     private static string _playerName = "";
 
@@ -34,6 +34,7 @@ public static class GameSettings
         _checkUpdates = file.GetValue("updates", "automatic", true).AsBool();
         _cardArt = file.GetValue("cards", "art", true).AsBool();
         _manualMana = file.GetValue("duel", "manual_mana", false).AsBool();
+        _autoPass = file.GetValue("duel", "auto_pass", true).AsBool();
         // Somebody may have edited the file.
         _duelSpeed = Mathf.Clamp(file.GetValue("duel", "speed", 0).AsInt32(), 0, DuelSpeeds.Length - 1);
         _soundVolume = Mathf.Clamp(file.GetValue("volume", "sound", 2).AsInt32(), 0, Sounds.Volumes.Length - 1);
@@ -65,6 +66,13 @@ public static class GameSettings
     {
         get => _manualMana;
         set => Save("duel", "manual_mana", _manualMana = value);
+    }
+
+    /// <summary>Priority is passed for the player where they can do nothing. Without it, the duel stops in every step.</summary>
+    public static bool AutoPass
+    {
+        get => _autoPass;
+        set => Save("duel", "auto_pass", _autoPass = value);
     }
 
     /// <summary>For a check. It isn't saved.</summary>

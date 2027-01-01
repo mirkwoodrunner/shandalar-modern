@@ -28,7 +28,7 @@ startingHandSize: 7,
 startingLife: 20,
 drawOnFirstTurn: false,
 maxHandSize: 7,
-poisonCountersToWin: 5,      // original Shandalar rule (not 10)
+poisonCountersToWin: 10,
 combatDamageOnStack: true,
 },
 

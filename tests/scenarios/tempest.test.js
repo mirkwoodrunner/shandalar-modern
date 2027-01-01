@@ -5,7 +5,7 @@
 // One row for each kind of ability, and for each rule that came with them. Keywords have their own tests.
 
 import { describe, expect, it } from 'vitest';
-import { canBlockDuel, getPow, getTou } from '../../src/engine/DuelCore.js';
+import { blocksOf, canBlockDuel, getPow, getTou } from '../../src/engine/DuelCore.js';
 import { computeCharacteristics } from '../../src/engine/layers.js';
 import { aiDecide } from '../../src/engine/AI.js';
 import { castExtras, chooseOption, planAbility, spellTargets } from '../../src/engine/aiCards.js';
@@ -253,6 +253,8 @@ describe('Tempest spells with a script', () => {
     expect([targets('evacuation', { p: p('craw_wurm', 'air_elemental', 'hill_giant') }), targets('evacuation', { o: o('craw_wurm'), p: p('grizzly_bears') })]).toEqual([[], null]);
     expect([targets('nausea', { p: p('fireslinger', 'raging_goblin', 'soul_warden') }), targets('nausea', { o: o('fireslinger') })]).toEqual([[], null]);
     expect([targets('fling', { pLife: 6, o: o('craw_wurm') }), targets('fling', { o: o('craw_wurm') })]).toEqual([['p'], null]);
+    // Ball Lightning is worth one attack, the Wurm of the other graveyard many.
+    expect(targets('reanimate', { pGy: p('craw_wurm'), oGy: o('ball_lightning') })).toEqual(['p-craw_wurm']);
     expect([targets('reanimate', { pGy: p('craw_wurm'), oGy: o('grizzly_bears') }), targets('reanimate', { pGy: p('craw_wurm'), oLife: 5 })]).toEqual([['p-craw_wurm'], null]);
     expect(targets('reckless_spite', { p: p('craw_wurm', 'air_elemental', 'grizzly_bears') })?.sort()).toEqual(['p-air_elemental', 'p-craw_wurm']);
     expect([targets('price_of_progress', { pLife: 4, p: p('ancient_tomb', 'maze_of_ith') }), targets('price_of_progress', { p: p('forest') })]).toEqual([[], null]);
@@ -686,6 +688,195 @@ describe('Shadow, Slivers, Spikes and en-Kor', () => {
       expect([casts('divine_transformation', [calm('o', 'dragon_whelp')]), casts('divine_transformation', [calm('o', 'shivan_dragon'), theirs('dragon_whelp')])]).toEqual([null, 'o-dragon_whelp']);
       const angels = [calm('p', 'serra_angel'), mine('hill_giant')];
       expect(['pacifism', 'terror'].map(id => casts(id, [], angels))).toEqual(['p-hill_giant', 'p-hill_giant']);
+    });
+  });
+});
+
+describe('The white cards of Tempest with rules of their own', () => {
+  const to = (s, phase) => resolve(advanceTo(s, phase));
+  /** The opponent attacks with these, and the player's creatures are `own`. */
+  const defend = (foes, own, more = {}) => at({ active: 'o', phase: PHASE.COMBAT_AFTER_BLOCKERS, p: own.map(id => mine(id)), o: foes.map(id => theirs(id)), fights: foes.map(id => [`o-${id}`, null]), ...more });
+  const board = s => [ids(s.p.bf), ids(s.o.bf)];
+
+  it.each([
+    ['repentance', ['o-hill_giant'], 'o-hill_giant', s => ids(s.o.gy), ['o-hill_giant']],
+    ['angelic_protector', ['o-hill_giant'], null, s => size(casts({ ...s, p: { ...s.p, hand: [mine('leap')] } }, 'p-leap', 'p-angelic_protector'), 'p-angelic_protector'), [2, 5]],
+    ['light_of_day', ['grizzly_bears', 'o-scathe_zombies'], null, s => canBlockDuel(find(s, 'o-scathe_zombies'), find(s, 'p-grizzly_bears'), s.o.bf, s), false],
+  ])('casts %s', (id, cards, tgt, seen, expected) => {
+    expect(seen(casts(table(cards, { hand: [id] }), `p-${id}`, tgt))).toEqual(expected);
+  });
+
+  it('blocks more with High Ground and Mounted Archers', () => {
+    const blocks = s => ['hill_giant', 'grizzly_bears', 'craw_wurm'].reduce((t, id) => go(t, { type: 'DECLARE_BLOCKER', blId: s.p.bf[0].iid, attId: `o-${id}` }), s);
+    const line = (own, phase = PHASE.COMBAT_BLOCKERS) => defend(['hill_giant', 'grizzly_bears', 'craw_wurm'], own, { phase });
+    const held = s => 20 - to(blocks(s), PHASE.COMBAT_END).p.life;
+    expect([held(line(['wall_of_stone'])), held(line(['wall_of_stone', 'high_ground']))]).toEqual([5, 2]);
+    const ready = use(line(['mounted_archers'], PHASE.COMBAT_AFTER_ATTACKERS), 'p-mounted_archers', null, { abilityId: 'mounted_archers_block' });
+    expect(blocksOf(blocks(to(ready, PHASE.COMBAT_BLOCKERS)), 'p-mounted_archers')).toHaveLength(2);
+  });
+
+  it('lets Walls attack with Rolling Stones, and holds black creatures with Light of Day', () => {
+    const attacks = (cards, id) => go(table(cards, { phase: PHASE.COMBAT_ATTACKERS }), { type: 'DECLARE_ATTACKER', iid: `p-${id}` }).attackers.length;
+    expect([attacks(['wall_of_stone'], 'wall_of_stone'), attacks(['wall_of_stone', 'rolling_stones'], 'wall_of_stone')]).toEqual([0, 1]);
+    expect([attacks(['scathe_zombies'], 'scathe_zombies'), attacks(['scathe_zombies', 'light_of_day'], 'scathe_zombies')]).toEqual([1, 0]);
+  });
+
+  it('gives protection from a color that the player chooses', () => {
+    const knight = answer(use(table(['knight_of_dawn', 'o-hill_giant']), 'p-knight_of_dawn', null, { abilityId: 'knight_of_dawn_protect' }), 'R');
+    expect(canBlockDuel(find(knight, 'o-hill_giant'), find(knight, 'p-knight_of_dawn'), knight.o.bf, knight)).toBe(false);
+  });
+
+  it('prevents the next damage of a source with Samite Blessing and Penance', () => {
+    const fight = own => defend(['hill_giant'], own, { hand: ['forest'] });
+    const blessed = casts(table(['grizzly_bears'], { hand: ['samite_blessing'] }), 'p-samite_blessing', 'p-grizzly_bears');
+    const bear = find(blessed, 'p-grizzly_bears');
+    const line = defend(['hill_giant'], []);
+    line.p.bf = [bear, mine('pearled_unicorn', { blocking: 'o-hill_giant' })];
+    line.blockers['p-pearled_unicorn'] = 'o-hill_giant';
+    const ability = bear.lordAbilityGiven ?? bear.activated ?? bear.activatedAbilities[0];
+    const asked = use(line, bear.iid, 'p-pearled_unicorn', ability.id ? { abilityId: ability.id } : {});
+    expect(asked.pendingChoice.kind).toBe('guardSource');
+    expect(ids(to(answer(asked, 'o-hill_giant'), PHASE.COMBAT_END).p.bf)).toContain('p-pearled_unicorn');
+    const penance = use(fight(['penance']), 'p-penance', null, { abilityId: find(fight(['penance']), 'p-penance').activatedAbilities?.[0].id, sacIid: 'p-forest' });
+    expect([penance.p.lib[0].iid, penance.p.hand.length]).toEqual(['p-forest', 0]);
+    expect(to(answer(penance, 'o-hill_giant'), PHASE.COMBAT_END).p.life).toBe(20);
+  });
+
+  it('takes the damage out of a spell with Hidden Retreat', () => {
+    const burning = cast(at({ active: 'o', p: [mine('hidden_retreat')], hand: ['forest'], oHand: ['shock'] }), 'o-shock', 'p', {}, 'o');
+    const quiet = resolve(go(burning, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'p-hidden_retreat', abilityId: find(burning, 'p-hidden_retreat').activatedAbilities?.[0].id, sacIid: 'p-forest', tgt: burning.stack[0].id }));
+    expect([resolve(burning).p.life, quiet.p.life]).toEqual([18, 20]);
+  });
+
+  it('sends the damage of Kor Chant to another creature', () => {
+    const s = defend(['hill_giant', 'grizzly_bears'], ['pearled_unicorn'], { hand: ['kor_chant'], fights: [['o-hill_giant', 'p-pearled_unicorn'], ['o-grizzly_bears', null]] });
+    const sent = answer(answer(casts(s, 'p-kor_chant', 'p-pearled_unicorn'), 'o-grizzly_bears'), 'o-hill_giant');
+    expect(board(to(sent, PHASE.COMBAT_END))).toEqual([['p-pearled_unicorn'], ['o-hill_giant']]);
+  });
+
+  it('turns prevented damage into counters with Temper', () => {
+    const shielded = casts(table(['grizzly_bears'], { hand: ['temper', 'shock'] }), 'p-temper', 'p-grizzly_bears', { xVal: 3 });
+    expect(size(casts(shielded, 'p-shock', 'p-grizzly_bears'), 'p-grizzly_bears')).toEqual([4, 4]);
+  });
+
+  it('has each player keep one of each kind with Cataclysm, and five lands with Limited Resources', () => {
+    const swept = casts(table(['hill_giant', 'grizzly_bears', 'forest', 'o-sol_ring', 'o-craw_wurm'], { hand: ['cataclysm'] }), 'p-cataclysm');
+    expect([swept.pendingChoice.kind, ids(swept.pendingChoice.options.map(o => ({ iid: o.id })))]).toEqual(['keepOnly', ['p-hill_giant', 'p-grizzly_bears']]);
+    expect(board(answer(swept, 'p-grizzly_bears'))).toEqual([['p-grizzly_bears', 'p-forest'], ['o-sol_ring', 'o-craw_wurm']]);
+    const lands = (who, n) => many(put(who)('forest'), n);
+    let few = casts(at({ hand: ['limited_resources'], p: lands('p', 6), o: lands('o', 4) }), 'p-limited_resources');
+    while (few.pendingChoice) few = answer(few, few.pendingChoice.options[0].id);
+    expect([few.p.bf.filter(c => c.id === 'forest').length, few.o.bf.length]).toEqual([5, 4]);
+    const full = at({ hand: ['forest'], p: [mine('limited_resources'), ...lands('p', 5)], o: lands('o', 5) });
+    expect(go(full, { type: 'PLAY_LAND', who: 'p', iid: 'p-forest' }).p.hand).toHaveLength(1);
+  });
+
+  it('has the opponent choose attackers for Oracle en-Vec, and destroys those that stay at home', () => {
+    const asked = use(table(['oracle_en_vec', 'o-hill_giant', 'o-grizzly_bears']), 'p-oracle_en_vec', 'o', { abilityId: 'oracle_en_vec_orders' });
+    expect(asked.pendingChoice).toMatchObject({ kind: 'orders', controller: 'o' });
+    const told = answer(answer(asked, 'o-hill_giant'), 'NONE');
+    const attack = to(to(told, PHASE.UPKEEP), PHASE.COMBAT_ATTACKERS);
+    expect([attack.active, find(attack, 'o-hill_giant').mustAttack, find(attack, 'o-grizzly_bears').mustAttack ?? false]).toEqual(['o', true, false]);
+    expect(go(attack, { type: 'DECLARE_ATTACKER', iid: 'o-grizzly_bears' }).attackers).not.toContain('o-grizzly_bears');
+    const main = to(to(told, PHASE.UPKEEP), PHASE.MAIN_1);
+    const idle = { ...main, o: { ...main.o, bf: main.o.bf.map(c => ({ ...c, tapped: true })) } };
+    expect(ids(to(idle, PHASE.END).o.bf)).toEqual(['o-grizzly_bears']);
+    expect(use(table(['oracle_en_vec']), 'p-oracle_en_vec', 'p', { abilityId: 'oracle_en_vec_orders' }).pendingChoice ?? null).toBeNull();
+  });
+
+  it('puts study counters on Pursuit of Knowledge instead of drawing', () => {
+    const asked = casts(table(['pursuit_of_knowledge'], { hand: ['ancestral_recall'] }), 'p-ancestral_recall', 'p');
+    const some = answer(answer(answer(asked, 'STUDY'), 'DRAW'), 'STUDY');
+    expect([some.p.hand.length, find(some, 'p-pursuit_of_knowledge').counters.STUDY]).toEqual([1, 2]);
+    const ready = table([]);
+    ready.p.bf = [mine('pursuit_of_knowledge', { counters: { STUDY: 3 } })];
+    expect(use(ready, 'p-pursuit_of_knowledge', null, { abilityId: ready.p.bf[0].activatedAbilities?.[0].id }).p.hand).toHaveLength(7);
+  });
+
+  it('takes creatures out of a fight with Reconnaissance, Safeguard and Wall of Nets', () => {
+    const war = at({ phase: PHASE.COMBAT_AFTER_BLOCKERS, p: [mine('hill_giant'), mine('reconnaissance')], o: [theirs('craw_wurm')], fights: [['p-hill_giant', 'o-craw_wurm']] });
+    const back = use(war, 'p-reconnaissance', 'p-hill_giant', { abilityId: war.p.bf[1].activatedAbilities?.[0].id });
+    expect([find(back, 'p-hill_giant').tapped, ids(to(back, PHASE.COMBAT_END).p.bf)]).toEqual([false, ['p-hill_giant', 'p-reconnaissance']]);
+    const hit = defend(['craw_wurm'], ['safeguard']);
+    expect(to(use(hit, 'p-safeguard', 'o-craw_wurm', { abilityId: hit.p.bf[0].activatedAbilities?.[0].id }), PHASE.COMBAT_END).p.life).toBe(20);
+    const caught = to(defend(['craw_wurm'], ['wall_of_nets'], { fights: [['o-craw_wurm', 'p-wall_of_nets']] }), PHASE.MAIN_2);
+    expect(caught.o.bf).toEqual([]);
+    const freed = casts({ ...caught, p: { ...caught.p, hand: [mine('disenchant')], mana: { ...caught.p.mana, W: 5, C: 5 } } }, 'p-disenchant', 'p-wall_of_nets');
+    expect(freed.o.bf).toEqual([]);
+  });
+
+  it('returns what it can: lands with Sacred Ground, several creatures with Scapegoat', () => {
+    const ruined = casts(at({ active: 'o', p: [mine('sacred_ground'), mine('forest')], oHand: ['stone_rain'] }), 'o-stone_rain', 'p-forest', {}, 'o');
+    expect(ids(ruined.p.bf)).toEqual(['p-sacred_ground', 'p-forest']);
+    const home = casts(table(['hill_giant', 'grizzly_bears', 'craw_wurm'], { hand: ['scapegoat'] }), 'p-scapegoat', 'p-hill_giant', { additionalCostIid: 'p-craw_wurm', moreTgts: ['p-grizzly_bears'] });
+    expect([ids(home.p.hand).sort(), home.p.bf]).toEqual([['p-grizzly_bears', 'p-hill_giant'], []]);
+  });
+
+  it('finds cards with Sacred Guide and Welkin Hawk, and puts Avenging Angel on top', () => {
+    const s = table(['sacred_guide', 'welkin_hawk', 'avenging_angel'], { hand: ['terror'] });
+    s.p.lib = [...s.p.lib.slice(0, 2), mine('healing_salve'), mine('welkin_hawk', { iid: 'other' }), ...s.p.lib.slice(2)];
+    const dug = use(s, 'p-sacred_guide', null, { abilityId: s.p.bf[0].activatedAbilities?.[0].id });
+    expect([ids(dug.p.hand), dug.p.exile.length]).toEqual([['p-terror', 'p-healing_salve'], 2]);
+    expect(ids(answer(answer(casts(s, 'p-terror', 'p-welkin_hawk'), 'yes'), 'other').p.hand)).toEqual(['other']);
+    expect(answer(casts(s, 'p-terror', 'p-avenging_angel'), 'yes').p.lib[0].iid).toBe('p-avenging_angel');
+    expect(ids(answer(casts(s, 'p-terror', 'p-avenging_angel'), 'no').p.gy)).toContain('p-avenging_angel');
+  });
+
+  it('works in the upkeep with Spirit Mirror and Zealots en-Dal', () => {
+    const upkeep = own => to(at({ active: 'o', phase: PHASE.END, p: own.map(id => mine(id)) }), PHASE.UPKEEP);
+    const first = upkeep(['spirit_mirror']);
+    expect(first.p.bf.filter(c => c.isToken).map(c => c.name)).toEqual(['Reflection']);
+    const broken = use(first, 'p-spirit_mirror', first.p.bf[1].iid, { abilityId: first.p.bf[0].activatedAbilities?.[0].id });
+    expect(broken.p.bf).toHaveLength(1);
+    expect([upkeep(['zealots_en_dal', 'forest']).p.life, upkeep(['zealots_en_dal', 'hill_giant']).p.life]).toEqual([21, 20]);
+  });
+
+  it('returns Flickering Ward to the hand', () => {
+    const worn = casts(table(['hill_giant'], { hand: ['flickering_ward'] }), 'p-flickering_ward', 'p-hill_giant');
+    const warded = worn.pendingChoice ? answer(worn, 'R') : worn;
+    expect(find(warded, 'p-hill_giant').enchantments).toHaveLength(1);
+  });
+
+  describe('the AI', () => {
+    const plan = s => { const a = planAbility(s); return a && [a.sourceId, a.targets?.[0] ?? null]; };
+    const mineAll = list => list.map(id => mine(id));
+    const fight = (o, p, blocks = {}, more = {}) => at({ phase: PHASE.COMBAT_AFTER_BLOCKERS, o: o.map(id => theirs(id)), p: mineAll(p), fights: p.map(id => [`p-${id}`, blocks[id] ?? null]), ...more });
+    const sent = (o, p, blocks) => at({ active: 'o', phase: PHASE.COMBAT_AFTER_BLOCKERS, o: o.map(id => theirs(id)), p: mineAll(p), fights: [[`o-${o[0]}`, blocks ?? null]] });
+    const main = (o, p = [], more = {}) => at({ active: 'o', o: o.map(id => (id.iid ? id : theirs(id))), p: mineAll(p), ...more });
+    const bolt = (id, tgt, more) => cast(at({ hand: [id], ...more }), `p-${id}`, tgt);
+
+    it.each([
+      ['stops a big attacker with Safeguard', () => fight(['safeguard'], ['craw_wurm']), ['o-safeguard', 'p-craw_wurm']],
+      ['takes a dying attacker back with Reconnaissance', () => sent(['hill_giant', 'reconnaissance'], ['craw_wurm'], 'p-craw_wurm'), ['o-reconnaissance', 'o-hill_giant']],
+      ['lets a winning attacker fight on', () => sent(['craw_wurm', 'reconnaissance'], ['hill_giant'], 'p-hill_giant'), null],
+      ['protects Knight of Dawn from a burn spell', () => bolt('shock', 'o-knight_of_dawn', { o: [theirs('knight_of_dawn')] }), ['o-knight_of_dawn', null]],
+      ['stops the damage of a red creature with Penance', () => fight(['penance'], ['hill_giant'], {}, { oHand: ['forest'] }), ['o-penance', null]],
+      ['gives orders with Oracle en-Vec', () => main(['oracle_en_vec'], ['hill_giant']), ['o-oracle_en_vec', 'p']],
+      ['leaves Oracle en-Vec alone if nobody can be ordered', () => main(['oracle_en_vec']), null],
+      ['draws seven cards with Pursuit of Knowledge', () => main([theirs('pursuit_of_knowledge', { counters: { STUDY: 3 } })]), ['o-pursuit_of_knowledge', null]],
+      ['sacrifices a dying Sacred Guide', () => fight(['sacred_guide'], ['craw_wurm'], { craw_wurm: 'o-sacred_guide' }), ['o-sacred_guide', null]],
+      ['keeps its own Reflection', () => { const s = main(['spirit_mirror']); s.o.bf.push(theirs('hill_giant', { name: 'Reflection', subtype: 'Reflection', isToken: true })); return s; }, null],
+      ['mutes a burn spell with Hidden Retreat', () => bolt('lightning_bolt', 'o', { o: [theirs('hidden_retreat')], oHand: ['forest'], oLife: 3 }), ['o-hidden_retreat', expect.any(String)]],
+    ])('%s', (_, board, expected) => expect(plan(board())).toEqual(expected));
+
+    it('casts the white spells where they help', () => {
+      const targets = (id, s) => spellTargets(theirs(id), s, 3);
+      expect(targets('kor_chant', fight(['pearled_unicorn'], ['hill_giant', 'grizzly_bears'], { hill_giant: 'o-pearled_unicorn' }))).toEqual(['o-pearled_unicorn']);
+      expect(targets('temper', fight(['serra_angel'], ['craw_wurm'], { craw_wurm: 'o-serra_angel' }))).toEqual(['o-serra_angel']);
+      const swept = bolt('wrath_of_god', null, { o: [theirs('serra_angel'), theirs('grizzly_bears')] });
+      expect([targets('scapegoat', swept), castExtras(theirs('scapegoat'), ['o-serra_angel'], swept).additionalCostIid]).toEqual([['o-serra_angel'], 'o-grizzly_bears']);
+      expect(targets('cataclysm', main(['serra_angel'], ['hill_giant', 'craw_wurm', 'grizzly_bears', 'forest', 'swamp']))).toEqual([]);
+      expect(targets('cataclysm', main(['hill_giant', 'craw_wurm', 'grizzly_bears'], ['serra_angel']))).toBeNull();
+    });
+
+    it('answers the questions of the white cards', () => {
+      const asks = s => chooseOption(s.pendingChoice, s);
+      const knight = resolve(go(bolt('shock', 'o-knight_of_dawn', { o: [theirs('knight_of_dawn')] }), { type: 'ACTIVATE_ABILITY', who: 'o', iid: 'o-knight_of_dawn', abilityId: 'knight_of_dawn_protect' }));
+      expect([asks(knight), ids(answer(knight, asks(knight)).o.bf)]).toEqual(['R', ['o-knight_of_dawn']]);
+      const kept = casts(table(['o-hill_giant', 'o-craw_wurm'], { hand: ['cataclysm'] }), 'p-cataclysm');
+      expect(asks(kept)).toBe('o-craw_wurm');
+      const ordered = use(table(['oracle_en_vec', 'o-craw_wurm', 'grizzly_bears']), 'p-oracle_en_vec', 'o', { abilityId: 'oracle_en_vec_orders' });
+      expect(asks(ordered)).toBe('o-craw_wurm');
     });
   });
 });

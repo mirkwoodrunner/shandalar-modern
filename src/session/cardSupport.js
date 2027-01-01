@@ -80,6 +80,7 @@ const TARGETS = {
   none: () => null,
   any: (s, card) => ['o', 'p', ...creatures(s, card)],
   player: () => ['o', 'p'],
+  opponent: () => ['o'],
   playerWithArtifactCards: s => ['o', 'p'].filter(w => s[w].gy.some(isArt)),
 
   creature: (s, card) => creatures(s, card),
@@ -170,6 +171,9 @@ const TARGETS = {
   wallThatBlocked: (s, card) => creatures(s, card, (c, now) => isWall(c) && Boolean(now.turnState.fights?.some(f => f.blId === c.iid && getBF(now, f.attId)))),
   untappedWall: (s, card) => creatures(s, card, c => isWall(c) && !c.tapped),
   ownCreature: (s, card) => creatures(s, card, isMine),
+  ownAttacker: inFight((c, s) => isMine(c) && attacks(c, s)),
+  reflection: (s, card) => permanents(s, card, c => isOfType(c, 'Reflection')),
+  quickSpell: onStack(i => !i.isAbility && (isInst(i.card) || isSort(i.card))),
   ownUntappedCreature: (s, card) => creatures(s, card, c => isMine(c) && !c.tapped && c.cmc > 0),
   // Stone Giant can only throw what is lighter than it is strong.
   throwable: (s, card) => creatures(s, card, (c, now) => isMine(c) && getTou(c, now) < getPow(card, now)),
@@ -290,7 +294,7 @@ const TARGETS = {
   // Energy Boost: a red creature, or anybody's red spell.
   boostable: (s, card) => [...creatures(s, card, c => hasColor(c, 'R')), ...s.stack.filter(i => !i.isAbility && hasColor(i.card, 'R')).map(i => i.card.iid)],
 };
-const STACK_KINDS = new Set(['spell', 'creatureSpell', 'artifactSpell', 'sorcerySpell', 'ownArtifactSpell', 'artifactAbility', 'counterable', 'instantOrSorcery', 'coloredSpell', 'landBreaker', 'reflectable', 'retargetable']);
+const STACK_KINDS = new Set(['spell', 'creatureSpell', 'artifactSpell', 'sorcerySpell', 'ownArtifactSpell', 'artifactAbility', 'counterable', 'instantOrSorcery', 'quickSpell', 'coloredSpell', 'landBreaker', 'reflectable', 'retargetable']);
 
 // -- What each effect needs -----------------------------------------------------
 
@@ -461,7 +465,7 @@ const SPELLS = {
     'timetwister', 'wheelOfFortune', 'windsOfChange', 'drainPower', 'channel',
     'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'destroyAllArtifacts',
     'jovialEvil', 'eternalFlameDrain', 'syphonSoul', 'typhoon', 'manaClash', 'martyrsCry', 'mindBomb',
-    'fetchBasicToBf', 'transmute', 'addManaFromSacrificedValue', 'globalTypeEffect', 'sphereTrigger',
+    'fetchBasicToBf', 'transmute', 'addManaFromSacrificedValue', 'globalTypeEffect',
     'chooseSize', 'guardOne', 'equip', 'aimDoll', 'luckyNumber', 'tribute', 'landfall', 'unrulySummons', 'jihadETB', 'psychicAllergyETB', 'lichETB', 'shapeshifterETB', 'primalClayChoice', 'moldDemonETB',
     'destroyAllOfType', 'cleansing', 'hellfire', 'recallCards', 'tapAllLegends',
     'hazezonTamarEtb', 'guardianBeast', 'callFromTheGrave', 'whimsy',
@@ -723,7 +727,8 @@ function scriptUse({ aim, steps = [] } = {}) {
   const has = op => steps.some(s => s.op === op);
   // Shroud answers a spell. Tapping is for the opponent's upkeep and attack, and for before your own.
   const shrouds = steps.some(s => s.op === 'grantKeyword' && s.keyword === KEYWORDS.SHROUD.id);
-  const moments = ['damage', 'destroy', 'gainLife', 'bounce', 'toLibraryTop', 'sacrifice'].some(has) ? 'abnse' : has('prevent') || has('regenerate') ? 'bns' : has('pump') ? 'bn'
+  // The white cards of Tempest that answer a fight or a spell.
+  const moments = ['protect', 'guard', 'mute'].some(has) || (has('thenAim') && !has('loseKeyword')) ? 'abns' : has('stopFighting') ? 'bn' : has('withdraw') ? 'bn' : has('blockMore') ? 'a' : ['damage', 'destroy', 'gainLife', 'bounce', 'toLibraryTop', 'sacrifice'].some(has) ? 'abnse' : has('prevent') || has('regenerate') ? 'bns' : has('pump') ? 'bn'
     : has('cantAttack') || has('mustAttack') ? 'u' : shrouds ? 'abns' : has('grantKeyword') ? 'abn' : has('tap') || has('tapOrUntap') ? 'uab' : 'e';
   return `${aim ?? 'none'} ${moments}`;
 }

@@ -21,6 +21,7 @@ public partial class CardNode : Node3D
 
     private readonly ShaderMaterial _material = new() { Shader = CardShader };
     private readonly ShaderMaterial _glow = new() { Shader = GlowShader, RenderPriority = 1 };
+    private static readonly Color TargetColor = new("fff0b4");
     private readonly Node3D _pivot = new();
     private readonly MeshInstance3D _front = new();
     private readonly QuadMesh _quad = new();
@@ -60,6 +61,10 @@ public partial class CardNode : Node3D
     public string? AttachedTo { get; set; }
     /// <summary>A card of the opponent's hand that both players see.</summary>
     public bool Shown { get; set; }
+    /// <summary>Something targets it: it rises from the table with a bright outline, whatever it glows in otherwise.</summary>
+    public bool Marked { get; set; }
+    private float _marked;
+    private Color _glowColor;
     /// <summary>The card this one is tucked under, once the board has laid it out.</summary>
     public CardNode? Host { get; set; }
 
@@ -173,7 +178,7 @@ public partial class CardNode : Node3D
     public void Glow(Color? color)
     {
         _glowWanted = color is null ? 0 : 1;
-        if (color is { } c) _glow.SetShaderParameter("color", c);
+        if (color is { } c) _glowColor = c;
     }
 
     /// <summary>Flies home in an arc instead of springing there.</summary>
@@ -254,8 +259,9 @@ public partial class CardNode : Node3D
         var hover = OnTable && floats.Data is { Creature: true, Flying: true } && _flight is null
             ? Vector3.Up * (0.24f + Mathf.Sin(beat * 1.7f + floats._phase) * 0.055f) : Vector3.Zero;
         if (hover != Vector3.Zero) turn *= Basis.FromEuler(new(Mathf.Sin(beat * 1.3f + floats._phase) * 0.025f, Mathf.Cos(beat * 1.1f + floats._phase) * 0.03f, 0));
-        _pivot.Basis = _pivot.Basis.Slerp(turn, 1 - Mathf.Exp(-dt * 16)).Orthonormalized();
-        var offset = Basis.Inverse() * (Nudge + hover);
+        _marked = Mathf.MoveToward(_marked, Marked && OnTable ? 1 : 0, dt * 9);
+        _pivot.Basis = _pivot.Basis.Orthonormalized().Slerp(turn, 1 - Mathf.Exp(-dt * 16)).Orthonormalized().Scaled(Vector3.One * (1 + 0.14f * _marked));
+        var offset = Basis.Inverse() * (Nudge + hover + Vector3.Up * 0.3f * _marked);
         // Lunges must be exact. Only the hover is eased.
         _pivot.Position = Nudge == Vector3.Zero ? _pivot.Position.Lerp(offset, 1 - Mathf.Exp(-dt * 10)) : offset;
         if (Turned != 0)
@@ -265,8 +271,9 @@ public partial class CardNode : Node3D
             _pivot.Position = offset + Vector3.Back * Mathf.Abs(Mathf.Sin(Turned)) * _quad.Size.X / 2;
         }
 
-        _glowNow = Mathf.MoveToward(_glowNow, _glowWanted, dt * 6);
-        _glow.SetShaderParameter("strength", _glowNow);
+        _glowNow = Mathf.MoveToward(_glowNow, Marked ? 1 : _glowWanted, dt * 6);
+        _glow.SetShaderParameter("strength", _glowNow * (Marked ? 2.2f : 1));
+        _glow.SetShaderParameter("color", Marked ? TargetColor : _glowColor);
         _dim = Mathf.MoveToward(_dim, OnTable && Data is { Tapped: true } ? 1 : 0, dt * 5);
         _material.SetShaderParameter("dim", _dim);
         // Cards held up to the camera would throw giant shadows.

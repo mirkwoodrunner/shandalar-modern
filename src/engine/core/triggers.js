@@ -2,7 +2,7 @@
 // Triggered abilities: noticing what happened, and putting it on the stack.
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
-import { everyone, hasKw, inferSourceType, isArt, isCre, isLand, isLandOf, isOfType } from './cardTypes.js';
+import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isLand, isLandOf, isOfType } from './cardTypes.js';
 import { numberOn } from './numbers.js';
 import { addCounters, addShackleCounters, changeControl, checkDeath, checkLegendRule, destroyLand, destroyPermanent, discardCard, dlog, drawD, getBF, hurt, hurtCreatures, hurtEveryone, isProtectedFromSource, loseLife, noteDestroyed, parted, recomputeTypeEffects, regenerateNow, willRegenerate, withoutAuraCard, zMove } from './state.js';
 import { counters } from './effects.js';
@@ -43,6 +43,14 @@ export function evaluateCondition(state, card, condition, payload) {
   if (condition.type === 'handAtMost') return state[card.controller].hand.length <= condition.amount; // Scalding Tongs
   if (condition.type === 'handAtLeast') return state[card.controller].hand.length >= condition.amount; // Thumbscrews
   if (condition.type === 'lifeAtMost') return state[card.controller].life <= condition.amount; // Convalescence
+  if (condition.type === 'selfTargeted') return payload.cardId === card.iid; // Angelic Protector
+  if (condition.type === 'noneOfType') return !everyone(state).some(c => c.isToken && isOfType(c, condition.kind)); // Spirit Mirror
+  if (condition.type === 'allNonlandOfColor') return state[card.controller].bf.every(c => isLand(c) || hasColor(c, condition.color)); // Zealots en-Dal
+  // Sacred Ground: "a spell or ability an opponent controls causes a land to be put into your graveyard from the battlefield"
+  if (condition.type === 'foeBuriedLand') {
+    const { acting } = state.turnState;
+    return Boolean(payload.wasLand && acting) && acting.who !== card.controller && state[card.controller].gy.some(c => c.iid === payload.cardIid);
+  }
   if (condition.type === 'selfHurtCreature') return payload.sourceId === card.iid && payload.targetId !== 'p' && payload.targetId !== 'o'; // Lowland Basilisk
   if (condition.type === 'damagedByThisTurn') {
     return state.turnState.damageLog.some(
@@ -1173,7 +1181,7 @@ export function askLibraryOrder(state, { cardName, sourceCardId, who, looked, pl
   const left = state[who].lib.slice(0, looked).filter(c => !placed.includes(c.iid));
   return createPendingChoice(state, {
     kind: 'libraryOrder', controller: 'p', cardName, sourceCardId, who, looked, placed,
-    prompt: `${cardName}: which card goes ${placed.length ? 'next' : 'on top'}?`,
+    prompt: `${cardName}: choose the ${placed.length ? 'next card' : 'card to put on top'}`,
     options: [
       ...left.map(c => ({ id: c.iid, label: c.name })),
       ...(placed.length ? [] : [{ id: 'SHUFFLE', label: 'Shuffle the library' }]),
@@ -1224,7 +1232,7 @@ export function findEmblem(state, id) {
   return null;
 }
 
-const ASKED_AGAIN = new Set(['handAtMost', 'handAtLeast', 'lifeAtMost']);
+const ASKED_AGAIN = new Set(['handAtMost', 'handAtLeast', 'lifeAtMost', 'noneOfType', 'allNonlandOfColor']);
 
 export function resolveTrigger(state, inst) {
   const allBf = [...state.p.bf, ...state.o.bf];

@@ -2,8 +2,8 @@
 // Runs a card script: the steps that a spell, ability or trigger has in its card's data (docs/SYSTEMS.md S36).
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
-import { everyone, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLegendary, isSort } from './cardTypes.js';
-import { altered, askLater, buffed, burn, canBeTarget, changedForGood, createToken, destroyIfAble, fizzles, foeOf, gainsLife, pickRandom } from '../DuelCore.js';
+import { everyone, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLegendary, isOfType, isSort } from './cardTypes.js';
+import { altered, askLater, buffed, burn, canBeTarget, changedForGood, createToken, destroyIfAble, fizzles, foeOf, gainsLife, outOfCombat, pickRandom } from '../DuelCore.js';
 import { blocksOf, isBlocked } from './combat.js';
 import { without } from './effects.js';
 import { addCounters, changeControl, checkControlGrants, checkDeath, discardCard, dlog, drawD, getBF, getPow, getTou, hurtCreatures, isProtectedFromSource, loseLife, performDraws, tapPermanent, zMove } from './state.js';
@@ -31,6 +31,8 @@ const KINDS = {
   firstStriker: (c, state) => isCre(c) && hasKw(c, 'FIRST_STRIKE', state),
   trampler: (c, state) => isCre(c) && hasKw(c, 'TRAMPLE', state),
   ownCreature: (c, _, card) => isCre(c) && c.controller === card.controller,
+  ownAttacker: (c, _, card) => isCre(c) && c.attacking && c.controller === card.controller, // Reconnaissance
+  reflection: c => isOfType(c, 'Reflection'), // Spirit Mirror
   // "target enchantment that player controls"
   foesEnchantment: (c, _, card) => isEnch(c) && c.controller !== card.controller,
 };
@@ -53,17 +55,20 @@ const BURIED = {
   ownBuriedCreature: { is: isCre, own: true }, ownBuriedArtifact: { is: isArt, own: true }, ownBuriedLand: { is: isLand, own: true },
   ownBuriedInstant: { is: isInst, own: true }, ownBuriedSorcery: { is: isSort, own: true },
 };
+/** Spells on the stack that an aim allows. The target is the stack item's id. */
+const STACKED = { quickSpell: i => !i.isAbility && (isInst(i.card) || isSort(i.card)) };
 const inGraveyard = (state, iid) => ['p', 'o'].flatMap(w => state[w].gy.filter(c => c.iid === iid).map(c => ({ card: c, owner: w })))[0] ?? null;
 
 /** Is this still something the aim allows? */
 function fits(state, aim, id, card, caster) {
-  if (isPlayer(id)) return aim === 'any' || aim === 'player';
+  if (isPlayer(id)) return aim === 'any' || aim === 'player' || (aim === 'opponent' && id !== caster);
+  if (STACKED[aim]) return state.stack.some(i => i.id === id && STACKED[aim](i));
   if (BURIED[aim]) {
     const found = inGraveyard(state, id);
     return Boolean(found) && BURIED[aim].is(found.card) && (!BURIED[aim].own || found.owner === caster);
   }
   const target = id && getBF(state, id);
-  if (!target || aim === 'player' || isProtectedFromSource(target, card, state)) return false;
+  if (!target || aim === 'player' || aim === 'opponent' || isProtectedFromSource(target, card, state)) return false;
   return (aim === 'any' ? isCre : KINDS[aim])(target, state, card);
 }
 
@@ -82,6 +87,9 @@ function countOf(state, amount, { card, caster, tgt, xVal, paid, event }) {
   if (amount === 'targetValue') return (getBF(state, tgt) ?? inGraveyard(state, tgt)?.card)?.cmc ?? 0;
   return amount?.count ? groupOf(state, amount.count, { card, caster, tgt, event }).length * (amount.times ?? 1) : amount;
 }
+
+/** What digFor looks for. */
+const FINDS = { white: c => hasColor(c, 'W'), land: isLand, basicLand: c => isLand(c) && Boolean(c.subtype?.startsWith('Basic')) };
 
 const untap = (state, c) => checkControlGrants(altered(state, c.iid, () => ({ tapped: false })));
 
@@ -107,10 +115,10 @@ const OPS = {
   bounce: (state, { to }, { card, caster, tgt }) => (to?.each ? groupOf(state, to, { caster, tgt }) : [getBF(state, to === 'self' ? card.iid : tgt)].filter(Boolean))
     .reduce((s, c) => (getBF(s, c.iid) ? dlog(zMove(s, c.iid, c.controller, c.owner ?? c.controller, 'hand'), `${card.name} returns ${c.name}.`, 'effect') : s), state),
   /** A permanent, or a card in a graveyard, goes on top of its owner's library. */
-  toLibraryTop(state, { to }, { card, tgt: aimed }) {
+  toLibraryTop(state, { to, buried = false }, { card, tgt: aimed }) {
     const tgt = to === 'self' ? card.iid : aimed;
-    // A creature that has died since then stays where it is.
-    if (to === 'self' && !getBF(state, tgt)) return state;
+    // A creature that has died since then stays where it is. `buried`: Avenging Angel comes from the graveyard.
+    if (to === 'self' && (buried ? !inGraveyard(state, tgt) : !getBF(state, tgt))) return state;
     const c = getBF(state, tgt);
     const found = c ? { card: c, from: c.controller, owner: c.owner ?? c.controller } : (f => f && { ...f, from: f.owner })(inGraveyard(state, tgt));
     if (!found) return state;
@@ -181,8 +189,10 @@ const OPS = {
     const w = { caster, opponent: foeOf(caster), target: tgt }[who];
     return dlog({ ...state, [w]: { ...state[w], extraTurns: (state[w].extraTurns || 0) + 1 } }, `${card.name}: ${w} takes an extra turn after this one.`, 'effect');
   },
-  prevent(state, _, { card, tgt, amount }) {
-    const shielded = x => ({ damageShield: (x.damageShield || 0) + amount });
+  /** `grows`: "For each 1 damage prevented this way, put a +1/+1 counter on that creature." (Temper) */
+  prevent(state, { grows = false }, { card, tgt, amount }) {
+    const field = grows ? 'growingShield' : 'damageShield';
+    const shielded = x => ({ [field]: (x[field] || 0) + amount });
     const ns = isPlayer(tgt) ? { ...state, [tgt]: { ...state[tgt], ...shielded(state[tgt]) } } : altered(state, tgt, shielded);
     return dlog(ns, `${card.name}: the next ${amount} damage to ${getBF(state, tgt)?.name ?? tgt} this turn is prevented.`, 'effect');
   },
@@ -209,6 +219,48 @@ const OPS = {
   strikeInstead: (state, _, { card, tgt }) => (getBF(state, card.iid) ? dlog(buffed(state, card.iid, { strikesInstead: tgt }), `${card.name} will strike ${getBF(state, tgt).name} instead of the player.`, 'effect') : state),
   /** En-Kor: the next 1 damage to the source this turn goes to the target. */
   passDamage: (state, _, { card, tgt }) => (getBF(state, card.iid) && tgt !== card.iid ? dlog(buffed(state, card.iid, { passTo: tgt }), `${card.name} will pass its next 1 damage on to ${getBF(state, tgt).name}.`, 'effect') : state),
+  /** Safeguard */
+  stopFighting: (state, _, { card, tgt }) => (getBF(state, tgt) ? dlog(altered(state, tgt, () => ({ preventCombatDamageDealt: true })), `${card.name}: ${getBF(state, tgt).name} deals no combat damage this turn.`, 'effect') : state),
+  /** Reconnaissance: "Remove target attacking creature you control from combat and untap it." */
+  withdraw: (state, _, { card, tgt }) => (getBF(state, tgt) ? checkControlGrants(dlog(altered(outOfCombat(state, tgt), tgt, () => ({ tapped: false })), `${card.name} takes ${getBF(state, tgt).name} out of combat and untaps it.`, 'effect')) : state),
+  /** Repentance: "Target creature deals damage to itself equal to its power." */
+  strikeItself(state, _, { tgt }) {
+    const c = getBF(state, tgt);
+    const power = c ? getPow(c, state) : 0;
+    return power > 0 ? burn(dlog(state, `${c.name} deals ${power} damage to itself.`, 'effect'), c, tgt, power) : state;
+  },
+  /** "gains protection from the color of your choice until end of turn" */
+  protect: (state, { to }, { card, caster, tgt }) => askLater(state, 'protectColor', { source: card, who: caster, iid: to === 'self' ? card.iid : tgt }),
+  /** "can block an additional creature this turn" */
+  blockMore: (state, { to }, { card, tgt }) => (c => (c ? dlog(buffed(state, c.iid, { blocksMore: 1 }), `${c.name} can block an additional creature this turn.`, 'effect') : state))(permanentOf(state, to, { card, tgt })),
+  /** Cataclysm, Limited Resources: each player keeps so many of each of these kinds and sacrifices the rest, of all permanents or of the lands. */
+  keepOnly: (state, { kinds, among = 'permanent' }, { card }) => askLater(state, 'keepOnly', { source: card, players: [state.active, foeOf(state.active)], kinds, among }),
+  /** "Reveal cards from the top of your library until you reveal ...". That card goes to `to`, and the others to `rest`. */
+  digFor(state, { find, to = 'hand', rest = 'gy' }, { card, caster }) {
+    const { lib } = state[caster];
+    const at = lib.findIndex(FINDS[find]);
+    const others = at < 0 ? lib : lib.slice(0, at);
+    const ns = others.reduce((s, c) => zMove(s, c.iid, caster, caster, rest), dlog(state, `${card.name}: ${caster} reveals ${at < 0 ? lib.length : at + 1} card(s)${at < 0 ? '' : `, the last one ${lib[at].name}`}.`, 'effect'));
+    return at < 0 ? ns : zMove(ns, lib[at].iid, caster, caster, to);
+  },
+  /** Welkin Hawk: "search your library for a card named Welkin Hawk, reveal that card, put it into your hand, then shuffle." */
+  fetchSame: (state, { to = 'hand' }, { card, caster }) => askLater(state, 'searchLand', { source: card, who: caster, to, left: 1, named: card.name }),
+  /** Sacred Ground: the land of the event comes back from its owner's graveyard. */
+  returnLost(state, _, { card, event }) {
+    const found = inGraveyard(state, event.cardIid);
+    return found ? dlog(zMove(state, event.cardIid, found.owner, found.owner, 'bf'), `${card.name} returns ${found.card.name} to the battlefield.`, 'effect') : state;
+  },
+  /** "The next time a source of your choice would deal damage to target creature this turn, prevent that damage." Without `to`, it is for damage to anybody (Penance). */
+  guard: (state, { to, colors }, { card, caster, tgt }) => askLater(state, 'guardSource', { source: card, who: caster, guard: { ...(to && { iid: tgt }), colors } }),
+  /** Kor Chant: what a source of your choice would deal to the first target this turn, it deals to the second. */
+  chant: (state, { first }, { card, caster, tgt }) => askLater(state, 'guardSource', { source: card, who: caster, guard: { iid: first, to: tgt } }),
+  /** Hidden Retreat: the target is a spell. */
+  mute(state, _, { card, tgt }) {
+    const spell = state.stack.find(i => i.id === tgt).card;
+    return dlog({ ...state, turnState: { ...state.turnState, muted: [...(state.turnState.muted ?? []), { iid: spell.iid, by: card.name }] } }, `${card.name}: ${spell.name} deals no damage this turn.`, 'effect');
+  },
+  /** Oracle en-Vec: the target picks which of their creatures attack on their next turn. */
+  giveOrders: (state, _, { card, tgt }) => askLater(state, 'orders', { source: card, who: tgt }),
   preventCombat: (state, _, { card }) => dlog({ ...state, fogActive: true }, `${card.name}: combat damage is prevented this turn.`, 'effect'),
   /** Spike Cannibal: all +1/+1 counters from all creatures. */
   gatherCounters(state, _, { card }) {
@@ -219,7 +271,7 @@ const OPS = {
     return checkDeath(dlog(addCounters(bare, card.iid, 'P1P1', n), `${card.name} takes ${n} +1/+1 counter(s).`, 'effect'));
   },
   /** "Another target creature". SIMPLIFICATION: it is chosen as this resolves, not with the first target. */
-  thenAim: (state, { aim, steps, ask }, { card, caster, tgt }) => askLater(state, 'aimTrigger', { source: card, who: caster, script: { aim, steps, ask, not: tgt } }),
+  thenAim: (state, { aim, steps, ask }, { card, caster, tgt }) => askLater(state, 'aimTrigger', { source: card, who: caster, script: { aim, steps: steps.map(s => (s.op === 'chant' ? { ...s, first: tgt } : s)), ask, not: tgt } }),
   loseKeyword(state, { keyword }, { card, tgt }) {
     const c = getBF(state, tgt);
     return c ? dlog(buffed(state, tgt, { ...without([keyword]), removeKeywords: [keyword] }),`${card.name}: ${c.name} loses ${keyword.toLowerCase().replace('_', ' ')} until end of turn.`, 'effect') : state;

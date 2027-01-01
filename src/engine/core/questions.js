@@ -7,7 +7,7 @@ import { LAND_TYPE_MANA, isBasicLand, landColors } from './lands.js';
 import { advPhase, drawForTurn, maxHandSize, offerSylvan } from './turn.js';
 import { blocksOf, currentFights } from './combat.js';
 import { auraCard, createPendingChoice, tawnosCoffinReturn } from './triggers.js';
-import { addCounters, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, destroyAura, destroyPermanent, discardCard, dlog, drawD, getBF, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, loseLife, ownAbility, performDraws, recomputeTypeEffects, revertControlGrant, settled, tapPermanent, withCounter, zMove } from './state.js';
+import { addCounters, buildDamageShieldPool, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, destroyAura, destroyPermanent, discardCard, dlog, drawD, getBF, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, loseLife, ownAbility, performDraws, recomputeTypeEffects, revertControlGrant, settled, tapPermanent, withCounter, zMove } from './state.js';
 import { MORE_EFFECTS } from './effects.js';
 import { aimsOf, runScript } from './scripts.js';
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isEnch, isInst, isLand, isLandOf, isPerm, isSort, isWall } from './cardTypes.js';
@@ -134,6 +134,10 @@ export const askWhich = (state, kind, who, source, prompt, cards, args = {}, non
   options: [...cards.map(c => ({ id: c.iid, label: c.name })), ...(none ? [{ id: "NONE", label: none }] : [])],
 });
 
+/** Oracle en-Vec: what `who` has to do on their next turn. See ordersNow. */
+const ordered = (state, source, who, iids) => dlog({ ...state, orders: [...(state.orders ?? []), { who, iids, since: state.turn }] },
+  `${source.name}: ${iids.length ? iids.map(iid => getBF(state, iid)?.name).join(", ") : "nobody"} will attack on ${who}'s next turn.`, "effect");
+
 /** Asks whether `who` pays. The `price` on the option is what the player has to tap mana for first. See `paidFor`. */
 export const askToPay = (state, kind, who, source, price, prompt, yes, no, args = {}) => createPendingChoice(state, {
   kind, controller: who, sourceCardId: source.iid, source, prompt: `${source.name}: ${prompt}`, ...args,
@@ -148,78 +152,78 @@ export function paidFor(state, { controller: who, options }, id) {
 
 /** The questions of the second batch, by kind. Each gets the state and its args. The answer goes to SECOND_ANSWERS. */
 export const QUESTIONS = {
-  // Land Tax and Untamed Wilds: which basic land, one at a time. `left` is how many more may be taken, `taken`
-  // how many were. Only the player is asked. `may`: they can stop before that.
-  // `land`: Wood Elves look for a Forest, which doesn't have to be basic.
-  searchLand(ns, { source, who, to, left, may, tapped, land, taken = 0 }) {
-    const basics = ns[who].lib.filter(c => isLand(c) && (land ? c.subtype?.split(" ").includes(land) : c.subtype?.startsWith("Basic")));
-    // One of each name. Which copy it is makes no difference.
-    const kinds = basics.filter((c, i) => basics.findIndex(o => o.name === c.name) === i);
-    if (!left || !kinds.length) {
-      return dlog({ ...ns, [who]: { ...ns[who], lib: shuffle(ns[who].lib) } }, `${source.name}: ${who} takes ${taken} ${land ?? "basic land"}(s) and shuffles.`, "effect");
+  // Land Tax and Harrow: which basic land, one at a time. `left` is how many more may be taken, `taken`
+  // how many were. `may`: they can stop before that.
+  // `land`: Wood Elves look for a Forest, which doesn't have to be basic. `named`: Welkin Hawk looks for another one.
+  searchLand(ns, { source, who, to, left, may, tapped, land, named, taken = 0 }) {
+    const found = ns[who].lib.filter(c => (named ? c.name === named : isLand(c) && (land ? c.subtype?.split(" ").includes(land) : c.subtype?.startsWith("Basic"))));
+    const what = named ?? (land ? `${land} card` : "basic land card");
+    const args = { to, left, may, tapped, land, named, taken };
+    // Whoever finds nothing still gets to see that.
+    if (!found.length && !taken && ns[who].lib.length && left) return askWhich(ns, 'searchLand', who, source, `no ${what} in your library`, [], args, "Done");
+    if (!left || !found.length) {
+      return dlog({ ...ns, [who]: { ...ns[who], lib: shuffle(ns[who].lib) } }, `${source.name}: ${who} takes ${taken} ${what}(s) and shuffles.`, "effect");
     }
-    // With only one kind there is nothing to pick between, so one yes takes as many as there may be.
-    const all = may && kinds.length === 1 && left > 1;
-    const prompt = all ? `take ${Math.min(left, basics.length)} of this land?` : "choose a land card";
-    return askWhich(ns, 'searchLand', who, source, prompt, kinds, { to, left, may, tapped, land, taken, all }, may ? (taken ? "Done" : "None") : null);
+    const prompt = `choose a ${what}${taken + left > 1 ? ` (${taken + 1} of ${taken + left})` : ""}`;
+    return askWhich(ns, 'searchLand', who, source, prompt, found, args, may ? (taken ? "Done" : "None") : null);
   },
   halfdane(ns, { iid }) {
     const self = getBF(ns, iid);
     if (!self) return ns;
     const models = everyone(ns).filter(c => isCre(c) && c.iid !== iid && canBeTarget(c, self, ns));
-    if (models.length) return askWhich(ns, 'halfdane', self.controller, self, "copy the power and toughness of which creature?", models);
+    if (models.length) return askWhich(ns, 'halfdane', self.controller, self, "choose a creature to copy the power and toughness of", models);
     return self.eotBuffs?.some(b => b.halfdane) ? altered(ns, iid, c => ({ eotBuffs: c.eotBuffs.filter(b => !b.halfdane) })) : ns;
   },
   johan(ns, { iid }) {
     const self = getBF(ns, iid);
     return self && !self.tapped ? createPendingChoice(ns, {
-      kind: 'johan', controller: self.controller, sourceCardId: iid, source: self, prompt: "Johan: keep him back, so that attacking doesn't tap your other creatures?",
+      kind: 'johan', controller: self.controller, sourceCardId: iid, source: self, prompt: "Johan: you may keep him back, so that attacking doesn't tap your other creatures",
       options: [{ id: "YES", label: "Keep him back" }, { id: "NO", label: "No, he may attack" }],
     }) : ns;
   },
   spuzzem(ns, { iid }) {
     const self = getBF(ns, iid);
     const artifacts = self ? ns[foeOf(self.controller)].bf.filter(c => isArt(c) && canBeTarget(c, self, ns)) : [];
-    return artifacts.length ? askWhich(ns, 'spuzzem', self.controller, self, "destroy an artifact instead of dealing damage?", artifacts, {}, "Deal damage") : ns;
+    return artifacts.length ? askWhich(ns, 'spuzzem', self.controller, self, "you may destroy an artifact instead of dealing damage", artifacts, {}, "Deal damage") : ns;
   },
   effigy(ns, { source, who, amount }) {
     const near = everyone(ns).filter(c => isCre(c) && canBeTarget(c, source, ns));
-    return near.length ? askWhich(ns, 'effigy', who, source, `${amount} damage to which creature?`, near, { amount }) : ns;
+    return near.length ? askWhich(ns, 'effigy', who, source, `choose a creature to deal ${amount} damage to`, near, { amount }) : ns;
   },
   spit(ns, { iid }) {
     const self = getBF(ns, iid);
-    return self ? askToPay(ns, 'spit', self.controller, self, "1G", "pay {1}{G}?", "It gains first strike", "Its foes gain first strike") : ns;
+    return self ? askToPay(ns, 'spit', self.controller, self, "1G", "you may pay {1}{G}", "It gains first strike", "Its foes gain first strike") : ns;
   },
   puppet: (ns, { source }) => (ns[source.controller].gy.some(c => c.iid === source.iid)
-    ? askToPay(ns, 'puppet', source.controller, source, "UUU", "pay {U}{U}{U}?", "Take it back to your hand", "Leave it") : ns),
+    ? askToPay(ns, 'puppet', source.controller, source, "UUU", "you may pay {U}{U}{U}", "Take it back to your hand", "Leave it") : ns),
   reincarnate(ns, { source, who, owner }) {
     const bodies = ns[owner].gy.filter(isCre);
-    return bodies.length ? askWhich(ns, 'reincarnate', who, source, "return which creature?", bodies, { owner }) : ns;
+    return bodies.length ? askWhich(ns, 'reincarnate', who, source, "choose a creature to return", bodies, { owner }) : ns;
   },
   // Sayers' Influence: "Put one card on top of their library and the rest in their graveyard."
-  sayers: (ns, { source, who, owner }) => (ns[owner].lib.length ? askWhich(ns, 'sayers', who, source, "put which card on top of the library? The rest goes to the graveyard", ns[owner].lib.slice(0, 5), { owner }) : ns),
+  sayers: (ns, { source, who, owner }) => (ns[owner].lib.length ? askWhich(ns, 'sayers', who, source, "choose a card to put on top of the library. The rest go to the graveyard", ns[owner].lib.slice(0, 5), { owner }) : ns),
   // -- The last cards of Spectral Chaos --
   reform(ns, { iid, as }) {
     const self = getBF(ns, iid);
     if (!self) return ns;
     const { controller: who } = self;
     const models = everyone(ns).filter(c => c.iid !== iid && COPIERS[as].legal(c) && canBeTarget(c, self, ns) && (as === 'mimic' || creatureTypes(c) !== creatureTypes(self)));
-    if (models.length) return askWhich(ns, 'reform', who, self, "become a copy of which one?", models, { iid, as }, as === 'mimic' ? "Stay as it is" : null);
+    if (models.length) return askWhich(ns, 'reform', who, self, "choose a permanent to become a copy of", models, { iid, as }, as === 'mimic' ? "Stay as it is" : null);
     return as === 'mimic' ? ns : dlog(zMove(ns, iid, who, who, "gy"), `${self.name} finds nothing else to become, and is sacrificed.`, "death");
   },
   polymorph(ns, { source, who, iid }) {
     const self = getBF(ns, iid);
     const fits = c => c.iid !== iid && printedOf(c) && (!c.subtype?.includes("Aura") || hostsFor(ns, { ...printedOf(c), iid, controller: self.controller }).some(h => h.iid !== iid));
     const models = self ? everyone(ns).filter(fits) : [];
-    return models.length ? askWhich(ns, 'polymorph', who, source, `${self.name} becomes a copy of which one?`, models, { iid }) : ns;
+    return models.length ? askWhich(ns, 'polymorph', who, source, `choose a permanent for ${self.name} to become a copy of`, models, { iid }) : ns;
   },
   stunt: (ns, { source, who, iid }) => (getBF(ns, iid) && ns[who].hand.some(isCre)
-    ? askWhich(ns, 'stunt', who, source, `which creature takes the place of ${getBF(ns, iid).name}?`, ns[who].hand.filter(isCre), { iid }) : ns),
+    ? askWhich(ns, 'stunt', who, source, `choose a creature card to take the place of ${getBF(ns, iid).name}`, ns[who].hand.filter(isCre), { iid }) : ns),
   enqueue(ns, { source, players: [who, ...next], order = [] }) {
     if (!who) return ns;
     const { hand } = ns[who];
     const rest = hand.filter(c => inLine(c) && !order.includes(c.iid));
-    if (rest.length > 1) return askWhich(ns, 'enqueue', who, source, order.length ? "which card comes next?" : "which card comes first?", rest, { players: [who, ...next], order });
+    if (rest.length > 1) return askWhich(ns, 'enqueue', who, source, order.length ? "choose the next card" : "choose the first card", rest, { players: [who, ...next], order });
     const line = [...order.map(id => hand.find(c => c.iid === id)), ...rest];
     return QUESTIONS.enqueue({ ...ns, [who]: { ...ns[who], hand: [...line, ...hand.filter(c => !line.includes(c))] } }, { source, players: next });
   },
@@ -231,7 +235,7 @@ export const QUESTIONS = {
   oathPrice(ns, { source, who, left }) {
     const pool = ns[who].bf.filter(c => !c.isToken);
     if (pool.length < left) return { ...ns, over: { winner: foeOf(who), reason: `${who} could not sacrifice enough permanents (${source.name})` } };
-    return left ? askWhich(ns, 'oathPrice', who, source, `sacrifice which permanent? (${left} to go)`, pool, { left }) : ns;
+    return left ? askWhich(ns, 'oathPrice', who, source, `choose a permanent to sacrifice (${left} to go)`, pool, { left }) : ns;
   },
   // The turn ends for the seat that cast it, which the other player sits on now. So the next one belongs to whoever cast it.
   trade: (ns, { source }) => advPhase({ ...dlog(tradedPlaces({ ...ns, stack: [], attackers: [], blockers: {} }), `${source.name}: the players switch places, and the turn ends.`, "effect"), phase: PHASE.END }),
@@ -239,7 +243,7 @@ export const QUESTIONS = {
   copyHost(ns, { iid }) {
     const copy = getBF(ns, iid);
     const hosts = copy ? hostsFor(ns, copy) : [];
-    return hosts.length ? askWhich(ns, 'copyHost', copy.controller, copy, copy.subtype?.includes("Aura") ? "enchant which one?" : "which creature?", hosts, { iid }) : ns;
+    return hosts.length ? askWhich(ns, 'copyHost', copy.controller, copy, copy.subtype?.includes("Aura") ? "choose a permanent to enchant" : "choose a creature", hosts, { iid }) : ns;
   },
   // Illusion: "Cumulative upkeep - pay {1} or 1 life." In any mix, for each age counter.
   toll(ns, { source, iid }) {
@@ -249,35 +253,71 @@ export const QUESTIONS = {
     const each = numberOn(source, 0, 1); // The life that stands in for {1}.
     const ways = Array.from({ length: n + 1 }, (_, life) => ({ life, mana: n - life })).filter(({ life }) => life * each <= ns[host.controller].life);
     return createPendingChoice(ns, {
-      kind: 'toll', controller: host.controller, sourceCardId: iid, source, iid, amount: n, prompt: `${source.name}: keep ${host.name}?`,
+      kind: 'toll', controller: host.controller, sourceCardId: iid, source, iid, amount: n, prompt: `${source.name}: pay to keep ${host.name}, or sacrifice it`,
       options: [...ways.map(({ life, mana }) => ({ id: String(life), label: `Pay ${[mana && `{${mana}}`, life && `${life * each} life`].filter(Boolean).join(" and ")}`, ...(mana && { price: String(mana) }) })), { id: "NO", label: "Sacrifice it" }],
     });
   },
   // Imprison of Spectral Chaos: "sacrifice Imprison unless any player pays {2}." Its controller is asked first.
   ransom(ns, { iid, who }) {
     const jail = getBF(ns, iid);
-    return jail ? askToPay(ns, 'ransom', who, jail, "2", `pay {2} to keep ${jail.name}?`, "Pay {2}", "Don't pay", { iid }) : ns;
+    return jail ? askToPay(ns, 'ransom', who, jail, "2", `you may pay {2} to keep ${jail.name}`, "Pay {2}", "Don't pay", { iid }) : ns;
   },
   shift: (ns, { source, who, left }) => createPendingChoice(ns, {
-    kind: 'shift', controller: who, sourceCardId: source.iid, source, left, prompt: `${source.name}: which mana? (${left} to go)`,
+    kind: 'shift', controller: who, sourceCardId: source.iid, source, left, prompt: `${source.name}: choose a type of mana (${left} to go)`,
     options: [...Object.entries(COLOR_WORDS), ["C", "colorless"]].map(([id, label]) => ({ id, label })),
   }),
   healingDrop: (ns, { source, who, left }) => createPendingChoice(ns, {
-    kind: 'healingDrop', controller: who, sourceCardId: source.iid, source, left, prompt: `${source.name}: prevent the next 1 damage to whom? (${left} to go)`,
+    kind: 'healingDrop', controller: who, sourceCardId: source.iid, source, left, prompt: `${source.name}: choose a target. The next 1 damage to it is prevented (${left} to go)`,
     options: [{ id: who, label: "You" }, { id: foeOf(who), label: "Opponent" }, ...everyone(ns).filter(c => isCre(c) && canBeTarget(c, source, ns, true)).map(c => ({ id: c.iid, label: c.name }))],
   }),
   wardColor: (ns, { source, who, iid }) => (auraOn(ns, iid) ? createPendingChoice(ns, {
-    kind: 'wardColor', controller: who, sourceCardId: iid, source, iid, prompt: `${source.name}: protection from which color?`,
+    kind: 'wardColor', controller: who, sourceCardId: iid, source, iid, prompt: `${source.name}: choose a color to have protection from`,
     options: Object.entries(COLOR_WORDS).map(([id, label]) => ({ id, label })),
   }) : ns),
+  // Knight of Dawn: "gains protection from the color of your choice until end of turn."
+  protectColor: (ns, { source, who, iid }) => (getBF(ns, iid) ? createPendingChoice(ns, {
+    kind: 'protectColor', controller: who, sourceCardId: source.iid, source, iid, prompt: `${source.name}: choose a color to have protection from`,
+    options: Object.entries(COLOR_WORDS).map(([id, label]) => ({ id, label })),
+  }) : ns),
+  // Pursuit of Knowledge: "If you would draw a card, you may put a study counter on this enchantment instead."
+  study: (ns, { who, iid, left, followUps, chained }) => (getBF(ns, iid) ? createPendingChoice(ns, {
+    kind: 'study', controller: who, sourceCardId: iid, source: getBF(ns, iid), iid, left, followUps, chained, prompt: `${getBF(ns, iid).name}: you may put a study counter on it instead of drawing a card`,
+    options: [{ id: "STUDY", label: "Put a study counter on it" }, { id: "DRAW", label: "Draw a card" }],
+  }) : performDraws(ns, who, left, followUps, chained)),
+  // Oracle en-Vec: "Target opponent chooses any number of creatures they control."
+  orders(ns, { source, who, iids = [] }) {
+    const own = ns[who].bf.filter(c => isCre(c) && !iids.includes(c.iid));
+    return own.length ? askWhich(ns, 'orders', who, source, "choose the creatures that attack on your next turn. The others can't", own, { iids }, iids.length ? "Done" : "None") : ordered(ns, source, who, iids);
+  },
+  // Cataclysm and Limited Resources: one of each of these kinds to keep. All of them leave together at the end.
+  keepOnly(ns, { source, players, kinds, among, step = 0, kept = [] }) {
+    const [who, ...later] = players;
+    if (!who) {
+      const lost = everyone(ns).filter(c => (among === 'land' ? isLand(c) : true) && !kept.includes(c.iid));
+      const noted = { ...ns, turnState: { ...ns.turnState, sacrificedIids: [...(ns.turnState.sacrificedIids || []), ...lost.map(c => c.iid)] } };
+      return lost.reduce((s, c) => (getBF(s, c.iid) ? zMove(s, c.iid, c.controller, c.owner ?? c.controller, "gy") : s), dlog(noted, `${source.name}: ${lost.length} permanent(s) are sacrificed.`, "effect"));
+    }
+    if (step >= kinds.length) return QUESTIONS.keepOnly(ns, { source, players: later, kinds, among, kept });
+    const is = { artifact: isArt, creature: isCre, enchantment: isEnch, land: isLand }[kinds[step]];
+    const able = ns[who].bf.filter(c => is(c) && !kept.includes(c.iid));
+    const left = kinds.slice(step).filter(k => k === kinds[step]).length;
+    // No choice if there are no more of them than may stay.
+    if (able.length <= left) return QUESTIONS.keepOnly(ns, { source, players, kinds, among, step: step + left, kept: [...kept, ...able.map(c => c.iid)] });
+    return askWhich(ns, 'keepOnly', who, source, `choose ${/^[ae]/.test(kinds[step]) ? "an" : "a"} ${kinds[step]} to keep${left > 1 ? ` (${left} left)` : ""}`, able, { players, kinds, among, step, kept });
+  },
+  // Samite Blessing, Penance, Kor Chant: "a source of your choice". What is on the stack counts as well.
+  guardSource(ns, { source, who, guard }) {
+    const pool = buildDamageShieldPool(ns, { damageShieldColors: guard.colors });
+    return pool.length ? askWhich(ns, 'guardSource', who, source, guard.to ? "choose a source to redirect the damage of" : "choose a source to prevent the damage of", pool, { guard }) : dlog(ns, `${source.name}: there is no source to choose.`, "effect");
+  },
   // Sanctuary: "you may attach Sanctuary to any target creature."
   moveSanctuary(ns, { iid }) {
     const aura = getBF(ns, iid);
     const hosts = aura ? newHostsFor(ns, iid).filter(c => canBeTarget(c, aura, ns)) : [];
-    return hosts.length ? askWhich(ns, 'moveSanctuary', aura.controller, aura, "move to which creature?", hosts, { iid }, "Stay") : ns;
+    return hosts.length ? askWhich(ns, 'moveSanctuary', aura.controller, aura, "you may choose a creature to move it to", hosts, { iid }, "Stay") : ns;
   },
   dreamCoat: (ns, { source, who, iid, colors }) => createPendingChoice(ns, {
-    kind: 'dreamCoat', controller: who, sourceCardId: source.iid, source, iid, colors, prompt: colors ? `${source.name}: another color?` : `${source.name}: which color?`,
+    kind: 'dreamCoat', controller: who, sourceCardId: source.iid, source, iid, colors, prompt: colors ? `${source.name}: you may choose another color` : `${source.name}: choose a color`,
     options: [...Object.entries(COLOR_WORDS).filter(([c]) => !colors.includes(c)).map(([id, label]) => ({ id, label })), ...(colors ? [{ id: "DONE", label: "Done" }] : [])],
   }),
 
@@ -285,29 +325,29 @@ export const QUESTIONS = {
   chains(ns, { who, left, followUps, chained }) {
     const source = everyone(ns).find(c => c.id === "chains_of_mephistopheles");
     if (!source || !ns[who].hand.length) return performDraws(ns, who, left, followUps, chained);
-    return askWhich(ns, 'chains', who, source, "discard which card before you draw?", ns[who].hand, { left, followUps, chained });
+    return askWhich(ns, 'chains', who, source, "choose a card to discard before you draw", ns[who].hand, { left, followUps, chained });
   },
   martyr(ns, { source, who, iids }) {
     const own = ns[who].bf.filter(c => isCre(c) && !iids.includes(c.iid));
     const others = ns[foeOf(who)].bf.filter(c => isCre(c) && !iids.includes(c.iid));
     if (!own.length && !others.length) return ns;
-    const choice = askWhich(ns, 'martyr', who, source, "take the damage for which creature this turn?", [...own, ...others], { iids }, "Done");
+    const choice = askWhich(ns, 'martyr', who, source, "choose a creature to take the damage for this turn", [...own, ...others], { iids }, "Done");
     if (own.length < 2) return choice;
     return { ...choice, pendingChoice: { ...choice.pendingChoice, options: [{ id: "ALL", label: "All of yours" }, ...choice.pendingChoice.options] } };
   },
   moveAura(ns, { source, who, iid }) {
     const hosts = newHostsFor(ns, iid);
-    return hosts.length ? askWhich(ns, 'moveAura', who, source, `attach ${getBF(ns, iid)?.name ?? "the Aura"} to what?`, hosts, { iid }) : ns;
+    return hosts.length ? askWhich(ns, 'moveAura', who, source, `choose what to attach ${getBF(ns, iid)?.name ?? "the Aura"} to`, hosts, { iid }) : ns;
   },
   // Rounds go on until nobody puts a card onto the battlefield in one.
   eureka(ns, { source, first, who, put }) {
     const cards = ns[who].hand.filter(eurekaFits);
-    if (cards.length) return askWhich(ns, 'eureka', who, source, "put which card onto the battlefield?", cards, { first, put }, "None");
+    if (cards.length) return askWhich(ns, 'eureka', who, source, "you may choose a card to put onto the battlefield", cards, { first, put }, "None");
     return nextInEureka(ns, { source, first, who, put });
   },
   newBlock(ns, { source, who, blId }) {
     const prey = getBF(ns, blId) ? ns.attackers.filter(id => mayBlockAll(ns, blId, [id])).map(id => getBF(ns, id)) : [];
-    return prey.length ? askWhich(ns, 'newBlock', who, source, `${getBF(ns, blId).name} blocks which attacker?`, prey, { blId }, "None") : ns;
+    return prey.length ? askWhich(ns, 'newBlock', who, source, `choose an attacker for ${getBF(ns, blId).name} to block`, prey, { blId }, "None") : ns;
   },
   // First the creatures, then the artifacts. Whoever has several with the greatest mana value picks one.
   juxtapose(ns, { source, who, step = 0, picks = {} }) {
@@ -318,7 +358,7 @@ export const QUESTIONS = {
       const all = ns[w].bf.filter(is);
       const tied = all.filter(c => (c.cmc ?? 0) === Math.max(...all.map(x => x.cmc ?? 0)));
       if (!tied.length) return QUESTIONS.juxtapose(ns, { source, who, step: step + 1 });
-      if (tied.length > 1) return askWhich(ns, 'juxtapose', w, source, "exchange which one?", tied, { who, step, picks: chosen });
+      if (tied.length > 1) return askWhich(ns, 'juxtapose', w, source, "choose one to exchange", tied, { who, step, picks: chosen });
       chosen[w] = tied[0].iid;
     }
     const [mine, theirs] = [getBF(ns, chosen[who]), getBF(ns, chosen[foeOf(who)])];
@@ -326,11 +366,11 @@ export const QUESTIONS = {
     return QUESTIONS.juxtapose(after, { source, who, step: step + 1 });
   },
   metamorphosis: (ns, { source, who, amount }) => createPendingChoice(ns, {
-    kind: 'metamorphosis', controller: who, sourceCardId: source.iid, source, amount, prompt: `${source.name}: ${amount} mana of which color?`,
+    kind: 'metamorphosis', controller: who, sourceCardId: source.iid, source, amount, prompt: `${source.name}: choose a color for the ${amount} mana`,
     options: Object.entries(COLOR_WORDS).map(([id, label]) => ({ id, label })),
   }),
   stitch: (ns, { source, who, left }) => createPendingChoice(ns, {
-    kind: 'stitch', controller: who, sourceCardId: source.iid, source, left, prompt: `${source.name}: which counter? (${left} to go)`,
+    kind: 'stitch', controller: who, sourceCardId: source.iid, source, left, prompt: `${source.name}: choose a counter (${left} to go)`,
     options: [{ id: "P2P0", label: "+2/+0" }, { id: "P1P1", label: "+1/+1" }, { id: "P0P2", label: "+0/+2" }],
   }),
   payToEnter(ns, { source, who }) {
@@ -338,7 +378,7 @@ export const QUESTIONS = {
     if (!most) return dlog(ns, `${source.name}: there is nothing to pay with.`, "effect");
     return createPendingChoice(ns, {
       kind: 'payToEnter', controller: who, sourceCardId: source.iid, source,
-      prompt: source.effect === "fellForests" ? `${source.name}: sacrifice how many Forests?` : `${source.name}: pay how much life?`,
+      prompt: source.effect === "fellForests" ? `${source.name}: choose how many Forests to sacrifice` : `${source.name}: choose how much life to pay`,
       options: Array.from({ length: most + 1 }, (_, n) => ({ id: String(n), label: String(n) })),
     });
   },
@@ -351,10 +391,10 @@ export const QUESTIONS = {
     options: [...new Set(ns[who].lib.map(c => c.name))].sort().map(name => ({ id: name, label: name })),
   }),
   holdUp: (ns, { source, who, iid }) => (getBF(ns, iid)
-    ? askToPay(ns, 'holdUp', foeOf(who), source, "2", `pay {2} to keep ${getBF(ns, iid).name}?`, "Pay {2}", "Let them take it", { who, iid }) : ns),
+    ? askToPay(ns, 'holdUp', foeOf(who), source, "2", `you may pay {2} to keep ${getBF(ns, iid).name}`, "Pay {2}", "Let them take it", { who, iid }) : ns),
   gauntlets(ns, { source, who, iid }) {
     const own = getBF(ns, iid) ? swapsFor(ns, getBF(ns, iid), who).filter(c => canBeTarget(c, source, ns)) : [];
-    return own.length ? askWhich(ns, 'gauntlets', who, source, `give what for ${getBF(ns, iid).name}?`, own, { iid }) : ns;
+    return own.length ? askWhich(ns, 'gauntlets', who, source, `choose what to give for ${getBF(ns, iid).name}`, own, { iid }) : ns;
   },
   wand: (ns, { source, who, iid, price }) => createPendingChoice(ns, {
     kind: 'wand', controller: who, sourceCardId: source.iid, source, iid, amount: price, prompt: `${source.name}: ${ns[who].hand.find(c => c.iid === iid)?.name}`,
@@ -362,45 +402,45 @@ export const QUESTIONS = {
   }),
   swapBlockers(ns, { source, who, iid }) {
     const partners = getBF(ns, iid) ? partnersFor(ns, getBF(ns, iid)) : [];
-    return partners.length ? askWhich(ns, 'swapBlockers', who, source, `trade ${getBF(ns, iid).name} for which blocker?`, partners, { iid }) : ns;
+    return partners.length ? askWhich(ns, 'swapBlockers', who, source, `choose a blocker to trade ${getBF(ns, iid).name} for`, partners, { iid }) : ns;
   },
   // Floating Skull. Without a use for it, the mana could burn.
   skull: (ns, { source, who, amount }) => createPendingChoice(ns, {
-    kind: 'skull', controller: who, sourceCardId: source.iid, source, amount, prompt: `${source.name}: add ${amount} blue mana?`,
+    kind: 'skull', controller: who, sourceCardId: source.iid, source, amount, prompt: `${source.name}: you may add ${amount} blue mana`,
     options: [{ id: "YES", label: `Add ${amount} blue mana` }, { id: "NO", label: "No" }],
   }),
   prometheus(ns, { source, who, owner }) {
     const [top] = ns[owner].lib;
     return top ? createPendingChoice(ns, {
-      kind: 'prometheus', controller: who, sourceCardId: source.iid, source, owner, prompt: `${source.name}: ${top.name} is on top of the library. Where does it go?`,
+      kind: 'prometheus', controller: who, sourceCardId: source.iid, source, owner, prompt: `${source.name}: ${top.name} is on top of the library. Choose where it goes`,
       options: [{ id: "KEEP", label: "Back on top" }, { id: "BURY", label: "Into the graveyard" }],
     }) : ns;
   },
   // Lesser Black Demon, and Lesser Red Demon with a land.
   demonToll(ns, { source, who, land = false }) {
     const prey = ns[who].bf.filter(land ? isLand : isCre);
-    return prey.length ? askWhich(ns, 'demonToll', who, source, `sacrifice a ${land ? "land" : "creature"}?`, prey, {}, "Take 5 damage") : SECOND_ANSWERS.demonToll(ns, { controller: who, source }, "NONE");
+    return prey.length ? askWhich(ns, 'demonToll', who, source, `you may choose a ${land ? "land" : "creature"} to sacrifice`, prey, {}, "Take 5 damage") : SECOND_ANSWERS.demonToll(ns, { controller: who, source }, "NONE");
   },
   whiteDoom(ns, { source, who }) {
     const all = ns[who].bf.filter(c => !c.isToken);
-    return all.length && !ns.over && ns[who].life > 0 ? askWhich(ns, 'whiteDoom', who, source, "sacrifice a permanent for 1 life?", all, {}, "Done") : ns;
+    return all.length && !ns.over && ns[who].life > 0 ? askWhich(ns, 'whiteDoom', who, source, "you may sacrifice a permanent for 1 life", all, {}, "Done") : ns;
   },
   subgame: startSubgame,
   command(ns, { source, who }) {
     const foe = foeOf(who);
     if (!ns[foe].hand.length) return dlog(ns, `${source.name}: there is no card to play.`, "effect");
-    const choice = askWhich(ns, 'command', who, source, "your opponent plays which card?", ns[foe].hand);
+    const choice = askWhich(ns, 'command', who, source, "choose a card for your opponent to play", ns[foe].hand);
     return { ...choice, pendingChoice: { ...choice.pendingChoice, options: choice.pendingChoice.options.map((o, i) => (playCommanded(ns, foe, ns[foe].hand[i]) ? o : { ...o, label: `${o.label} (can't be played)`, unable: true })) } };
   },
   giveUpLand(ns, { source, who }) {
     const lands = ns[who].bf.filter(isLand);
-    return lands.length ? askWhich(ns, 'giveUpLand', who, source, "sacrifice which land?", lands) : ns;
+    return lands.length ? askWhich(ns, 'giveUpLand', who, source, "choose a land to sacrifice", lands) : ns;
   },
   // Diabolic Edict: "Target player sacrifices a creature of their choice."
   edict(ns, { source, who, left }) {
     const own = ns[who].bf.filter(isCre);
     if (left < 1 || !own.length) return ns;
-    if (own.length > left) return askWhich(ns, 'edict', who, source, "sacrifice which creature?", own, { left });
+    if (own.length > left) return askWhich(ns, 'edict', who, source, "choose a creature to sacrifice", own, { left });
     return own.reduce((s, c) => (getBF(s, c.iid) ? dlog(zMove(s, c.iid, who, who, "gy"), `${source.name}: ${who} sacrifices ${c.name}.`, "effect") : s), ns);
   },
   // The target of a trigger with a script. SIMPLIFICATION: it is chosen as the trigger resolves, not as it goes on the stack.
@@ -408,10 +448,10 @@ export const QUESTIONS = {
     const able = aimsOf(ns, script.aim, source, who).filter(c => c.iid !== script.not);
     if (!able.length) return dlog(ns, `${source.name}: there is no target.`, "effect");
     if (able.length === 1 && !script.may) return runScript(ns, script, { card: source, caster: who, targets: [able[0].iid], event });
-    return askWhich(ns, 'aimTrigger', who, source, script.ask ?? "which target?", able, { script, event }, script.may ? "None" : null);
+    return askWhich(ns, 'aimTrigger', who, source, script.ask ?? "choose a target", able, { script, event }, script.may ? "None" : null);
   },
   // Coercion: "You choose a card from it."
-  takeCard: (ns, { source, who, from }) => (ns[from].hand.length ? askWhich(ns, 'takeCard', who, source, "discard which of these cards?", ns[from].hand, { from }) : ns),
+  takeCard: (ns, { source, who, from }) => (ns[from].hand.length ? askWhich(ns, 'takeCard', who, source, "choose a card to discard", ns[from].hand, { from }) : ns),
   willow(ns, { iid }) {
     const self = getBF(ns, iid);
     if (!self) return ns;
@@ -419,39 +459,39 @@ export const QUESTIONS = {
     const size = counter === "P0P1" ? "+0/+1" : "+1/+1";
     // Ice Maiden: {W/U} is either of the two.
     const [first, second] = cost.split("/");
-    if (!second) return askToPay(ns, 'willow', self.controller, self, first, `pay ${[...first].map(m => `{${m}}`).join("")} for a ${size} counter?`, "Pay", "Don't pay", { counter });
+    if (!second) return askToPay(ns, 'willow', self.controller, self, first, `you may pay ${[...first].map(m => `{${m}}`).join("")} for a ${size} counter`, "Pay", "Don't pay", { counter });
     return createPendingChoice(ns, {
-      kind: 'willow', controller: self.controller, sourceCardId: iid, source: self, counter, prompt: `${self.name}: pay {${first}} or {${second}} for a ${size} counter?`,
+      kind: 'willow', controller: self.controller, sourceCardId: iid, source: self, counter, prompt: `${self.name}: you may pay {${first}} or {${second}} for a ${size} counter`,
       options: [{ id: "PAY", label: `Pay ${COLOR_WORDS[first]} mana`, price: first }, { id: "PAY2", label: `Pay ${COLOR_WORDS[second]} mana`, price: second }, { id: "NO", label: "Not now" }],
     });
   },
   fizzle(ns, { source, who, left }) {
     const own = ns[who].bf.filter(isEnch);
     if (left < 1 || !own.length) return ns;
-    if (own.length > left) return askWhich(ns, 'fizzle', who, source, `sacrifice which enchantment? (${left} to go)`, own, { left });
+    if (own.length > left) return askWhich(ns, 'fizzle', who, source, `choose an enchantment to sacrifice (${left} to go)`, own, { left });
     return own.reduce((s, c) => (getBF(s, c.iid) ? dlog(zMove(s, c.iid, who, who, "gy"), `${source.name}: ${who} sacrifices ${c.name}.`, "effect") : s), ns);
   },
   lore: (ns, { source, who, iid, toughness }) => (getBF(ns, iid) ? createPendingChoice(ns, {
-    kind: 'lore', controller: who, sourceCardId: source.iid, source, iid, toughness, prompt: `Forbidden Lore: what does ${getBF(ns, iid).name} get?`,
+    kind: 'lore', controller: who, sourceCardId: source.iid, source, iid, toughness, prompt: `Forbidden Lore: choose what ${getBF(ns, iid).name} gets`,
     options: [{ id: "POWER", label: "+1/+0" }, { id: "TOUGHNESS", label: `+0/+${toughness}` }],
   }) : ns),
   // Drought
   parch(ns, { source, who, left }) {
     const islands = everyone(ns).filter(c => isLandOf(c, "Island") && !c.parched && canBeTarget(c, source, ns));
-    return left > 0 && islands.length ? askWhich(ns, 'parch', who, source, `tap which Island? (${left} to go)`, islands, { left }, "Done") : ns;
+    return left > 0 && islands.length ? askWhich(ns, 'parch', who, source, `choose an Island to tap (${left} to go)`, islands, { left }, "Done") : ns;
   },
   // Terramorph: "choose a basic land you control with a type different than Terramorph. If you can't, sacrifice Terramorph."
   // Greater Demon: "11 damage to you unless you sacrifice a land and a creature."
   greatToll(ns, { source, who, landIid }) {
     const prey = ns[who].bf.filter(landIid ? c => isCre(c) && c.iid !== landIid : isLand);
     if (!prey.length || !ns[who].bf.some(isCre)) return burn(ns, source, who, 11);
-    return askWhich(ns, "greatToll", who, source, landIid ? "and which creature?" : "sacrifice a land and a creature? Which land?", prey, { landIid }, "Take 11 damage");
+    return askWhich(ns, "greatToll", who, source, landIid ? "now choose a creature to sacrifice" : "you may sacrifice a land and a creature. Choose the land", prey, { landIid }, "Take 11 damage");
   },
   // Shield Bearer: "choose a target creature."
   guardOne(ns, { source }) {
     const self = getBF(ns, source.iid);
     const able = self ? everyone(ns).filter(c => isCre(c) && canBeTarget(c, self, ns)) : [];
-    return able.length ? askWhich(ns, "guardOne", self.controller, self, "which creature gets +0/+4?", able) : ns;
+    return able.length ? askWhich(ns, "guardOne", self.controller, self, "choose a creature to get +0/+4", able) : ns;
   },
   terramorph(ns, { iid }) {
     const self = getBF(ns, iid);
@@ -460,16 +500,16 @@ export const QUESTIONS = {
     const types = Object.keys(LAND_TYPE_MANA).filter(type => !isLandOf(self, type) && ns[who].bf.some(c => isBasicLand(c) && isLandOf(c, type)));
     if (!types.length) return dlog(zMove(ns, iid, who, who, "gy"), `${self.name} finds no other land to become, and is sacrificed.`, "effect");
     if (types.length === 1) return SECOND_ANSWERS.terramorph(ns, { source: self }, types[0]);
-    return createPendingChoice(ns, { kind: 'terramorph', controller: who, sourceCardId: iid, source: self, prompt: `${self.name}: become which land?`, options: types.map(type => ({ id: type, label: type })) });
+    return createPendingChoice(ns, { kind: 'terramorph', controller: who, sourceCardId: iid, source: self, prompt: `${self.name}: choose a land type`, options: types.map(type => ({ id: type, label: type })) });
   },
   // Perimeterradactyl: "choose a number between 0 and 10", as it enters and in each of its controller's upkeeps.
   chooseSize: (ns, { source }) => createPendingChoice(ns, {
-    kind: 'chooseSize', controller: getBF(ns, source.iid)?.controller ?? source.controller, sourceCardId: source.iid, source, prompt: `${source.name}: which size?`,
+    kind: 'chooseSize', controller: getBF(ns, source.iid)?.controller ?? source.controller, sourceCardId: source.iid, source, prompt: `${source.name}: choose a size`,
     options: Array.from({ length: source.sizes + 1 }, (_, n) => ({ id: String(n), label: `${n}/${source.sizes - n}` })),
   }),
-  tinkerer: (ns, { source, who }) => (ns[who].lib.length ? askToPay(ns, 'tinkerer', who, source, "U", "pay {U} to draw a card?", "Draw a card", "Not now") : ns),
+  tinkerer: (ns, { source, who }) => (ns[who].lib.length ? askToPay(ns, 'tinkerer', who, source, "U", "you may pay {U} to draw a card", "Draw a card", "Not now") : ns),
   imprison: (ns, { source, iid, itemId }) => (getBF(ns, source.iid) && getBF(ns, iid)
-    ? askToPay(ns, 'imprison', source.controller, source, "1", `pay {1} to hold ${getBF(ns, iid).name}?`, itemId ? "Counter its ability" : "Take it out of combat", `Lose ${source.name}`, { iid, itemId }) : ns),
+    ? askToPay(ns, 'imprison', source.controller, source, "1", `you may pay {1} to hold ${getBF(ns, iid).name}`, itemId ? "Counter its ability" : "Take it out of combat", `Lose ${source.name}`, { iid, itemId }) : ns),
 
   // -- Spectral Chaos: the hard cards --
   setSignals: (ns, { iid, iids }) => altered(ns, iid, () => ({ signals: iids })),
@@ -477,35 +517,35 @@ export const QUESTIONS = {
   betrayed(ns, { iid }) {
     const traitor = getBF(ns, iid);
     const guards = traitor && ns.attackers.includes(iid) ? ns[traitor.controller].bf.filter(c => isCre(c) && !ns.attackers.includes(c.iid) && !blocksOf(ns, c.iid).length && canBlockDuel(c, traitor, ns[traitor.controller].bf, ns)) : [];
-    return guards.length ? askWhich(ns, 'betrayed', traitor.controller, traitor, "attacks its own controller. Who blocks it?", guards, { iid }, "Nobody else") : ns;
+    return guards.length ? askWhich(ns, 'betrayed', traitor.controller, traitor, "attacks its own controller. Choose a blocker", guards, { iid }, "Nobody else") : ns;
   },
   battleSwap(ns, { source, who, iid }) {
     const c = getBF(ns, iid);
     if (!c) return ns;
     if (ns.attackers.includes(iid)) {
       const others = ns.attackers.map(id => getBF(ns, id)).filter(x => x && x.iid !== iid && canBeTarget(x, source, ns, true));
-      return others.length ? askWhich(ns, 'battleSwap', who, source, `trade the blockers of ${c.name} with those of whom?`, others, { iid }) : ns;
+      return others.length ? askWhich(ns, 'battleSwap', who, source, `choose an attacker to trade blockers with ${c.name}`, others, { iid }) : ns;
     }
     const others = ns.attackers.map(id => getBF(ns, id)).filter(x => x && !blocksOf(ns, iid).includes(x.iid) && canBlockDuel(c, x, ns[c.controller].bf, ns));
-    return askWhich(ns, 'battleSwap', who, source, `${c.name} leaves combat, or blocks whom?`, others, { iid }, "It leaves combat");
+    return askWhich(ns, 'battleSwap', who, source, `choose an attacker for ${c.name} to block, or remove it from combat`, others, { iid }, "It leaves combat");
   },
   // Instigator and Defensive Maneuvers: "Any number of target creatures".
   incite(ns, { source, who, side, blocks = false, picks = [] }) {
     const left = ns[side].bf.filter(c => isCre(c) && !c.tapped && !picks.includes(c.iid) && canBeTarget(c, source, ns, blocks) && (blocks || !attackBan(ns, c)));
     if (!left.length) return incited(ns, source, picks, blocks);
-    return askWhich(ns, 'incite', who, source, blocks ? "who has to block?" : "who has to attack?", left, { side, blocks, picks }, picks.length ? "Enough" : "None");
+    return askWhich(ns, 'incite', who, source, blocks ? "choose a creature that has to block" : "choose a creature that has to attack", left, { side, blocks, picks }, picks.length ? "Enough" : "None");
   },
   // Mirror. "the defending player chooses which blocker is enchanted by each aura"
   mirror(ns, { source, moves, settled = [] }) {
     if (!moves.length) return settled.reduce((s, [iid, to]) => (newHostsFor(s, iid).some(c => c.iid === to) ? SECOND_ANSWERS.moveAura(s, { iid }, to) : s), ns);
     const [{ iid, to }, ...rest] = moves;
     if (to.length === 1) return QUESTIONS.mirror(ns, { source, moves: rest, settled: [...settled, [iid, to[0]]] });
-    return askWhich(ns, 'mirror', foeOf(ns.active), source, `${auraOn(ns, iid)?.record?.name ?? "the Aura"} goes to which creature?`, to.map(id => getBF(ns, id)).filter(Boolean), { moves, settled });
+    return askWhich(ns, 'mirror', foeOf(ns.active), source, `choose a creature to attach ${auraOn(ns, iid)?.record?.name ?? "the Aura"} to`, to.map(id => getBF(ns, id)).filter(Boolean), { moves, settled });
   },
   rearrange(ns, { source, who, settled = [] }) {
     for (const { iid, host, name } of creatureAuras(ns).filter(a => !settled.includes(a.iid))) {
       const hosts = newHostsFor(ns, iid).filter(c => c.controller === host.controller);
-      if (hosts.length) return askWhich(ns, 'rearrange', who, source, `${name} on ${host.name} goes where?`, hosts, { iid, settled }, "It stays");
+      if (hosts.length) return askWhich(ns, 'rearrange', who, source, `choose where to move ${name} on ${host.name}`, hosts, { iid, settled }, "It stays");
     }
     return ns;
   },
@@ -518,12 +558,12 @@ export const QUESTIONS = {
   // Unnatural Selection. The answer brings its target and X along.
   freeCast(ns, { source, who, iid }) {
     const card = ns[who].lib.find(c => c.iid === iid);
-    return card ? createPendingChoice(ns, { kind: 'freeCast', controller: who, sourceCardId: source.iid, source, iid, prompt: `${source.name}: cast ${card.name} for free?`,
+    return card ? createPendingChoice(ns, { kind: 'freeCast', controller: who, sourceCardId: source.iid, source, iid, prompt: `${source.name}: you may cast ${card.name} for free`,
       options: [{ id: "PLAY", label: `Cast ${card.name}` }, { id: "NO", label: "No" }] }) : ns;
   },
   waltz(ns, { source, who }) {
     const songs = ns[who].gy.filter(c => isInst(c) || isSort(c));
-    return askWhich(ns, 'waltz', who, source, "exile which card instead of drawing? You can cast it this turn", songs, {}, "Draw a card");
+    return askWhich(ns, 'waltz', who, source, "you may exile a card instead of drawing. You can cast it this turn", songs, {}, "Draw a card");
   },
 
   // -- Spectral Chaos: the cards that ask for a choice --
@@ -531,7 +571,7 @@ export const QUESTIONS = {
   equip(ns, { iid }) {
     const gear = getBF(ns, iid);
     const hosts = gear ? ns[gear.controller].bf.filter(c => isCre(c) && !isWall(c) && c.iid !== gear.equipsIid && !isProtectedFromSource(c, gear, ns)) : [];
-    return hosts.length ? askWhich(ns, 'equip', gear.controller, gear, "attach it to which creature?", hosts, { iid }, gear.equipsIid ? "Don't move it" : "None") : ns;
+    return hosts.length ? askWhich(ns, 'equip', gear.controller, gear, "you may choose a creature to attach it to", hosts, { iid }, gear.equipsIid ? "Don't move it" : "None") : ns;
   },
   // Lucky Number's X, once it is on the battlefield. Nobody is asked.
   setNumber: (ns, { iid, n }) => altered(ns, iid, () => ({ chosenNumber: n })),
@@ -547,7 +587,7 @@ export const QUESTIONS = {
     if (!c?.tapped) return QUESTIONS.wake(ns, { source, waiting: rest });
     const price = source.sleepers === "all" ? Math.max(0, getPow(c, ns)) : source.sleepers === "number" ? 2 : 4;
     if (!price) return QUESTIONS.wake(altered(dlog(ns, `${c.name} untaps for nothing (${source.name}).`, "effect"), iid, () => ({ tapped: false })), { source, waiting: rest });
-    return askToPay(ns, 'wake', c.controller, source, String(price), `pay {${price}} to untap ${c.name}?`, "Untap it", "Leave it tapped", { waiting });
+    return askToPay(ns, 'wake', c.controller, source, String(price), `you may pay {${price}} to untap ${c.name}`, "Untap it", "Leave it tapped", { waiting });
   },
   // "Each player sacrifices ... Then everything is sacrificed simultaneously." Those in `players` still have to pick.
   tribute(ns, { source, players, picks = [] }) {
@@ -559,29 +599,29 @@ export const QUESTIONS = {
     const left = all.filter(c => !picks.includes(c.iid));
     const missing = due - (all.length - left.length);
     if (missing <= 0 || missing >= left.length) return QUESTIONS.tribute(ns, { source, players: rest, picks: missing > 0 ? [...picks, ...left.map(c => c.iid)] : picks });
-    return askWhich(ns, 'tribute', who, source, `sacrifice what?${missing > 1 ? ` (${missing} to go)` : ""}`, left, { players, picks });
+    return askWhich(ns, 'tribute', who, source, `choose a permanent to sacrifice${missing > 1 ? ` (${missing} to go)` : ""}`, left, { players, picks });
   },
   empathy: (ns, { source, who }) => (getBF(ns, source.iid)
-    ? askToPay(ns, 'empathy', who, source, "WW", `pay {W}{W}, or it deals ${numberOn(source, 0, 1)} damage to everybody?`, "Pay {W}{W}", "Let it happen") : ns),
+    ? askToPay(ns, 'empathy', who, source, "WW", `pay {W}{W}, or it deals ${numberOn(source, 0, 1)} damage to everybody`, "Pay {W}{W}", "Let it happen") : ns),
   chainReaction(ns, { source, who, amount }) {
     const near = everyone(ns).filter(c => isCre(c) && getTou(c, ns) < amount && canBeTarget(c, source, ns));
-    return near.length ? askWhich(ns, 'chainReaction', who, source, `${amount} damage to which creature?`, near, { amount }) : ns;
+    return near.length ? askWhich(ns, 'chainReaction', who, source, `choose a creature to deal ${amount} damage to`, near, { amount }) : ns;
   },
   soulitude(ns, { source, who }) {
     const prey = everyone(ns).filter(c => isEnch(c) && canBeTarget(c, source, ns));
     if (!prey.length) return ns;
-    const choice = askWhich(ns, 'soulitude', who, source, "pay {G} to destroy an enchantment?", prey, {}, "No");
+    const choice = askWhich(ns, 'soulitude', who, source, "you may pay {G} to destroy an enchantment", prey, {}, "No");
     return { ...choice, pendingChoice: { ...choice.pendingChoice, options: choice.pendingChoice.options.map(o => (o.id === "NONE" ? o : { ...o, price: "G" })) } };
   },
   landfall(ns, { source, who, picks = [] }) {
     const lands = ns[who].bf.filter(c => isLand(c) && !picks.includes(c.iid));
     if (!lands.length) return SECOND_ANSWERS.landfall(ns, { controller: who, source, picks }, "NONE");
-    return askWhich(ns, 'landfall', who, source, `sacrifice which land? (${picks.length} so far)`, lands, { picks }, picks.length ? "Enough" : "None");
+    return askWhich(ns, 'landfall', who, source, `choose a land to sacrifice (${picks.length} so far)`, lands, { picks }, picks.length ? "Enough" : "None");
   },
   landfallAim(ns, { source, who, left, hits = [] }) {
     const near = everyone(ns).filter(c => isCre(c) && canBeTarget(c, source, ns, true));
     if (!left || !near.length) return shared(ns, source, hits);
-    return askWhich(ns, 'landfallAim', who, source, `1 damage to which creature? (${left} to go)`, near, { left, hits });
+    return askWhich(ns, 'landfallAim', who, source, `choose a creature to deal 1 damage to (${left} to go)`, near, { left, hits });
   },
   // Antiredundancy Coil. The one of each name that has the most to lose isn't asked for.
   redundant(ns, { source, players, settled = [], doomed = [] }) {
@@ -599,17 +639,17 @@ export const QUESTIONS = {
   potato(ns, { iid }) {
     const hot = getBF(ns, iid);
     const n = hot?.counters?.CHARGE ?? 0;
-    return n ? askToPay(ns, 'potato', hot.controller, hot, String(n), `pay {${n}}, or take ${n} damage?`, `Pay {${n}}`, `Take ${n} damage`, { iid }) : ns;
+    return n ? askToPay(ns, 'potato', hot.controller, hot, String(n), `pay {${n}}, or take ${n} damage`, `Pay {${n}}`, `Take ${n} damage`, { iid }) : ns;
   },
   ruin(ns, { source, settled = [] }) {
     const own = getBF(ns, source.iid) ? ns[source.controller].bf.filter(c => isCre(c) && !settled.includes(c.iid)) : [];
     if (!own.length) return ns;
-    const choice = askWhich(ns, 'ruin', source.controller, source, "whose ruin counter changes?", own, { settled }, "Done");
+    const choice = askWhich(ns, 'ruin', source.controller, source, "choose a permanent whose ruin counters change", own, { settled }, "Done");
     return { ...choice, pendingChoice: { ...choice.pendingChoice, options: choice.pendingChoice.options.map((o, i) => (own[i] ? { ...o, label: `${o.label}: ${own[i].counters?.RUIN ? "take it off" : "add one"}` } : o)) } };
   },
   summons(ns, { source, who, pool, first = null }) {
     const cards = ns[foeOf(who)].lib.filter(c => pool.includes(c.iid) && c.iid !== first);
-    return cards.length ? askWhich(ns, 'summons', who, source, first ? "and which one does your opponent get?" : "which creature do you get?", cards, { pool, first }) : ns;
+    return cards.length ? askWhich(ns, 'summons', who, source, first ? "choose a creature for your opponent" : "choose a creature for you", cards, { pool, first }) : ns;
   },
 };
 
@@ -834,6 +874,20 @@ export const SECOND_ANSWERS = {
   },
   edict: (ns, { controller: who, source, left }, id) => askLater(dlog(zMove(ns, id, who, who, "gy"), `${source.name}: ${who} sacrifices ${getBF(ns, id).name}.`, "effect"), 'edict', { source, who, left: left - 1 }),
   aimTrigger: (ns, { controller: who, source, script, event }, id) => (id === "NONE" ? ns : runScript(ns, script, { card: source, caster: who, targets: [id], event })),
+  protectColor: (ns, { iid }, id) => (getBF(ns, iid) ? dlog(buffed(ns, iid, { layerDef: { layer: 6, addProtection: [id] } }), `${getBF(ns, iid).name} has protection from ${COLOR_WORDS[id]} until end of turn.`, "effect") : ns),
+  study(ns, { controller: who, iid, left, followUps, chained }, id) {
+    if (id === "DRAW" || !getBF(ns, iid)) return performDraws(ns, who, left, followUps, chained, true);
+    return performDraws(dlog(addCounters(ns, iid, "STUDY", 1), `${getBF(ns, iid).name} gets a study counter.`, "effect"), who, left - 1, followUps);
+  },
+  orders: (ns, { controller: who, source, iids }, id) => (id === "NONE" ? ordered(ns, source, who, iids) : QUESTIONS.orders(ns, { source, who, iids: [...iids, id] })),
+  keepOnly: (ns, { source, players, kinds, among, step, kept }, id) => QUESTIONS.keepOnly(ns, { source, players, kinds, among, step: step + 1, kept: [...kept, id] }),
+  guardSource(ns, { source, guard, options }, id) {
+    const name = options.find(o => o.id === id).label;
+    if (!guard.iid) return dlog({ ...ns, turnState: { ...ns.turnState, voids: [...(ns.turnState.voids ?? []), { iid: id, by: source.name }] } }, `${source.name} will prevent the next damage of ${name}.`, "effect");
+    const entry = { mode: guard.to ? 'redirect' : 'guard', chosenSourceIid: id, shieldSourceIid: source.iid, shieldSourceName: guard.to ? getBF(ns, guard.to)?.name : source.name, ...(guard.to && { redirectToCreatureIid: guard.to, lasts: true }) };
+    const on = ns.turnState.creatureDamageShields ?? {};
+    return dlog({ ...ns, turnState: { ...ns.turnState, creatureDamageShields: { ...on, [guard.iid]: [...(on[guard.iid] ?? []), entry] } } }, `${source.name}: shields against ${name}.`, "effect");
+  },
   takeCard: (ns, { source, from }, id) => dlog(discardCard(ns, from, id, { cause: 'effect', sourceName: source.name }), `${source.name}: ${from} discards ${ns[from].hand.find(c => c.iid === id).name}.`, "effect"),
   giveUpLand: (ns, { controller: who, source }, id) => dlog(zMove(ns, id, who, who, "gy"), `${source.name}: ${who} sacrifices ${getBF(ns, id).name}.`, "effect"),
   willow(ns, choice, id) {
@@ -976,13 +1030,11 @@ export const sworn = (state, who, iids) => ({ ...state, turnState: { ...state.tu
 
 /** What the answer to a question from above does, by the kind of the pendingChoice. The state no longer has the question. */
 export const MORE_ANSWERS = {
-  searchLand(ns, { controller: who, source, to, left, may, tapped, land, taken, all }, id) {
-    const next = { source, who, to, may, tapped, land };
+  searchLand(ns, { controller: who, source, to, left, may, tapped, land, named, taken }, id) {
+    const next = { source, who, to, may, tapped, land, named };
     if (id === "NONE") return askLater(ns, 'searchLand', { ...next, left: 0, taken });
-    const name = ns[who].lib.find(c => c.iid === id)?.name;
-    const ids = all ? ns[who].lib.filter(c => c.name === name).slice(0, left).map(c => c.iid) : [id];
-    const moved = ids.reduce((state, iid) => { const s = zMove(state, iid, who, who, to); return tapped ? altered(s, iid, () => ({ tapped: true })) : s; }, ns);
-    return askLater(moved, 'searchLand', { ...next, left: all ? 0 : left - 1, taken: taken + ids.length });
+    const moved = zMove(ns, id, who, who, to);
+    return askLater(tapped ? altered(moved, id, () => ({ tapped: true })) : moved, 'searchLand', { ...next, left: left - 1, taken: taken + 1 });
   },
   cleansing(ns, { controller: who, source, saved, waiting }, id) {
     if (id === "DONE") return askCleansing(ns, { source, saved, waiting: waiting.slice(1) });

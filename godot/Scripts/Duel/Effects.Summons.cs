@@ -16,6 +16,7 @@ public partial class Effects
     {
         ["serra_angel"] = ("serra_angel", 1.12f, "ffeab0", 1.6f),
         ["shivan_dragon"] = ("shivan_dragon", 0.95f, "ff7a30", 1.9f),
+        ["force_of_nature"] = ("force_of_nature", 1.15f, "a4d65a", 1.7f),
     };
 
     public static float Wait(CardView card) => Summons.TryGetValue(card.Id, out var summon) ? summon.Wait : 0;
@@ -52,7 +53,12 @@ public partial class Effects
             material.SetShaderParameter("gone", gone);
             material.SetShaderParameter("birth", 1 - Between(time, 0.6f, 1.3f));
         }
-        var (pose, length) = id == "serra_angel" ? Angel(Part, Grow) : Dragon(Part, Grow, stand);
+        var (pose, length) = id switch
+        {
+            "serra_angel" => Angel(Part, Grow),
+            "shivan_dragon" => Dragon(Part, Grow, stand),
+            _ => Giant(Part, Grow, at),
+        };
         pose(0);
         stand.CreateTween().TweenMethod(Callable.From(pose), 0f, length, length);
         Remember(stand, length);
@@ -109,6 +115,27 @@ public partial class Effects
             lamp.LightEnergy = burning ? 2 + Mathf.Sin(time * 47) * 0.5f : lamp.LightEnergy * 0.85f;
             if (burning) Heat(0.7f);
         }, 3.25f);
+    }
+
+    /// <summary>Heaves itself out, raises both fists and brings them down so hard that the table shakes, and fades away.</summary>
+    private (Action<float> Pose, float Length) Giant(Func<string, Node3D> part, Action<float, float, float, float> grow, Vector3 at)
+    {
+        var (body, head, right, left) = (part("Body"), part("Head"), part("Arm_R"), part("Arm_L"));
+        var struck = false;
+        return (time =>
+        {
+            grow(time, 1.9f, 2.15f, 3.05f);
+            var raised = Between(time, 0.6f, 1.15f) * (1 - Mathf.Pow(Mathf.Clamp((time - 1.33f) / 0.15f, 0, 1), 2));
+            var down = Between(time, 1.4f, 1.48f) * (1 - 0.6f * Between(time, 1.6f, 2));
+            foreach (var arm in new[] { right, left }) arm.Rotation = new(-2.3f * raised + 0.3f * down, 0, (arm == right ? -0.12f : 0.12f) * raised);
+            body.Rotation = new(-0.16f * raised + 0.2f * down, 0, 0);
+            head.Rotation = new(-0.3f * raised - 0.2f * down, 0, 0);
+            if (struck || time < 1.48f) return;
+            struck = true;
+            Slam(at, Director.Big * 2, new("a4d65a"));
+            Shake(0.9f);
+            Sounds.Play("quake");
+        }, 3.05f);
     }
 
     /// <summary>A stream of flames along its own -Z. What has left the mouth goes on straight, so a turning head draws an arc.</summary>

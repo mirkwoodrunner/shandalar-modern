@@ -220,22 +220,13 @@ Action: UPKEEP_CHOICE_RESOLVE { choice: "PAY_GGGG" | "TAKE_DAMAGE" }
 Modal: src/ui/duel/ForceOfNatureUpkeepModal.tsx (shared desktop + mobile; desktop/mobile parity as of 2026-06-24)
 ```
 
-#### Sphere Lifegain Cycle — Crystal Rod / Iron Star / Ivory Cup / Wooden Sphere (cast-triggered optional pay)
+#### Color spheres: Crystal Rod, Iron Star, Ivory Cup, Throne of Bone, Wooden Sphere
 ```
-Status: ACTIVE (Batch A4, 2026-06-28)
-Cards: crystal_rod (U), iron_star (R), ivory_cup (W), wooden_sphere (G)
-Trigger site: CAST_SPELL reducer in DuelCore.js, fires on cast (not resolution)
-State field: pendingSphereTrigger { sphereCardId, sphereCardName, controller, queue[] }
-Action: SPHERE_TRIGGER_RESOLVE { paid: boolean }
-  paid=true:  deducts 1 generic mana, gains 1 life via hurt(ns, controller, -1, name)
-  paid=false: no effect
-Human resolution: SphereTriggerModal.tsx (shared desktop + mobile; data-testid="sphere-trigger-modal")
-AI resolution: useDuelController.ts AI main loop; always pays if able (no downside)
-Multiple spheres: queued in pendingSphereTrigger.queue[], resolved serially
-ADVANCE_PHASE gate: blocked while pendingSphereTrigger is set
+Status: ACTIVE (normal triggered abilities since 2026-12-31)
+Data: triggeredAbilities in src/data/cards.js
+AI: canSpare in src/engine/aiCards.js
 Spec: docs/SYSTEMS.md Section 25
-Tests: src/engine/__tests__/sphereCycle.test.js (SPHERE-01 through SPHERE-06 + per-color + queue)
-       tests/e2e/batch-a4-sphere-cycle.spec.ts (A4-E01 through A4-E04, dual viewport)
+Tests: src/session/__tests__/cardSupport.test.js
 ```
 
 ### Status
@@ -7932,6 +7923,48 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 
 - **Rules:** SYSTEMS.md S36.5.
 - **Tests:** `tests/scenarios/buyback.test.js`, `src/session/__tests__/missingCards.test.js`.
+
+## Tempest, step 3: white -- 2026-12-31 (TEMPEST-WHITE-1)
+
+| What | Where |
+|---|---|
+| The 27 cards | `src/data/cardsTempest.js` |
+| Their ops | `core/scripts.js`: `digFor` to `giveOrders` in SYSTEMS.md S36.2 |
+| "Becomes the target" | `targeted` in `DuelCore.js`, `selfTargeted` in `core/triggers.js` |
+| Blocking limits, Light of Day, Rolling Stones | `mostBlocks` in `core/combat.js`, `dazzled` in `core/state.js`, `heldByDefender` in `DuelCore.js` |
+| Shields: Temper, Samite Blessing, Penance, Hidden Retreat, Kor Chant | `growingShield`, `turnState.voids` and `turnState.muted`, and the shield modes `guard` and `redirect` in `core/state.js` |
+| Oracle en-Vec | `ordersNow`, `state.orders` in `DuelCore.js` and `core/turn.js` |
+| The questions | `protectColor`, `study`, `orders`, `keepOnly`, `guardSource` in `core/questions.js` |
+| Fix: a "you may" trigger of a creature that has died did nothing | `RESOLVE_CHOICE` in `DuelCore.js` |
+| The AI | `whiteSpell`, `whiteAbility` in `aiCards.js` |
+
+- **Rules:** SYSTEMS.md S36.6.
+- **Tests:** `tests/scenarios/tempest.test.js`, `src/session/__tests__/missingCards.test.js`.
+
+## Rules, targets and libraries -- 2026-12-31 (TEMPEST-NOTES-3)
+
+| What | Where |
+|---|---|
+| Premodern plays by Modern rules, and ten poison counters lose in every ruleset | `cardSets.js`, `rulesets.js` |
+| A library search shows the whole library. Cards that can't be picked are darker | `searchLand` in `core/questions.js`, `Waiting.Others`, `Choice.ToSee` in `Hud.cs` |
+| Harrow asks for each of its two lands, which may be the same type | `core/questions.js` |
+| A button switches between both graveyards, which are shown whole | `Graveyard` and `LookThrough` in `PlayerInput.cs` |
+| "player" and "opponent" for turns and phases | `duelLog.js`, `Hud.cs`, `Director.cs` |
+| Coercion and the like show the cards | `duelView.js`, `Hud.cs` |
+| Auto-pass can be turned off, and "Pass until my turn" | `everyStep`, `passTurn` in `duelFlow.js`; `GameSettings.AutoPass` |
+| The color spheres are normal triggers, so the AI uses them | `cards.js`, `canSpare` in `aiCards.js` |
+| The AI counts Ball Lightning for less when it picks a creature to return | `AI.js` |
+| While you aim, the target is raised, outlined, named and shown large. The targets of your opponent's spells are marked too | `Board.Mark`, `ShowTargets`, `Director.Point` |
+| The entrance of Force of Nature | `Giant` in `Effects.Summons.cs`, `godot/Models/force_of_nature.glb` |
+| "Token" in the type line | `tokens.js`, `duelView.js`, `FaceStore.Look` 4 |
+| A blocked creature runs at the player only if it deals trample damage to them | `hitEvents` in `duelView.js` |
+| Milled cards turn over and go from the library to the graveyard | `mill` in `duelView.js`, `Director.Mill` |
+| Prompts are instructions, not questions: "Coercion: choose a card to discard", "Cosmic Horror: you may pay its upkeep cost" | `duelFlow.js`, `core/questions.js`, `core/turn.js`, `cardsTempest.js`, `PlayerInput.cs`, `Main.cs`, `ascent.js` |
+| The D-pad keeps the rows of a crowded combat apart | `RowHeight` and `Toward` in `PlayerInput.Pad.cs` |
+
+- **Card tests:** "Two graveyards, and the opponent's hand" and "Force of Nature comes into play". The one with Wasteland has nonbasic
+  lands to target.
+- **Tests:** `cardSupport.test.js`, `triggers.test.js`, `missingCards.test.js`, `duelLog.test.js`, `tempest.test.js`.
 
 ## Choices and wording -- 2026-12-31 (TEMPEST-NOTES-2)
 
