@@ -14,7 +14,7 @@ export const TEST_DECKS = [
       'Angelic Blessing: +3/+3 and flying. Leap: flying, and you draw a card.',
       'Pacifism keeps a Goblin from attacking and blocking.',
       'Dismiss counters a spell, and then you draw a card.',
-      'Time Warp aims at a player. That player takes the next turn.',
+      'Time Warp targets a player, who takes an extra turn after this one.',
     ],
   },
   {
@@ -31,7 +31,7 @@ export const TEST_DECKS = [
     id: 'tempest-dragon', name: 'Tempest: a price to attack', deck: 'WHITE_WEENIE', opponent: 'GOBLIN_RAIDER',
     hand: ['mox_pearl', 'mox_pearl', 'mox_pearl', 'mox_emerald', 'mox_emerald', 'plains', 'plains', 'exalted_dragon', 'lowland_basilisk', 'rootwalla', 'overgrowth', 'scalding_tongs'],
     check: [
-      'Exalted Dragon takes one of your lands each time it attacks, a tapped one first.',
+      'Exalted Dragon: each time it attacks, you choose a land to sacrifice.',
       'Lowland Basilisk destroys whatever it has dealt damage to, at end of combat.',
       'Scalding Tongs deals 1 damage in your upkeep while you have three cards or fewer.',
     ],
@@ -52,7 +52,7 @@ export const TEST_DECKS = [
     check: [
       'Overrun: +3/+3 and trample for your creatures only.',
       'Winds of Rath spares creatures that are enchanted. Evacuation returns every creature.',
-      'Diabolic Edict: the opponent chooses. Coercion: you see their hand and choose.',
+      'Diabolic Edict: your opponent chooses the creature. Coercion: you look at their hand and choose the card.',
       'Mana Leak counters unless they pay {3}.',
     ],
   },
@@ -197,6 +197,25 @@ export const TEST_DECKS = [
       'A Spike that is about to die leaves its counters to another creature, or gains life.',
       'An en-Kor passes damage on to a creature that can take it.',
       'Spike Weaver prevents the damage of an attack that would be too much.',
+    ],
+  },
+  {
+    id: 'tempest-buyback', name: 'Tempest: Buyback', deck: 'WHITE_WEENIE', opponent: 'GOBLIN_RAIDER',
+    hand: ['black_lotus', 'mox_sapphire', 'mox_sapphire', 'mox_jet', 'mox_pearl', 'mox_pearl', 'whispers_of_the_muse', 'lab_rats', 'pegasus_stampede', 'capsize', 'memory_crystal'],
+    check: [
+      'As you cast one of these spells, you can pay its buyback cost, if you have the mana.',
+      'With buyback, the spell returns to your hand as it resolves. Without, it goes to your graveyard.',
+      'Pegasus Stampede: the buyback cost is sacrificing a land, and you choose which.',
+      'Memory Crystal: buyback costs {2} less.',
+    ],
+  },
+  {
+    id: 'tempest-ai-buyback', name: 'Tempest: the opponent has Buyback', deck: 'WHITE_WEENIE', opponent: 'PM_TIDAL_SORCERER',
+    hand: ['mox_pearl', 'mox_pearl', 'mox_pearl', 'serra_angel', 'savannah_lions', 'wall_of_swords', 'pearled_unicorn'],
+    foeHand: ['mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'capsize', 'whispers_of_the_muse', 'memory_crystal'],
+    check: [
+      'The opponent bounces your permanents with Capsize, and pays its buyback cost when they can.',
+      'They cast Whispers of the Muse at the end of your turn.',
     ],
   },
 ];

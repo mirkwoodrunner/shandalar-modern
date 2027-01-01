@@ -223,6 +223,7 @@ const TARGETS = {
   // Ring of Undoing: what the opponent has taken counts too.
   ownedOther: (s, card) => permanents(s, card, c => ownsIt(c, 'p') && c.iid !== card.iid),
   anyPermanent: (s, card) => permanents(s, card),
+  permanent: (s, card) => permanents(s, card),
   ownedPermanent: (s, card) => permanents(s, card, c => isMine(c) && !c.owner), // Not one taken from the opponent.
   opponentsNontoken: (s, card) => permanents(s, card, c => !isMine(c) && !c.isToken),
   // Sleight of Mind needs a color word that means something in this engine.
@@ -723,7 +724,7 @@ function scriptUse({ aim, steps = [] } = {}) {
   // Shroud answers a spell. Tapping is for the opponent's upkeep and attack, and for before your own.
   const shrouds = steps.some(s => s.op === 'grantKeyword' && s.keyword === KEYWORDS.SHROUD.id);
   const moments = ['damage', 'destroy', 'gainLife', 'bounce', 'toLibraryTop', 'sacrifice'].some(has) ? 'abnse' : has('prevent') || has('regenerate') ? 'bns' : has('pump') ? 'bn'
-    : shrouds ? 'abns' : has('grantKeyword') ? 'abn' : has('tap') || has('tapOrUntap') ? 'uab' : 'e';
+    : has('cantAttack') || has('mustAttack') ? 'u' : shrouds ? 'abns' : has('grantKeyword') ? 'abn' : has('tap') || has('tapOrUntap') ? 'uab' : 'e';
   return `${aim ?? 'none'} ${moments}`;
 }
 /** `thing` is the card or ability that has the effect. Only a script needs it. */
@@ -930,11 +931,13 @@ export function worthStopping({ card, effect, moments }, s) {
 
 /** The names of cards that can't be played here. Ante cards may only be in a deck that is played for ante. */
 export function unsupportedCards(cards, ante = false) {
+  const aimless = thing => thing?.effect === 'script' && !(kindOf({}, 'script', thing) in TARGETS);
   return [...new Set(cards.filter(card => {
     if (card.anteOnly && !ante) return true;
     if (card.activated && !(card.activated.effect in ABILITIES)) return true;
     if (card.activatedAbilities?.some(a => !(a.effect in ABILITIES))) return true;
     if (card.additionalCost && !(card.additionalCost.type in EXTRA_COSTS)) return true;
+    if ([card, card.activated, ...(card.activatedAbilities ?? [])].some(aimless)) return true;
     return !isLand(card) && card.effect != null && !(card.effect in SPELLS);
   }).map(card => card.name))];
 }

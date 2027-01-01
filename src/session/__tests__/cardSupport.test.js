@@ -146,7 +146,7 @@ describe('@engine Card support', () => {
     it('asks which word Magical Hack puts in', () => {
       start({ p: { bf: lands('island', 1), hand: ['magical_hack'] }, o: { bf: ['shanodin_dryads'] } });
       const asked = play('magical_hack', { target: 'shanodin_dryads' });
-      expect(labels(asked)).toEqual(['Plainswalk', 'Islandwalk', 'Swampwalk', 'Mountainwalk', 'Never mind']);
+      expect(labels(asked)).toEqual(['Plainswalk', 'Islandwalk', 'Swampwalk', 'Mountainwalk', 'Cancel']);
       choose('MOUNTAINWALK');
       expect(inPlay('shanodin_dryads').keywords).toContain('MOUNTAINWALK');
     });
@@ -162,7 +162,7 @@ describe('@engine Card support', () => {
   describe('what a card costs besides mana', () => {
     it('asks what to sacrifice, and can be called off', () => {
       start({ p: { bf: ['swamp', 'grizzly_bears', 'hill_giant'], hand: ['sacrifice'] } });
-      expect(labels(play('sacrifice'))).toEqual(['Grizzly Bears', 'Hill Giant', 'Never mind']);
+      expect(labels(play('sacrifice'))).toEqual(['Grizzly Bears', 'Hill Giant', 'Cancel']);
       expect(choose('cancel').kind).toBe('main');
       expect([inPlay('swamp').tapped, now().p.hand]).toEqual([false, [expect.objectContaining({ iid: 'sacrifice' })]]);
       play('sacrifice');
@@ -174,7 +174,7 @@ describe('@engine Card support', () => {
     it('asks what to sacrifice for an ability', () => {
       start({ p: { bf: ['fallen_angel', 'grizzly_bears', 'hill_giant'] } });
       const asked = play('fallen_angel');
-      expect([asked.title, labels(asked)]).toEqual(['Fallen Angel: sacrifice which one?', ['Grizzly Bears', 'Hill Giant', 'Fallen Angel', 'Never mind']]);
+      expect([asked.title, labels(asked)]).toEqual(['Fallen Angel: sacrifice which one?', ['Grizzly Bears', 'Hill Giant', 'Fallen Angel', 'Cancel']]);
       choose('cancel');
       expect(now().p.bf).toHaveLength(3);
       play('fallen_angel');
@@ -185,7 +185,7 @@ describe('@engine Card support', () => {
     it('walks through Transmute Artifact', () => {
       const lib = cards(['forest', 'jayemdae_tome', 'sol_ring'], 'p');
       start({ p: { bf: ['mox_pearl', ...lands('island', 6)], hand: ['transmute_artifact'], lib } });
-      expect(play('transmute_artifact').title).toBe('Transmute which artifact?');
+      expect(play('transmute_artifact').title).toBe('Transmute Artifact: sacrifice which artifact?');
       expect(choose('mox_pearl').options.map(o => o.id).sort()).toEqual(['', 'jayemdae_tome', 'sol_ring']);
       expect(labels(choose('jayemdae_tome'))).toEqual(['Pay 4', 'Put it in your graveyard']);
       choose('pay');
@@ -196,7 +196,7 @@ describe('@engine Card support', () => {
   describe('a little life for a little mana', () => {
     it('offers a sphere before the spell is cast', () => {
       start({ p: { bf: ['wooden_sphere', ...lands('forest', 3)], hand: ['grizzly_bears'] } });
-      expect(play('grizzly_bears')).toMatchObject({ kind: 'choice', title: 'Grizzly Bears sets off your Wooden Sphere' });
+      expect(play('grizzly_bears')).toMatchObject({ kind: 'choice', title: 'Grizzly Bears triggers your Wooden Sphere' });
       choose('pay');
       expect(now().p.life).toBe(21);
       expect(inPlay('grizzly_bears')).toBeDefined();
@@ -262,8 +262,8 @@ describe('@engine Card support', () => {
     it('asks which side of the Raging River each attacker takes', () => {
       toAttack({ p: { bf: ['raging_river', 'grizzly_bears', 'hill_giant'] }, o: { bf: ['wall_of_stone', 'pearled_unicorn'] } });
       act({ type: 'attack', iids: ['grizzly_bears', 'hill_giant'] });
-      expect(untilAsked().title).toBe('Grizzly Bears crosses the river');
-      expect(choose('left').title).toBe('Hill Giant crosses the river');
+      expect(untilAsked().title).toBe('Raging River: Grizzly Bears attacks on which side?');
+      expect(choose('left').title).toBe('Raging River: Hill Giant attacks on which side?');
       act({ type: 'choose', id: 'right' });
       expect([inPlay('grizzly_bears').riverSide, inPlay('hill_giant').riverSide]).toEqual(['left', 'right']);
       expect(now().pendingRiverSides).toBeNull();
@@ -289,9 +289,9 @@ describe('@engine Card support', () => {
 
       it('asks the player to divide their creatures, and the AI picks the sides', () => {
         const asked = cross(['wall_of_stone', 'forest', 'serra_angel', 'pearled_unicorn']);
-        expect([asked.kind, asked.title, labels(asked)]).toEqual(['choice', 'Raging River: Wall of Stone goes to which side?', ['Left, with nobody', 'Right, with nobody']]);
+        expect([asked.kind, asked.title, labels(asked)]).toEqual(['choice', 'Raging River: Wall of Stone goes in which pile?', ['Left pile, with no creatures', 'Right pile, with no creatures']]);
         const next = choose('left');
-        expect([next.title, labels(next)]).toEqual(['Raging River: Pearled Unicorn goes to which side?', ['Left, with Wall of Stone', 'Right, with nobody']]);
+        expect([next.title, labels(next)]).toEqual(['Raging River: Pearled Unicorn goes in which pile?', ['Left pile, with Wall of Stone', 'Right pile, with no creatures']]);
         const blocking = choose('right');
         expect([pile('wall_of_stone'), pile('pearled_unicorn'), pile('serra_angel')]).toEqual(['left', 'right', undefined]);
         expect([now().pendingRiverDivide, now().pendingRiverSides]).toEqual([null, null]);
@@ -334,8 +334,8 @@ describe('@engine Card support', () => {
     const upkeep = p => start({ phase: 'END', active: 'o', p });
 
     it.each([
-      ['cosmic_horror', 3, 'swamp', 'Cosmic Horror wants its due', 'DECLINE', 13],
-      ['cosmic_horror', 6, 'swamp', 'Cosmic Horror wants its due', 'PAY', 20],
+      ['cosmic_horror', 3, 'swamp', 'Cosmic Horror: pay its upkeep cost?', 'DECLINE', 13],
+      ['cosmic_horror', 6, 'swamp', 'Cosmic Horror: pay its upkeep cost?', 'PAY', 20],
       ['yawgmoth_demon', 0, 'swamp', null, null, 18],
     ])('%s with %i lands', (id, n, land, title, answer, life) => {
       const asked = upkeep({ bf: [id, ...lands(land, n)] });
@@ -378,7 +378,7 @@ describe('@engine Card support', () => {
 
     it('turns Tetravus counters into tokens the host has a face for', () => {
       const asked = upkeep({ bf: ['tetravus'] });
-      expect(asked.title).toBe('Turn how many counters into Tetravites?');
+      expect(asked.title).toBe('Remove how many +1/+1 counters to create Tetravites?');
       const { view } = choose('2');
       const tokens = view.battlefield.filter(c => c.id === 'tetravite');
       expect(tokens).toHaveLength(2);
@@ -483,7 +483,7 @@ describe('@engine Card support', () => {
     it('Ashes to Ashes: exiles two nonartifact creatures for 5 damage', () => {
       const asked = start({ p: { bf: lands('swamp', 3), hand: ['ashes_to_ashes'] }, o: { bf: ['hill_giant', 'grizzly_bears', 'ornithopter'] } });
       expect(offer(asked, 'ashes_to_ashes').targets).toEqual(['hill_giant', 'grizzly_bears']);
-      expect(labels(play('ashes_to_ashes', { target: 'hill_giant' }))).toEqual(['Grizzly Bears', 'Never mind']);
+      expect(labels(play('ashes_to_ashes', { target: 'hill_giant' }))).toEqual(['Grizzly Bears', 'Cancel']);
       choose('grizzly_bears');
       expect([names(now().o.exile), names(now().o.bf), now().p.life]).toEqual([['hill_giant', 'grizzly_bears'], ['ornithopter'], 15]);
     });
@@ -549,7 +549,7 @@ describe('@engine Card support', () => {
       const reply = play('lightning_bolt', { target: 'o' });
       expect(offer(reply, 'fork').targets).toEqual(['lightning_bolt']);
       const asked = play('fork', { target: 'lightning_bolt' });
-      expect(labels(asked)).toEqual(['The same target', 'You', 'Hill Giant']);
+      expect(labels(asked)).toEqual(['Keep the same target', 'You', 'Hill Giant']);
       choose('hill_giant');
       expect([inPlay('hill_giant'), now().o.life, names(now().p.gy).sort()]).toEqual([undefined, 17, ['fork', 'lightning_bolt']]);
     });
@@ -713,12 +713,12 @@ describe('@engine Card support', () => {
 
     it('Demonic Hordes: costs a land of the other side\'s choice', () => {
       const asked = start({ phase: 'END', active: 'o', p: { bf: ['demonic_hordes', 'swamp', 'swamp', 'swamp', 'forest'] } });
-      expect(labels(asked)).toEqual(['Pay BBB', 'Tap them and lose a land']);
+      expect(labels(asked)).toEqual(['Pay BBB', "Tap them and sacrifice a land of your opponent's choice"]);
       choose('DECLINE');
       expect([names(now().p.gy), inPlay('demonic_hordes').tapped, now().p.life]).toEqual([['forest'], true, 20]);
       made = {};
       const picks = start({ phase: 'UNTAP', active: 'o', o: { bf: ['demonic_hordes', 'swamp', 'forest'] } });
-      expect([picks.title, labels(picks)]).toEqual(['Demonic Hordes: which land does your opponent lose?', ['Swamp', 'Forest']]);
+      expect([picks.title, labels(picks)]).toEqual(['Demonic Hordes: which land does your opponent sacrifice?', ['Swamp', 'Forest']]);
       choose('swamp');
       expect(now().o.gy.map(c => c.id)).toContain('swamp');
     });
@@ -878,7 +878,7 @@ describe('@engine Card support', () => {
       it('The Abyss: the player picks one of the creatures it can target', () => {
         const asked = upkeep({ p: { bf: ['hill_giant', 'black_knight', 'white_knight', 'ornithopter'] }, o: { bf: ['the_abyss'] } });
         // White Knight has protection from black.
-        expect([asked.title, labels(asked)]).toEqual(['The Abyss takes one of your creatures', ['Hill Giant', 'Black Knight']]);
+        expect([asked.title, labels(asked)]).toEqual(['The Abyss: destroy which of your creatures?', ['Hill Giant', 'Black Knight']]);
         choose('hill_giant');
         expect(names(now().p.gy)).toEqual(['hill_giant']);
       });
@@ -1000,14 +1000,14 @@ describe('@engine Card support', () => {
         endOfTurn();
         made = {};
         start({ turn: 2, p: { bf: [id, ...lands('plains', 2)] } });
-        expect(labels(play(id))).toEqual(['Put a charge counter on it', 'Take mana from it', 'Never mind']);
+        expect(labels(play(id))).toEqual(['Put a charge counter on it', 'Take mana from it', 'Cancel']);
         const { view } = choose('0');
         expect([inPlay(id).counters.CHARGE, inPlay(id).tapped]).toEqual([1, true]);
         expect(text(view, id)).toMatch(/\(Charge counters: 1\.\)$/);
         made = {};
         start({ p: { bf: [card(id, 'p', { counters: { CHARGE: 2 } })] } });
         // Without two mana there is only one thing to do with it.
-        expect(labels(play(id))).toEqual([color, color.repeat(2), color.repeat(3), 'Never mind']);
+        expect(labels(play(id))).toEqual([color, color.repeat(2), color.repeat(3), 'Cancel']);
         choose('2');
         expect([now().p.mana[color], inPlay(id).counters.CHARGE, inPlay(id).tapped]).toEqual([2, 1, true]);
       });
@@ -1033,7 +1033,7 @@ describe('@engine Card support', () => {
         start({ p: { bf: ['boris_devilboon', ...lands('swamp', 6), ...lands('mountain', 1)], hand: ['zombie_master'] } });
         play('zombie_master');
         expect(labels(play('boris_devilboon'))).toEqual([
-          '2BR, T: Create a 1/1 black and red Demon creature token named Minor Demon.', 'B: Regenerate this permanent', 'Never mind',
+          '2BR, T: Create a 1/1 black and red Demon creature token named Minor Demon.', 'B: Regenerate this permanent', 'Cancel',
         ]);
         choose('1');
         expect([inPlay('boris_devilboon').regenerating, inPlay('boris_devilboon').tapped]).toEqual([true, false]);
@@ -1044,7 +1044,7 @@ describe('@engine Card support', () => {
         const asked = upkeep({ p: { bf: ['life_matrix', 'zombie_master', card('scathe_zombies', 'p', { activated: given }), 'walking_dead', ...lands('swamp', 6)] }, o: {} });
         expect(offer(asked, 'life_matrix').targets.sort()).toEqual(['scathe_zombies', 'zombie_master']);
         play('life_matrix', { target: 'scathe_zombies' });
-        expect(labels(play('scathe_zombies'))).toEqual(['Remove a matrix counter: Regenerate this creature', 'B: Regenerate this permanent', 'Never mind']);
+        expect(labels(play('scathe_zombies'))).toEqual(['Remove a matrix counter: Regenerate this creature', 'B: Regenerate this permanent', 'Cancel']);
       });
 
       it('Lord of Atlantis and Sedge Troll: the size on show counts their text', () => {
@@ -1066,7 +1066,7 @@ describe('@engine Card support', () => {
       it('Faerie Dragon: says what luck made of it', () => {
         start({ p: { bf: ['faerie_dragon', ...lands('forest', 3)] }, o: { bf: ['hill_giant'] } });
         const asked = play('faerie_dragon');
-        expect(asked.title).toBe('Faerie Dragon played at random');
+        expect(asked.title).toBe('Faerie Dragon was played at random');
         expect(labels(asked)[0]).toMatch(/ on (Faerie Dragon|Hill Giant)$/);
         choose('0');
       });
@@ -1215,7 +1215,7 @@ describe('@engine Card support', () => {
       it('Whimsy: plays X effects and lists them', () => {
         start({ p: { bf: lands('island', 6), hand: ['whimsy'] }, o: { bf: ['hill_giant', 'mox_ruby'] } });
         const asked = play('whimsy', { x: 4 });
-        expect([asked.title, asked.options.length > 0 && asked.options.length <= 4]).toEqual(['Whimsy played at random', true]);
+        expect([asked.title, asked.options.length > 0 && asked.options.length <= 4]).toEqual(['Whimsy was played at random', true]);
         choose('0');
       });
 
@@ -1281,7 +1281,7 @@ describe('@engine Card support', () => {
       made = {};
       start({ turn: 2, phase: 'END', active: 'o', p: { bf: [hydra(), ...lands('mountain', 3)], lib: cards(['forest', 'forest']) }, o: { lib: cards(['forest']) } });
       const asked = play('rock_hydra');
-      expect([now().phase, labels(asked)]).toEqual(['UPKEEP', ['Prevent the next 1 damage to this creature this turn', 'Put a +1/+1 counter on this creature', 'Never mind']]);
+      expect([now().phase, labels(asked)]).toEqual(['UPKEEP', ['Prevent the next 1 damage to this creature this turn', 'Put a +1/+1 counter on this creature', 'Cancel']]);
       choose(asked.options[1].id);
       expect(inPlay('rock_hydra').counters.P1P1).toBe(4);
     });
@@ -1289,7 +1289,7 @@ describe('@engine Card support', () => {
     it('Kudzu: asks where it goes', () => {
       start({ p: { bf: [card('kudzu', 'p', { enchantedLandIid: 'mountain' }), 'mountain', 'swamp'], hand: ['lightning_bolt'] }, o: { bf: ['island'] } });
       const asked = play('lightning_bolt', { target: 'o' });
-      expect([asked.title, labels(asked)]).toEqual(['Kudzu ate a land. Where does it go?', ['Theirs: Island', 'Yours: Swamp', 'Nowhere']]);
+      expect([asked.title, labels(asked)]).toEqual(['Kudzu: attach it to which land?', ['Theirs: Island', 'Yours: Swamp', 'None']]);
       choose('island');
       expect([inPlay('kudzu').enchantedLandIid, inPlay('mountain'), now().o.life]).toEqual(['island', undefined, 17]);
     });
@@ -1352,6 +1352,6 @@ describe('@engine Negate', () => {
     host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { phase: 'MAIN_1', active: 'p', stack: [],
       p: { ...s.p, hand: [card('negate')], bf: [card('crusade'), card('island')] }, o: { ...s.o, hand: [], bf: [] } } });
     const asked = play('negate', { target: 'crusade' });
-    expect(asked.options.map(o => o.label)).toEqual(['+1 in +1/+1 (power)', '+1 in +1/+1 (toughness)', 'Never mind']);
+    expect(asked.options.map(o => o.label)).toEqual(['+1 in +1/+1 (power)', '+1 in +1/+1 (toughness)', 'Cancel']);
   });
 });

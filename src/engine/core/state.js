@@ -1098,7 +1098,7 @@ export function drawD(s, who, n = 1) {
 // What effects have left on a permanent. None of these fields is printed on a card.
 export const FORGOTTEN_ON_LEAVING = [
   "abilitiesLost", "attackedLastTurn", "bandId", "beganTurnUntapped", "berserked", "bleached", "blocksAllAttackers", "canAttackDespiteDefender", "cantAttackTurn", "cantBlockThisTurn", "cantPreventOrRedirectDamage",
-  "cantRegenerateThisTurn", "damageSeen", "damageShield", "destroyAtNextEnd", "destroyIfIdleAtEnd", "ebonyHorsed", "exileOnDeathThisTurn", "forestWhile",
+  "cantRegenerateThisTurn", "damageSeen", "damageShield", "destroyAtNextEnd", "destroyIfIdleAtEnd", "exileAtNextEnd", "wordsBefore", "ebonyHorsed", "exileOnDeathThisTurn", "forestWhile",
   "hasDamagedPlayers", "holdsIids", "shieldsIid", "equipsIid", "hexesIid", "preyOf", "backInUpkeepOf", "lockedByIid", "mustAttack", "mustBlock", "signals", "quieted", "standsInFor", "fusedWith", "secondAbility", "paralyzed", "parched", "preventAllDamageByThisTurn", "preventAllDamageToThisTurn", "preventCombatDamageDealt",
   "animatedFrom", "isNow", "ophionMark", "regenerating", "returnToHandNextEnd", "skipNextUntap", "swampFor", "untapStepsSkipRemaining", "vaultIids",
 ];

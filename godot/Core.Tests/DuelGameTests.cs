@@ -73,7 +73,7 @@ public class DuelGameTests
         Assert.That(step.Log[^1], Is.EqualTo(new LogLine("p", "Turn 1, your turn", true)));
         step = await _game.ActAsync(new("forfeit"));
         Assert.That((step.Waiting?.Kind, step.View.Winner), Is.EqualTo(("over", "o")));
-        Assert.That(step.Log.Select(l => l.Text), Is.EqualTo(new[] { "You give up.", "You lose." }));
+        Assert.That(step.Log.Select(l => l.Text), Is.EqualTo(new[] { "You concede.", "You lose." }));
     }
 
     [Test]

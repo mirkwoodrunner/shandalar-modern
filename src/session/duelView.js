@@ -259,7 +259,7 @@ export function duelView(state) {
     // Or 'draw'.
     winner: state.over ? state.over.winner ?? 'draw' : null,
     // What a castle or a dungeon does to the duel.
-    rule: state.outerGame ? { name: 'A game within the game', text: `${state.outerGame.subgameOf ?? 'Shahrazad'}: whoever doesn't win it loses half their life in the other one.` }
+    rule: state.outerGame ? { name: 'Subgame', text: `${state.outerGame.subgameOf ?? 'Shahrazad'}: whoever doesn't win the subgame loses half their life in the main game.` }
       : rule && { name: rule.name, text: rule.desc },
     you: {
       life: state.p.life,

@@ -29,7 +29,7 @@ export const LEVELS = [
   ['You recover 2 life after a duel you win, not 4.', { afterWin: -2 }],
   ["The power of a mage's castle reaches the lairs of the land.", { lairPower: 1 }],
   ['Stronger enemies come earlier.', { early: 1 }],
-  ["A land of another color lies in your deck, and you can't forget it.", { curse: 1 }],
+  ["A land of another color lies in your deck, and you can't remove it.", { curse: 1 }],
   ['You can carry one scroll less.', { scrolls: -1 }],
   ['Rare cards turn up half as often.', { rares: -0.5 }],
   ['You find a quarter less gold.', { found: -0.25 }],

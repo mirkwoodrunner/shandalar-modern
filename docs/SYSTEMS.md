@@ -4379,7 +4379,7 @@ as a script, not as engine code.
 
 A group is `{ each: aim }`, narrowed by `whose` (`caster`, `opponent`, `target`, `eventPlayer`), `other` (not the source), `keyword`, `without`, `color`, `tapped`, `nonbasic` or `bare` (not enchanted). `damage`, `destroy`, `bounce`, `pump` and `grantKeyword` take one.
 
-An `amount` is a number, `x`, `sacrificedPower`, `targetHand`, `targetValue` (its mana value), `eventAmount` (the damage that set off the trigger), `attackers`, or `{ count: group, times? }`. All amounts are counted before the first step. `damage` with `to: "eachPlayer"` counts for each player.
+An `amount` is a number, `x`, `sacrificedPower`, `sacrificedToughness`, `targetHand`, `targetValue` (its mana value), `eventAmount` (the damage that set off the trigger), `attackers`, or `{ count: group, times? }`. All amounts are counted before the first step. `damage` with `to: "eachPlayer"` counts for each player.
 
 `moreTargets: n` on a spell allows up to n targets, and exactly that many with `exactTargets`. Each step for the target is for all of them that are still legal. `additionalCost` is `sacrificeCreature`, `sacrificeLand`, `discardRandom` or `payLifeX` (X is at least 1, and at least 1 life has to be left).
 
@@ -4391,7 +4391,7 @@ A trigger with an `aim` asks its controller for the target as it resolves (`aimT
 
 ## 36.2 Aim and steps
 
-`aim` is one of `any` (a creature or a player), `player`, `creature`, `land`, `artifact`, `enchantment`, `flyer`, `legend` (a legendary creature), `grounded` (a creature without flying), `nonblack`, `tappedCreature`, `blocker`, `blockedCreature`, `thing` (an artifact, creature or land), `ownThing` (one of those that the controller of the source controls), `attacker`, `itsBlocker` (a creature that blocks the source), `hurtCreature` (a creature with damage on it), `nonbasicLand`, `buriedCreature` (a creature card in any graveyard), `ownBuriedCard`, `ownBuriedCreature`, `ownBuriedArtifact`, `ownBuriedLand`, `ownBuriedInstant`, `ownBuriedSorcery`, `shadowed`, `shadowAttacker`, `firstStriker`, `trampler`, `ownCreature`, `foesEnchantment`. If the target
+`aim` is one of `any` (a creature or a player), `player`, `creature`, `land`, `artifact`, `enchantment`, `flyer`, `legend` (a legendary creature), `grounded` (a creature without flying), `nonblack`, `tappedCreature`, `blocker`, `blockedCreature`, `thing` (an artifact, creature or land), `permanent`, `ownThing` (one of those that the controller of the source controls), `attacker`, `itsBlocker` (a creature that blocks the source), `hurtCreature` (a creature with damage on it), `nonbasicLand`, `buriedCreature` (a creature card in any graveyard), `ownBuriedCard`, `ownBuriedCreature`, `ownBuriedArtifact`, `ownBuriedLand`, `ownBuriedInstant`, `ownBuriedSorcery`, `shadowed`, `shadowAttacker`, `firstStriker`, `trampler`, `ownCreature`, `foesEnchantment`. If the target
 no longer fits it, or is protected from the source, the whole script does nothing.
 
 | Op | Fields |
@@ -4430,6 +4430,9 @@ no longer fits it, or is protected from the source, the whole script does nothin
 | `gatherCounters` | all +1/+1 counters go to the source |
 | `sacrificeSelf` | the steps after it only happen if the source was still there |
 | `thenAim` | `aim`, `steps`, `ask`: steps for a second target, which is chosen as the ability resolves |
+| `cantAttack`, `mustAttack` | `to: "target"`, this turn |
+| `animate` | `to: "target"`; `power`, `toughness`: also a creature of that size, a permanent effect |
+| `dance` | the top creature card of the caster's graveyard onto the battlefield with haste, exiled at the next end step |
 
 An `amount` is a number, or `"x"` for the X that was paid. The set of ops is closed: adding one changes this table and
 `src/data/cardScripts.js`. A card that needs something the ops can't say stays in code.
@@ -4460,6 +4463,18 @@ of life. The player picks what to give up, except for `randomCard` and `wholeHan
   the lands that enter tapped) deals 1 damage for colored mana. Automatic payment takes their colorless mana first.
 - **Simplifications:** the second target of Phyrexian Splicer is chosen on resolution. Shadow that a lord gives doesn't count for Dauthi
   Warlord. Shaman en-Kor's second ability only helps creatures of its controller.
+
+## 36.5 Buyback
+
+`buyback` on an instant or sorcery is an additional cost that its caster may pay: `{ mana: "3" }`, `{ life: 4 }`, `{ life, random }` (life and
+cards discarded at random), `{ land: 1 }` (a sacrifice) or `{ cards: 2 }` (a discard). If it was paid, the spell returns to its owner's hand as it
+resolves. Countered, or with all of its targets gone, it goes to the graveyard as usual.
+
+- `CAST_SPELL` carries `buyback`: the list of lands or cards that are given up, empty for the other prices. Without it, no buyback is paid.
+- `cheapensBuyback` (Memory Crystal) takes {2} off a buyback that costs mana, for everyone.
+- The AI pays when nothing better is left to cast with the mana. It keeps its last lands, and its life when that is low (`buyingBack` in
+  `AI.js`, `buybackFuel` in `aiCards.js`).
+- **Simplifications:** life can be paid only if some is left. When Whim of Volrath ends, other changes to that card's words from the same turn end too.
 
 # 37. Numbers in texts
 

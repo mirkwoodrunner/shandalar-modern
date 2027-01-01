@@ -3,7 +3,7 @@
 // everything else only reads it.
 
 /** What a spell or ability with a script may be aimed at: its `aim`. */
-export const AIMS = ['any', 'player', 'creature', 'land', 'artifact', 'enchantment', 'flyer', 'legend',
+export const AIMS = ['any', 'player', 'permanent', 'creature', 'land', 'artifact', 'enchantment', 'flyer', 'legend',
   'grounded', 'nonblack', 'tappedCreature', 'blocker', 'blockedCreature', 'thing', 'ownThing', 'attacker', 'itsBlocker', 'hurtCreature', 'nonbasicLand',
   'shadowed', 'shadowAttacker', 'firstStriker', 'trampler', 'ownCreature', 'foesEnchantment',
   'buriedCreature', 'ownBuriedCard', 'ownBuriedCreature', 'ownBuriedArtifact', 'ownBuriedLand', 'ownBuriedInstant', 'ownBuriedSorcery'];
@@ -25,6 +25,10 @@ export const OPS = {
   searchLand: { needs: ['amount'], may: ['tapped', 'may', 'land'] },
   bounceLater: { needs: [] },
   cantBlock: { needs: ['to'] },
+  cantAttack: { needs: ['to'] },
+  mustAttack: { needs: ['to'] },
+  animate: { needs: ['to', 'power', 'toughness'] },
+  dance: { needs: [] },
   loot: { needs: ['amount'], may: ['discard'] },
   pump: { needs: ['to'], may: ['power', 'toughness'] },
   grantKeyword: { needs: ['to', 'keyword'] },
@@ -52,7 +56,7 @@ export const OPS = {
 
 const WHO = ['caster', 'opponent', 'target', 'eventPlayer'];
 /** Amounts that are counted as the spell or ability resolves. `{ count: group, times? }` is another. */
-const COUNTED = ['x', 'sacrificedPower', 'targetHand', 'targetValue', 'eventAmount', 'attackers'];
+const COUNTED = ['x', 'sacrificedPower', 'sacrificedToughness', 'targetHand', 'targetValue', 'eventAmount', 'attackers'];
 
 /** Every list of steps on a card: [{ where, steps, aim }]. */
 export function scriptsOf(card) {

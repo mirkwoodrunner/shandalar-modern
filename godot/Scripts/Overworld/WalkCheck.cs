@@ -238,9 +238,9 @@ public partial class WalkCheck : Node
         await PadCheck.Press(this, JoyButton.Start);
         await Frames();
         Must(Up(), "Start did not open the menu");
-        Click(Map.Button("Carry on")!.GetGlobalRect().GetCenter());
+        Click(Map.Button("Continue")!.GetGlobalRect().GetCenter());
         await Frames();
-        Must(!Up() && Map.Window.Open == window, "Carry on did not just close the menu");
+        Must(!Up() && Map.Window.Open == window, "Continue did not just close the menu");
         GD.Print($"The menu works in {window.Title}");
     }
 

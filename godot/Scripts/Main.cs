@@ -203,7 +203,7 @@ public partial class Main : Node
     {
         (_climbs, _cards) = (climbs, Start.CardSets[0].Id);
         if (Start.CardSets.Length == 1) AskMagic();
-        else _title.Ask("Which cards?", "They stay the same for the whole journey, and so do the rules that come with them.",
+        else _title.Ask("Choose a card pool", "You keep it, and its rules, for the whole journey.",
             [.. Start.CardSets.Select(s => new TitleChoice(s.Id, s.Name, s.Effect))], id => { _cards = id; AskMagic(); }, Back);
     }
 
@@ -247,14 +247,14 @@ public partial class Main : Node
         if (chosen is not null) _title.FindChoice(chosen)?.GrabFocus();
     }
 
-    private void AskDifficulty(string color) => _title.Ask("How hard should it be?", "",
+    private void AskDifficulty(string color) => _title.Ask("Choose a difficulty", "",
         [.. Difficulties.Select(d => new TitleChoice(d.Id, d.Name, $"{d.Description} {d.Life} life."))],
         difficulty => AskAnte(color, difficulty), () => AskName(color), color);
 
     private void AskAnte(string color, string difficulty) => _title.Ask("Play for ante?", "Some rare cards only turn up when you do. You can change your mind on the way, under Rules in the menu.",
         [
             new("safe", "No", "Your cards are yours, whoever wins."),
-            new("ante", "Yes", "Each side stakes a card, and the winner keeps both."),
+            new("ante", "Yes", "Each player antes a card, and the winner keeps both."),
         ],
         id => AskRelics(color, difficulty, id == "ante"), () => AskDifficulty(color), color);
 
@@ -338,7 +338,7 @@ public partial class Main : Node
     {
         _cards = DuelSets[0].Id;
         if (DuelSets.Length == 1) AskTable();
-        else _title.Ask("Select Card Pool", "Both of you play with them, by the rules that come with them.",
+        else _title.Ask("Select Card Pool", "Both players use this card pool and its rules.",
             [.. DuelSets.Select(s => new TitleChoice(s.Id, s.Name, s.Effect))], id => { _cards = id; AskTable(); }, Menu);
     }
 

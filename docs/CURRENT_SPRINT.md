@@ -15,6 +15,10 @@
 - **Tempest, step 2** -- shadow, Slivers, Spikes, en-Kor and the two-color lands: 83 cards, so 321 of 589 are built. The AI uses them
   all. Premodern is a card pool for single duels and the sandbox, with the 14 draft decks that can be built so far. They have played each
   other. Up next: step 3, Buyback and the cards with code of their own.
+- **Tempest, step 3, Buyback** -- 29 cards, so 350 of 589 are built. The player is asked whether to pay, and the AI pays when it can spare
+  it. Up next: the 207 cards with code of their own, color by color.
+- **Choices and wording** (`MECHANICS_INDEX.md`, TEMPEST-NOTES-2) -- the player picks the land for Exalted Dragon and Rampant Growth, and
+  prompts and buttons use Magic's own terms.
 - **The owner's notes on the card tests** (`MECHANICS_INDEX.md`, TEMPEST-NOTES-1) -- texts for Auras, priority after a creature enters,
   the AI and Pacifism, a list that scrolls, and Serra Angel's hair.
 - **The owner's first Spectral Ascent** -- acts have eight steps instead of five, with a camp on the way. Basic lands can be added

@@ -97,11 +97,11 @@ public partial class MouseCheck : Node
             case "attack":
                 if (wanted.Iids!.Length == ask.Attackers.Length && ask.Attackers.Length > 1) await Press("Attack with all");
                 else foreach (var iid in wanted.Iids) await Tap(iid);
-                await Press(wanted.Iids.Length == 0 ? "No attack" : $"Attack with {wanted.Iids.Length}");
+                await Press(wanted.Iids.Length == 0 ? "No attacks" : $"Attack with {wanted.Iids.Length}");
                 break;
             case "band":
                 foreach (var iid in wanted.Iids!) await Tap(iid);
-                await Press(wanted.Iids.Length == 0 ? "No band" : "Band together");
+                await Press(wanted.Iids.Length == 0 ? "No band" : "Form band");
                 break;
             case "block":
                 foreach (var (blocker, attackers) in wanted.Blocks!)
@@ -209,7 +209,19 @@ public partial class MouseCheck : Node
     // -- Where things are ---------------------------------------------------------------------------------------
 
     private CardNode Card(string iid) => Board.Find(iid) ?? throw new InvalidOperationException($"{iid} is not on screen");
-    private Vector2 On(CardNode card) => Board.Camera.UnprojectPosition(card.Grip);
+    /// <summary>The middle of a card. In a crowded row that can be under the next card, and then it is a spot that shows.</summary>
+    private Vector2 On(CardNode card)
+    {
+        var middle = Board.Camera.UnprojectPosition(card.Grip);
+        if (card.Zone != Zone.Battlefield || TopCard(middle) == card) return middle;
+        return Spots(card).Where(at => TopCard(at) == card).DefaultIfEmpty(middle).First();
+    }
+
+    /// <summary>Points all over a card, those near its middle first.</summary>
+    private IEnumerable<Vector2> Spots(CardNode card) =>
+        from x in Enumerable.Range(-4, 9) from y in Enumerable.Range(-5, 11) orderby x * x + y * y
+        select Board.Camera.UnprojectPosition(card.GlobalTransform * new Vector3(x * 0.11f * card.CardSize.X, y * 0.095f * card.CardSize.Y, 0));
+
     private Vector2 On(string target, bool _) => target is "p" or "o" ? Board.Camera.UnprojectPosition(Players[target].GlobalPosition) : On(Card(target));
     private Vector2 On(string button) => (Hud.Find(button) ?? throw new InvalidOperationException($"There is no \"{button}\" button")).GetGlobalRect().GetCenter();
 
@@ -223,11 +235,9 @@ public partial class MouseCheck : Node
     /// </summary>
     private async Task<Vector2> PointAt(CardNode card)
     {
-        var spots = from x in Enumerable.Range(-4, 9) from y in Enumerable.Range(-5, 11) select new Vector2(x * 0.11f, y * 0.095f);
         await LeaveHand();
-        foreach (var spot in spots.OrderBy(s => s.LengthSquared()))
+        foreach (var at in Spots(card))
         {
-            var at = Board.Camera.UnprojectPosition(card.GlobalTransform * new Vector3(spot.X * card.CardSize.X, spot.Y * card.CardSize.Y, 0));
             if (!GetViewport().GetVisibleRect().HasPoint(at) || TopCard(at) != card) continue;
             await Move(at);
             if (GetViewport().GuiGetHoveredControl() is null && Board.Raised == card)

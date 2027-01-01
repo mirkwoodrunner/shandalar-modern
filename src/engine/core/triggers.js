@@ -1341,6 +1341,10 @@ export const TRIGGER_RUNS = {
   },
   createTokens: (s, { tokenId, count, controller, sourceIid, message }) => dlog(createToken(s, tokenId, count, controller, sourceIid), message, 'effect'),
 
+  exile(s, { iid, message }) {
+    const c = getBF(s, iid);
+    return c ? dlog(zMove(s, iid, c.controller, c.owner ?? c.controller, 'exile'), message, 'effect') : s;
+  },
   returnToHand(s, { iid }) {
     const c = getBF(s, iid);
     return c ? dlog(zMove(s, iid, c.controller, c.controller, 'hand'), `${c.name} returns to its owner's hand.`, 'effect') : s;

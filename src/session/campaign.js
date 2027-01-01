@@ -296,11 +296,11 @@ export function createCampaign() {
         `You have ${foe.ownLife ?? run.you.life} life. They have ${life}.`,
         ...(boon().hand ? [`You start with ${Math.abs(boon().hand)} ${boon().hand > 0 ? 'more' : 'less'} ${Math.abs(boon().hand) === 1 ? 'card' : 'cards'}.`] : []),
         ...(foe.riddle ? [`"Answer, and you may pass." ${foe.riddle.question}`] : []),
-        ...(foe.ante ? ['You play for ante. Each side stakes a card, and the winner keeps both.'] : []),
-        ...(run.ante && !foe.ante ? [`Nothing is at stake here.${deckFor(foe).length < run.deck.length ? ' Your ante cards stay out of your deck.' : ''}`] : []),
+        ...(foe.ante ? ['You play for ante. Each player antes a card, and the winner keeps both.'] : []),
+        ...(run.ante && !foe.ante ? [`This duel isn't played for ante.${deckFor(foe).length < run.deck.length ? ' Your ante cards stay out of your deck.' : ''}`] : []),
         ...(flee ? [] : ["There is no way out of this one."]),
       ],
-      cards: [['yours', 'Your stake'], ['theirs', 'Their stake']].filter(([side]) => foe.stakes?.[side])
+      cards: [['yours', 'Your ante'], ['theirs', 'Their ante']].filter(([side]) => foe.stakes?.[side])
         .map(([side, label]) => ({ id: side, card: foe.stakes[side], label, fixed: true })),
       choices: [
         ...(foe.riddle?.answers ?? []).map((answer, i) => ({ id: `answer${i}`, label: answer, do: () => answered(foe, outcome, i === foe.riddle.right) })),
@@ -430,7 +430,7 @@ export function createCampaign() {
       kind: 'rules', title: 'Rules',
       lines: [
         `You play with the ${CARD_SETS[run.cards].name} cards. ${effectOf(run.ruleset)}`,
-        run.ante ? 'You play for ante. Each side stakes a card, and the winner keeps both.' : 'Nothing is at stake in duels.',
+        run.ante ? 'You play for ante. Each player antes a card, and the winner keeps both.' : "You don't play for ante.",
         run.food ? `You eat a ration every ${threats.foodSeconds()} seconds of walking, and walk at half speed without any. Towns sell ${FOOD.pack} for ${FOOD.gold} gold.` : 'Walking costs nothing.',
       ],
       choices: [

@@ -99,7 +99,7 @@ public partial class SettingsPanel : CanvasLayer
         var no = Small("Keep playing", new("3a3440"), Close);
         PadBadge.On(no, JoyButton.B);
         buttons.AddChild(no);
-        buttons.AddChild(Small("Give up", new("8c2f22"), () => { Close(); act(); }));
+        buttons.AddChild(Small("Concede", new("8c2f22"), () => { Close(); act(); }));
         foreach (var part in new Control[] { title, why, buttons }) column.AddChild(part);
         _box.AddChild(column);
         _box.ResetSize();

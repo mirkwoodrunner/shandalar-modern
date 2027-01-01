@@ -15,7 +15,8 @@ import { CARD_HANDLERS } from './cardHandlers.js';
 import KEYWORDS from '../data/keywords.js';
 import { computeCharacteristics } from './layers.js';
 import { everyone, hasColor, hasKw, homeLand, homeMissing, homesGained, inferSourceType, isArt, isChaotic, isColorless, isCre, isEnch, isInst, isLand, isLandOf, isLandOfKind, isLegendary, isOneTooMany, isPerm, isQuick, isSort } from './core/cardTypes.js';
-import { applyCostTax, canPay, cheaperAbility, isColorBlind, moonGift, moonsOver, parseMana, payMana, payersOf, reflectedColor, withColorBlindness, xLimitsOf, xManaOf, xSymbols, xToPay, tapPain } from './core/mana.js';
+import { applyCostTax, buybackMana, canPay, cheaperAbility, isColorBlind, moonGift, moonsOver, parseMana, payMana, payersOf, reflectedColor, withBuyback, withColorBlindness, xLimitsOf, xManaOf, xSymbols, xToPay, tapPain } from './core/mana.js';
+import { stillAimed } from './core/scripts.js';
 import { UPKEEP_CHOICE_HANDLERS, abyssTargets, erhnamTargets, pitVictims, queueUpkeepChoice, resolveUpkeep, upkeepAbilities } from './core/upkeep.js';
 import { isOfType, isWall } from './core/cardTypes.js';
 import { MORE_ANSWERS, QUESTIONS, SECOND_RUNS, eurekaFits, isRevealed, knownNames, mostToEnter, playCommanded, retargets, tradedPlaces, twinsOf } from './core/questions.js';
@@ -39,7 +40,7 @@ export { DISCARD_REPLACEMENTS, UNTIL_END_OF_TURN, addCounters, attachAura, auraW
 export { MORE_EFFECTS, blockedByWall, colorWordsOf, floats, fuelIn, hackChoices, hackPlaces, hackWord, hasKilled, hasRod, isAnt, manaMade, meldedOf };
 export { eurekaFits, isRevealed, knownNames, mostToEnter, playCommanded, retargets, tradedPlaces, twinsOf };
 export { abyssTargets, erhnamTargets, pitVictims };
-export { applyCostTax, canPay, cheaperAbility, isColorBlind, moonGift, parseMana, payMana, payersOf, reflectedColor, tapPain, xLimitsOf, xManaOf, xSymbols, xToPay };
+export { applyCostTax, buybackMana, canPay, cheaperAbility, isColorBlind, moonGift, parseMana, payMana, payersOf, reflectedColor, tapPain, withBuyback, xLimitsOf, xManaOf, xSymbols, xToPay };
 export { hasColor, hasKw, homesGained, inferSourceType, isArt, isChaotic, isColorless, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isOneTooMany, isPerm, isQuick, isSort };
 
 // --- UTILITIES ----------------------------------------------------------------
@@ -852,7 +853,7 @@ export function askCleansing(state, { source, saved, waiting }) {
   if (!lands.length || state[who].life < 1 || state.over) return askCleansing(state, { source, saved, waiting: later });
   return createPendingChoice(state, {
     kind: "cleansing", controller: who, sourceCardId: source.iid, source, saved, waiting,
-    prompt: "Cleansing: pay 1 life to save which land?", options: [...lands.map(c => ({ id: c.iid, label: c.name })), { id: "DONE", label: "No more" }],
+    prompt: "Cleansing: pay 1 life to save which land?", options: [...lands.map(c => ({ id: c.iid, label: c.name })), { id: "DONE", label: "Done" }],
   });
 }
 
@@ -881,6 +882,26 @@ export function askRecall(state, { who, source, stage, left, picked = [] }) {
  * Flamethrower), or one of the `ways` of Plasma Balls, by the kicker that was paid. Undefined if there is no such way.
  */
 export const burnsOf = (card, xVal, kicked = null) => (card.burnsX ? Array(card.burnsX).fill(xVal) : (card.ways?.find(w => (w.kick ?? null) === (kicked ?? null)) ?? card).burns);
+/**
+ * Buyback: can this player give up what it asks for besides mana? `iids` are the land to sacrifice or the cards to discard.
+ * SIMPLIFICATION: as for Hatred, life can be paid only if some is left.
+ */
+export function canBuyBack(state, who, card, iids) {
+  const { life = 0, random = 0, land = 0, cards = 0 } = card.buyback;
+  const { hand, bf } = state[who];
+  const others = hand.filter(c => c.iid !== card.iid);
+  const from = land ? bf.filter(isLand) : others;
+  return state[who].life > life && others.length >= random + cards && iids.length === land + cards
+    && new Set(iids).size === iids.length && iids.every(iid => from.some(c => c.iid === iid));
+}
+function buybackPaid(state, who, card, iids) {
+  const { life = 0, random = 0, land = 0 } = card.buyback;
+  let ns = dlog(life ? { ...state, [who]: { ...state[who], life: state[who].life - life } } : state, `${who} pays for the buyback of ${card.name}.`, "effect");
+  const lost = random ? [pickRandom(ns[who].hand.filter(c => c.iid !== card.iid)).iid] : iids;
+  for (const iid of lost) ns = land ? zMove(ns, iid, who, who, "gy") : discardCard(ns, who, iid, { cause: 'cost', sourceName: card.name });
+  return ns;
+}
+
 export const fizzles = (state, card) => dlog(state, `${card.name} fizzles -- no legal target.`, "effect");
 export const foeOf = who => (who === "p" ? "o" : "p");
 /** Whether this permanent belongs to that player, whoever controls it. */
@@ -5752,7 +5773,10 @@ case "CAST_SPELL": {
   if (c.effect === 'alterLand' && !chosenTargets.every(t => getBF(s, t) && isLandOf(getBF(s, t), action.hack?.from))) return dlog(s, `${c.name}: not the right targets.`, 'rule');
   // Swarm: "Multikicker {G}{W}", any number of times.
   if (c.multikicker && action.kicked && action.kicked !== c.multikicker.repeat(action.kicked.length / c.multikicker.length)) return dlog(s, `${c.name} can't be kicked like that.`, 'rule');
-  const printedCost = c.ways || c.multikicker ? c.cost + (action.kicked ?? '') : c.cost; // Plasma Balls, "Kicker {B} or {G}"
+  // Buyback: `action.buyback` lists what it takes besides mana and life, if it is paid at all.
+  const bought = c.buyback && action.buyback ? action.buyback : null;
+  if (bought && !canBuyBack(s, w, c, bought)) return dlog(s, `${c.name}: ${w} can't pay for its buyback.`, 'rule');
+  const printedCost = bought ? withBuyback(c, s) : c.ways || c.multikicker ? c.cost + (action.kicked ?? '') : c.cost; // Plasma Balls, "Kicker {B} or {G}"
   // North Star isn't used up by a spell that doesn't need it.
   const ownCost = applyCostTax(printedCost, c, { ...s, [w]: { ...s[w], northStar: undefined } });
   const guided = Boolean(s[w].northStar) && !canPay(s[w].mana, ownCost, hasX ? xToPay(c, s, chosenX) : 0);
@@ -5828,6 +5852,7 @@ case "CAST_SPELL": {
     s = dlog(discardCard(s, w, lost.iid, { cause: 'cost', sourceName: c.name }), `${w} discards ${lost.name} for ${c.name}.`, "effect");
     additionalCostPaid = { type: 'discardRandom', card: { ...lost } };
   }
+  if (bought) s = buybackPaid(s, w, c, bought);
   s = { ...s, manaTapSnapshot: null };
   let manaAfterPay = payMana(s[w].mana, castCost);
   if (xSpend > 0 && onlyX === null) {
@@ -5844,7 +5869,7 @@ case "CAST_SPELL": {
   s = { ...s, [w]: { ...s[w], mana: manaAfterPay, hand: s[w].hand.filter(x => x.iid !== action.iid), ...(guided && { northStar: undefined }) } };
   const item = { id: makeId(), card: c, caster: w, targets: chosenTargets, xVal: chosenX,
     fromColor: action.fromColor, toColor: action.toColor, fromKw: action.fromKw, toKw: action.toKw, additionalCostPaid,
-    ...(action.hack && { hack: action.hack }), ...(action.mark && { mark: action.mark }), ...(action.kicked && { kicked: action.kicked }) };
+    ...(action.hack && { hack: action.hack }), ...(action.mark && { mark: action.mark }), ...(action.kicked && { kicked: action.kicked }), ...(bought && { buyback: true }) };
   if (w === "p") s = { ...s, spellsThisTurn: (s.spellsThisTurn || 0) + 1 };
   if (w === "p") s = { ...s, totalCardsCast: (s.totalCardsCast || 0) + 1 };
   const xSuffix = hasX && chosenX > 0 ? ` (X=${chosenX})` : '';
@@ -5935,6 +5960,8 @@ case "RESOLVE_STACK": {
   const heeds = c => (c.onChaoticSpell && isChaotic(top.card) && !(c.onChaoticSpell.foesOnly && c.controller === top.caster))
     || (c.lifePerSpell && (c.lifePerSpell === "multicolor" ? spellColors.length > 1 : spellColors.includes(c.lifePerSpell)));
   const helms = !top.isAbility && !lostHost && !hidden ? everyone(s).filter(c => heeds(c) && !c.abilitiesLost) : [];
+  // Buyback only counts for a spell that resolves. One whose targets are all gone doesn't.
+  const comesBack = Boolean(top.buyback) && !hidden && (!top.targets?.length || (top.card.aim ? stillAimed(s, top) : top.targets.some(t => t === 'p' || t === 'o' || getBF(s, t) || s.stack.some(i => i.id === t))));
   // Tinkerer: "Whenever an artifact spell you control resolves". The same way.
   const tinkerers = !top.isAbility && !lostHost && !hidden && isArt(top.card) ? s[top.caster].bf.filter(c => c.drawsOnArtifact && !c.abilitiesLost) : [];
   s = lostHost ? auraWithoutHost(s, top.card, top.caster, `${top.card.name} fizzles -- its target is gone.`)
@@ -5979,7 +6006,7 @@ case "RESOLVE_STACK": {
       if (result) s = result;
     }
   } else if (!isPerm(top.card) && !top.isAbility && !top.isCopy) {
-    const zone = top.card.exilesItself ? "exile" : s.backToHand === top.card.iid ? "hand" : "gy"; // Recall, Undo
+    const zone = top.card.exilesItself ? "exile" : s.backToHand === top.card.iid || comesBack ? "hand" : "gy"; // Recall, Undo
     if (s.backToHand) s = { ...s, backToHand: undefined };
     s = putAway(s, { ...top.card, ...(top.card.exiledWith && { counters: { ...top.card.exiledWith } }) }, top.caster, zone);
   }
@@ -6062,9 +6089,9 @@ case "DECLARE_ATTACKER": {
   // Adapted from Card-Forge/forge (l/leviathan.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   if (c.attackCostSacLands && !s.attackers.includes(action.iid)) {
     const { count, subtype } = c.attackCostSacLands;
-    // Exalted Dragon takes any land. A tapped one goes first, then one of the kind that there is most of.
-    // SIMPLIFICATION: its controller isn't asked which.
-    const lands = s[side].bf.filter(isLand);
+    // Exalted Dragon takes any land. `action.lands` are the ones that its controller chose. Otherwise a tapped one goes first,
+    // then one of the kind that there is most of.
+    const lands = s[side].bf.filter(l => isLand(l) && (!action.lands || action.lands.includes(l.iid)));
     const alike = l => lands.filter(x => x.name === l.name).length;
     const matching = subtype ? lands.filter(l => isLandOf(l, subtype)) : lands.sort((a, b) => Number(b.tapped) - Number(a.tapped) || alike(b) - alike(a));
     if (matching.length < count) {

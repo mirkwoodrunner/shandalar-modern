@@ -100,8 +100,8 @@ export function duelLog(events, cards, over = null) {
       case 'discard': add(e.who, `${does(e.who, 'discard')} ${listed(e.cards.map(c => c.name))}`); break;
       // Shahrazad: with a winner, it has just ended.
       case 'subgame':
-        lines.push({ who: 'p', text: !e.winner ? 'A game within the game begins.' : e.winner === 'draw' ? 'The game within the game is a draw.'
-          : `${sentence(`${does(e.winner, 'win')} the game within the game`)}` });
+        lines.push({ who: 'p', text: !e.winner ? 'A subgame begins.' : e.winner === 'draw' ? 'The subgame is a draw.'
+          : `${sentence(`${does(e.winner, 'win')} the subgame`)}` });
         break;
       case 'over': add(OTHER[e.winner] ? e.winner : 'p', endOf(over ?? e)); break;
     }

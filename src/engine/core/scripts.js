@@ -3,14 +3,14 @@
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
 import { everyone, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLegendary, isSort } from './cardTypes.js';
-import { altered, askLater, buffed, burn, canBeTarget, createToken, destroyIfAble, fizzles, foeOf, gainsLife, pickRandom } from '../DuelCore.js';
+import { altered, askLater, buffed, burn, canBeTarget, changedForGood, createToken, destroyIfAble, fizzles, foeOf, gainsLife, pickRandom } from '../DuelCore.js';
 import { blocksOf, isBlocked } from './combat.js';
 import { without } from './effects.js';
-import { addCounters, changeControl, checkControlGrants, checkDeath, discardCard, dlog, drawD, getBF, getPow, hurtCreatures, isProtectedFromSource, loseLife, performDraws, tapPermanent, zMove } from './state.js';
+import { addCounters, changeControl, checkControlGrants, checkDeath, discardCard, dlog, drawD, getBF, getPow, getTou, hurtCreatures, isProtectedFromSource, loseLife, performDraws, tapPermanent, zMove } from './state.js';
 
 const isPlayer = id => id === 'p' || id === 'o';
 const KINDS = {
-  creature: isCre, land: isLand, artifact: isArt, enchantment: isEnch,
+  creature: isCre, land: isLand, artifact: isArt, enchantment: isEnch, permanent: () => true,
   flyer: (c, state) => isCre(c) && hasKw(c, 'FLYING', state),
   grounded: (c, state) => isCre(c) && !hasKw(c, 'FLYING', state),
   legend: c => isCre(c) && isLegendary(c),
@@ -67,6 +67,9 @@ function fits(state, aim, id, card, caster) {
   return (aim === 'any' ? isCre : KINDS[aim])(target, state, card);
 }
 
+/** Is there still something that this spell on the stack is aimed at? */
+export const stillAimed = (state, { card, caster, targets }) => targets.some(id => fits(state, card.aim, id, card, caster));
+
 /** The number that an amount stands for: itself, "x", or something counted as the spell or ability resolves. */
 function countOf(state, amount, { card, caster, tgt, xVal, paid, event }) {
   // As much as the damage that set off the trigger, and the number of creatures that attack.
@@ -74,6 +77,7 @@ function countOf(state, amount, { card, caster, tgt, xVal, paid, event }) {
   if (amount === 'attackers') return event?.attackerIids?.length ?? 0;
   if (amount === 'x') return xVal ?? 0;
   if (amount === 'sacrificedPower') return paid ? Math.max(0, getPow(paid, state)) : 0;
+  if (amount === 'sacrificedToughness') return paid ? Math.max(0, getTou(paid, state)) : 0;
   if (amount === 'targetHand') return state[tgt]?.hand.length ?? 0;
   if (amount === 'targetValue') return (getBF(state, tgt) ?? inGraveyard(state, tgt)?.card)?.cmc ?? 0;
   return amount?.count ? groupOf(state, amount.count, { card, caster, tgt, event }).length * (amount.times ?? 1) : amount;
@@ -142,6 +146,22 @@ const OPS = {
   /** Wall of Tears: the creature that it blocks goes back to its owner's hand at end of combat, even if the Wall is gone by then. */
   bounceLater: (state, _, { event }) => ({ ...state, turnState: { ...state.turnState, endOfCombatBounce: [...new Set([...(state.turnState.endOfCombatBounce ?? []), event.attackerId])] } }),
   cantBlock: (state, _, { card, tgt }) => (getBF(state, tgt) ? dlog(altered(state, tgt, () => ({ cantBlockThisTurn: true })), `${card.name}: ${getBF(state, tgt).name} can't block this turn.`, 'effect') : state),
+  cantAttack: (state, _, { card, tgt }) => (getBF(state, tgt) ? dlog(altered(state, tgt, () => ({ cantAttackTurn: state.turn })), `${card.name}: ${getBF(state, tgt).name} can't attack this turn.`, 'effect') : state),
+  mustAttack: (state, _, { card, tgt }) => (getBF(state, tgt) ? dlog(altered(state, tgt, () => ({ mustAttack: true })), `${card.name}: ${getBF(state, tgt).name} attacks this turn if able.`, 'effect') : state),
+  /** "Target land becomes a 2/2 creature that's still a land." It can attack as soon as its controller has had it for a turn. */
+  animate(state, { power, toughness }, { card, tgt }) {
+    const c = getBF(state, tgt);
+    if (!c) return state;
+    const sized = changedForGood(changedForGood(state, tgt, { layer: 4, addTypes: ['Creature'] }), tgt, { layer: '7b', setPower: power, setToughness: toughness });
+    return dlog(sized, `${card.name}: ${c.name} is a ${power}/${toughness} creature from now on.`, 'effect');
+  },
+  /** Corpse Dance: "Return the top creature card of your graveyard to the battlefield. That creature gains haste. Exile it at the beginning of the next end step." */
+  dance(state, _, { card, caster }) {
+    const top = state[caster].gy.findLast(isCre);
+    if (!top) return dlog(state, `${card.name}: there is no creature card in the graveyard.`, 'effect');
+    const back = dlog(zMove(state, top.iid, caster, caster, 'bf'), `${card.name} returns ${top.name} until the end step.`, 'effect');
+    return getBF(back, top.iid) ? altered(buffed(back, top.iid, { keywords: ['HASTE'] }), top.iid, () => ({ exileAtNextEnd: true })) : back;
+  },
   /** The player picks the cards, through the prompt of the hand limit. The AI discards at random, as for Disrupting Scepter. */
   discard(state, { who = 'opponent', picks }, { card, caster, tgt, amount, event }) {
     const victim = playerOf(who, { caster, tgt, event });

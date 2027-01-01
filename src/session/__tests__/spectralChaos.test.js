@@ -141,7 +141,7 @@ describe('@engine Spectral Chaos in the duel', () => {
     host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { o: { ...now().o, bf: now().o.bf.map(c => (c.id === 'grizzly_bears' ? { ...c, counters: { P1P1: 1 } } : c)) } } });
     const asked = untilAsked();
     expect(targetsOf(asked, 'magic_marker')).toEqual(['o-grizzly_bears']);
-    expect(play('magic_marker', { target: 'o-grizzly_bears' }).options.map(o => o.label)).toEqual(['Remove 1 +1/+1 counter', 'Add 1 +1/+1 counter', 'Add 2 +1/+1 counters', 'Never mind']);
+    expect(play('magic_marker', { target: 'o-grizzly_bears' }).options.map(o => o.label)).toEqual(['Remove 1 +1/+1 counter', 'Add 1 +1/+1 counter', 'Add 2 +1/+1 counters', 'Cancel']);
     choose('P1P1-1');
     expect(now().o.bf[0].counters.P1P1).toBe(0);
   });

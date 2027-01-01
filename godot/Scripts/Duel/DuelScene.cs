@@ -135,7 +135,7 @@ public partial class DuelScene : Node3D
         if (_hud.Locked) return;
         _hud.Locked = true;
         SettingsPanel.Open(this, () => { _hud.Locked = false; Hurry(); },
-            _view is not { Winner: null } view || _gaveUp ? null : ("Give up the duel", $"The duel counts as lost.{(view.Ante is null ? "" : " Your opponent gets your stake.")}", Forfeit));
+            _view is not { Winner: null } view || _gaveUp ? null : ("Concede the duel", $"The duel counts as lost.{(view.Ante is null ? "" : " Your opponent gets your stake.")}", Forfeit));
     }
 
     private void Forfeit()

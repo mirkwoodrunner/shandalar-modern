@@ -697,7 +697,7 @@ export function createPlaces(campaign, threats) {
         ...(color === 'R' ? ['You find 3 red amulets.'] : []),
         campaign.alive().length ? `${campaign.alive().length} mages remain.` : 'All five mages are gone. Arzakon himself is coming.',
       ],
-      choices: [campaign.alive().length ? leave('Carry on') : { id: 'arzakon', label: 'Carry on', do: () => show('arzakon') }],
+      choices: [campaign.alive().length ? leave('Continue') : { id: 'arzakon', label: 'Continue', do: () => show('arzakon') }],
     };
   };
 

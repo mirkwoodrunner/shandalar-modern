@@ -3,7 +3,7 @@
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
 import { everyone, hasColor, hasKw, homeLand, homeMissing, isArt, isCre, isInst, isLand, isLandOf, isLegendary, isSort } from './cardTypes.js';
-import { numberOn } from './numbers.js';
+import { numberOn, rewritten } from './numbers.js';
 import { burnMana, canBlockDuel, changeControl, checkDeath, checkLegendRule, checkWinConditions, destroyPermanent, discardCard, dlog, drawD, endBorrowing, getBF, getPow, getTou, hurt, isProtectedFromSource, manaSurge, performDraws, recomputeTypeEffects, shackle, tapPermanent, zMove } from './state.js';
 import { COLOR_WORDS, altered, askLater, attackBan, duelReducer, flipCoin, foeOf, pickRandom, randomColor, reduceAction, whenBlocksAreFinal, whenCombatEnds, whenImprisonedActs } from '../DuelCore.js';
 import { basicTypeOf, isMad } from './lands.js';
@@ -453,6 +453,11 @@ if (next === PHASE.END) {
     }
     for (const c of ns[w].bf.filter(x => x.standsInFor)) {
       ns = trigger(ns, { card: c, controller: w, run: 'standDown', text: "It is sacrificed at the beginning of the end step, and the creature it stands in for returns." }, { iid: c.iid });
+    }
+    // Corpse Dance: "Exile it at the beginning of the next end step."
+    for (const c of ns[w].bf.filter(x => x.exileAtNextEnd)) {
+      ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(x => x.iid === c.iid ? { ...x, exileAtNextEnd: undefined } : x) } };
+      ns = trigger(ns, { card: c, controller: w, run: 'exile', text: "It is exiled at the beginning of the end step." }, { iid: c.iid, message: `${c.name} is exiled.` });
     }
     // Glyph of Destruction: "destroy it at the beginning of the next end step."
     for (const c of [...ns[w].bf].filter(x => x.destroyAtNextEnd)) {
@@ -956,6 +961,8 @@ if (emblemsExpired) ns = recomputeTypeEffects(ns);
 for (const w of ["p","o"]) {
 ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => c.cantRegenerateThisTurn ? { ...c, cantRegenerateThisTurn: false } : c) } };
 }
+// Whim of Volrath: the text goes back to what it was. SIMPLIFICATION: another change to it in the same turn is undone too.
+for (const c of everyone(ns).filter(x => x.wordsBefore)) ns = recomputeTypeEffects(rewritten(ns, { ...getBF(ns, c.iid), ...c.wordsBefore, wordsBefore: undefined }));
 // Clear mustAttack flags at end of turn
 for (const w of ["p","o"]) {
 ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => c.mustAttack || c.mustBlock ? { ...c, mustAttack: false, ...(c.mustBlock && { mustBlock: undefined }) } : c) } };

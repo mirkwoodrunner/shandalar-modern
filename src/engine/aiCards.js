@@ -22,7 +22,7 @@ import {
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getBF, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
   ABILITY_PRICES, isProtectedFromSource, isUsedUp, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, counterColorOf, blockedByWall, willRegenerate,
   blocksOf, canReflect, castableNow, payMana, numberOn, disguised, duelReducer,hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
-  isSort, retargets, xToPay, meldedOf, tradedPlaces, waitsInLine, TRIBUTES, gearOf, hasRod, twinsOf, abilityManaWith, burnsOf, dearestArtifacts, recomputeTypeEffects, floats, fuelIn, hasKilled, inCombat, isAnt, isMad, isTimeFor, ownsIt, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, changeNumber, eveningFalls, rewritten, manaMade, parseMana,
+  isSort, retargets, xToPay, meldedOf, tradedPlaces, waitsInLine, TRIBUTES, gearOf, hasRod, twinsOf, abilityManaWith, burnsOf, dearestArtifacts, recomputeTypeEffects, floats, fuelIn, hasKilled, inCombat, isAnt, isMad, isTimeFor, ownsIt, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, changeNumber, eveningFalls, rewritten, manaMade, parseMana, withBuyback,
 } from './DuelCore.js';
 import { getCardById } from '../data/cards.js';
 import { PRINTED_IN } from '../data/printedIn.js';
@@ -650,6 +650,7 @@ const WHEN = {
   golgothian_sylex: state => printedLead(state, 'antiquities') >= 60,
   gauntlets_of_chaos: state => swapGain(state) >= 60,
   knowledge_vault: true,
+  memory_crystal: state => state.o.hand.some(c => c.buyback?.mana),
   north_star: state => outOfColor(state).length > 0 && count(state, 'o', isLand) >= 6,
   pandoras_box: true,
   reflecting_mirror: true,
@@ -773,7 +774,7 @@ export function transmutePlan(state, given = null, cost = '') {
 }
 
 // Card scripts (data/cardScripts.js): what the AI does with one is read from its steps.
-const SCRIPT_AIMS = { land: isLand, creature: isCre, artifact: isArt, enchantment: isEnch, flyer: (c, _, state) => isCre(c) && flies(c, state), legend: c => isCre(c) && isLegendary(c),
+const SCRIPT_AIMS = { permanent: () => true, land: isLand, creature: isCre, artifact: isArt, enchantment: isEnch, flyer: (c, _, state) => isCre(c) && flies(c, state), legend: c => isCre(c) && isLegendary(c),
   grounded: (c, _, state) => isCre(c) && !flies(c, state), nonblack: c => isCre(c) && !hasColor(c, 'B'), tappedCreature: c => isCre(c) && c.tapped,
   blocker: (c, _, state) => combats(state).some(f => f.blockers.some(b => b.iid === c.iid)), blockedCreature: (c, _, state) => blocked(state, c),
   thing: c => isArt(c) || isCre(c) || isLand(c), ownThing: c => c.controller === 'o' && (isArt(c) || isCre(c) || isLand(c)),
@@ -815,9 +816,16 @@ function scriptSpell(card, state) {
     const land = selectLandToDestroy(state);
     return land ? [land.iid] : null;
   }
+  // Disturbed Burial
+  if (stepOf(card, 'regrow') && OWN_BURIED[card.aim]) return first(bestBy(state.o.gy.filter(OWN_BURIED[card.aim]), c => keepWorth(c, state) + (isCre(c) ? presence(c, state) / 100 : 0))) ?? null;
   if (card.aim) {
     if (damage) return shoot(card, state, damage.amount, { players: card.aim === 'any' });
+    // Anoint
+    const saved = stepOf(card, 'prevent') && dying(state).filter(d => d.missing <= stepOf(card, 'prevent').amount && canTarget(d.c, card, state));
+    if (saved) return first(bestOf(saved.map(d => d.c), state)) ?? null;
     const buff = scriptBuff(card);
+    // Seething Anger: on an attacker that nobody can block. Angelic Blessing can make it one.
+    if (buff && isSort(card)) return evasionTarget(card, state, buff) ?? (beforeAttack(state) ? first(bestBy(attackers(state).filter(c => !blockable(c, state) && canTarget(c, card, state)), c => getPow(c, state))) : null) ?? null;
     if (buff) {
       // It gets a creature past the blockers or wins a fight. One that draws a card is never wasted at the end of the player's turn.
       const best = evasionTarget(card, state, buff) ?? trickTarget(card, state, () => buff);
@@ -825,7 +833,28 @@ function scriptSpell(card, state) {
     }
     return destroys(SCRIPT_AIMS[card.aim])(card, state)?.targets ?? null;
   }
+  // Whispers of the Muse and Reaping the Rewards: with mana to spare. Whispers waits for its buyback, if that isn't far off.
+  if (card.buyback && isInst(card)) {
+    const nearly = stepOf(card, 'draw') && count(state, 'o', isLand) >= 4 && !buildTapActions(state, applyCostTax(withBuyback(card, state), card, state)).affordable;
+    return spareMana(state) && !nearly ? [] : null;
+  }
   return [];
+}
+
+/** Buyback: the land or the cards that the AI gives up for it, none if it costs only mana or life, or null if it isn't worth that. */
+export function buybackFuel(card, state) {
+  const { life = 0, random = 0, land = 0, cards = 0 } = card.buyback;
+  if (life && state.o.life - life < 8) return null;
+  const least = (list, loss, n) => list.sort((a, b) => loss(a) - loss(b)).slice(0, n);
+  if (land) {
+    const lands = state.o.bf.filter(isLand);
+    // Constant Mists keeps the AI alive. The others need lands to spare.
+    return lands.length > (card.effect === 'fog' ? 1 : 4) ? least(lands, c => landColors(c, state).length - (c.tapped ? 1 : 0), 1).map(c => c.iid) : null;
+  }
+  const others = state.o.hand.filter(c => c.iid !== card.iid);
+  if (others.length < random + cards) return null;
+  const lost = least([...others], c => LESSER.hand(c, state), cards);
+  return lost.reduce((sum, c) => sum + LESSER.hand(c, state), 0) <= 90 ? lost.map(c => c.iid) : null;
 }
 
 /** Hatred: once an attacker is unblocked, exactly as much life as wins the duel. Null if that isn't there. */
@@ -860,7 +889,7 @@ function rally(card, state) {
 
 // Steps whose worth shows on the table as soon as they have resolved. See scriptPlan.
 const OUTCOMES = ['bounce', 'toLibraryTop', 'reanimate', 'loseLife'];
-const COUNTED = ['sacrificedPower', 'targetHand', 'targetValue'];
+const COUNTED = ['sacrificedPower', 'sacrificedToughness', 'targetHand', 'targetValue'];
 const MIN_SCRIPT_GAIN = 20;
 
 /** What a scripted spell may be aimed at, as lists of targets. The best two or three go together. */
@@ -890,15 +919,28 @@ function scriptPlan(card, state) {
     return { targets, fuel, gain: standing(played(cast)) - now };
   }));
   const best = bestBy(plans, p => p.gain);
-  return best?.gain >= MIN_SCRIPT_GAIN ? best : null;
+  return best?.gain >= (card.buyback ? 1 : MIN_SCRIPT_GAIN) ? best : null;
 }
 
 // These pay off later, or ask somebody something first, so scriptPlan can't see what they are worth.
-const LATER = ['sacrifice', 'searchLand', 'cantBlock', 'loot', 'tap', 'tapOrUntap', 'toLibraryTop', 'discard'];
+const LATER = ['animate', 'cantAttack', 'mustAttack', 'dance', 'sacrifice', 'searchLand', 'cantBlock', 'loot', 'tap', 'tapOrUntap', 'toLibraryTop', 'discard'];
 function laterSpell(card, state) {
   const has = op => stepOf(card, op);
   // One that draws a card is never wasted at the end of the player's turn.
   const cantrip = prey => (has('draw') && spareMana(state) ? first(prey) : null);
+  if (has('cantAttack')) return theirPhase(state, PHASE.UPKEEP) ? first(bestBy(creatures(state, 'p').filter(c => !c.tapped && !isIdle(c) && canTarget(c, card, state) && getPow(c, state) >= 3), c => getPow(c, state))) : null;
+  // Imps' Taunt: on one that would run into a blocker and die, and take nobody with it.
+  if (has('mustAttack')) {
+    const runsInto = c => creatures(state, 'o').some(b => !b.tapped && canBlockDuel(b, c, state.o.bf, state) && getPow(b, state) >= toughnessLeft(c, state) && getPow(c, state) < toughnessLeft(b, state));
+    return theirPhase(state, PHASE.UPKEEP) ? first(bestOf(creatures(state, 'p').filter(c => !c.tapped && !isIdle(c) && !hasKw(c, KEYWORDS.DEFENDER.id, state) && canTarget(c, card, state) && runsInto(c)), state)) : null;
+  }
+  // Corpse Dance: a creature for one attack.
+  if (has('dance')) {
+    const risen = state.o.gy.findLast(isCre);
+    return risen && beforeAttack(state) && presence(risen, state) >= 100 && getPow(risen, state) >= 2 ? [] : null;
+  }
+  // Verdant Touch: a land to spare.
+  if (has('animate')) return ownMain(state) && count(state, 'o', isLand) >= 5 ? first(state.o.bf.filter(c => isLand(c) && !isCre(c) && canTarget(c, card, state)).sort((a, b) => landColors(a, state).length - landColors(b, state).length)[0]) : null;
   if (has('sacrifice')) {
     const least = bestBy(creatures(state, 'p'), c => -value(c, state));
     return least && value(least, state) >= 45 ? ['p'] : null;
@@ -1803,14 +1845,16 @@ function bestNumber(card, state) {
 }
 
 function bestHack(card, state) {
-  if (card.textChange) return bestNumber(card, state);
+  const forNow = card.textChange === 'word'; // Whim of Volrath: for one attack.
+  if (card.textChange && !forNow) return bestNumber(card, state);
   const lands = (who, type) => landsOf(state, who, type) > 0;
   const makes = color => state.p.bf.some(c => isLand(c) && landColors(c, state).includes(color));
   const plans = [];
   for (const c of [...state.o.bf, ...state.p.bf].filter(x => canTarget(x, card, state))) {
     const mine = c.controller === 'o';
-    for (const place of hackPlaces(c)) {
+    for (const place of hackPlaces(c, forNow ? 'word' : undefined)) {
       const { id, kind, from } = place;
+      if (forNow && !(mine && id.startsWith('walk') && beforeAttack(state))) continue;
       const add = (gain, fits) => { const to = hackChoices(place).find(fits); if (to) plans.push({ iid: c.iid, place: id, to, gain }); };
       const fights = isCre(c) ? 12 * Math.max(0, getPow(c, state)) : 0;
       if (id.startsWith('walk')) {

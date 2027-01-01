@@ -59,6 +59,8 @@ export const costParts = cost => cost.split(",").filter(part => /^[\dXWUBRGC]+$/
 
 /** The words and symbols that Color Hack can change on this card: { id, kind, from, label }. */
 export function hackPlaces(card, change) {
+  // Whim of Volrath: color words and basic land types, but no mana symbols.
+  if (change === "word") return hackPlaces(card).filter(p => p.kind === "color" || p.kind === "land");
   // Negate and Numerical Hack: a sign or a number instead of a word.
   if (change) return numberPlaces(card, change);
   const places = [];
@@ -880,7 +882,8 @@ export const MORE_EFFECTS = {
     // Under Some Enchanted Evening the same place also changes in the text that the card goes back to.
     const plain = undoubled(was);
     const hacked = was.evening ? changedInTheEvening(now, withPrintedWords(hackWord(plain, item.hack.place, item.hack.to, was) ?? plain, plain)) : withPrintedWords(now, was);
-    const done = target ? rewritten(ns, hacked)
+    const before = card.textChange === "word" && (was.wordsBefore ?? { ...Object.fromEntries(HACKED_FIELDS.map(field => [field, was[field]])), printedWords: was.printedWords });
+    const done = target ? recomputeTypeEffects(rewritten(ns, before ? { ...hacked, wordsBefore: before } : hacked))
       : { ...ns, stack: ns.stack.map(i => (i.id === tgt ? { ...i, card: hacked } : i)) };
     return dlog(done, `${card.name} changes the text of ${was.name}.`, "effect");
   },

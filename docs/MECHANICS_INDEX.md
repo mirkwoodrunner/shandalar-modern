@@ -7858,7 +7858,7 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | `attackCostSacLands` for any land (Exalted Dragon) | `DECLARE_ATTACKER` in `DuelCore.js`; `canAttack` in `duelFlow.js` |
 | What the AI does with them | `scriptSpell`, `scriptAbility`, `scriptBuff`, `AURAS`, `WHEN` in `aiCards.js` |
 
-- **Simplifications:** the game picks the land for Exalted Dragon, a tapped one first.
+- **Simplifications:** the AI gives up a tapped land first for Exalted Dragon. The player picks (TEMPEST-NOTES-2).
 - **Tests:** `tests/scenarios/tempest.test.js`.
 
 ## Tempest, instants and sorceries -- 2026-12-31 (TEMPEST-SPELLS-1)
@@ -7917,6 +7917,31 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | The AI | `shadowAbility`, `counterAbility` in `aiCards.js`; `planPump` in `AI.js` |
 
 - **Tests:** `tests/scenarios/tempest.test.js`.
+
+## Tempest, step 3: Buyback -- 2026-12-31 (TEMPEST-BUYBACK-1)
+
+| What | Where |
+|---|---|
+| The 29 cards | `src/data/cardsTempest.js` |
+| The price, and Memory Crystal | `withBuyback`, `buybackMana` in `src/engine/core/mana.js` |
+| Paying it, and the return to the hand | `canBuyBack`, `buybackPaid`, `CAST_SPELL`, `RESOLVE_STACK` in `DuelCore.js` |
+| The questions to the player | `buybackPrice`, `boughtCost` in `src/session/duelFlow.js` |
+| The AI | `buyingBack` in `AI.js`, `buybackFuel` in `aiCards.js` |
+| Corpse Dance, Verdant Touch, Change of Heart, Imps' Taunt | the ops `dance`, `animate`, `cantAttack`, `mustAttack` in `core/scripts.js` |
+| Whim of Volrath | `colorHack` with `textChange: "word"`; the cleanup step restores `wordsBefore` |
+
+- **Rules:** SYSTEMS.md S36.5.
+- **Tests:** `tests/scenarios/buyback.test.js`, `src/session/__tests__/missingCards.test.js`.
+
+## Choices and wording -- 2026-12-31 (TEMPEST-NOTES-2)
+
+| What | Where |
+|---|---|
+| The player picks the land for Exalted Dragon and Leviathan | `sendOut` in `src/session/duelFlow.js`; `lands` on `DECLARE_ATTACKER` in `DuelCore.js` |
+| A land search is shown, even with only one kind of land left | `playerChoice` in `duelFlow.js` |
+| "Cancel", "Done", "Concede", "Respond?", "choose a target" and other prompts in Magic's own terms | `duelFlow.js`, `core/questions.js`, `PlayerInput.cs`, `ascent.js`, `campaign.js` |
+
+- **Tests:** `src/session/__tests__/missingCards.test.js`.
 
 ## The owner's notes on the card tests -- 2026-12-31 (TEMPEST-NOTES-1)
 

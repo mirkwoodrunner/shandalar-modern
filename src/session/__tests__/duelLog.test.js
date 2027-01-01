@@ -122,7 +122,7 @@ describe('@engine Giving up', () => {
     expect(step.waiting).toEqual({ kind: 'over' });
     expect(step.view.winner).toBe('o');
     expect(step.events).toEqual([{ type: 'over', winner: 'o' }]);
-    expect(texts(step.log)).toEqual(['You give up.', 'You lose.']);
+    expect(texts(step.log)).toEqual(['You concede.', 'You lose.']);
     expect(parse(flow.next()).waiting.kind).toBe('over');
     expect(() => act({ type: 'keep' })).toThrow('over');
     expect(() => act({ type: 'forfeit' })).toThrow('over');

@@ -19,7 +19,7 @@ import AI, {
 } from '../engine/AI.js';
 import { chooseOption, commandPlan, freeCastPlan, transmutePlan } from '../engine/aiCards.js';
 import {
-  auraNumber, numberOn, lentCards, abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, bandGroups, canBlockDuel, mostBlocks, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, isQuick, mirrorCost, pitVictims, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, xToPay,
+  auraNumber, numberOn, lentCards, abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, bandGroups, canBlockDuel, mostBlocks, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, isQuick, mirrorCost, pitVictims, burnsOf, buybackMana, canPayToAttack, landDrops, withBuyback, xLimitsOf, xSymbols, xToPay,
 } from '../engine/DuelCore.js';
 import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { ALL_CARDS } from '../data/cards.js';
@@ -47,10 +47,10 @@ const DELAYED = new Set(['pendingSirenSweep']);
 const SPHERES = { crystal_rod: 'U', iron_star: 'R', ivory_cup: 'W', wooden_sphere: 'G' };
 
 const NUMBER_TITLES = {
-  mindBombDiscard: 'Discard how many cards? Each one saves you 1 damage',
+  mindBombDiscard: 'Discard how many cards? You take 1 less damage for each',
   shapeshifterChoose: 'Choose its power. Its toughness is 7 minus that',
-  tetravusCreateTokens: 'Turn how many counters into Tetravites?',
-  tetravusExileTokens: 'Turn how many Tetravites back into counters?',
+  tetravusCreateTokens: 'Remove how many +1/+1 counters to create Tetravites?',
+  tetravusExileTokens: 'Exile how many Tetravites to put +1/+1 counters on Tetravus?',
 };
 
 /** Cards whose X is the mana value of what they aim at. */
@@ -66,96 +66,96 @@ const COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
  */
 const UPKEEP = {
   forceOfNatureUpkeep: () => ({
-    title: 'Force of Nature wants its due', cost: 'GGGG', options: [['PAY_GGGG'], ['TAKE_DAMAGE', 'Take 8 damage']],
+    title: 'Force of Nature: pay its upkeep cost?', cost: 'GGGG', options: [['PAY_GGGG'], ['TAKE_DAMAGE', 'Take 8 damage']],
   }),
   payToUntapSelf: ({ cardName, untapCost }) => ({
     title: `Untap ${cardName}?`, cost: untapCost, options: [['PAY'], ['DECLINE', 'Leave it tapped']],
   }),
   primordialOozeUpkeep: ({ payCost }) => ({
-    title: 'Primordial Ooze grows', cost: payCost, options: [['PAY'], ['DECLINE', `Tap it and take ${payCost} damage`]],
+    title: 'Primordial Ooze: pay its upkeep cost?', cost: payCost, options: [['PAY'], ['DECLINE', `Tap it and take ${payCost} damage`]],
   }),
   rohgahhUpkeep: () => ({
-    title: 'Rohgahh wants his due', cost: 'RRR', options: [['PAY'], ['DECLINE', 'Lose him and his kobolds']],
+    title: 'Rohgahh: pay his upkeep cost?', cost: 'RRR', options: [['PAY'], ['DECLINE', 'Tap him and his Kobolds, and your opponent gains control of them']],
   }),
   elderSpawnUpkeep: (_, { bf }) => ({
-    title: 'Elder Spawn wants an Island',
-    options: [['SACRIFICE_ISLAND', 'Sacrifice an Island'], ['DECLINE', 'Sacrifice it and take 6 damage']],
+    title: 'Elder Spawn: sacrifice an Island?',
+    options: [['SACRIFICE_ISLAND', 'Sacrifice an Island'], ['DECLINE', 'Sacrifice Elder Spawn and take 6 damage']],
     only: id => id === 'DECLINE' || bf.some(c => isLandOf(c, 'Island')),
   }),
   serendibDjinnUpkeep: (_, { bf }) => ({
-    title: 'Sacrifice a land. An Island costs you 3 life.', options: bf.filter(isLand).map(c => [c.iid, c.name, c]),
+    title: 'Serendib Djinn: sacrifice which land? An Island means 3 damage to you', options: bf.filter(isLand).map(c => [c.iid, c.name, c]),
   }),
   erosionUpkeep: ({ iid }, { bf }, _, s) => ({
-    title: `Erosion eats at ${bf.find(c => c.iid === iid)?.name ?? 'your land'}`, cost: '1',
-    options: [['PAY_1'], ['PAY_1_LIFE', `Pay ${auraNumber(getBF(s, iid), 'Erosion', 0, 1)} life`], ['DECLINE', 'Lose the land']],
+    title: `Erosion: pay for ${bf.find(c => c.iid === iid)?.name ?? 'your land'}`, cost: '1',
+    options: [['PAY_1'], ['PAY_1_LIFE', `Pay ${auraNumber(getBF(s, iid), 'Erosion', 0, 1)} life`], ['DECLINE', 'Let it be destroyed']],
   }),
   curseArtifactUpkeep: ({ iid }, { bf }, _, s) => ({
-    title: `${bf.find(c => c.iid === iid)?.name ?? 'Your artifact'} is cursed`,
+    title: `Curse Artifact: sacrifice ${bf.find(c => c.iid === iid)?.name ?? 'the artifact'}?`,
     options: [['SACRIFICE', 'Sacrifice it'], ['DECLINE', `Take ${auraNumber(getBF(s, iid), 'Curse Artifact', 0, 2)} damage`]],
   }),
   optionalUntap: ({ cardName }) => ({ title: `Untap ${cardName}?`, options: [['UNTAP', 'Untap it'], ['DECLINE', 'Keep it tapped']] }),
   energyFluxUpkeep: ({ cardName }) => ({
-    title: `Energy Flux drains ${cardName}`, cost: '2', options: [['PAY'], ['DECLINE', 'Sacrifice it']],
+    title: `Energy Flux: pay for ${cardName}?`, cost: '2', options: [['PAY'], ['DECLINE', 'Sacrifice it']],
   }),
   tabernacleUpkeep: ({ cardName, upkeepCost }) => ({
-    title: `The Tabernacle: keep ${cardName}?`, cost: upkeepCost, options: [['PAY'], ['DECLINE', 'Let it be destroyed']],
+    title: `The Tabernacle: pay for ${cardName}?`, cost: upkeepCost, options: [['PAY'], ['DECLINE', 'Let it be destroyed']],
   }),
   farmsteadUpkeep: ({ iid }, _, __, s) => ({ title: `Farmstead: gain ${auraNumber(getBF(s, iid), 'Farmstead', 0, 1)} life?`, cost: 'WW', options: [['PAY'], ['DECLINE', 'No']] }),
   cosmicHorrorUpkeep: () => ({
-    title: 'Cosmic Horror wants its due', cost: '3BBB', options: [['PAY'], ['DECLINE', 'Lose it and take 7 damage']],
+    title: 'Cosmic Horror: pay its upkeep cost?', cost: '3BBB', options: [['PAY'], ['DECLINE', 'Let it be destroyed and take 7 damage']],
   }),
   sacrificeUnlessPaid: ({ cardName, upkeepCost }) => ({
-    title: `Keep ${cardName}?`, cost: upkeepCost, options: [['PAY'], ['DECLINE', 'Sacrifice it']],
+    title: `${cardName}: pay the upkeep cost?`, cost: upkeepCost, options: [['PAY'], ['DECLINE', 'Sacrifice it']],
   }),
   demonicHordesUpkeep: () => ({
-    title: 'Demonic Hordes want their due', cost: 'BBB', options: [['PAY'], ['DECLINE', 'Tap them and lose a land']],
+    title: 'Demonic Hordes: pay their upkeep cost?', cost: 'BBB', options: [['PAY'], ['DECLINE', 'Tap them and sacrifice a land of your opponent\'s choice']],
   }),
   abyssUpkeep: ({ iid }, _, __, s) => ({
-    title: 'The Abyss takes one of your creatures', options: abyssTargets(s, getBF(s, iid)).map(c => [c.iid, c.name, c]),
+    title: 'The Abyss: destroy which of your creatures?', options: abyssTargets(s, getBF(s, iid)).map(c => [c.iid, c.name, c]),
   }),
   untapOne: ({ cardName, iids, left = 1 }, { bf }) => ({
-    title: `${cardName}: untap which?${left > 1 ? ` (${left} to go)` : ''}`, options: bf.filter(c => iids.includes(c.iid)).map(c => [c.iid, c.name, c]),
+    title: `${cardName}: untap which one?${left > 1 ? ` (${left} to go)` : ''}`, options: bf.filter(c => iids.includes(c.iid)).map(c => [c.iid, c.name, c]),
   }),
   lordsUpkeep: ({ iid }, _, __, s) => ({
-    title: 'Lord of the Pit devours a creature', options: pitVictims(s, iid).map(c => [c.iid, c.name, c]),
+    title: 'Lord of the Pit: sacrifice which creature?', options: pitVictims(s, iid).map(c => [c.iid, c.name, c]),
   }),
   erhnamsUpkeep: ({ iid }, _, __, s) => ({
     title: 'Erhnam Djinn: which creature gains forestwalk?',
     options: getBF(s, iid) ? erhnamTargets(s, getBF(s, iid)).map(c => [c.iid, c.name, c]) : [],
   }),
   chooseOpponentsLand: ({ cardName }, _, { bf }) => ({
-    title: `${cardName}: which land does your opponent lose?`, options: bf.filter(isLand).map(c => [c.iid, c.name, c]),
+    title: `${cardName}: which land does your opponent sacrifice?`, options: bf.filter(isLand).map(c => [c.iid, c.name, c]),
   }),
   kudzuSpread: ({ cardName, iid }, me, them, s) => (getBF(s, iid)?.spreadsTo ? {
-    title: `${cardName} ate a land. Which one is next?`, options: kudzuHosts(s, getBF(s, iid)).map(c => [c.iid, c.name, c]),
+    title: `${cardName}: attach it to which land?`, options: kudzuHosts(s, getBF(s, iid)).map(c => [c.iid, c.name, c]),
   } : {
-    title: `${cardName} ate a land. Where does it go?`,
-    options: [...them.bf.filter(isLand).map(c => [c.iid, `Theirs: ${c.name}`, c]), ...me.bf.filter(isLand).map(c => [c.iid, `Yours: ${c.name}`, c]), ['NONE', 'Nowhere']],
+    title: `${cardName}: attach it to which land?`,
+    options: [...them.bf.filter(isLand).map(c => [c.iid, `Theirs: ${c.name}`, c]), ...me.bf.filter(isLand).map(c => [c.iid, `Yours: ${c.name}`, c]), ['NONE', 'None']],
   }),
-  sunkenCityUpkeep: () => ({ title: 'Keep Sunken City?', cost: 'UU', options: [['PAY'], ['DECLINE', 'Sacrifice it']] }),
+  sunkenCityUpkeep: () => ({ title: 'Sunken City: pay the upkeep cost?', cost: 'UU', options: [['PAY'], ['DECLINE', 'Sacrifice it']] }),
   sacIslandsToUntapSelf: ({ cardName }, { bf }) => ({
     title: `Untap ${cardName}?`, options: [['PAY', 'Sacrifice two Islands'], ['DECLINE', 'Keep it tapped']],
     only: id => id === 'DECLINE' || islands(bf) >= 2,
   }),
   yawgmothDemonUpkeep: ({ iid }, { bf }) => ({
-    title: 'Yawgmoth Demon wants an artifact',
+    title: 'Yawgmoth Demon: sacrifice an artifact?',
     options: [['SACRIFICE', `Sacrifice ${bf.find(c => isArt(c) && c.iid !== iid)?.name}`], ['DECLINE', 'Tap it and take 2 damage']],
     only: id => id === 'DECLINE' || bf.some(c => isArt(c) && c.iid !== iid),
   }),
   mishrasWarMachineUpkeep: (_, { hand }) => ({
-    title: "Mishra's War Machine wants a card",
+    title: "Mishra's War Machine: discard a card?",
     options: [['DISCARD', `Discard ${hand[hand.length - 1]?.name}`], ['DECLINE', 'Tap it and take 3 damage']],
     only: id => id === 'DECLINE' || hand.length > 0,
   }),
   livingArtifactUpkeep: ({ iid }, _, __, s) => ({
-    title: `Living Artifact: turn a counter into ${numberOn(getBF(s, iid), 0, 1)} life?`, options: [['PAY', `Gain ${numberOn(getBF(s, iid), 0, 1)} life`], ['DECLINE', 'Keep the counter']],
+    title: `Living Artifact: remove a vitality counter to gain ${numberOn(getBF(s, iid), 0, 1)} life?`, options: [['PAY', `Gain ${numberOn(getBF(s, iid), 0, 1)} life`], ['DECLINE', 'Keep the counter']],
   }),
-  manaVortexUpkeep: (_, { bf }) => ({ title: 'Mana Vortex: sacrifice a land', options: bf.filter(isLand).map(c => [c.iid, c.name, c]) }),
+  manaVortexUpkeep: (_, { bf }) => ({ title: 'Mana Vortex: sacrifice which land?', options: bf.filter(isLand).map(c => [c.iid, c.name, c]) }),
   safeHavenUpkeep: () => ({
-    title: 'Open Safe Haven?', options: [['SACRIFICE', 'Sacrifice it and get its creatures back'], ['DECLINE', 'Not yet']],
+    title: 'Sacrifice Safe Haven?', options: [['SACRIFICE', 'Sacrifice it and return the exiled creatures'], ['DECLINE', 'Not yet']],
   }),
   psychicAllergyUpkeep: ({ iid }, { bf }, _, s) => ({
-    title: 'Keep Psychic Allergy?', options: [['SACRIFICE_ISLANDS', `Sacrifice ${numberOn(getBF(s, iid), 0, 2)} Islands`], ['DECLINE', 'Sacrifice it']],
+    title: 'Psychic Allergy: sacrifice Islands to keep it?', options: [['SACRIFICE_ISLANDS', `Sacrifice ${numberOn(getBF(s, iid), 0, 2)} Islands`], ['DECLINE', 'Sacrifice it']],
     only: id => id === 'DECLINE' || islands(bf) >= numberOn(getBF(s, iid), 0, 2),
   }),
   // These only lead to the question that matters, which the engine asks next.
@@ -163,19 +163,19 @@ const UPKEEP = {
   tetravusExileTokensPrompt: () => ({ options: [] }),
   powerLeakPrompt: ({ iid }, _, __, s) => {
     const leak = auraNumber(getBF(s, iid), 'Power Leak', 0, 2);
-    return { title: 'Power Leak drains you', cost: String(leak), options: [['PAY'], ['DECLINE', `Take ${leak} damage`]] };
+    return { title: 'Power Leak: pay to prevent the damage?', cost: String(leak), options: [['PAY'], ['DECLINE', `Take ${leak} damage`]] };
   },
   wormsOfTheEarthUpkeep: ({ iid }, { bf }, _, s) => ({
-    title: 'Be rid of Worms of the Earth?',
-    options: [['SAC_LANDS', `Sacrifice ${numberOn(getBF(s, iid), 0, 2)} lands`], ['TAKE_DAMAGE', `Take ${numberOn(getBF(s, iid), 1, 5)} damage`], ['DECLINE', 'Leave it']],
+    title: 'Destroy Worms of the Earth?',
+    options: [['SAC_LANDS', `Sacrifice ${numberOn(getBF(s, iid), 0, 2)} lands`], ['TAKE_DAMAGE', `Take ${numberOn(getBF(s, iid), 1, 5)} damage`], ['DECLINE', 'No']],
     only: id => id !== 'SAC_LANDS' || bf.filter(isLand).length >= numberOn(getBF(s, iid), 0, 2),
   }),
   gabrielAngelfireUpkeep: () => ({
-    title: 'Gabriel Angelfire gains',
+    title: 'Gabriel Angelfire: gain which ability?',
     options: [['flying', 'Flying'], ['first_strike', 'First strike'], ['trample', 'Trample'], ['rampage_3', 'Rampage 3']],
   }),
   seasonOfTheWitchUpkeep: ({ iid }, { life }, _, s) => ({
-    title: 'Keep Season of the Witch?', options: [['PAY_LIFE', `Pay ${numberOn(getBF(s, iid), 0, 2)} life`], ['DECLINE', 'Sacrifice it']],
+    title: 'Season of the Witch: pay life to keep it?', options: [['PAY_LIFE', `Pay ${numberOn(getBF(s, iid), 0, 2)} life`], ['DECLINE', 'Sacrifice it']],
     only: id => id === 'DECLINE' || life > numberOn(getBF(s, iid), 0, 2),
   }),
 };
@@ -664,7 +664,7 @@ export function createDuelFlow(host) {
       // What is about to deal damage comes first. A permanent whose ability is on the stack is in the pool twice.
       const threat = c => (s.attackers.includes(c.iid) || s.stack.some(i => i.card.iid === c.iid) ? 0 : c.controller === 'o' ? 1 : 2);
       return {
-        title: `${shieldSourceName}: against which source?`,
+        title: `${shieldSourceName}: which source?`,
         options: pool.filter((c, i) => pool.findIndex(other => other.iid === c.iid) === i).sort((a, b) => threat(a) - threat(b)).map(cardOption), answer: settle,
       };
     }
@@ -675,7 +675,7 @@ export function createDuelFlow(host) {
       if (!others.length) return { answer: () => settle(null) };
       return {
         title: `${getBF(s, sourceCardId)?.name}: copy which creature?`,
-        options: [option('', 'Stay as it is'), ...others.map(cardOption)], answer: iid => settle(iid || null),
+        options: [option('', "Don't copy anything"), ...others.map(cardOption)], answer: iid => settle(iid || null),
       };
     }
     if (s.pendingLampPicks?.[0]?.who === 'p') {
@@ -688,7 +688,7 @@ export function createDuelFlow(host) {
     if (s.pendingMarufPicks?.[0]?.who === 'p') {
       const owned = ALL_CARDS.filter(c => s.p.binderIds.includes(c.id));
       return {
-        title: "Ring of Ma'ruf: take which card?", options: owned.map(c => cardOption({ ...c, iid: c.id })),
+        title: "Ring of Ma'ruf: put which card into your hand?", options: owned.map(c => cardOption({ ...c, iid: c.id })),
         answer: id => apply({ type: 'MARUF_PICK', id }),
       };
     }
@@ -704,10 +704,10 @@ export function createDuelFlow(host) {
       };
       const iid = creatures.find(id => !riverPiles[id]);
       if (!iid) return { answer: divide };
-      const pile = side => creatures.filter(id => riverPiles[id] === side).map(id => getBF(s, id).name).join(', ') || 'nobody';
+      const pile = side => creatures.filter(id => riverPiles[id] === side).map(id => getBF(s, id).name).join(', ') || 'no creatures';
       return {
-        title: `Raging River: ${getBF(s, iid).name} goes to which side?`,
-        options: [option('left', `Left, with ${pile('left')}`), option('right', `Right, with ${pile('right')}`)],
+        title: `Raging River: ${getBF(s, iid).name} goes in which pile?`,
+        options: [option('left', `Left pile, with ${pile('left')}`), option('right', `Right pile, with ${pile('right')}`)],
         answer(side) {
           riverPiles[iid] = side;
           if (creatures.every(id => riverPiles[id])) divide();
@@ -717,10 +717,10 @@ export function createDuelFlow(host) {
     if (s.pendingRiverSides?.chooser === 'p') {
       const { attackerIids } = s.pendingRiverSides;
       const iid = attackerIids.find(id => !riverSides[id]);
-      const pile = side => s.o.bf.filter(c => isCre(c) && c.riverPile === side).map(c => c.name).join(', ') || 'nobody';
+      const pile = side => s.o.bf.filter(c => isCre(c) && c.riverPile === side).map(c => c.name).join(', ') || 'no creatures';
       return {
-        title: `${getBF(s, iid)?.name} crosses the river`,
-        options: [option('left', `Left, past ${pile('left')}`), option('right', `Right, past ${pile('right')}`)],
+        title: `Raging River: ${getBF(s, iid)?.name} attacks on which side?`,
+        options: [option('left', `Left, against ${pile('left')}`), option('right', `Right, against ${pile('right')}`)],
         answer(side) {
           riverSides[iid] = side;
           if (attackerIids.some(id => !riverSides[id])) return;
@@ -740,14 +740,14 @@ export function createDuelFlow(host) {
       const artifacts = s.p.bf.filter(isArt);
       if (!artifacts.length || !s.p.lib.some(isArt)) return { answer: decline };
       return {
-        title: 'Transmute which artifact?', options: [...artifacts.map(cardOption), option('', 'None')],
+        title: 'Transmute Artifact: sacrifice which artifact?', options: [...artifacts.map(cardOption), option('', 'None')],
         answer: iid => (iid ? apply({ type: 'CONFIRM_TRANSMUTE_SACRIFICE', iid }) : decline()),
       };
     }
     if (s.pendingTutor?.caster === 'p' && s.pendingTutor._transmuteMode) {
       const { shuffledLib, _sacrificedCmc: paid } = s.pendingTutor;
       return {
-        title: `Find an artifact. Above mana value ${paid} you pay the difference`,
+        title: `Transmute Artifact: choose an artifact card. Above mana value ${paid}, you pay the difference`,
         options: [...shuffledLib.filter(isArt).map(cardOption), option('', 'None')],
         answer: iid => apply(iid ? { type: 'CHOOSE_TUTOR_TRANSMUTE', iid } : { type: 'DECLINE_TUTOR' }),
       };
@@ -775,14 +775,14 @@ export function createDuelFlow(host) {
     // Multichannel: one mana at a time, until the player has enough of it.
     if (s.p.multichannel !== undefined && !channeled && (!s.p.multichannel || s.p.life > 2)) {
       return {
-        title: s.p.multichannel ? 'Multichannel: pay 2 life for one more mana?' : 'Multichannel: which mana do you add for free?',
-        options: [...Object.entries(COLOR_NAMES).map(([id, label]) => option(id, label)), option('none', s.p.multichannel ? 'Enough' : 'None')],
+        title: s.p.multichannel ? 'Multichannel: pay 2 life to add another mana?' : 'Multichannel: which mana do you add for free?',
+        options: [...Object.entries(COLOR_NAMES).map(([id, label]) => option(id, label)), option('none', s.p.multichannel ? 'Done' : 'None')],
         answer(id) { if (id === 'none') channeled = true; else apply({ type: 'USE_CHANNEL', who: 'p', color: id }); },
       };
     }
     if (s.p.channelActive && !channeled && s.p.life > 1) {
       return {
-        title: 'Channel: how much life do you turn into mana?',
+        title: 'Channel: pay how much life for mana?',
         options: Array.from({ length: s.p.life }, (_, n) => option(String(n), n ? `${n} life` : 'None')),
         answer(n) { channeled = true; channel(Number(n)); },
       };
@@ -811,7 +811,7 @@ export function createDuelFlow(host) {
       if (cost === 0) return { answer: () => settle(true) };
       if (!affords(price)) return { answer: () => settle(false) };
       return {
-        title: `${cardName} will counter your spell`,
+        title: `${cardName}: pay, or your spell is countered`,
         options: [option('pay', `Pay ${price}`), option('no', "Don't pay")],
         answer(id) { if (id === 'pay') pay(price); settle(id === 'pay'); },
       };
@@ -837,7 +837,8 @@ export function createDuelFlow(host) {
       if (kind === 'command') return wordOfCommand(s, options);
       if (kind === 'freeCast') return freeCast(s, options);
       if (kind === 'pipe') return newTarget(s, options);
-      if (options.length === 1) return { answer: () => settle(options[0].id) };
+      // A land that is searched for is shown, even if there is only one kind left.
+      if (options.length === 1 && kind !== 'searchLand') return { answer: () => settle(options[0].id) };
       const cards = new Map([...s.p.bf, ...s.o.bf, ...s.p.hand, ...s.p.gy, ...s.o.gy, ...s.p.lib, ...s.o.lib].map(c => [c.iid, c]));
       if (s.pendingChoice.handlerKey === 'mindBombDiscard') return mindBomb(options);
       return {
@@ -859,7 +860,7 @@ export function createDuelFlow(host) {
       answer(id) {
         const settle = tgt => apply({ type: 'RESOLVE_CHOICE', optionId: id, ...(tgt && { tgt: aimedAt(tgt, inHand(id).effect, false) }) });
         const targets = options.find(o => o.id === id).unable || isLand(inHand(id)) ? null : commandTargets(inHand(id), s);
-        if (targets?.length) ask(`${inHand(id).name}: aimed at what?`, targets.map(targetOption), settle);
+        if (targets?.length) ask(`${inHand(id).name}: choose a target`, targets.map(targetOption), settle);
         else settle(null);
       },
     };
@@ -886,15 +887,15 @@ export function createDuelFlow(host) {
     if (targets?.length === 0) return { answer: () => settle(0) };
     const aim = x => {
       if (!targets) return settle(x);
-      return ask(`${card.name}: aimed at what?`, targets.map(targetOption), tgt => (TWO_TARGETS.has(card.effect)
-        ? ask(`${card.name}: and at what else?`, targets.filter(id => id !== tgt).map(targetOption), tgt2 => settle(x, tgt, tgt2)) : settle(x, tgt)));
+      return ask(`${card.name}: choose a target`, targets.map(targetOption), tgt => (TWO_TARGETS.has(card.effect)
+        ? ask(`${card.name}: choose another target`, targets.filter(id => id !== tgt).map(targetOption), tgt2 => settle(x, tgt, tgt2)) : settle(x, tgt)));
     };
     return {
       title: s.pendingChoice.prompt, options: options.map(o => option(o.id, o.label, o.id === 'PLAY' ? card : undefined)),
       answer(id) {
         if (id !== 'PLAY') return apply({ type: 'RESOLVE_CHOICE', optionId: id });
         const most = hasX(card) ? mostXFor(card, 'X', Math.min(20, mostXOf(card, state()))) : 0;
-        return most ? ask(`${card.name}: how much do you pay for X?`, Array.from({ length: most + 1 }, (_, n) => option(String(n), String(n))), n => aim(Number(n))) : aim(0);
+        return most ? ask(`${card.name}: choose a value for X`, Array.from({ length: most + 1 }, (_, n) => option(String(n), String(n))), n => aim(Number(n))) : aim(0);
       },
     };
   }
@@ -975,7 +976,7 @@ export function createDuelFlow(host) {
     // Faerie Dragon and Whimsy: what luck made of them. Any answer closes it.
     if (top && state().whims !== whims && state().whims.length) {
       const on = who => ({ p: ' on you', o: ' on your opponent' }[who] ?? (who ? ` on ${who}` : ''));
-      ask(`${top.card.name} played at random`, state().whims.map((whim, i) => option(String(i), whim.as + on(whim.on))), () => {});
+      ask(`${top.card.name} was played at random`, state().whims.map((whim, i) => option(String(i), whim.as + on(whim.on))), () => {});
     }
   }
 
@@ -988,7 +989,7 @@ export function createDuelFlow(host) {
     const others = (spellTargets({ ...original.card, controller: 'p', color: 'R' }, { ...s, stack: s.stack.filter(i => i !== fork) }) ?? [])
       .filter(id => !original.targets.includes(aimedAt(id, effect, false)));
     if (!others.length) return false;
-    ask(`Where does the copy of ${original.card.name} go?`, [option('same', 'The same target'), ...others.map(targetOption)],
+    ask(`Choose a target for the copy of ${original.card.name}`, [option('same', 'Keep the same target'), ...others.map(targetOption)],
       id => apply({ type: 'RESOLVE_STACK', ...(id !== 'same' && { copyTgt: aimedAt(id, effect, false) }) }));
     return true;
   }
@@ -1000,7 +1001,7 @@ export function createDuelFlow(host) {
     const whose = who === 'p' ? 'Your' : "Your opponent's";
     return item.card.effect === 'revealHand'
       ? { title: `${whose} hand`, cards: state()[who].hand }
-      : { title: `${whose} next cards, the first one first`, cards: state()[who].lib.slice(0, 5) };
+      : { title: `The top cards of ${whose === 'Your' ? 'your' : "your opponent's"} library, in order`, cards: state()[who].lib.slice(0, 5) };
   }
 
   function leavePhase() {
@@ -1110,7 +1111,33 @@ export function createDuelFlow(host) {
 
   // -- Playing something ------------------------------------------------------------
 
-  const CANCEL = { id: 'cancel', label: 'Never mind' };
+  const CANCEL = { id: 'cancel', label: 'Cancel' };
+
+  /** Attacks with these creatures. First the player picks the lands that Exalted Dragon or Leviathan costs, if there is a choice. */
+  function sendOut(iids, paid) {
+    const s = state();
+    for (const c of iids.map(iid => getBF(s, iid)).filter(a => a.attackCostSacLands)) {
+      const { count, subtype } = c.attackCostSacLands;
+      const given = paid[c.iid] ?? [];
+      if (given.length === count) continue;
+      const taken = Object.values(paid).flat();
+      const lands = s.p.bf.filter(l => (subtype ? isLandOf(l, subtype) : isLand(l)) && !taken.includes(l.iid));
+      // Too few are left for another one: it stays home.
+      if (lands.length < count - given.length) return sendOut(iids.filter(iid => iid !== c.iid), { ...paid, [c.iid]: [] });
+      if (lands.length === count - given.length) return sendOut(iids, { ...paid, [c.iid]: [...given, ...lands.map(l => l.iid)] });
+      return ask(`${c.name}: sacrifice which land?`, [...lands.map(cardOption), CANCEL], id => { if (id !== 'cancel') sendOut(iids, { ...paid, [c.iid]: [...given, id] }); });
+    }
+    for (const iid of iids) apply({ type: 'DECLARE_ATTACKER', iid, ...(paid[iid] && { lands: paid[iid] }) });
+    banding = bandable() !== null;
+    if (!banding) apply({ type: 'ADVANCE_PHASE' });
+  }
+
+  /** What Buyback asks for, in words. */
+  function buybackPrice({ buyback }) {
+    const { life, random, land, cards } = buyback;
+    return [life && `pay ${life} life`, random && 'discard a card at random', land && 'sacrifice a land', cards && 'discard two cards'].filter(Boolean).join(', ')
+      || `pay ${buybackMana({ buyback }, state()).replace(/\d+|[WUBRG]/g, '{$&}') || '{0}'}`;
+  }
 
   /** Hosts name what is on the stack by its card. DuelCore wants the stack item, unless it is the permanent that is meant. */
   function aimedAt(target, use, ability) {
@@ -1154,7 +1181,7 @@ export function createDuelFlow(host) {
     }
     if (use.maxX && !x) {
       const amounts = Array.from({ length: use.maxX }, (_, n) => option(String(n + 1), String(n + 1)));
-      return ask(`${card.name}: how much is X?`, [...amounts, CANCEL], n => { if (n !== 'cancel') activate(use, target, Number(n), known); });
+      return ask(`${card.name}: choose a value for X`, [...amounts, CANCEL], n => { if (n !== 'cancel') activate(use, target, Number(n), known); });
     }
     if (effect === 'swapPowers' && !known.tgt2) {
       return pick(`${card.name}: switch powers with which creature?`, use.targets.filter(iid => iid !== target).map(targetOption), tgt2 => ({ tgt2 }));
@@ -1168,7 +1195,7 @@ export function createDuelFlow(host) {
       const left = state().p.bf.filter(c => isCre(c) && !sacIids.includes(c.iid));
       const power = sacIids.reduce((sum, iid) => sum + getPow(getBF(state(), iid), state()), 0);
       if (left.length) {
-        return pick(`${card.name}: sacrifice which creature? (${power} damage so far)`, [...left.map(cardOption), ...(sacIids.length ? [option('done', 'No more')] : [])],
+        return pick(`${card.name}: sacrifice which creature? (${power} damage so far)`, [...left.map(cardOption), ...(sacIids.length ? [option('done', 'Done')] : [])],
           id => (id === 'done' ? { enough: true } : { sacIids: [...sacIids, id] }));
       }
     }
@@ -1190,13 +1217,27 @@ export function createDuelFlow(host) {
   function prepareSpell(card, target, x, known = {}) {
     const again = more => prepareSpell(card, target, x, { ...known, ...more });
     const pick = (title, choices, answer) => ask(title, [...choices, CANCEL], id => { if (id !== 'cancel') again(answer(id)); });
-    const cost = spellCost(card, known.kicked ?? '');
+    const boughtCost = card.buyback && spellCost({ ...card, cost: withBuyback(card, state()) });
+    const cost = known.buyback ? boughtCost : spellCost(card, known.kicked ?? '');
     if (X_IS_MANA_VALUE.has(card.id)) x = manaValue(target);
     x = fixedXOf(card, state(), 'p') ?? x;
 
     if (card.additionalCost && !['discardRandom', 'payLifeX'].includes(card.additionalCost.type) && !known.additionalCostIid) {
       const fits = EXTRA_COSTS[card.additionalCost.type](state());
       return pick(card.additionalCost.type === 'exileCreature' ? `${card.name}: exile which creature card from your graveyard?` : `${card.name}: sacrifice which one?`, fits.map(cardOption), additionalCostIid => ({ additionalCostIid }));
+    }
+    if (card.buyback && known.buyback === undefined) {
+      const { life = 0, random = 0, land = 0, cards = 0 } = card.buyback;
+      const able = state().p.life > life && state().p.hand.length > random + cards && state().p.bf.filter(isLand).length >= land
+        && affords(...spellWithX(card, boughtCost, hasX(card) ? xToPay(card, state(), x) : 0));
+      if (!able) return again({ buyback: null });
+      return pick(`${card.name}: pay the buyback cost?`,
+        [option('pay', `With buyback: ${buybackPrice(card)}`), option('no', 'Without buyback')], id => ({ buyback: id === 'pay' ? [] : null }));
+    }
+    if (known.buyback && known.buyback.length < (card.buyback.land ?? 0) + (card.buyback.cards ?? 0)) {
+      const from = card.buyback.land ? state().p.bf.filter(isLand) : state().p.hand.filter(c => c.iid !== card.iid && !known.buyback.includes(c.iid));
+      return pick(`${card.name}: ${card.buyback.land ? 'sacrifice which land?' : known.buyback.length ? 'and discard which other card?' : 'discard which card?'}`,
+        from.map(cardOption), iid => ({ buyback: [...known.buyback, iid] }));
     }
     if (card.effect === 'colorLace' && !card.laceColor && !known.toColor) {
       return pick(`${card.name}: which color?`, Object.entries(COLOR_NAMES).map(([id, label]) => option(id, label)), toColor => ({ toColor }));
@@ -1235,19 +1276,19 @@ export function createDuelFlow(host) {
       let most = 0;
       while (most < 20 && affords(spellCost(card, card.multikicker.repeat(most + 1)))) most++;
       if (!most) return again({ kicked: null });
-      return pick(`${card.name}: kick it how many times?`, Array.from({ length: most + 1 }, (_, n) => option(String(n), n ? `${n}` : 'Not at all')), id => ({ kicked: card.multikicker.repeat(Number(id)) || null }));
+      return pick(`${card.name}: pay the kicker cost how many times?`, Array.from({ length: most + 1 }, (_, n) => option(String(n), n ? `${n}` : 'No kicker')), id => ({ kicked: card.multikicker.repeat(Number(id)) || null }));
     }
     if (card.ways && known.kicked === undefined) {
       const able = card.ways.filter(w => affords(spellCost(card, w.kick)) && spellTargets(card, state()).length >= w.burns.length);
       if (able.length === 1) return again({ kicked: able[0].kick ?? null });
-      return pick(`${card.name}: which way?`, able.map(w => option(w.kick ?? 'plain', w.label)), id => ({ kicked: id === 'plain' ? null : id }));
+      return pick(`${card.name}: pay an additional cost?`, able.map(w => option(w.kick ?? 'plain', w.label)), id => ({ kicked: id === 'plain' ? null : id }));
     }
     if (card.effect === 'burnEach') {
       const aimed = [target, ...(known.moreTgts ?? [])];
       const next = burnsOf(card, x, known.kicked)[aimed.length];
       if (next !== undefined) {
         const others = spellTargets(card, state()).filter(id => !aimed.includes(id));
-        return pick(`${card.name}: ${next} damage to whom else?`, others.map(targetOption), id => ({ moreTgts: [...(known.moreTgts ?? []), id] }));
+        return pick(`${card.name}: choose another target for ${next} damage`, others.map(targetOption), id => ({ moreTgts: [...(known.moreTgts ?? []), id] }));
       }
     }
     if (card.effect === 'alterLand' && !known.hack) {
@@ -1263,8 +1304,8 @@ export function createDuelFlow(host) {
       if (left > 0 && !others.length && left < Infinity) x = aimed.length; // Fewer lands of this type than of another.
       const kind = { alterLand: 'land', destroyThenSacrifice: 'enchantment' }[card.effect] ?? 'creature';
       if (left > 0 && others.length && !known.enough) {
-        const done = left === Infinity || (upTo >= 0 && !card.exactTargets) ? [option('done', 'No more')] : [];
-        return pick(`${card.name}: ${left === Infinity ? 'which other creature too?' : `which other ${kind}? (${left} to go)`}`, [...done, ...others.map(targetOption)],
+        const done = left === Infinity || (upTo >= 0 && !card.exactTargets) ? [option('done', 'Done')] : [];
+        return pick(`${card.name}: choose another target ${kind}${left === Infinity ? '' : ` (${left} to go)`}`, [...done, ...others.map(targetOption)],
           id => (id === 'done' ? { enough: true } : { moreTgts: [...(known.moreTgts ?? []), id] }));
       }
     }
@@ -1273,7 +1314,7 @@ export function createDuelFlow(host) {
       return pick(`${from} becomes`, BASIC_TYPES.filter(type => type !== from).map(type => option(type, type)), to => ({ hack: { from, to } }));
     }
     if (TWO_TARGETS.has(card.effect) && !known.tgt2) {
-      const title = { semaphore: 'and which other permanent?', fusion: 'and which other creature of the same player?' }[card.effect];
+      const title = { semaphore: 'choose another target permanent', fusion: 'choose another target creature of the same player' }[card.effect];
       const others = spellTargets(card, state()).filter(id => id !== target && (card.effect !== 'fusion' || getBF(state(), id).controller === getBF(state(), target).controller));
       return pick(title ? `${card.name}: ${title}` : `${card.name}: exile which other ${card.effect === 'ashesToAshes' ? 'creature' : 'artifact'}?`, (card.effect === 'semaphore' ? signalsWith(target, others, cost) : others).map(targetOption), tgt2 => ({ tgt2 }));
     }
@@ -1281,7 +1322,7 @@ export function createDuelFlow(host) {
     const spheres = mostX(full, rest + spheresFor(card).length) - rest;
     if (spheres > 0 && known.spheres == null) {
       const paid = spheres === 1 ? 'Pay 1 more and gain 1 life' : `Pay ${spheres} more and gain ${spheres} life`;
-      return pick(`${card.name} sets off your ${spheresFor(card)[0].name}`, [option('pay', paid), option('no', 'Just cast it')], id => ({ spheres: id === 'pay' ? spheres : 0 }));
+      return pick(`${card.name} triggers your ${spheresFor(card)[0].name}`, [option('pay', paid), option('no', "Don't pay")], id => ({ spheres: id === 'pay' ? spheres : 0 }));
     }
     cast(card, target, x, cost, known);
   }
@@ -1307,7 +1348,7 @@ export function createDuelFlow(host) {
       manualMana = manual;
       holding = hold;
       const chosen = options().find(o => o.iid === iid);
-      if (!chosen) throw new Error("That can't be played now.");
+      if (!chosen) throw new Error("You can't play that right now.");
       if (chosen.kind === 'land') {
         if (!apply({ type: 'PLAY_LAND', who: 'p', iid })) throw new Error('The rules engine refused the land.');
         return;
@@ -1356,9 +1397,7 @@ export function createDuelFlow(host) {
       const able = attackers();
       if (iids.some(iid => !able.includes(iid))) throw new Error("That creature can't attack.");
       if (iids.length > fightersAllowed(state())) throw new Error('No more than two creatures can attack.');
-      for (const iid of iids) apply({ type: 'DECLARE_ATTACKER', iid });
-      banding = bandable() !== null;
-      if (!banding) apply({ type: 'ADVANCE_PHASE' });
+      sendOut(iids, {});
     },
     /** One band at a time. An empty list means the player wants no more of them. */
     band({ iids }) {
@@ -1466,7 +1505,7 @@ export function createDuelFlow(host) {
         gaveUp = true;
         waiting = null;
         events.push({ type: 'over', winner: 'o' });
-        return result({ kind: 'over' }, [{ who: 'p', text: 'You give up.' }]);
+        return result({ kind: 'over' }, [{ who: 'p', text: 'You concede.' }]);
       }
       if (gaveUp) throw new Error('This duel is over.');
       if (!waiting || !ANSWERS[waiting.kind].includes(type)) throw new Error(`Nothing is asking for ${type}.`);

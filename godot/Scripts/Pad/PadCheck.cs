@@ -116,7 +116,7 @@ public partial class PadCheck : MouseCheck
         {
             await Press(this, JoyButton.Start);
             await Frames(3);
-            await FocusOn(this, Page<SettingsPanel>()!.Labelled("Give up the duel")!);
+            await FocusOn(this, Page<SettingsPanel>()!.Labelled("Concede the duel")!);
             await Press(this, JoyButton.A);
             await Frames(3);
             await Picture("giveup page");
@@ -124,7 +124,7 @@ public partial class PadCheck : MouseCheck
             if (sure == 0) await Press(this, JoyButton.B);
             else
             {
-                await FocusOn(this, Page<SettingsPanel>()!.Labelled("Give up")!);
+                await FocusOn(this, Page<SettingsPanel>()!.Labelled("Concede")!);
                 await Press(this, JoyButton.A);
             }
             await Frames(3);

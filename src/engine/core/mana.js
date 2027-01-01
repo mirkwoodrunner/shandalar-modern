@@ -172,6 +172,17 @@ return /\d/.test(costStr) ? costStr.replace(/\d+/, n => String(Number(n) + tax +
 
 export const cheaperBy = (cost, less) => (less > 0 ? cost.replace(/\d+/, n => String(Math.max(0, Number(n) - less))) : cost);
 
+/** Two costs as one, with their generic mana in one number, so that a discount finds all of it. */
+export function joinedCost(cost, more) {
+const { generic } = parseMana(cost + more);
+return `${(cost.match(/X/gi) ?? []).join("")}${generic || ""}${(cost + more).replace(/[\dX]/gi, "")}` || "0";
+}
+
+/** The mana of a card's Buyback, with {2} less for each Memory Crystal. Empty if it asks for something else. */
+export const buybackMana = (card, state) => cheaperBy(card.buyback?.mana ?? "", 2 * everyone(state).filter(c => c.cheapensBuyback && !c.abilitiesLost).length);
+/** What a spell's printed cost is with its Buyback. */
+export const withBuyback = (card, state) => joinedCost(card.cost, buybackMana(card, state));
+
 // Power Artifact: "Enchanted artifact's activated abilities cost {2} less to activate. This effect can't reduce the mana
 // in that cost to less than one mana." The only numbers in an ability's cost besides its mana are in payLife2 and counter2.
 // Moonstone comes after it, and can make it cost nothing.

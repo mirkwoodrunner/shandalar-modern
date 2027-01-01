@@ -263,7 +263,7 @@ describe('@engine Cards that had a trigger in their text only', () => {
     expect(asked.options.map(o => o.label)).toEqual(['Plains', 'Island', 'Forest', 'None']);
     act({ type: 'choose', id: asked.options[2].id });
     const again = untilAsked();
-    expect(again.options.map(o => o.label)).toEqual(['Plains', 'Island', 'Forest', 'No more']);
+    expect(again.options.map(o => o.label)).toEqual(['Plains', 'Island', 'Forest', 'Done']);
     act({ type: 'choose', id: 'NONE' });
     untilAsked();
     expect(now().p.hand.map(c => c.name)).toContain('Forest');

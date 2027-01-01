@@ -261,7 +261,7 @@ public partial class MapHud : CanvasLayer
         var over = Window.Open is not null;
         (_veil.Visible, Window.Locked) = (over, over);
         var pages = (over ? [] : _entries).Select(e => (e.Label, new Color("3f5a6b"), (Action)(() => { carryOn(); Page?.Invoke(e.Id); })));
-        (string, Color, Action)[] all = [("Carry on", new("3f6b2f"), carryOn), .. pages, ("Settings", new("3a3440"), () => { }), ("Save and leave", new("a4481f"), leave)];
+        (string, Color, Action)[] all = [("Continue", new("3f6b2f"), carryOn), .. pages, ("Settings", new("3a3440"), () => { }), ("Save and leave", new("a4481f"), leave)];
         foreach (var (text, color, act) in all)
         {
             var button = Hud.Action(24, color);
@@ -281,7 +281,7 @@ public partial class MapHud : CanvasLayer
                 Window.Locked = false;
                 act();
             };
-            if (text == "Carry on") PadBadge.On(button, JoyButton.B);
+            if (text == "Continue") PadBadge.On(button, JoyButton.B);
             _buttons.AddChild(button);
         }
         // Centered, whatever it holds.

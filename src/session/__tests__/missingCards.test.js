@@ -63,7 +63,7 @@ describe('@engine The missing cards in the duel flow', () => {
     const bf = [...copies('island', 5), real('hill_giant'), real('air_elemental'), real('giant_spider')];
     expect(offer(start({ hand: [real('part_water')], bf }), 'part_water')[0].maxX).toBe(2);
     const asked = play('part_water', { target: 'hill_giant', x: 2 });
-    expect([asked.waiting.title, ids(asked)]).toEqual(['Part Water: which other creature? (1 to go)', ['air_elemental', 'giant_spider']]);
+    expect([asked.waiting.title, ids(asked)]).toEqual(['Part Water: choose another target creature (1 to go)', ['air_elemental', 'giant_spider']]);
     choose('giant_spider');
     expect(host.current().p.bf.filter(c => c.eotBuffs.length).map(c => c.iid)).toEqual(['hill_giant', 'giant_spider']);
   });
@@ -127,7 +127,7 @@ describe('@engine The missing cards in the duel flow', () => {
 
   it('asks for {1} for each creature under the Tabernacle', () => {
     let step = start({ bf: [real('hill_giant'), real('giant_spider'), ...copies('mountain', 1)] }, { bf: [real('the_tabernacle_at_pendrell_vale', 'o')] }, { phase: 'END', active: 'o' });
-    expect(step.waiting).toMatchObject({ kind: 'choice', title: 'The Tabernacle: keep Giant Spider?' });
+    expect(step.waiting).toMatchObject({ kind: 'choice', title: 'The Tabernacle: pay for Giant Spider?' });
     step = choose('PAY');
     // The Mountain paid for the Spider, and there is nothing left for the Giant.
     expect(table(step.view)).toEqual(expect.arrayContaining(['giant_spider']));
@@ -331,7 +331,7 @@ describe('@engine The second and third batch in the duel flow', () => {
     const asked = play('word_of_command');
     expect(asked.waiting.options.map(o => [o.id, o.card?.id])).toEqual([['lightning_bolt', 'lightning_bolt'], ['serra_angel', 'serra_angel']]);
     const aim = choose('lightning_bolt');
-    expect([aim.waiting.title, ids(aim).sort()]).toEqual(['Lightning Bolt: aimed at what?', ['hill_giant', 'o', 'p']]);
+    expect([aim.waiting.title, ids(aim).sort()]).toEqual(['Lightning Bolt: choose a target', ['hill_giant', 'o', 'p']]);
     expect(choose('hill_giant').view.opponent.graveyard.map(c => c.id).sort()).toEqual(['hill_giant', 'lightning_bolt']);
   });
 
@@ -344,9 +344,9 @@ describe('@engine The second and third batch in the duel flow', () => {
     do { step = parse(flow.next()); events.push(...step.events); lines.push(...step.log); } while (!step.waiting);
     expect(events.filter(e => e.type === 'subgame')).toEqual([{ type: 'subgame' }]);
     expect(events.map(e => e.type)).not.toContain('leave');
-    expect(lines.map(l => l.text)).toContain('A game within the game begins.');
+    expect(lines.map(l => l.text)).toContain('A subgame begins.');
     expect([step.view.you.life, step.view.opponent.life, table(step.view).includes('hill_giant')]).toEqual([20, 20, false]);
-    expect(step.view.rule.name).toBe('A game within the game');
+    expect(step.view.rule.name).toBe('Subgame');
     // The opponent has no cards left there.
     const inner = host.current();
     host.apply({ type: 'DEBUG_SET_ACTIVE', patch: { active: 'p', phase: 'MAIN_1', p: { ...inner.p, hand: [real('lightning_bolt')], bf: [real('mountain')] }, o: { ...inner.o, life: 3 } } });
@@ -412,4 +412,46 @@ describe('@engine Prices of Tempest abilities in the duel flow', () => {
       { phase: 'COMBAT_AFTER_BLOCKERS', priorityWindow: true, attackers: ['knight_of_dusk'], blockers: { grizzly_bears: 'knight_of_dusk' } });
     expect(['rabid_rats', 'knight_of_dusk'].map(id => offer(fight(id), id)[0]?.targets)).toEqual([['grizzly_bears'], ['grizzly_bears']]);
   });
+});
+
+describe('@engine Buyback in the duel flow', () => {
+  const hand = (...list) => list.map(id => real(id));
+  const title = step => step.waiting.title;
+
+  it('asks whether to pay for it, and doesn\'t ask if that is out of reach', () => {
+    start({ hand: hand('whispers_of_the_muse'), bf: copies('island', 6) });
+    expect([title(play('whispers_of_the_muse')), ids(untilAsked())]).toEqual(['Whispers of the Muse: pay the buyback cost?', ['pay', 'no']]);
+    choose('pay');
+    expect([host.current().p.hand.length, host.current().p.bf.every(c => c.tapped)]).toEqual([2, true]);
+    start({ hand: hand('whispers_of_the_muse'), bf: copies('island', 5) });
+    play('whispers_of_the_muse');
+    expect(host.current().p.hand.map(c => c.id)).not.toContain('whispers_of_the_muse');
+  });
+
+  it('asks which land or which cards to give up for it', () => {
+    start({ hand: hand('pegasus_stampede'), bf: [...copies('plains', 2), real('forest')] });
+    play('pegasus_stampede');
+    expect(ids(choose('pay'))).toEqual(['p-plains0', 'p-plains1', 'forest']);
+    choose('p-plains0');
+    expect([host.current().p.hand.map(c => c.id), host.current().p.bf.length]).toEqual([['pegasus_stampede'], 3]);
+  });
+});
+
+it('@engine asks which land to sacrifice for Exalted Dragon, and shows the land that Rampant Growth finds', () => {
+  const lands = ['plains', 'forest', 'island'].map(id => real(id));
+  const attack = () => { act({ type: 'toCombat' }); untilAsked(); act({ type: 'attack', iids: ['exalted_dragon'] }); return untilAsked(); };
+  start({ bf: [real('exalted_dragon'), ...lands] });
+  const asked = attack();
+  expect([asked.waiting.title, asked.waiting.options.map(o => o.id)]).toEqual(['Exalted Dragon: sacrifice which land?', ['plains', 'forest', 'island', 'cancel']]);
+  expect(choose('cancel').waiting.kind).toBe('attack');
+  act({ type: 'attack', iids: ['exalted_dragon'] });
+  untilAsked();
+  choose('forest');
+  expect([host.current().o.life, host.current().p.gy.map(c => c.id)]).toEqual([15, ['forest']]);
+
+  const lib = [real('mountain', 'p', { iid: 'm1' }), real('mountain', 'p', { iid: 'm2' }), real('hill_giant')];
+  start({ hand: [real('rampant_growth')], bf: copies('forest', 2), lib });
+  expect(play('rampant_growth').waiting.title).toBe('Rampant Growth: choose a land card');
+  choose('m1');
+  expect(host.current().p.bf.map(c => c.id)).toContain('mountain');
 });

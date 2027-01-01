@@ -86,7 +86,7 @@ public partial class PlayerInput : Node
                 else Hud.Ask("", ("End turn", () => Answer(new("endTurn"))));
                 break;
             case "reply":
-                Hud.Ask(_ask.Held ? "You keep priority" : _ask.Round ? "Add to the stack?" : Board.View?.Stack.Length > 0 ? "Reply?" : "Play something?", (PassLabel(_ask), () => Answer(new("pass"))));
+                Hud.Ask(_ask.Held ? "You hold priority" : _ask.Round ? "Add to the stack?" : Board.View?.Stack.Length > 0 ? "Respond?" : "You have priority", (PassLabel(_ask), () => Answer(new("pass"))));
                 break;
             case "pay":
                 Hud.Ask(_ask.Title, null, ("Cancel", () => Answer(new("cancel"))));
@@ -96,16 +96,16 @@ public partial class PlayerInput : Node
                 Hud.Ask($"Choose {UpTo}attackers",
                     _picked.Count > 0 ? ($"Attack with {_picked.Count}", () => Answer(new("attack") { Iids = [.. _picked] }))
                         : _ask.Attackers.Length > _ask.Most ? null : ("Attack with all", AttackWithAll),
-                    ("No attack", () => Answer(new("attack") { Iids = [] })));
+                    ("No attacks", () => Answer(new("attack") { Iids = [] })));
                 break;
             case "band":
-                Hud.Ask(_picked.Count == 0 ? "Form a band? Pick who attacks as one." : "Blocking one blocks them all",
+                Hud.Ask(_picked.Count == 0 ? "Form a band? Choose the creatures." : "A creature that blocks one of them blocks the whole band",
                     _picked.Count == 0 ? ("No band", () => Answer(new("band") { Iids = [] }))
-                        : _ask.IsBand(_picked) ? ("Band together", () => Answer(new("band") { Iids = [.. _picked] })) : null,
+                        : _ask.IsBand(_picked) ? ("Form band", () => Answer(new("band") { Iids = [.. _picked] })) : null,
                     _picked.Count == 0 ? null : ("Cancel", () => { _picked.Clear(); Refresh(); }));
                 break;
             case "block":
-                Hud.Ask(_blocker is null ? $"Choose {UpTo}blockers" : BlocksOne ? "Block another attacker too?" : "Block which attacker?",
+                Hud.Ask(_blocker is null ? $"Choose {UpTo}blockers" : BlocksOne ? "Block another attacker?" : "Block which attacker?",
                     (Board.Blocks.Count == 0 ? "No blocks" : "Confirm blocks", () => Answer(new("block") { Blocks = new(Board.Blocks) })));
                 break;
             case "discard":

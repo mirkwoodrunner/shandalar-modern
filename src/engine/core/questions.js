@@ -34,7 +34,7 @@ export function startSubgame(state, { who, name = "Shahrazad", first: chosen }) 
   };
   const first = chosen || pickRandom(["p", "o"]); // Sheherazad: "You go first."
   const ns = dlog({ ...fresh, p: seat("p"), o: seat("o"), active: first, oppArch: state.oppArch, layerClock: state.layerClock, log, outerGame, spellsThisTurn: state.spellsThisTurn },
-    `${who} starts a game within the game. ${first} goes first.`, "effect");
+    `${who} starts a subgame. ${first} goes first.`, "effect");
   const short = ["p", "o"].filter(w => state[w].lib.length < state.ruleset.startingHandSize);
   return short.length ? { ...ns, over: { winner: short.length > 1 ? null : foeOf(short[0]), reason: `${short.join(" and ")} drew from empty library` } } : ns;
 }
@@ -160,14 +160,14 @@ export const QUESTIONS = {
     }
     // With only one kind there is nothing to pick between, so one yes takes as many as there may be.
     const all = may && kinds.length === 1 && left > 1;
-    const prompt = all ? `take ${Math.min(left, basics.length)} of this land?` : "take which land?";
-    return askWhich(ns, 'searchLand', who, source, prompt, kinds, { to, left, may, tapped, land, taken, all }, may ? (taken ? "No more" : "None") : null);
+    const prompt = all ? `take ${Math.min(left, basics.length)} of this land?` : "choose a land card";
+    return askWhich(ns, 'searchLand', who, source, prompt, kinds, { to, left, may, tapped, land, taken, all }, may ? (taken ? "Done" : "None") : null);
   },
   halfdane(ns, { iid }) {
     const self = getBF(ns, iid);
     if (!self) return ns;
     const models = everyone(ns).filter(c => isCre(c) && c.iid !== iid && canBeTarget(c, self, ns));
-    if (models.length) return askWhich(ns, 'halfdane', self.controller, self, "take the size of which creature?", models);
+    if (models.length) return askWhich(ns, 'halfdane', self.controller, self, "copy the power and toughness of which creature?", models);
     return self.eotBuffs?.some(b => b.halfdane) ? altered(ns, iid, c => ({ eotBuffs: c.eotBuffs.filter(b => !b.halfdane) })) : ns;
   },
   johan(ns, { iid }) {
@@ -278,7 +278,7 @@ export const QUESTIONS = {
   },
   dreamCoat: (ns, { source, who, iid, colors }) => createPendingChoice(ns, {
     kind: 'dreamCoat', controller: who, sourceCardId: source.iid, source, iid, colors, prompt: colors ? `${source.name}: another color?` : `${source.name}: which color?`,
-    options: [...Object.entries(COLOR_WORDS).filter(([c]) => !colors.includes(c)).map(([id, label]) => ({ id, label })), ...(colors ? [{ id: "DONE", label: "No more" }] : [])],
+    options: [...Object.entries(COLOR_WORDS).filter(([c]) => !colors.includes(c)).map(([id, label]) => ({ id, label })), ...(colors ? [{ id: "DONE", label: "Done" }] : [])],
   }),
 
   sylvan: (ns, { who, before, left }) => offerSylvan(ns, who, before, left),
@@ -291,13 +291,13 @@ export const QUESTIONS = {
     const own = ns[who].bf.filter(c => isCre(c) && !iids.includes(c.iid));
     const others = ns[foeOf(who)].bf.filter(c => isCre(c) && !iids.includes(c.iid));
     if (!own.length && !others.length) return ns;
-    const choice = askWhich(ns, 'martyr', who, source, "take the damage for which creature this turn?", [...own, ...others], { iids }, "No more");
+    const choice = askWhich(ns, 'martyr', who, source, "take the damage for which creature this turn?", [...own, ...others], { iids }, "Done");
     if (own.length < 2) return choice;
     return { ...choice, pendingChoice: { ...choice.pendingChoice, options: [{ id: "ALL", label: "All of yours" }, ...choice.pendingChoice.options] } };
   },
   moveAura(ns, { source, who, iid }) {
     const hosts = newHostsFor(ns, iid);
-    return hosts.length ? askWhich(ns, 'moveAura', who, source, `put ${getBF(ns, iid)?.name ?? "the Aura"} on what?`, hosts, { iid }) : ns;
+    return hosts.length ? askWhich(ns, 'moveAura', who, source, `attach ${getBF(ns, iid)?.name ?? "the Aura"} to what?`, hosts, { iid }) : ns;
   },
   // Rounds go on until nobody puts a card onto the battlefield in one.
   eureka(ns, { source, first, who, put }) {
@@ -383,7 +383,7 @@ export const QUESTIONS = {
   },
   whiteDoom(ns, { source, who }) {
     const all = ns[who].bf.filter(c => !c.isToken);
-    return all.length && !ns.over && ns[who].life > 0 ? askWhich(ns, 'whiteDoom', who, source, "sacrifice a permanent for 1 life?", all, {}, "No more") : ns;
+    return all.length && !ns.over && ns[who].life > 0 ? askWhich(ns, 'whiteDoom', who, source, "sacrifice a permanent for 1 life?", all, {}, "Done") : ns;
   },
   subgame: startSubgame,
   command(ns, { source, who }) {
@@ -419,7 +419,7 @@ export const QUESTIONS = {
     const size = counter === "P0P1" ? "+0/+1" : "+1/+1";
     // Ice Maiden: {W/U} is either of the two.
     const [first, second] = cost.split("/");
-    if (!second) return askToPay(ns, 'willow', self.controller, self, first, `pay ${[...first].map(m => `{${m}}`).join("")} for a ${size} counter?`, "It grows", "Not now", { counter });
+    if (!second) return askToPay(ns, 'willow', self.controller, self, first, `pay ${[...first].map(m => `{${m}}`).join("")} for a ${size} counter?`, "Pay", "Don't pay", { counter });
     return createPendingChoice(ns, {
       kind: 'willow', controller: self.controller, sourceCardId: iid, source: self, counter, prompt: `${self.name}: pay {${first}} or {${second}} for a ${size} counter?`,
       options: [{ id: "PAY", label: `Pay ${COLOR_WORDS[first]} mana`, price: first }, { id: "PAY2", label: `Pay ${COLOR_WORDS[second]} mana`, price: second }, { id: "NO", label: "Not now" }],
@@ -438,7 +438,7 @@ export const QUESTIONS = {
   // Drought
   parch(ns, { source, who, left }) {
     const islands = everyone(ns).filter(c => isLandOf(c, "Island") && !c.parched && canBeTarget(c, source, ns));
-    return left > 0 && islands.length ? askWhich(ns, 'parch', who, source, `tap which Island? (${left} to go)`, islands, { left }, "No more") : ns;
+    return left > 0 && islands.length ? askWhich(ns, 'parch', who, source, `tap which Island? (${left} to go)`, islands, { left }, "Done") : ns;
   },
   // Terramorph: "choose a basic land you control with a type different than Terramorph. If you can't, sacrifice Terramorph."
   // Greater Demon: "11 damage to you unless you sacrifice a land and a creature."
@@ -513,7 +513,7 @@ export const QUESTIONS = {
   pipe(ns, { source, who, itemId }) {
     const item = ns.stack.find(i => i.id === itemId);
     const options = item ? retargets(ns, item) : [];
-    return options.length ? createPendingChoice(ns, { kind: 'pipe', controller: who, sourceCardId: source.iid, source, itemId, prompt: `${source.name}: ${item.card.name} is aimed at what instead?`, options }) : ns;
+    return options.length ? createPendingChoice(ns, { kind: 'pipe', controller: who, sourceCardId: source.iid, source, itemId, prompt: `${source.name}: choose a new target for ${item.card.name}`, options }) : ns;
   },
   // Unnatural Selection. The answer brings its target and X along.
   freeCast(ns, { source, who, iid }) {
@@ -531,12 +531,12 @@ export const QUESTIONS = {
   equip(ns, { iid }) {
     const gear = getBF(ns, iid);
     const hosts = gear ? ns[gear.controller].bf.filter(c => isCre(c) && !isWall(c) && c.iid !== gear.equipsIid && !isProtectedFromSource(c, gear, ns)) : [];
-    return hosts.length ? askWhich(ns, 'equip', gear.controller, gear, "who gets it?", hosts, { iid }, gear.equipsIid ? "Leave it where it is" : "Nobody") : ns;
+    return hosts.length ? askWhich(ns, 'equip', gear.controller, gear, "attach it to which creature?", hosts, { iid }, gear.equipsIid ? "Don't move it" : "None") : ns;
   },
   // Lucky Number's X, once it is on the battlefield. Nobody is asked.
   setNumber: (ns, { iid, n }) => altered(ns, iid, () => ({ chosenNumber: n })),
   aimDoll: (ns, { source }) => (getBF(ns, source.iid) ? createPendingChoice(ns, {
-    kind: 'aimDoll', controller: source.controller, sourceCardId: source.iid, source, prompt: `${source.name}: who suffers with it?`,
+    kind: 'aimDoll', controller: source.controller, sourceCardId: source.iid, source, prompt: `${source.name}: choose a target`,
     options: [{ id: foeOf(source.controller), label: "Opponent" }, { id: source.controller, label: "You" }, ...everyone(ns).filter(c => isCre(c) && canBeTarget(c, source, ns)).map(c => ({ id: c.iid, label: c.name }))],
   }) : ns),
   // Weakstone, Lucky Number and Spitting Cobra: may they pay for each of these creatures, to untap it?
@@ -604,7 +604,7 @@ export const QUESTIONS = {
   ruin(ns, { source, settled = [] }) {
     const own = getBF(ns, source.iid) ? ns[source.controller].bf.filter(c => isCre(c) && !settled.includes(c.iid)) : [];
     if (!own.length) return ns;
-    const choice = askWhich(ns, 'ruin', source.controller, source, "whose ruin counter changes?", own, { settled }, "No more");
+    const choice = askWhich(ns, 'ruin', source.controller, source, "whose ruin counter changes?", own, { settled }, "Done");
     return { ...choice, pendingChoice: { ...choice.pendingChoice, options: choice.pendingChoice.options.map((o, i) => (own[i] ? { ...o, label: `${o.label}: ${own[i].counters?.RUIN ? "take it off" : "add one"}` } : o)) } };
   },
   summons(ns, { source, who, pool, first = null }) {

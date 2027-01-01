@@ -34,13 +34,13 @@ export const RELICS = {
   chalice: { name: 'Silver Chalice', desc: 'You recover 4 more life after each duel you win.' },
   horn: { name: 'War Horn', desc: 'Your opponents start with 3 less life, except the mages.' },
   purse: { name: 'Deep Purse', desc: 'You find half as much gold again.' },
-  lens: { name: "Seer's Lens", desc: 'You choose from one more card.' },
+  lens: { name: "Seer's Lens", desc: 'Card rewards show 1 more card.' },
   bedroll: { name: 'Warm Bedroll', desc: 'A camp heals you fully.' },
   ledger: { name: "Merchant's Ledger", desc: 'Everything in shops costs a quarter less.' },
   heart: { name: 'Heart of the Land', desc: 'Your maximum life rises by 4 for each mage you defeat.' },
   scale: { name: 'Dragon Scale', desc: 'The mages start with 4 less life.' },
   feather: { name: 'Phoenix Feather', desc: 'You can survive one more defeat.' },
-  mirror: { name: 'Cracked Mirror', desc: 'Once at each choice of cards, you can look for others.' },
+  mirror: { name: 'Cracked Mirror', desc: 'Once per card reward, you can reroll the cards.' },
   satchel: { name: 'Scroll Satchel', desc: 'You can carry 3 more scrolls.' },
   quill: { name: "Scribe's Quill", desc: 'You find a scroll after every duel you win.' },
 };
@@ -50,11 +50,11 @@ export const GREAT_RELICS = {
   crown: { name: 'Crown of Insight', desc: 'You start each duel with 2 more cards. Your opponents start with 4 more life.' },
   giant: { name: "Giant's Heart", desc: '15 more life. Camps no longer heal you.' },
   seal: { name: "Merchant Prince's Seal", desc: "Everything in shops costs half. You can't carry scrolls." },
-  mask: { name: "Headhunter's Mask", desc: 'Your opponents start with a quarter less life. You can survive one defeat less.', fits: run => run.left > 1 },
-  prism: { name: 'Chaos Prism', desc: 'Every common card of your deck becomes a better one, but you can\'t say which. You find half as much gold.' },
+  mask: { name: "Headhunter's Mask", desc: 'Your opponents start with a quarter less life. You can survive one less defeat.', fits: run => run.left > 1 },
+  prism: { name: 'Chaos Prism', desc: 'Every common in your deck becomes a better card, at random. You find half as much gold.' },
   idol: { name: 'Blood Idol', desc: 'You recover 8 more life after each duel you win. You have 8 less life.', fits: run => run.you.maxLife > 18 },
-  codex: { name: 'Forbidden Codex', desc: 'Rare cards turn up three times as often. You choose from one card less.' },
-  bowl: { name: "Hermit's Bowl", desc: 'Whenever you could take a card and take none, your maximum life rises by 3. Shops sell you no cards.' },
+  codex: { name: 'Forbidden Codex', desc: 'Rare cards turn up three times as often. Card rewards show 1 less card.' },
+  bowl: { name: "Hermit's Bowl", desc: 'Whenever you skip a card reward, your maximum life rises by 3. Shops sell you no cards.' },
 };
 const ALL_RELICS = { ...RELICS, ...GREAT_RELICS };
 
@@ -159,7 +159,7 @@ export function createAscent() {
 
   function forget(id) {
     run.deck.splice(run.deck.indexOf(id), 1);
-    say(`You forget ${CARDS.get(id).name}.`);
+    say(`You remove ${CARDS.get(id).name}.`);
   }
 
   /** More life for good, or less. */
@@ -278,7 +278,7 @@ export function createAscent() {
       lines: [
         foe.flavor,
         ...(foe.mod ? [`${foe.mod.name}. ${foe.mod.desc}`] : []),
-        `You have ${run.you.life} life. They have ${foe.life}, and their deck is ${ARCHETYPES[foe.deck].name}.`,
+        `You have ${run.you.life} life. They have ${foe.life}, and they play ${ARCHETYPES[foe.deck].name}.`,
         ...(foe.extra ? [`You will start with ${foe.extra} more cards.`] : []),
         ...(foe.first ? [`You will start with ${CARDS.get(foe.first).name} in your hand.`] : []),
         ...readable.map(id => `${SCROLLS[id].name}: ${SCROLLS[id].desc}`),
@@ -330,8 +330,8 @@ export function createAscent() {
       kind: 'reward', title, color: colorOf(), lines: [line, 'Take one card for your deck.'],
       cards: cards.map(id => ({ id, card: id, label: themeOf(id), do() { add(CARDS.get(id)); on(); } })),
       choices: [
-        ...(owns('mirror') && !looked ? [{ id: 'mirror', label: 'Look for others', do: () => show('reward', title, line, offer(cards.length, rarities), then, rarities, true) }] : []),
-        { id: 'skip', label: owns('bowl') ? 'Take none, for 3 maximum life' : 'Take none', do() { if (owns('bowl')) { toughen(3); say('Your maximum life rises by 3.', 'good'); } on(); } },
+        ...(owns('mirror') && !looked ? [{ id: 'mirror', label: 'Reroll', do: () => show('reward', title, line, offer(cards.length, rarities), then, rarities, true) }] : []),
+        { id: 'skip', label: owns('bowl') ? 'Skip, for 3 maximum life' : 'Skip', do() { if (owns('bowl')) { toughen(3); say('Your maximum life rises by 3.', 'good'); } on(); } },
       ],
     };
   }
@@ -354,7 +354,7 @@ export function createAscent() {
     return {
       kind: 'victory', title: `${MAGE_NAMES[colorOf()]} is defeated`, color: colorOf(),
       lines: last ? ['All five mages are gone.', ...(arzakon ? ['And yet someone claps, slowly, at the end of the hall.', `${resting}. Then you go and see.`] : [])] : [`${ACTS - 1 - run.number} ${run.number === ACTS - 2 ? 'mage remains' : 'mages remain'}.`, `${resting}, and sail on.`],
-      choices: [{ id: 'on', label: 'Carry on', do() {
+      choices: [{ id: 'on', label: 'Continue', do() {
         if (last && !arzakon) { finish(true); return; }
         heal(Math.ceil((run.you.maxLife - run.you.life) * rest));
         if (last) { faceArzakon(); return; }
@@ -388,7 +388,7 @@ export function createAscent() {
     lines: ['Take one of them, with all that comes with it.', ...ids.map(id => `${GREAT_RELICS[id].name}: ${GREAT_RELICS[id].desc}`)],
     choices: [
       ...ids.map(id => ({ id, label: GREAT_RELICS[id].name, do() { take(id); after(); } })),
-      { id: 'skip', label: 'Take none', do: after },
+      { id: 'skip', label: 'Skip', do: after },
     ],
   });
 
@@ -396,7 +396,7 @@ export function createAscent() {
   const GIFTS = {
     life: { label: '6 more life', desc: 'Your maximum life rises by 6.', do() { toughen(6); close(); } },
     gold: { label: '100 gold', desc: 'The first shop will be glad to see you.', do() { run.you.gold += 100; close(); } },
-    forget: { label: 'Forget 2 cards', desc: 'You say which.', do: () => show('drop', 0, run.page, 1) },
+    forget: { label: 'Remove 2 cards', desc: 'You choose which.', do: () => show('drop', 0, run.page, 1) },
     scrolls: { label: 'Scrolls', desc: 'As many as you can carry.', do() { while (room()) find(anyScroll()); close(); } },
     easy: { label: 'A quiet land', desc: 'In the first land, enemies on the way start with half their life.', do() { run.easy = true; close(); } },
     rare: { label: 'A rare card', desc: 'You choose from three.', do: () => show('reward', 'Before you set out', 'All of them are rare.', offer(3, { R: 1 }), null, { R: 1 }) },
@@ -438,7 +438,7 @@ export function createAscent() {
       })),
       choices: [
         // First, because the first button is the chosen one. This only opens a page, so one press too many buys nothing.
-        { id: 'forget', label: `Forget a card, ${forgetting} gold`, off: run.you.gold < forgetting, do: () => show('drop', forgetting, ['shop']) },
+        { id: 'forget', label: `Remove a card, ${forgetting} gold`, off: run.you.gold < forgetting, do: () => show('drop', forgetting, ['shop']) },
         ...stock.relics.map(id => ({
           id: `relic:${id}`, label: `${RELICS[id].name}, ${price(rules().relicPrice)} gold`, off: run.you.gold < price(rules().relicPrice),
           do: buy(price(rules().relicPrice), () => { stock.relics.splice(stock.relics.indexOf(id), 1); take(id); }),
@@ -459,7 +459,7 @@ export function createAscent() {
       kind: 'camp', title: 'Camp', lines: ['A fire, and nobody else for miles.', lifeLine(), ...(owns('giant') ? [`${GREAT_RELICS.giant.name} beats too loudly to sleep.`] : [])],
       choices: [
         { id: 'rest', label: gain ? `Rest, ${gain} life` : 'Rest', off: owns('giant'), do() { heal(life); say(`You sleep well. ${run.you.life} life.`, 'good'); close(); } },
-        { id: 'forget', label: 'Forget a card', do: () => show('drop', 0, ['camp']) },
+        { id: 'forget', label: 'Remove a card', do: () => show('drop', 0, ['camp']) },
       ],
     };
   }
@@ -483,7 +483,7 @@ export function createAscent() {
 
   /** One card leaves the deck. At a shop that costs gold, and elsewhere the stop. back: the page before. more: how many can follow. */
   const drop = (gold, back, more = 0) => ({
-    kind: 'drop', title: 'Forget a card', lines: ['A smaller deck finds its best cards sooner.'],
+    kind: 'drop', title: 'Remove a card', lines: ['A smaller deck finds its best cards sooner.'],
     cards: spread(id => {
       forget(id);
       if (gold) { run.you.gold -= gold; run.forgotten++; show('shop'); } else if (more) show('drop', 0, null, more - 1); else close();
@@ -624,7 +624,7 @@ export function createAscent() {
   const deck = () => {
     const count = run.deck.filter(id => isLand(CARDS.get(id))).length;
     return {
-      kind: 'deck', title: 'Your deck', lines: [`${run.deck.length} cards, ${count} of them lands. Four in ten is a good number.`, colorLine(run.deck), Object.keys(themes()).map(name => `${name}: ${inTheme(name)}`).join('   ')],
+      kind: 'deck', title: 'Your deck', lines: [`${run.deck.length} cards, ${count} of them lands. About 40% lands is a good number.`, colorLine(run.deck), Object.keys(themes()).map(name => `${name}: ${inTheme(name)}`).join('   ')],
       cards: lands(), choices: [balanceChoice(run.deck, run.you.color, better => { run.deck = better; }, run.curse), { id: 'leave', label: 'Done', tone: 'leave', do: close }],
     };
   };

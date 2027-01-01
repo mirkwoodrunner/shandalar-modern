@@ -22,7 +22,7 @@ import {
   hasColor, getBF, getPow, getTou, canBlockDuel, isMad, mostBlocks, getEffectiveBlockers, isBlocked,
   parseMana, reflectedColor, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
   applyCostTax, xToPay, spellTaxes, castableNow, isBottled, isOneTooMany, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
-  dolphinHelp, halfPairs, makesHalf, moonGift, isTraitor, lentCards, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, tapPain, invertedColors, explosionOf, numberOn,
+  dolphinHelp, halfPairs, makesHalf, moonGift, isTraitor, lentCards, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, tapPain, invertedColors, explosionOf, numberOn, withBuyback,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
 import { getBestMove } from './MCTS.js';
@@ -408,7 +408,7 @@ function heldInMain(card, state) {
 }
 
 // Ball Lightning is gone at the end of the turn. It is a spell for one attack, and never a blocker.
-const isFleeting = c => Boolean(c.triggeredAbilities?.some(t => t.trigger.event === 'ON_END_STEP' && t.effect.type === 'sacrificeSelf'));
+const isFleeting = c => Boolean(c.exileAtNextEnd || c.triggeredAbilities?.some(t => t.trigger.event === 'ON_END_STEP' && t.effect.type === 'sacrificeSelf'));
 
 // Whether such an attack does something now: at least half of its damage gets through, or it kills.
 function strikesNow(card, state, phase) {
@@ -830,7 +830,7 @@ export function selectBestCurve(candidates, manaBudget) {
 export const burnDamage = (card, xVal) => ({
   damage1: numberOn(card, 0, 1), damage2: 2, damage3: numberOn(card, 0, 3), psionicBlast: numberOn(card, 0, 4), damageX: numberOn(card, 0, card.fixedX) ?? xVal ?? 3, disintegrate: xVal ?? 3, drainLife: xVal ?? 3,
   // A card script that can burn anything.
-  script: card.aim === 'any' ? card.steps?.find(s => s.op === 'damage')?.amount : undefined,
+  script: card.aim === 'any' ? (n => (n === 'x' ? xVal ?? 3 : n))(card.steps?.find(s => s.op === 'damage')?.amount) : undefined,
 })[card.effect];
 /** The damage that this spell on the stack is about to deal to one of its targets, or undefined if it isn't burn. */
 export const burnOn = (item, iid) => (item.card.effect === 'burnEach' ? burnsOf(item.card, item.xVal, item.kicked)[item.targets.indexOf(iid)] : burnDamage(item.card, item.xVal));
@@ -2383,6 +2383,26 @@ function planInstantResponse(state, profile) {
   return { phase: state.phase, actions };
 }
 
+/**
+ * Buyback: how the AI pays for this spell of its plan with it, as { tapActions, fuel, xVal }. Null if it can't, if that isn't worth
+ * it, or if another spell of the plan needs the mana.
+ */
+function buyingBack(card, action, plan, state) {
+  const played = plan.actions.filter(a => a.type === 'PLAY_CARD').map(a => state.o.hand.find(c => c.iid === a.cardId)).filter(Boolean);
+  const fuel = cards.buybackFuel(card, state);
+  if (!fuel || played.some(c => c !== card && !isLand(c))) return null;
+  const land = played.find(isLand);
+  const table = land ? { ...state, o: { ...state.o, bf: [...state.o.bf, { ...land, controller: 'o', tapped: Boolean(land.entersTapped) }] } } : state;
+  const mana = Object.values(computeAvailableMana(table)).reduce((sum, n) => sum + n, 0);
+  const paid = withX({ ...card, cost: withBuyback(card, table) }, table, mana);
+  if (!paid) return null;
+  // Fanning the Flames: a smaller X has to do the same, or still hurt the player.
+  const aim = getBF(state, action.targets?.[0]);
+  if (paid.xVal !== null && (aim ? paid.xVal < getTou(aim, state) - (aim.damage || 0) : paid.xVal < 2 || action._xVal >= state.p.life)) return null;
+  const { tapActions, affordable } = buildTapActions(table, paid.effectiveCost);
+  return affordable ? { tapActions, fuel, xVal: paid.xVal } : null;
+}
+
 /** Numerical Hack or Negate on a spell of the AI's own, before it resolves. */
 function planOwnSpell(state) {
   for (const card of state.o.hand.filter(c => isInst(c) && c.textChange && castableNow(c, state, 'o'))) {
@@ -2517,10 +2537,12 @@ export function aiDecide(table) {
             console.error(`[AI] PLAY_CARD missing _tapActions for ${card.name}. Planner bug.`);
             break;
           }
-          if (action._xVal != null) dcActions.push({ type: 'SET_X', val: action._xVal });
-          dcActions.push(...tapActions);
+          const bought = card.buyback ? buyingBack(card, action, plan, state) : null;
+          const xVal = bought?.xVal ?? action._xVal;
+          if (xVal != null) dcActions.push({ type: 'SET_X', val: xVal });
+          dcActions.push(...(bought?.tapActions ?? tapActions));
           const tgt = action.targets?.[0] || null;
-          dcActions.push({ type: 'CAST_SPELL', who: 'o', iid: card.iid, tgt, xVal: action._xVal ?? null, ...(action._kicked && { kicked: action._kicked }), ...cards.castExtras(card, action.targets, state) });
+          dcActions.push({ type: 'CAST_SPELL', who: 'o', iid: card.iid, tgt, xVal: xVal ?? null, ...(bought && { buyback: bought.fuel }),...(action._kicked && { kicked: action._kicked }), ...cards.castExtras(card, action.targets, state) });
           // Emit RESOLVE_STACK for all spells under stack-based ruleset.
           if (state.ruleset?.stackType !== 'batch') {
             dcActions.push({ type: 'RESOLVE_STACK' });
