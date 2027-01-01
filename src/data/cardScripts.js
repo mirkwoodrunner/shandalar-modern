@@ -3,7 +3,7 @@
 // everything else only reads it.
 
 /** What a spell or ability with a script may be aimed at: its `aim`. */
-export const AIMS = ['nontoken', 'flyingAttacker', 'nonartifactNonblack', 'bigCreature', 'smallCreature', 'cheapBuriedCreature', 'wall', 'inCombat', 'groundedAttacker', 'greenCreature', 'whiteCreature', 'artifactOrEnchantment', 'landOrNonblack', 'creatureAura', 'ownBuriedEnchantment', 'foesNonblack', 'any', 'player', 'opponent', 'permanent', 'creature', 'land', 'artifact', 'enchantment', 'flyer', 'legend',
+export const AIMS = ['ownPermanent', 'redSpell', 'nontoken', 'flyingAttacker', 'nonartifactNonblack', 'bigCreature', 'smallCreature', 'cheapBuriedCreature', 'wall', 'inCombat', 'groundedAttacker', 'greenCreature', 'whiteCreature', 'artifactOrEnchantment', 'landOrNonblack', 'creatureAura', 'ownBuriedEnchantment', 'foesNonblack', 'any', 'player', 'opponent', 'permanent', 'creature', 'land', 'artifact', 'enchantment', 'flyer', 'legend',
   'grounded', 'nonblack', 'tappedCreature', 'blocker', 'blockedCreature', 'thing', 'ownThing', 'attacker', 'itsBlocker', 'hurtCreature', 'nonbasicLand',
   'shadowed', 'shadowAttacker', 'firstStriker', 'trampler', 'ownCreature', 'foesEnchantment', 'ownAttacker', 'reflection', 'quickSpell', 'anySpell',
   'artifactOrCreature', 'nontokenCreature', 'allured', 'playerSpell', 'atSelf', 'bountied', 'accompanied', 'fighter', 'foesCreature',
@@ -63,7 +63,7 @@ export const OPS = {
   prevent: { needs: ['to', 'amount'], may: ['grows'] },
   tap: { needs: ['to'] },
   tapOrUntap: { needs: ['to'] },
-  hold: { needs: ['to'] },
+  hold: { needs: ['to'], may: ['whileThere'] },
   gainControl: { needs: ['to'], may: ['while'] },
   loseKeyword: { needs: ['to', 'keyword'] },
   outOfTheFight: { needs: ['to'] },
@@ -170,6 +170,24 @@ export const OPS = {
   fetchDead: { needs: [] },
   humble: { needs: ['to'] },
   petrify: { needs: ['to'] },
+  // Urza's block, the blue cards with a rule of their own.
+  dressSelf: { needs: ['from'] },
+  resize: { needs: ['amount'] },
+  auraFlux: { needs: [] },
+  stealEnchantments: { needs: [] },
+  curfew: { needs: [] },
+  disappear: { needs: [] },
+  donate: { needs: ['to'] },
+  exhaust: { needs: [] },
+  skipDraw: { needs: [] },
+  drake: { needs: [] },
+  hostToll: { needs: [] },
+  rayne: { needs: [] },
+  showAndTell: { needs: [] },
+  peekHand: { needs: [] },
+  tinker: { needs: [] },
+  winds: { needs: [] },
+  turnabout: { needs: [] },
   // Steps for a second target.
   thenAim: { needs: ['aim', 'steps'], may: ['ask'] },
 };

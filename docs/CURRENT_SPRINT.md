@@ -3,6 +3,9 @@
 ## Focus (priority order)
 
 ## Completed (2027-01-01)
+- **Urza's block, step 4, blue** -- 49 cards with rules of their own. The AI plays them. Up next: black (40), red (41),
+  green (31), artifacts, lands and multicolor (50), and the four that needed a decision.
+- **Playtest notes** -- Slivers show the abilities they give each other; the Thopter token has its picture.
 - **Urza's block, step 4, white** -- 36 cards with rules of their own. The AI plays them. Up next: blue (49), black (40),
   red (41), green (31), artifacts, lands and multicolor (50), and the four that needed a decision.
 - **Urza's block, step 3** (`URZA_PLAN.md`) -- 48 cards: Auras that come back, verse and sleeping enchantments, and free

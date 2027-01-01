@@ -703,6 +703,8 @@ const base = { ...c, summoningSick:false };
 // Drought holds an Island until something else untaps it.
 if (c.parched) return { ...base, parched: c.tapped || undefined };
 if (choked.some(type => isLandOf(c, type))) return base;
+// Back to Basics: "Nonbasic lands don't untap during their controllers' untap steps."
+if (isLand(c) && !c.subtype?.includes('Basic') && allBF_s.some(x => x.locksNonbasics && !x.abilitiesLost)) return base;
 if (c.skipNextUntap && !isCre(c)) return { ...base, skipNextUntap: false }; // Cinder Marsh
 if (c.counters?.GLYPH > 0 || (c.attackedLastTurn && c.enchantments?.some(e => e.mod?.tangled))) return base;
 if (c.doesNotUntapNormally || (c.counters?.SLEEP || 0) > 0 || c.enchantments?.some(e => e.name === "Cocoon" && (e.counters?.PUPA || 0) > 0)) return base;
@@ -711,6 +713,7 @@ if (isCre(c)) {
 // Barl's Cage: skip this creature's untap once, then clear the flag.
 if (c.skipNextUntap) return { ...base, skipNextUntap: false };
 if (c.lockedByIid && getBF(ns, c.lockedByIid)?.tapped) return base; // Thalakos Dreamsower
+if (c.lockedWhileThere && getBF(ns, c.lockedWhileThere)) return base; // Somnophore
 // Telekinesis: doesn't untap during its controller's next two untap steps.
 if (c.untapStepsSkipRemaining > 0) return { ...base, untapStepsSkipRemaining: c.untapStepsSkipRemaining - 1 };
 if (meekstoneOut && getPow(c, ns) >= 3) return base;
@@ -935,7 +938,9 @@ if (!(ns.turn === 1 && !ns.ruleset.drawOnFirstTurn && ns.active === "p")) {
   // Adapted from Card-Forge/forge (i/island_sanctuary.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   const sanctuary = ns[ns.active].bf.find(c => c.name === "Island Sanctuary");
   const skips = ns[ns.active].bf.find(c => c.skipsDraw && !c.abilitiesLost); // Recycle
-  if (skips) {
+  if (ns[ns.active].skipNextDraw) { // Fatigue
+    ns = dlog({ ...ns, [ns.active]: { ...ns[ns.active], skipNextDraw: undefined } }, `${ns.active} skips the draw step.`, "effect");
+  } else if (skips) {
     ns = dlog(ns, `${skips.name}: ${ns.active} skips the draw step.`, "effect");
   } else if (sanctuary && ns.active === 'p') {
     ns = createPendingChoice(ns, {

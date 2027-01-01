@@ -593,6 +593,26 @@ export const TEST_DECKS = [
     ],
   },
   {
+    id: 'urza-blue', name: 'Urza: blue spells and creatures', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_emerald', 'mox_emerald', 'grizzly_bears', 'sol_ring', 'morphling', 'gilded_drake', 'academy_researchers', 'holy_strength', 'mox_pearl', 'turnabout', 'tinker', 'donate', 'delusions_of_mediocrity', 'opposition', 'somnophore', 'rayne_academy_chancellor'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'hill_giant', 'gray_ogre', 'lightning_bolt', 'shivan_dragon'],
+    check: [
+      'Gilded Drake trades places with a creature of your opponent, and Donate gives Delusions of Mediocrity away.',
+      'Academy Researchers can bring Holy Strength from your hand, and Tinker finds an artifact.',
+      'Turnabout asks what to tap or untap, and Somnophore keeps a creature tapped.',
+    ],
+  },
+  {
+    id: 'urza-ai-blue', name: 'Urza: the opponent has blue cards', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_ruby', 'mox_ruby', 'grizzly_bears', 'craw_wurm', 'hill_giant', 'giant_growth', 'lightning_bolt'],
+    foeHand: ['mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'island', 'island', 'bouncing_beebles', 'sigil_of_sleep', 'pendrell_flux', 'douse', 'temporal_adept', 'back_to_basics', 'fog_bank', 'curfew', 'disappear'],
+    check: [
+      'Your opponent counters your red spells with Douse, if it has it on the battlefield.',
+      'Its Pendrell Flux makes you pay for your creature at each upkeep.',
+      'Temporal Adept returns your permanents to your hand.',
+    ],
+  },
+  {
     id: 'urza-auras', name: 'Urza: Auras that come back, and free spells', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
     hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'grizzly_bears', 'rancor', 'launch', 'momentum', 'treachery', 'peregrine_drake', 'snap'],
     foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'hill_giant', 'gray_ogre', 'lightning_bolt', 'terror'],

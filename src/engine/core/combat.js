@@ -168,7 +168,7 @@ export const isDivision = (shares, { recipients, damage }) => Object.keys(shares
 
 export const isGaseous = c => c.enchantments?.some(e => e.mod?.gaseousForm);
 
-export const dealsNone = c => isGaseous(c) || c.preventCombatDamageDealt || !!c.enchantments?.some(e => e.mod?.preventCombatDamageBySelf);
+export const dealsNone = c => isGaseous(c) || c.preventCombatDamageDealt || (c.dealsNoCombatDamage && !c.abilitiesLost) ||!!c.enchantments?.some(e => e.mod?.preventCombatDamageBySelf);
 
 // "Bands with other [quality]" (CR 702.22b), by the quality. A creature has it from its own text (`bandsWithOther`, Wolves
 // of the Hunt) or from a land of its controller that names its color (`bandsLegends`, Cathedral of Serra and its like).
@@ -306,7 +306,7 @@ const staticDamagePrevented = (recipient, source) =>
   (!!(recipient.preventDamageFromArtifactCreatures || recipient.preventDamageFromArtifacts) && isArt(source)) || // Argothian Pixies and Treefolk
   (!!recipient.preventDamageFromEnchanted && (source.enchantments?.length > 0)) ||
   (!!recipient.preventDamageFromBlocked && recipient.blocking === source.iid) ||
-  (!!recipient.preventDamageFromWalls && source.subtype?.includes('Wall'));
+  (!!recipient.preventDamageFromWalls && source.subtype?.includes('Wall')) || (!!recipient.takesNoCombatDamage && !recipient.abilitiesLost); // Fog Bank
 const fsBlockerShares = blockerShares(ns);
 
 // First-strike pass: only combatants with FIRST_STRIKE deal their damage here.

@@ -81,20 +81,37 @@ function givenBy(card, state) {
   if (now.power === card.power && now.toughness === card.toughness && now.keywords.every(k => printed.includes(k)) && printed.every(k => now.keywords.includes(k))) return [];
   const lines = new Map();
   for (const source of SIDES.flatMap(w => state[w].bf)) {
-    if (source.iid === card.iid) continue;
-    const bare = without(state, source.iid);
-    const then = strengthAndKeywords(getBF(bare, card.iid), bare);
-    const [power, toughness] = [now.power - then.power, now.toughness - then.toughness];
+    let change;
+    if (source.iid === card.iid) {
+      // A Sliver's bonus counts for itself too, and it can't be taken away to see what it does.
+      if (!source.lordItself || source.abilitiesLost) continue;
+      change = { power: source.mod?.power ?? 0, toughness: source.mod?.toughness ?? 0, gains: source.lordKeywords ?? [], loses: [] };
+    } else {
+      const bare = without(state, source.iid);
+      const then = strengthAndKeywords(getBF(bare, card.iid), bare);
+      change = { power: now.power - then.power, toughness: now.toughness - then.toughness,
+        gains: now.keywords.filter(k => !then.keywords.includes(k)), loses: then.keywords.filter(k => !now.keywords.includes(k)) };
+    }
     const does = [
-      ...(power || toughness ? [`${signed(power)}/${signed(toughness)}`] : []),
-      ...now.keywords.filter(k => !then.keywords.includes(k)).map(keywordName),
-      ...then.keywords.filter(k => !now.keywords.includes(k)).map(k => `no ${keywordName(k)}`),
+      ...(change.power || change.toughness ? [`${signed(change.power)}/${signed(change.toughness)}`] : []),
+      ...change.gains.map(keywordName),
+      ...change.loses.map(k => `no ${keywordName(k)}`),
     ].join(', ');
     if (!does) continue;
     const line = `${source.name}: ${does}`;
     lines.set(line, (lines.get(line) ?? 0) + 1);
   }
   return [...lines].map(([line, n]) => (n > 1 ? `${n} x ${line} each` : line));
+}
+
+/** The abilities that another permanent, or a Sliver itself, has given this one, each with whose it is. */
+function lentBy(card, state) {
+  const lent = [card.lordAbilityGiven ?? (card.activated?.fromLord && card.activated), ...(card.activatedAbilities ?? []).filter(a => a.fromLord)].filter(Boolean);
+  const all = SIDES.flatMap(w => state[w].bf);
+  return [...new Set(lent.map(a => {
+    const from = all.find(c => c.lordSideAbility?.id === a.id) ?? all.find(c => c.lordAbility?.effect === a.effect);
+    return from ? `${from.name}: ${a.description}` : a.description;
+  }))];
 }
 
 /** How long a boost that sits on a permanent lasts, as the engine drops it. */
@@ -133,7 +150,7 @@ function modsOf(card, state) {
   const others = isCre(card) ? givenBy(card, state) : [];
   const auras = (card.enchantments ?? []).filter(e => e.name).map(e => [e.name, auraDoes(e, others.some(line => line.includes(`${e.name}:`)))])
     .filter(([name, does]) => does || !others.some(line => line.includes(`${name}:`))).map(([name, does]) => (does ? `${name}: ${does}` : name));
-  return [...counters, ...others, ...auras, ...buffs, card.landTypeOverride && `It is a ${card.landTypeOverride} now`].filter(Boolean);
+  return [...counters, ...others, ...lentBy(card, state), ...auras, ...buffs, card.landTypeOverride && `It is a ${card.landTypeOverride} now`].filter(Boolean);
 }
 
 /** A printed * counts as 0 until the engine works it out. */

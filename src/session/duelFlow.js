@@ -1283,7 +1283,7 @@ export function createDuelFlow(host) {
       if (discards.length < x) return pick(`${card.name}: choose a card to discard${x > 1 ? ` (${x - discards.length} to go)` : ''}`, left.map(cardOption), iid => ({ discards: [...discards, iid] }));
     } else if (card.additionalCost && !['discardRandom', 'payLifeX'].includes(card.additionalCost.type) && !known.additionalCostIid) {
       const fits = EXTRA_COSTS[card.additionalCost.type](state());
-      return pick(card.additionalCost.type === 'exileCreature' ? `${card.name}: choose a creature card to exile from your graveyard` : `${card.name}: choose a ${card.additionalCost.type === 'sacrificeLand' ? 'land' : 'creature'} to sacrifice`, fits.map(cardOption), additionalCostIid => ({ additionalCostIid }));
+      return pick(card.additionalCost.type === 'exileCreature' ? `${card.name}: choose a creature card to exile from your graveyard` : `${card.name}: choose a ${card.additionalCost.type === 'sacrificeLand' ? 'land' : card.additionalCost.type === 'sacrificeArtifact' ? 'artifact' : 'creature'} to sacrifice`, fits.map(cardOption), additionalCostIid => ({ additionalCostIid }));
     }
     if (card.buyback && known.buyback === undefined) {
       const { life = 0, random = 0, land = 0, cards = 0 } = card.buyback;

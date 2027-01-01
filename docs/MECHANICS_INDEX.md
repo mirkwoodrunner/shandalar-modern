@@ -8128,3 +8128,21 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | Opalescence | `nonAuraEnchantment` and `sizedByValue` in `layers.js` |
 | The AI's use of them | `URZA_SPELLS`, `URZA_ABILITIES` in `aiCards.js` |
 | Tests | `tests/scenarios/urza-own.test.js`; card tests `urza-white`, `urza-ai-white` |
+
+## Urza's block, step 4: the blue cards -- 2027-01-01
+
+| What | Where |
+|---|---|
+| The 49 blue cards with a rule of their own | `cardsUrza.js`; new ops in `core/scripts.js`, new questions in `core/questions.js` |
+| Arcane Laboratory, Energy Field, Tinker's cost | `castableNow`, `ownRules` and `CAST_SPELL` in `DuelCore.js`; `hurt` in `core/state.js` |
+| Beebles, Metathran Elite, Fog Bank, Osprey | `canBlockDuel` in `core/state.js`, `core/combat.js`, `layers.js` |
+| Back to Basics, Somnophore, Fatigue | `core/turn.js` |
+| The AI's use of them | `URZA_SPELLS`, `URZA_ABILITIES`, `ANSWERS` in `aiCards.js` |
+| Tests | `tests/scenarios/urza-own.test.js`; card tests `urza-blue`, `urza-ai-blue` |
+
+## Playtest notes on the Tempest card tests -- 2027-01-01
+
+| What | Where |
+|---|---|
+| Abilities that Slivers are given, and a Sliver's own bonus, show in the list of changes | `lentBy` and `givenBy` in `session/duelView.js` |
+| The Thopter token's picture is the one from Mirrodin Besieged | `CHOSEN` in `scripts/godot-art.mjs` |

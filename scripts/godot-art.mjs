@@ -18,6 +18,7 @@ const HEADERS = { 'User-Agent': 'CardArtLoader/1.0', Accept: 'application/json' 
 const CHOSEN = {
   spirit: ['14ef4815-3dfe-47b3-ad81-1506925280d3', 'John Matson'],
   saproling: ['61587ac5-0cfe-4e5d-baa2-c9a458e40474', 'Jeff Laubenstein'],
+  thopter: ['8f4e230e-f604-4803-9cbd-fd08d2863db4', 'Volkan Ba\u01f5a'], // Mirrodin Besieged
 };
 const wait = () => new Promise(done => { setTimeout(done, 600); });
 

@@ -174,15 +174,15 @@ export const QUESTIONS = {
   // `land`: Wood Elves look for a Forest, which doesn't have to be basic. `named`: Welkin Hawk looks for another one.
   // `creature`: Survival of the Fittest looks for any creature card.
   searchLand(ns, { source, who, to, left, may, tapped, land, named, creature, any, type, taken = 0 }) {
-    const found = ns[who].lib.filter(c => (named ? c.name === named : creature ? isCre(c) : type === 'Enchantment' ? isEnch(c) && (!c.subtype?.includes('Aura') || hostsFor(ns, { ...c, controller: who }).length > 0) : type ? isOfType(c, type) : isLand(c) && (any || (land ? c.subtype?.split(" ").includes(land) : c.subtype?.startsWith("Basic")))));
-    const what = named ?? (creature ? "creature card" : type ? `${type} card` : any ? "land card" : land ? `${land} card` : "basic land card");
+    const found = ns[who].lib.filter(c => (named ? c.name === named : creature ? isCre(c) : type === 'Artifact' ? isArt(c) : type === 'Enchantment' ? isEnch(c) &&(!c.subtype?.includes('Aura') || hostsFor(ns, { ...c, controller: who }).length > 0) : type ? isOfType(c, type) : isLand(c) && (any || (land ? c.subtype?.split(" ").includes(land) : c.subtype?.startsWith("Basic")))));
+    const what = named ?? (creature ? "creature card" : type ? `${type.toLowerCase()} card` : any ? "land card" : land ? `${land} card` : "basic land card");
     const args = { to, left, may, tapped, land, named, creature, any, type, taken };
     // Whoever finds nothing still gets to see that.
     if (!found.length && !taken && ns[who].lib.length && left) return askWhich(ns, 'searchLand', who, source, `no ${what} in your library`, [], args, "Done");
     if (!left || !found.length) {
       return dlog({ ...ns, [who]: { ...ns[who], lib: shuffle(ns[who].lib) } }, `${source.name}: ${who} takes ${taken} ${what}(s) and shuffles.`, "effect");
     }
-    const prompt = `choose a ${what}${taken + left > 1 ? ` (${taken + 1} of ${taken + left})` : ""}`;
+    const prompt = `choose ${/^[aeiou]/i.test(what) ? "an" : "a"} ${what}${taken + left > 1 ? ` (${taken + 1} of ${taken + left})` : ""}`;
     return askWhich(ns, 'searchLand', who, source, prompt, found, args, may ? (taken ? "Done" : "None") : null);
   },
   halfdane(ns, { iid }) {
@@ -263,6 +263,39 @@ export const QUESTIONS = {
     const hosts = copy ? hostsFor(ns, copy) : [];
     return hosts.length ? askWhich(ns, 'copyHost', copy.controller, copy, copy.subtype?.includes("Aura") ? "choose a permanent to enchant" : "choose a creature", hosts, { iid }) : ns;
   },
+  // -- Blue cards of Urza's block --
+  dressSelf(ns, { source, who, from }) {
+    const self = getBF(ns, source.iid);
+    const cards = from === 'hand' ? ns[who].hand : [...ns.p.gy, ...ns.o.gy];
+    const auras = self ? cards.filter(c => c.subtype?.includes('Aura') && hostsFor(ns, { ...c, controller: who }).some(h => h.iid === self.iid)) : [];
+    return auras.length ? askWhich(ns, 'dressSelf', who, source, "you may choose an Aura to put on it", auras, {}, "None") : ns;
+  },
+  // "Each player returns a creature they control to its owner's hand."
+  curfew(ns, { source, players: [who, ...rest] }) {
+    if (!who) return ns;
+    const own = ns[who].bf.filter(isCre);
+    return own.length ? askWhich(ns, 'curfew', who, source, "choose a creature to return", own, { rest }) : askLater(ns, 'curfew', { source, players: rest });
+  },
+  // Gilded Drake: "exchange control of this creature and up to one target creature an opponent controls. If you don't or
+  // can't make an exchange, sacrifice this creature." SIMPLIFICATION: the creature is chosen as the ability resolves.
+  drake(ns, { source, who }) {
+    const self = getBF(ns, source.iid);
+    if (!self) return ns;
+    const theirs = ns[foeOf(who)].bf.filter(c => isCre(c) && canBeTarget(c, self, ns));
+    if (!theirs.length) return dlog(zMove(ns, self.iid, who, self.owner ?? who, "gy"), `${source.name} is sacrificed.`, "effect");
+    return askWhich(ns, 'drake', who, source, "choose a creature to exchange it for", theirs, {}, "Sacrifice it");
+  },
+  showAndTell(ns, { source, players: [who, ...rest] }) {
+    if (!who) return ns;
+    const cards = ns[who].hand.filter(c => isPerm(c) && (!c.subtype?.includes("Aura") || hostsFor(ns, { ...c, controller: who }).length));
+    return cards.length ? askWhich(ns, 'showAndTell', who, source, "you may choose a card to put onto the battlefield", cards, { rest }, "None") : askLater(ns, 'showAndTell', { source, players: rest });
+  },
+  peekHand: (ns, { source, who }) => (ns[foeOf(who)].hand.length
+    ? askWhich(dlog(ns, `${source.name}: ${who} looks at ${foeOf(who)}'s hand.`, "effect"), 'look', who, source, "your opponent's hand", ns[foeOf(who)].hand) : ns),
+  turnabout: (ns, { source, who, target }) => createPendingChoice(ns, {
+    kind: 'turnabout', controller: who, sourceCardId: source.iid, source, target, prompt: `${source.name}: tap or untap the ${target === who ? "permanents you control" : "permanents your opponent controls"}`,
+    options: [['tap', 'Tap'], ['untap', 'Untap']].flatMap(([id, verb]) => ['artifacts', 'creatures', 'lands'].map(kind => ({ id: `${id}:${kind}`, label: `${verb} all ${kind}` }))),
+  }),
   // "Destroy all lands or all creatures." Chosen as it resolves.
   catastrophe: (ns, { source, who }) => createPendingChoice(ns, {
     kind: 'catastrophe', controller: who, sourceCardId: source.iid, source, prompt: `${source.name}: destroy all lands or all creatures`,
@@ -1186,8 +1219,38 @@ export const SECOND_ANSWERS = {
     const done = runScript(ns, { steps }, { card: source, caster: who, targets: [id] });
     return askLater(done, 'upTo', { source, who, kind, does, steps, left: left - 1 });
   },
+  dressSelf(ns, { controller: who, source }, id) {
+    if (id === "NONE") return ns;
+    const owner = ['p', 'o'].find(w => [...ns[w].gy, ...ns[w].hand].some(c => c.iid === id));
+    const moved = zMove(ns, id, owner, who, "bf");
+    const aura = getBF(moved, id);
+    return aura && getBF(moved, source.iid) ? playedAnew(moved, aura, [source.iid]) : moved;
+  },
+  curfew(ns, { controller: who, source, rest }, id) {
+    const c = getBF(ns, id);
+    return askLater(c ? dlog(zMove(ns, id, who, c.owner ?? who, "hand"), `${who} returns ${c.name}.`, "effect") : ns, 'curfew', { source, players: rest });
+  },
+  drake(ns, { controller: who, source }, id) {
+    const self = getBF(ns, source.iid);
+    if (!self) return ns;
+    if (id === "NONE") return dlog(zMove(ns, self.iid, who, self.owner ?? who, "gy"), `${source.name} is sacrificed.`, "effect");
+    const other = getBF(ns, id);
+    return other ? checkDeath(dlog(changeControl(changeControl(ns, id, who, null), self.iid, foeOf(who), null), `${source.name} and ${other.name} change sides.`, "effect")) : ns;
+  },
+  showAndTell(ns, { controller: who, source, rest }, id) {
+    if (id === "NONE") return askLater(ns, 'showAndTell', { source, players: rest });
+    const moved = zMove(ns, id, who, who, "bf");
+    const asked = getBF(moved, id)?.subtype?.includes('Aura') ? askLater(moved, 'copyHost', { iid: id }) : moved;
+    return askLater(dlog(asked, `${who} puts ${getBF(moved, id)?.name} onto the battlefield.`, "effect"), 'showAndTell', { source, players: rest });
+  },
+  turnabout(ns, { source, target }, id) {
+    const [verb, kind] = id.split(':');
+    const is = { artifacts: isArt, creatures: isCre, lands: isLand }[kind];
+    const done = ns[target].bf.filter(is).reduce((s, c) => (verb === 'tap' ? tapPermanent(s, target, c.iid) : altered(s, c.iid, () => ({ tapped: false }))), ns);
+    return dlog(done, `${source.name}: ${verb}s all ${kind} of ${target}.`, "effect");
+  },
   // "Creatures destroyed this way can't be regenerated."
-  catastrophe: (ns, { source }, id) => checkDeath(everyone(ns).filter(id === 'lands' ? isLand : isCre).reduce((s, c) => destroyIfAble(
+  catastrophe:(ns, { source }, id) => checkDeath(everyone(ns).filter(id === 'lands' ? isLand : isCre).reduce((s, c) => destroyIfAble(
     id === 'lands' ? s : altered(s, c.iid, () => ({ regenerating: false })), id === 'lands' ? c : { ...c, regenerating: false }, source), dlog(ns, `${source.name} destroys all ${id}.`, 'effect'))),
   keepOrSacrifice(ns, choice, id) {
     const { controller: who, source, iid } = choice;

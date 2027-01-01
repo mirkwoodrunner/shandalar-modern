@@ -25,6 +25,7 @@ const KINDS = {
   // "Artifact, creature, or land"
   thing: c => isArt(c) || isCre(c) || isLand(c),
   ownThing: (c, _, card) => (isArt(c) || isCre(c) || isLand(c)) && c.controller === card.controller,
+  ownPermanent: (c, _, card) => c.controller === card.controller, // Rescue, Donate
   attacker: c => isCre(c) && c.attacking,
   itsBlocker: (c, state, card) => isCre(c) && blocksOf(state, c.iid).includes(card.iid),
   // SIMPLIFICATION: damage that a regeneration has removed doesn't count.
@@ -103,6 +104,7 @@ const BURIED = {
 /** What an aim allows on the stack. The target is the stack item's id, and `card` the source. */
 const STACKED = {
   anySpell: i => !i.isAbility, // Ertai's Meddling
+  redSpell: i => !i.isAbility && Boolean(i.card.color?.includes('R')), // Douse
   quickSpell: i => !i.isAbility && (isInst(i.card) || isSort(i.card)),
   playerSpell: i => !i.isAbility && i.targets?.length === 1 && isPlayer(i.targets[0]), // Rebound
   atSelf: (i, card) => i.targets?.length === 1 && i.targets[0] === card.iid, // Silver Wyvern
@@ -484,9 +486,10 @@ const OPS = {
     return color ? createToken(state, token, 1, caster, card.iid, { name: subtype, color, subtype }) : state;
   },
   /** Taps a creature and keeps it tapped for as long as the source stays tapped (Thalakos Dreamsower). */
-  hold(state, _, { card, tgt }) {
+  hold(state, { whileThere }, { card, tgt }) {
     const c = getBF(state, tgt);
-    return c ? altered(tapPermanent(state, c.controller, tgt), tgt, () => ({ lockedByIid: card.iid })) : state;
+    // `whileThere` (Somnophore): for as long as the source is on the battlefield, tapped or not.
+    return c ? altered(tapPermanent(state, c.controller, tgt), tgt, () => ({ [whileThere ? 'lockedWhileThere' : 'lockedByIid']: card.iid })) : state;
   },
   /** Maze of Shadows: it untaps, and deals and takes no combat damage this turn. */
   outOfTheFight: (state, _, { card, tgt }) => (getBF(state, tgt) ? checkControlGrants(dlog(altered(state, tgt, () => ({ tapped: false, preventCombatDamageDealt: true, preventAllDamageToThisTurn: true })), `${card.name} untaps ${getBF(state, tgt).name}. It deals and takes no combat damage this turn.`, 'effect')) : state),
@@ -779,7 +782,7 @@ const OPS = {
     return checkDeath(dlog(addCounters(bare, card.iid, 'P1P1', n), `${card.name} takes ${n} +1/+1 counter(s).`, 'effect'));
   },
   /** "Another target creature". SIMPLIFICATION: it is chosen as this resolves, not with the first target. */
-  thenAim: (state, { aim, steps, ask }, { card, caster, tgt }) => askLater(state, 'aimTrigger', { source: card, who: caster, script: { aim, steps: steps.map(s => (s.op === 'chant' ? { ...s, first: tgt } : s)), ask, not: tgt } }),
+  thenAim: (state, { aim, steps, ask }, { card, caster, tgt }) => askLater(state, 'aimTrigger', { source: card, who: caster, script: { aim, steps: steps.map(s => (s.op === 'chant' || s.op === 'donate' ? { ...s, first: tgt } : s)), ask, not: tgt } }),
   loseKeyword(state, { keyword }, { card, tgt }) {
     const c = getBF(state, tgt);
     return c ? dlog(buffed(state, tgt, { ...without([keyword]), removeKeywords: [keyword] }),`${card.name}: ${c.name} loses ${keyword.toLowerCase().replace('_', ' ')} until end of turn.`, 'effect') : state;
@@ -846,6 +849,52 @@ const OPS = {
     const stone = changedForGood(state, c.iid, { layer: 4, setTypes: ['Enchantment'] }, 'petrified');
     return checkDeath(dlog(changedForGood(stone, c.iid, { layer: 6, wipeAbilities: true }, 'petrifiedMute'), `${ctx.card.name}: ${c.name} becomes an enchantment.`, 'effect'));
   },
+  // -- Blue cards of Urza's block --
+  /** Academy Researchers (an Aura from hand) and Iridescent Drake (from a graveyard): it arrives on this creature. */
+  dressSelf: (state, { from }, { card, caster }) => askLater(state, 'dressSelf', { source: card, who: caster, from }),
+  /** Anthroplasm: "Remove all +1/+1 counters from this creature and put X +1/+1 counters on it." */
+  resize(state, _, { card, amount }) {
+    const c = getBF(state, card.iid);
+    return c ? checkDeath(dlog(addCounters(state, c.iid, 'P1P1', amount - (c.counters?.P1P1 ?? 0)), `${c.name} now has ${amount} +1/+1 counter(s).`, 'effect')) : state;
+  },
+  /** Aura Flux: in each player's upkeep, their other enchantments cost {2} or go. */
+  auraFlux: (state, _, { card, event }) => state[event.activePlayer].bf.filter(c => isEnch(c) && c.iid !== card.iid)
+    .reduce((s, c) => askLater(s, 'keepOrSacrifice', { source: card, who: event.activePlayer, mana: '2', iid: c.iid }), state),
+  /** Pendrell Flux: "sacrifice this creature unless you pay its mana cost". */
+  hostToll(state, _, { card, event }) {
+    const host = everyone(state).find(c => c.enchantments?.some(e => e.iid === card.iid));
+    return host ? askLater(state, 'keepOrSacrifice', { source: card, who: event.activePlayer, mana: String(host.cost ?? '').replace(/[{}]/g, '') || '0', iid: host.iid }) : state;
+  },
+  /** Aura Thief: "you gain control of all enchantments. (You don't get to move Auras.)" */
+  stealEnchantments: (state, _, { card, caster }) => everyone(state).filter(c => isEnch(c) && c.controller !== caster && !c.subtype?.includes('Aura'))
+    .reduce((s, c) => changeControl(s, c.iid, caster, null), dlog(state, `${card.name}: ${caster} takes control of the enchantments.`, 'effect')),
+  curfew: (state, _, { card, caster }) => askLater(state, 'curfew', { source: card, players: [caster, foeOf(caster)] }),
+  /** Disappear: the enchanted creature and the Aura go back together. */
+  disappear(state, _, { card }) {
+    const host = everyone(state).find(c => c.enchantments?.some(e => e.iid === card.iid));
+    return [card.iid, host?.iid].map(iid => getBF(state, iid)).filter(Boolean)
+      .reduce((s, c) => zMove(s, c.iid, c.controller, c.owner ?? c.controller, 'hand'), dlog(state, `${card.name} returns to hand.`, 'effect'));
+  },
+  donate(state, { first }, { card, tgt }) {
+    const c = getBF(state, tgt);
+    return c ? dlog(changeControl(state, c.iid, first, null), `${card.name}: ${first} gains control of ${c.name}.`, 'effect') : state;
+  },
+  /** "Creatures and lands target opponent controls don't untap during their next untap step." */
+  exhaust: (state, _, { card, tgt }) => state[tgt].bf.filter(c => isCre(c) || isLand(c))
+    .reduce((s, c) => altered(s, c.iid, () => ({ skipNextUntap: true })), dlog(state, `${card.name}: ${tgt}'s creatures and lands stay tapped.`, 'effect')),
+  skipDraw: (state, _, { card, tgt }) => dlog({ ...state, [tgt]: { ...state[tgt], skipNextDraw: true } }, `${card.name}: ${tgt} skips their next draw step.`, 'effect'),
+  drake: (state, _, { card, caster }) => askLater(state, 'drake', { source: card, who: caster }),
+  /** Rayne: "you may draw a card. You may draw an additional card if Rayne is enchanted." */
+  rayne: (state, _, { card, caster }) => drawD(state, caster, getBF(state, card.iid)?.enchantments?.length ? 2 : 1),
+  showAndTell: (state, _, { card, caster }) => askLater(state, 'showAndTell', { source: card, players: [caster, foeOf(caster)] }),
+  peekHand: (state, _, { card, caster }) => askLater(state, 'peekHand', { source: card, who: caster }),
+  tinker: (state, _, { card, caster }) => askLater(state, 'searchLand', { source: card, who: caster, to: 'bf', left: 1, type: 'Artifact' }),
+  /** "Discard all the cards in your hand, then draw that many cards." */
+  winds(state, _, { card, caster }) {
+    const hand = state[caster].hand;
+    return drawD(hand.reduce((s, c) => discardCard(s, caster, c.iid, { cause: 'effect', sourceName: card.name }), state), caster, hand.length);
+  },
+  turnabout: (state, _, { card, caster, tgt }) => askLater(state, 'turnabout', { source: card, who: caster, target: tgt }),
   addMana(state, { mana, who = 'caster' }, { card, caster, event }) {
     const w = playerOf(who, { caster, event }); // Eladamri's Vineyard: the player whose main phase it is.
     const pool = { ...state[w].mana };

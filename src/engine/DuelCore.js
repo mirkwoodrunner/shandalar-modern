@@ -842,7 +842,11 @@ export const underInvasion = state => everyone(state).some(c => c.invasion && !c
 /** Can `who` cast this whenever they could cast an instant?Rootwater Shaman: "You may cast Aura spells with enchant creature as though they had flash." */
 export const castsLikeInstant = (card, state, who) => isQuick(card) || freeByAluren(card, state)
   ||(Boolean(card.subtype?.includes("Aura")) && /^Enchant creature$/m.test(card.text ?? "") && state[who].bf.some(c => c.flashesAuras && !c.abilitiesLost));
+/** Arcane Laboratory: "Each player can't cast more than one spell each turn." */
+const hadOneSpell = (state, who) => (state.turnState?.spellsCast?.[who] ?? 0) >= 1 && everyone(state).some(c => c.oneSpellEach && !c.abilitiesLost);
+
 export const castableNow = (card, state, who) => (!card.castOnly || CAST_ONLY[card.castOnly](state, who))
+  && !(!isLand(card) && hadOneSpell(state, who))
   && !state[who].grounded?.includes(card.iid) && !isBottled(card, state) && !waitsInLine(card, state, who)
   // Silence, a rule of some dungeons (docs/SYSTEMS.md S9.5): nobody can cast instants.
   && !(state.dungeonMod === "SILENCE" && isInst(card))
@@ -5570,9 +5574,14 @@ const withoutSpent = state => ['reflections', 'boosts', 'voids'].reduce((ns, kin
  * Serra Avatar: "When Serra Avatar is put into a graveyard from anywhere, shuffle it into its owner's library."
  * SIMPLIFICATION: both happen at once instead of using the stack.
  */
-function ownRules(state) {
+function ownRules(before, state) {
   let ns = state;
   for (const w of ['p', 'o']) {
+    // Energy Field: "When a card is put into your graveyard from anywhere, sacrifice this enchantment."
+    const held = before[w].bf.filter(c => c.wardsOutside && !c.abilitiesLost);
+    if (held.length && ns[w].gy.some(c => !before[w].gy.some(x => x.iid === c.iid))) {
+      for (const c of held.filter(x => getBF(ns, x.iid))) ns = zMove(dlog(ns, `${c.name}: sacrificed.`, 'effect'), c.iid, w, c.owner ?? w, 'gy');
+    }
     for (const c of ns[w].bf.filter(x => x.sacrificeIfNoEnchantments && !x.abilitiesLost)) {
       if (!ns[w].bf.some(isEnch)) ns = zMove(dlog(ns, `${c.name}: sacrificed (no enchantments).`, 'effect'), c.iid, w, c.owner ?? w, 'gy');
     }
@@ -5611,7 +5620,7 @@ function shifted(state) {
 export function duelReducer(before, action) {
   const state = withColorBlindness(before);
   const acted = shifted(withColorBlindness(afterSubgame(unmasked(state, outOfLife(dryAcidRain(stirring(buryShrunken(eveningFalls(signaled(staffed(askWaiting(whenUntapped(state, queenStirs(unlocked(cured(withoutSpent(frightened(moonlit(state, sacrificeKept(state, reduceAction(state, action), action), action)))))), action))))), action))))))));
-  const ns = targeted(state, ownRules(acted));
+  const ns = targeted(state, ownRules(state, acted));
   if (!stacksTriggers(ns)) return ns === acted ? ns : processTriggerQueue(ns);
   if (NO_PRIORITY_AFTER.has(action.type)) return ns;
   // An ability that resolved without the stack was for mana.
@@ -5627,7 +5636,7 @@ function targeted(before, state) {
   if (state.stack === before.stack || !everyone(state).some(c => c.triggeredAbilities?.some(a => a.trigger.event === 'ON_TARGETED'))) return state;
   const known = new Map(before.stack.map(i => [i.id, i.targets ?? []]));
   // What may enter as a copy chooses a permanent without targeting it.
-  return state.stack.filter(i => i.isAbility || !COPIERS[i.card.effect]).flatMap(i => [...new Set(i.targets ?? [])].filter(id => getBF(state, id) && !known.get(i.id)?.includes(id)).map(cardId => ({ i, cardId })))
+  return state.stack.filter(i => i.isAbility || !COPIERS[i.card.effect]).flatMap(i => [...new Set(i.targets ?? [])].filter(id => (getBF(state, id) || id === 'p' || id === 'o')&& !known.get(i.id)?.includes(id)).map(cardId => ({ i, cardId })))
     // `byAura`: Fugitive Druid
     .reduce((ns, { i, cardId }) => emitEvent(ns, { type: 'ON_TARGETED', payload: { cardId, who: i.caster, bySpell: !i.isAbility, byAura: !i.isAbility && Boolean(i.card.subtype?.includes('Aura')) } }), state);
 }
@@ -5836,7 +5845,7 @@ case "UNDO_ADDITIONAL_COST": {
     const ns = { ...s, [w]: { ...s[w], bf, gy }, additionalCostSnapshot: null };
     return dlog(ns, "Sacrifice undone.", "effect");
   }
-  if (snap.type === 'sacrificeLand') {
+  if (snap.type === 'sacrificeLand' || snap.type === 'sacrificeArtifact') {
     const w = snap.card.controller ?? 'p';
     const bf = [...s[w].bf];
     let idx = snap.bfIndex;
@@ -5904,6 +5913,11 @@ case "CAST_SPELL": {
       console.warn(`[DuelCore] CAST_SPELL blocked: ${c.name} requires sorcery speed (stack=${s.stack.length})`);
       return s;
     }
+  }
+  // Arcane Laboratory: "Each player can't cast more than one spell each turn."
+  if (hadOneSpell(s, w)) {
+    console.warn(`[DuelCore] CAST_SPELL blocked: ${c.name}, one spell each turn`);
+    return s;
   }
   // Counter-spell legality: must have a valid target on the stack at cast time.
   const COUNTER_EFFECTS = new Set(['counter','counterCreature','powerSink']);
@@ -6077,17 +6091,19 @@ case "CAST_SPELL": {
   // spell without giving up a land") with no new mechanism. The zero-lands
   // legality gate (see beginCastFlow in useDuelController.ts) prevents even
   // starting the cast rather than casting-then-countering.
-  if (c.additionalCost?.type === 'sacrificeLand') {
+  // A land, or for Tinker an artifact.
+  if (c.additionalCost?.type === 'sacrificeLand' || c.additionalCost?.type === 'sacrificeArtifact') {
+    const { type } = c.additionalCost;
     const sacIdx = s[w].bf.findIndex(x => x.iid === action.additionalCostIid);
     const sacCard = sacIdx >= 0 ? s[w].bf[sacIdx] : null;
-    if (!sacCard || !isLand(sacCard)) {
-      console.warn(`[DuelCore] CAST_SPELL blocked: ${c.name} additional cost requires a land the caster controls`);
+    if (!sacCard || !(type === 'sacrificeArtifact' ? isArt : isLand)(sacCard)) {
+      console.warn(`[DuelCore] CAST_SPELL blocked: ${c.name} additional cost requires a permanent of the right kind`);
       return s;
     }
-    s = { ...s, additionalCostSnapshot: { type: 'sacrificeLand', card: { ...sacCard }, bfIndex: sacIdx } };
+    s = { ...s, additionalCostSnapshot: { type, card: { ...sacCard }, bfIndex: sacIdx } };
     s = zMove(s, sacCard.iid, w, w, "gy");
     s = dlog(s, `${w} sacrifices ${sacCard.name} as an additional cost.`, "effect");
-    additionalCostPaid = { type: 'sacrificeLand', card: { ...sacCard } };
+    additionalCostPaid = { type, card: { ...sacCard } };
   }
   // Arizona Phoenix: "exile a creature card from your graveyard."
   if (c.additionalCost?.type === 'exileCreature') {

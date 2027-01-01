@@ -4702,3 +4702,14 @@ if anything else happened because it left the battlefield.
 - SIMPLIFICATION: Tethered Griffin's sacrifice and Serra Avatar's return to the library happen at once, without the
   stack.
 - SIMPLIFICATION: for Sanctimony, any tapping of a Mountain counts, as for Lifetap.
+
+## 36.18 Rules of the blue cards of Urza's block with code of their own
+
+- **Arcane Laboratory:** a player who has cast a spell this turn can't cast another (`castableNow`). Lands aren't spells.
+- **Energy Field:** damage from a source that its controller doesn't control is prevented. It is sacrificed when a card
+  goes to its controller's graveyard.
+- **Back to Basics:** nonbasic lands don't untap in their controllers' untap steps.
+- **Somnophore:** the creature stays tapped for as long as Somnophore is on the battlefield.
+- **Fatigue:** the player skips their next draw step.
+- SIMPLIFICATION: Gilded Drake's creature, and what Donate gives, are chosen as the ability or spell resolves.
+- SIMPLIFICATION: Energy Field's sacrifice happens at once, without the stack.

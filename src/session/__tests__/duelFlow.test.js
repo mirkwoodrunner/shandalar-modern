@@ -195,6 +195,16 @@ describe('@engine Duel flow', () => {
     expect(untilAsked().view.opponent.life).toBe(17);
   });
 
+  it('says which abilities Slivers have given each other, and themselves', () => {
+    const real = id => mine(id, { ...getCardById(id), counters: {}, enchantments: [], eotBuffs: [] });
+    const clot = real('clot_sliver');
+    const regenerate = { ...clot.lordSideAbility, fromLord: true };
+    position({ p: { bf: [{ ...clot, activatedAbilities: [regenerate] }, real('muscle_sliver')], hand: [] }, o: { hand: [] } });
+    const shown = untilAsked().view.battlefield.find(c => c.iid === 'clot_sliver');
+    expect(shown.mods).toEqual(['Muscle Sliver: +1/+1', 'Clot Sliver: {2}: Regenerate this permanent']);
+    expect(untilAsked().view.battlefield.find(c => c.iid === 'muscle_sliver').mods).toEqual(['Muscle Sliver: +1/+1']);
+  });
+
   it('says what changes a creature from what is printed on it', () => {
     const real = (id, iid) => mine(iid, { ...CARD_DB.find(c => c.id === id), counters: {}, enchantments: [], eotBuffs: [] });
     const raiders = { ...real('monss_goblin_raiders', 'raiders'), counters: { P1P1: 2 }, eotBuffs: [{ power: 3, toughness: 3 }] };

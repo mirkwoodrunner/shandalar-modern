@@ -180,6 +180,8 @@ const TARGETS = {
   ownAttacker: inFight((c, s) => isMine(c) && attacks(c, s)),
   reflection: (s, card) => permanents(s, card, c => isOfType(c, 'Reflection')),
   anySpell: onStack(i => !i.isAbility),
+  redSpell: onStack(i => !i.isAbility && Boolean(i.card.color?.includes('R'))), // Douse
+  ownPermanent: (s, card) => permanents(s, card, isMine), // Rescue, Donate
   quickSpell: onStack(i => !i.isAbility && (isInst(i.card) || isSort(i.card))),
   // Blue cards of Tempest
   artifactOrCreature: (s, card) => permanents(s, card, c => isArt(c) || isCre(c)),
@@ -980,7 +982,7 @@ export function unsupportedCards(cards, ante = false) {
 }
 
 /** What a spell may ask for besides mana, as what the player can pay it with. */
-export const EXTRA_COSTS = { sacrificeCreature: s => s.p.bf.filter(isCre), sacrificeLand: s => s.p.bf.filter(isLand), exileCreature: s => s.p.gy.filter(isCre),
+export const EXTRA_COSTS = { sacrificeCreature: s => s.p.bf.filter(isCre), sacrificeLand: s => s.p.bf.filter(isLand), sacrificeArtifact: s => s.p.bf.filter(isArt), exileCreature: s => s.p.gy.filter(isCre),
   discardRandom: s => s.p.hand.slice(1), // Not the spell itself.
   payLifeX: s => (s.p.life > 1 ? [s.p.life] : []),
   discardCreaturesX: s => s.p.hand.filter(isCre),

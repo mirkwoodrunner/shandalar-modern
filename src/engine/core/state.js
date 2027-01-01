@@ -3,7 +3,7 @@
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
 import { computeCharacteristics } from '../layers.js';
-import { everyone, hasColor, hasKw, inferSourceType, isArt, isColorless, isCre, isLand, isLandOf, isLandOfKind, isLegendary, isWall } from './cardTypes.js';
+import { everyone, hasColor, hasKw, inferSourceType, isArt, isColorless, isCre, isEnch, isLand, isLandOf, isLandOfKind, isLegendary, isWall } from './cardTypes.js';
 import { curseOn } from './lands.js';
 import { numberOn } from './numbers.js';
 import KEYWORDS from '../../data/keywords.js';
@@ -95,6 +95,9 @@ if (typeof bl.mustBlock === 'string' && at.iid !== bl.mustBlock && state?.attack
 if (state && dazzled(state, bl)) return false;
 // Ydwen Efreet: lost the coin flip this combat -- can't block again this turn.
 if (bl.cantBlockThisTurn) return false;
+// Bouncing and Bubbling Beebles, and Metathran Elite
+if (at.unblockableAgainst && !at.abilitiesLost && defBf.some(at.unblockableAgainst === 'artifact' ? isArt : isEnch)) return false;
+if (at.unblockableWhileEnchanted && !at.abilitiesLost && at.enchantments?.length) return false;
 if (curseOn(bl)) return false;
 if (bl.cantBlock && !bl.abilitiesLost) return false; // Craven Giant
 if (bl.eotBuffs?.some(b => b.cantBlockIid === at.iid)) return false; // Duct Crawler
@@ -906,6 +909,11 @@ if (amt > 0 && meta?.sourceIid) {
     }
   }
 }
+// Energy Field: "Prevent all damage that would be dealt to you by sources you don't control."
+if (amt > 0 && !meta?.isLifeLoss && meta?.sourceIid && s[who].bf.some(c => c.wardsOutside && !c.abilitiesLost)) {
+  const by = getBF(s, meta.sourceIid)?.controller ?? s.stack.find(i => i.card?.iid === meta.sourceIid)?.caster ?? meta.sourceCard?.controller ?? s.turnState.acting?.who;
+  if (by !== who) return dlog(s, `Energy Field prevents ${amt} damage.`, 'effect');
+}
 // Pariah: "All damage that would be dealt to you is dealt to enchanted creature instead."
 const pariah = amt > 0 && !meta?.isLifeLoss && [...s.p.bf, ...s.o.bf].find(c => c.enchantments?.some(e => e.mod?.takesOwnerDamage && getBF(s, e.iid)?.controller === who));
 if (pariah) return hurtCreature(dlog(s, `Pariah: ${pariah.name} takes the ${amt} damage.`, 'damage'), pariah.iid, amt, src, meta);
@@ -1181,7 +1189,7 @@ export function drawD(s, who, n = 1) {
 export const FORGOTTEN_ON_LEAVING = [
   "abilitiesLost", "attackedLastTurn", "bandId", "beganTurnUntapped", "berserked", "bleached", "blocksAllAttackers", "canAttackDespiteDefender", "cantAttackTurn", "cantBlockThisTurn", "cantPreventOrRedirectDamage",
   "cantRegenerateThisTurn", "damageSeen", "damageShield", "destroyAtNextEnd", "destroyIfIdleAtEnd", "exileAtNextEnd", "wordsBefore", "ebonyHorsed", "exileOnDeathThisTurn", "forestWhile",
-  "hasDamagedPlayers", "holdsIids", "shieldsIid", "equipsIid", "hexesIid", "preyOf", "backInUpkeepOf", "lockedByIid", "raisedBy", "mustAttack", "mustBlock", "signals", "quieted", "standsInFor", "fusedWith", "secondAbility", "paralyzed", "parched", "preventAllDamageByThisTurn", "preventAllDamageToThisTurn", "preventCombatDamageDealt",
+  "hasDamagedPlayers", "holdsIids", "shieldsIid", "equipsIid", "hexesIid", "preyOf", "backInUpkeepOf", "lockedByIid", "lockedWhileThere","raisedBy", "mustAttack", "mustBlock", "signals", "quieted", "standsInFor", "fusedWith", "secondAbility", "paralyzed", "parched", "preventAllDamageByThisTurn", "preventAllDamageToThisTurn", "preventCombatDamageDealt",
   "echoSeenBy", "whileTappedPump", "hushed", "ignoredCurses", "goesAtCleanup", "animatedFrom", "isNow","ophionMark", "regenerating", "returnToHandNextEnd", "skipNextUntap", "swampFor", "untapStepsSkipRemaining", "vaultIids",
 ];
 

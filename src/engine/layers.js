@@ -347,6 +347,9 @@ function collectEffects(card, state) {
     }
   }
 
+  // Fledgling Osprey: "has flying as long as it's enchanted."
+  if (card.flyingWhileEnchanted && card.enchantments?.length && !card.abilitiesLost) effects.push({ layer: 6, addKeywords: ['FLYING'], enterTs: card.enterTs ?? 0 });
+
   // 4. eotBuffs (temporary effects from spells / activated abilities)
   for (const buff of (card.eotBuffs ?? [])) {
     const buffTs = buff.enterTs ?? 0;

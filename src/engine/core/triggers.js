@@ -86,6 +86,8 @@ export function evaluateCondition(state, card, condition, payload) {
   if (condition.type === 'handAtLeast') return state[card.controller].hand.length >= condition.amount; // Thumbscrews
   if (condition.type === 'lifeAtMost') return state[card.controller].life <= condition.amount; // Convalescence
   if (condition.type === 'selfTargeted') return payload.cardId === card.iid; // Angelic Protector
+  // Rayne: "you or a permanent you control becomes the target of a spell or ability an opponent controls"
+  if (condition.type === 'yoursTargeted') return payload.who !== card.controller && (payload.cardId === card.controller || getBF(state, payload.cardId)?.controller === card.controller);
   if (condition.type === 'noneOfType') return !everyone(state).some(c => (condition.cards || c.isToken) && isOfType(c, condition.kind)); // Spirit Mirror, and Sarcomancy, which counts cards too
   if (condition.type === 'hostTargeted') return Boolean(getBF(state, payload.cardId)?.enchantments?.some(e => e.iid === card.iid)); // Spinal Graft
   if (condition.type === 'ownCreatureDied') return payload.previousController === card.controller; // Grave Pact
