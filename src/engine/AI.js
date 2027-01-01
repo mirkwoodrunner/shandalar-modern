@@ -22,7 +22,7 @@ import {
   hasColor, getBF, getPow, getTou, canBlockDuel, isHushed, isMad, attackPriceOf, paidAttackers, mostBlocks, getEffectiveBlockers, isBlocked,
   parseMana, reflectedColor, burnsOf, canPayToAttack, heldByDefender, landBan, landDrops, xLimitsOf, xSymbols, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
   applyCostTax, xToPay, spellTaxes, castableNow, isBottled, isOneTooMany, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
-  dolphinHelp, halfPairs, makesHalf, moonGift, isTraitor, lentCards, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, tapPain, invertedColors, explosionOf, numberOn, withBuyback,
+  dolphinHelp, halfPairs, makesHalf, moonGift, isTraitor, loneOf, raised, lentCards, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, tapPain, invertedColors, explosionOf, numberOn, withBuyback,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
 import { getBestMove } from './MCTS.js';
@@ -836,10 +836,10 @@ export function selectBestCurve(candidates, manaBudget) {
 export const burnDamage = (card, xVal) => ({
   damage1: numberOn(card, 0, 1), damage2: 2, damage3: numberOn(card, 0, 3), psionicBlast: numberOn(card, 0, 4), damageX: numberOn(card, 0, card.fixedX) ?? xVal ?? 3, disintegrate: xVal ?? 3, drainLife: xVal ?? 3,
   // A card script that can burn anything.
-  script: card.aim === 'any' ? (n => (n === 'x' ? xVal ?? 3 : n))(card.steps?.find(s => s.op === 'damage')?.amount) : undefined,
+  script: card.aim === 'any' ? (n => (n === 'x' || n === 'share' ? xVal ?? 3 : n?.plus ?? n))(card.steps?.find(s => s.op === 'damage')?.amount) : undefined,
 })[card.effect];
 /** The damage that this spell on the stack is about to deal to one of its targets, or undefined if it isn't burn. */
-export const burnOn = (item, iid) => (item.card.effect === 'burnEach' ? burnsOf(item.card, item.xVal, item.kicked)[item.targets.indexOf(iid)] : burnDamage(item.card, item.xVal));
+export const burnOn = (item, iid) => (item.shares ? item.shares[iid] : item.card.effect === 'burnEach' ? burnsOf(item.card, item.xVal, item.kicked)[item.targets.indexOf(iid)] : burnDamage(item.card, item.xVal));
 
 // Where to aim burn: at a player it nearly kills, else at the best creature worth
 // killing, else at the player.
@@ -941,6 +941,9 @@ function selectTarget(card, state, profile, xVal = null) {
     const arrived = { ...card, controller: 'o', counters: { ...card.etbCounters } };
     if (getTou(arrived, { ...state, o: { ...state.o, hand: state.o.hand.filter(c => c.iid !== card.iid), bf: [...state.o.bf, arrived] } }) <= 0) return null;
   }
+  // Rathi Dragon would be sacrificed without its Mountains.
+  const unless = card.triggeredAbilities?.flatMap(t => t.effect.steps ?? []).find(s => s.op === 'sacrificeUnless');
+  if (unless && state.o.bf.filter(c => isLandOf(c, unless.land)).length < unless.amount) return null;
   // Greater Demon eats a creature each turn, and shouldn't have to begin with itself.
   if (card.upkeep === 'greatTollUpkeep' && !state.o.bf.some(isCre)) return null;
   // The Meemies hurt everybody each turn, so not when that would kill the AI first.
@@ -1590,8 +1593,12 @@ export function chooseGYCardReturn(choice, state) {
 // power when att is in a band.
 function foreseeFight(att, blocker, state, attPower = getPow(att, state)) {
   const kills = (power, victim) => power > 0 && power >= getTou(victim, state) - (victim.damage || 0) && !outlasts(victim, state);
-  const attKills = kills(attPower, blocker) && !isProtectedFromSource(blocker, att, state);
-  const blockerKills = kills(getPow(blocker, state), att) && !isProtectedFromSource(att, blocker, state);
+  // No Quarter: the one with less power is destroyed before there is any damage.
+  const gap = getPow(att, state) - getPow(blocker, state);
+  const weaker = gap > 0 ? blocker : att;
+  if (gap && [...state.p.bf, ...state.o.bf].some(c => c.id === 'no_quarter') && !willRegenerate(weaker, state)) return { attDies: weaker === att, blockerDies: weaker === blocker };
+  const attKills = kills(raised(state, null, attPower), blocker) && !isProtectedFromSource(blocker, att, state);
+  const blockerKills = kills(raised(state, null, getPow(blocker, state)), att) && !isProtectedFromSource(att, blocker, state);
   const attFirst = hasKw(att, KEYWORDS.FIRST_STRIKE.id, state);
   const blockerFirst = hasKw(blocker, KEYWORDS.FIRST_STRIKE.id, state);
   const attDies = blockerKills && !(attKills && attFirst && !blockerFirst);
@@ -1614,7 +1621,7 @@ export const ownFights = state => combats(state).filter(f => f.blockers.length).
 
 // foreseeFight for `c`, as the blocker, with each creature that it fights.
 export const foreseeCombat = (c, foes, allies, state) => foes.map(foe => ({
-  foe, ...foreseeFight({ ...foe, damage: (foe.damage || 0) + totalPower(allies, state) }, c, state, totalPower(foes, state)),
+  foe, ...foreseeFight({ ...foe, damage: (foe.damage || 0) + raised(state, null, totalPower(allies, state)) }, c, state, totalPower(foes, state)),
 }));
 
 // The best creature that c kills, less c itself if it dies.
@@ -1947,7 +1954,7 @@ function planAttack(state, profile) {
   // Each blocker stops one attacker. If what is left still kills, everyone goes.
   const stoppable = able.filter(c => blockersOf(c).length)
     .sort(strongestFirst).slice(0, Math.min(defenders.length, most));
-  const through = able.filter(c => !stoppable.includes(c)).reduce((sum, c) => sum + getPow(c, state), 0);
+  const through = raised(state, null, able.filter(c => !stoppable.includes(c)).reduce((sum, c) => sum + getPow(c, state), 0));
   const allOut = through >= state.p.life;
   const regeneration = regenerationPlanner(state);
   // Royal Assassin kills an attacker each turn, since attacking taps it.
@@ -2000,7 +2007,8 @@ function planAttack(state, profile) {
   const doomed = lemmings.filter(c => blockersOf(c).some(b => { const fight = foreseeFight(c, b, state); return fight.attDies && !fight.blockerDies; }));
   if (!allOut && doomed.length && totalPower(attackerIds.map(iid => getBF(state, iid)), state) < 3 * doomed.length) return passPlan(PHASE.COMBAT_ATTACKERS);
   if (attackerIds.length) attackerIds.push(...lemmings.map(c => c.iid).slice(0, Math.max(0, most - attackerIds.length)));
-  if (!attackerIds.length) return passPlan(PHASE.COMBAT_ATTACKERS);
+  // Mogg Flunkies don't attack alone.
+  if (!attackerIds.length || loneOf(state, attackerIds)) return passPlan(PHASE.COMBAT_ATTACKERS);
 
   const actions = [{ type: 'ATTACK', attackerIds, defenderId: 'player' }];
   const bandAction = together() ? { type: 'FORM_BAND', iids: pair } : getBandFormationAction(state, profile, attackerIds);
@@ -2027,11 +2035,11 @@ function getBandRiskPower(att, state) {
   return members.reduce((sum, c) => sum + getPow(c, state), 0);
 }
 
-function planBlock(state, profile) {
+function planBlock(state, profile, shy = null) {
   const incomingAttackerIds = (state.attackers || []).filter(iid => !isTraitor(state, iid));
   if (!incomingAttackerIds.length) return passPlan(PHASE.COMBAT_BLOCKERS);
 
-  const available = state.o.bf.filter(c => isCre(c) && !c.tapped && !c.attacking);
+  const available = state.o.bf.filter(c => isCre(c) && !c.tapped && !c.attacking && c.iid !== shy);
   const blockActions = [];
   const alreadyBlocking = new Set();
 
@@ -2141,7 +2149,7 @@ function planBlock(state, profile) {
       && evaluateCreatureValue(b, state) <= evaluateCreatureValue(att, state));
 
     // Only give a creature away when the damage would leave the AI in danger.
-    const inDanger = !blocked.has(attId) && state.o.life - unblockedDamage <= 4 && ap >= chumpThreshold;
+    const inDanger = !blocked.has(attId) && state.o.life - raised(state, null, unblockedDamage) <= 4 && ap >= chumpThreshold;
 
     const chosen = leastValuable(winning, state) || leastValuable(surviving, state)
       || leastValuable(trading, state) || (inDanger ? leastValuable(valid, state) : null);
@@ -2181,7 +2189,7 @@ function planBlock(state, profile) {
   // Two-Headed Giant of Foriys takes on a second attacker if it survives both, or if the AI is in danger. Three-Headed Cyclops also a third.
   for (const giant of available.filter(c => alreadyBlocking.has(c.iid)).flatMap(c => Array(mostBlocks(c, state) - 1).fill(c))) {
     const risk = blockActions.filter(b => b.blockerId === giant.iid).reduce((sum, b) => sum + getBandRiskPower(getBF(state, b.attackerId), state), 0);
-    const inDanger = state.o.life - unblockedDamage <= 4;
+    const inDanger = state.o.life - raised(state, null, unblockedDamage) <= 4;
     const second = bestBy(incomingAttackerIds.filter(id => !blocked.has(id)).map(id => getBF(state, id)).filter(att => att
       && canBlockDuel(giant, att, state.o.bf, state)
       && (inDanger || !foreseeFight(att, giant, state, risk + getBandRiskPower(att, state)).blockerDies)), att => getPow(att, state));
@@ -2201,6 +2209,9 @@ function planBlock(state, profile) {
 
   // Caverns of Despair again. What keeps the AI alive was planned first.
   const allowed = [...new Set(blockActions.map(b => b.blockerId))].slice(0, fightersAllowed(state));
+  // Mogg Flunkies don't block alone, so somebody else has to.
+  const lone = loneOf(state, allowed);
+  if (lone) return planBlock(state, profile, lone);
   return {
     phase: PHASE.COMBAT_BLOCKERS,
     actions: [...blockActions.filter(b => allowed.includes(b.blockerId)), { type: 'PASS_PRIORITY' }],

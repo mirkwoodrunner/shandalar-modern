@@ -35,6 +35,7 @@ and choir are computed by the script, which is part of this project and under it
 | `open`, `door`, `stall` | `RPGsounds_Kenney` |
 | `shop`, `rest` | `RPGsounds_Kenney`, computed |
 | `coins` | `80-CC0-RPG-SFX_0` |
+| `flip`, `coin` | computed |
 | `gem`, `stones` | `80-CC0-RPG-SFX_0`, computed |
 | `gate` | `100-CC0-SFX_0`, computed |
 | `chest` | `100-CC0-SFX_0`, `80-CC0-RPG-SFX_0`, `RPGsounds_Kenney`, computed |

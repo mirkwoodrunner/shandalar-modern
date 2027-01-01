@@ -99,6 +99,10 @@ public sealed record Waiting
     public int Count { get; init; }
     /// <summary>For attackers and blockers: how many there can be. Caverns of Despair allows two.</summary>
     public int Most { get; init; } = int.MaxValue;
+    /// <summary>For attackers and blockers: those that can't attack or block alone, such as Mogg Flunkies.</summary>
+    public string[] NotAlone { get; init; } = [];
+    /// <summary>The one creature that was picked, if it can't attack or block alone.</summary>
+    public string? Lone(IReadOnlyCollection<string> picked) => picked.Count == 1 && NotAlone.Contains(picked.First()) ? picked.First() : null;
     /// <summary>For attackers: the mana to pay for each of them, such as with Propaganda.</summary>
     public string Price { get; init; } = "";
     /// <summary>For a choice: the question and what can be picked. For a discard: the card that causes it, if one does.</summary>
@@ -149,6 +153,8 @@ public sealed record PlayOption(string Iid, string Kind, string[]? Targets, int?
 {
     /// <summary>For a spell: what is tapped to pay for it, one list for each X from 1 on. Empty if that depends on the target.</summary>
     public string[][] Pays { get; init; } = [];
+    /// <summary>What to choose the target for, if the spell has two that do different things, such as Deadshot. Empty otherwise.</summary>
+    public string Ask { get; init; } = "";
 
     /// <summary>The targets lie in a graveyard, a pile nobody could aim into.</summary>
     public bool TargetsGraveyard(DuelView view) => Targets is { Length: > 0 } && GraveyardTargets(view).Length == Targets.Length;
@@ -291,6 +297,8 @@ public sealed record DuelEvent
     /// <summary>Where a resolved card went: bf, gy, exile, hand, lib or gone. Null for an ability.</summary>
     public string? To { get; init; }
     public LeftCard[] Left { get; init; } = [];
+    /// <summary>The coins that are flipped together.</summary>
+    public Coin[] Coins { get; init; } = [];
     public Dictionary<string, string[]> Blocks { get; init; } = [];
     public string? Source { get; init; }
     public string? Target { get; init; }
@@ -307,3 +315,6 @@ public sealed record DuelEvent
 }
 
 public sealed record LeftCard(string Iid, string Who, string To);
+
+/// <summary>A coin that a player flipped. The label says what came up.</summary>
+public sealed record Coin(string Who, bool Won, string Label);

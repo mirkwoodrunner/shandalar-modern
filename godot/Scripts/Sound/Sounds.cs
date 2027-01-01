@@ -32,7 +32,7 @@ public partial class Sounds : Node
         ["ability"] = -15, ["cast_W"] = -11, ["cast_U"] = -11, ["cast_B"] = -10, ["cast_R"] = -11, ["cast_G"] = -11, ["cast_M"] = -11, ["cast_A"] = -12, ["spell"] = -12,
         ["press"] = -19, ["open"] = -16, ["cards"] = -14, ["door"] = -14, ["stall"] = -15, ["shop"] = -14, ["town"] = -15, ["coins"] = -13, ["gem"] = -13, ["good"] = -14, ["bad"] = -12,
         ["rest"] = -13, ["chest"] = -10, ["stones"] = -12, ["sail"] = -10,
-        ["enter"] = -10, ["attack"] = -11, ["block"] = -11, ["hit"] = -8, ["die"] = -11, ["counter"] = -8, ["heal"] = -11, ["steal"] = -9, ["bolt"] = -7,
+        ["enter"] = -10, ["attack"] = -11, ["block"] = -11, ["hit"] = -8, ["die"] = -11, ["counter"] = -8, ["heal"] = -11, ["steal"] = -9, ["bolt"] = -7, ["flip"] = -13, ["coin"] = -11,
         // The world wants something
         ["alarm"] = -7, ["gate"] = -7, ["siege"] = -7, ["freed"] = -5,
         // In full

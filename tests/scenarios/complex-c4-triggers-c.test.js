@@ -43,7 +43,7 @@ describe('@engine-tier-complex-2 Scenario: Complex-tier Forge batch C4 checkpoin
     const base = makeState({ phase: PHASE.MAIN_1, active: 'p', pBf: [artisans] });
     const state = { ...base, p: { ...base.p, lib: [makeLand('l1')] } };
     const original = Math.random;
-    Math.random = () => 0.1; // < 0.5 => wins
+    Math.random = () => 0.9; // wins the flip
     try {
       const s1 = duelReducer(state, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'ga-1' });
       const s2 = duelReducer(s1, { type: 'RESOLVE_STACK' });
@@ -60,7 +60,7 @@ describe('@engine-tier-complex-2 Scenario: Complex-tier Forge batch C4 checkpoin
     const s0 = duelReducer(base, { type: 'CAST_SPELL', who: 'p', iid: 'as-1' });
     expect(s0.stack).toHaveLength(1);
     const original = Math.random;
-    Math.random = () => 0.9; // >= 0.5 => loses
+    Math.random = () => 0.1; // loses the flip
     try {
       const s1 = duelReducer(s0, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'ga-1', tgt: s0.stack[0].id });
       const s2 = duelReducer(s1, { type: 'RESOLVE_STACK' });

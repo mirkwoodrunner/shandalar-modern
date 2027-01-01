@@ -4,7 +4,7 @@
 // Tempest, Stronghold and Exodus (docs/TEMPEST_PLAN.md): the cards that are only data.
 // One row for each kind of ability, and for each rule that came with them. Keywords have their own tests.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { blocksOf, canBlockDuel, getPow, getTou } from '../../src/engine/DuelCore.js';
 import { computeCharacteristics } from '../../src/engine/layers.js';
 import { aiDecide } from '../../src/engine/AI.js';
@@ -1266,6 +1266,207 @@ describe('The black cards of Tempest with rules of their own', () => {
       expect(asks(eaten)).toBe('p-serra_angel');
       const ransomed = use(at({ pGy: ['carrionette'].map(id => mine(id)), o: [theirs('serra_angel'), ...many(theirs('plains'), 2)] }), 'p-carrionette', 'o-serra_angel', ability('carrionette'));
       expect(asks(ransomed)).toBe('PAY');
+    });
+  });
+});
+
+describe('The red cards of Tempest with rules of their own', () => {
+  const ability = (id, n = 0) => ({ abilityId: CARD_DB_TEMPEST.find(c => c.id === id).activatedAbilities[n].id });
+  /** The coin comes up like this for everything that `play` does. */
+  const flip = (won, play) => { const coin = vi.spyOn(Math, 'random').mockReturnValue(won ? 0.9 : 0.1); try { return play(); } finally { coin.mockRestore(); } };
+  const blocked = (p, o, more = {}) => at({ phase: PHASE.COMBAT_AFTER_BLOCKERS, p: [mine(p)], o: [theirs(o)], fights: [[`p-${p}`, `o-${o}`]], ...more });
+  const upkeep = (p, more = {}) => resolve(advanceTo(at({ active: 'o', phase: PHASE.END, p, ...more }), PHASE.UPKEEP));
+
+  it.each([
+    ['apocalypse', ['hill_giant', 'o-forest'], null, {}, s => [s.p.bf.length, s.o.bf.length, s.p.hand.length, s.p.exile.length + s.o.exile.length], [0, 0, 0, 2]],
+    ['flame_wave', ['hill_giant', 'o-hill_giant', 'o-air_elemental', 'o-wall_of_stone'], 'o', {}, s => [s.o.life, ids(s.o.bf), s.p.bf.length], [16, ['o-wall_of_stone'], 1]],
+    ['mogg_infestation', ['o-hill_giant', 'o-air_elemental', 'o-forest'], 'o', {}, s => [s.o.bf.length, s.o.bf.filter(c => c.name === 'Goblin').length], [5, 4]],
+    ['deadshot', ['craw_wurm', 'o-air_elemental'], 'p-craw_wurm', { moreTgts: ['o-air_elemental'] }, s => [find(s, 'p-craw_wurm').tapped, ids(s.o.bf)], [true, []]],
+    ['rolling_thunder', ['o-hill_giant', 'o-savannah_lions'], 'o-hill_giant', { moreTgts: ['o-hill_giant', 'o-hill_giant', 'o-savannah_lions', 'o'] }, s => [ids(s.o.bf), s.o.life, s.p.mana.R], [[], 19, 7]],
+  ])('casts %s', (id, board, tgt, more, seen, expected) => {
+    expect(seen(casts(table(board, { hand: [id, 'forest'] }), `p-${id}`, tgt, more))).toEqual(expected);
+  });
+
+  it('counts Kindle in all graveyards, and pays for Scorched Earth with lands', () => {
+    expect(casts(at({ hand: ['kindle'], pGy: [mine('kindle', { iid: 'k1' })], oGy: [theirs('kindle')] }), 'p-kindle', 'o').o.life).toBe(16);
+    const s = at({ hand: ['scorched_earth', 'forest', 'swamp', 'shock'], o: [theirs('mountain'), theirs('island')] });
+    const burnt = casts(s, 'p-scorched_earth', 'o-mountain', { moreTgts: ['o-island'], discards: ['p-forest', 'p-swamp'] });
+    expect([burnt.o.bf.length, ids(burnt.p.hand)]).toEqual([0, ['p-shock']]);
+    expect(casts(s, 'p-scorched_earth', 'o-mountain', { discards: ['p-shock'] }).o.bf).toHaveLength(2);
+  });
+
+  it('doubles all damage with Furnace of Rath, and doubles it twice with two', () => {
+    const furnace = mine('furnace_of_rath');
+    const shocked = p => casts(at({ hand: ['shock'], p }), 'p-shock', 'o').o.life;
+    expect([shocked([furnace]), shocked([furnace, { ...furnace, iid: 'f2' }])]).toEqual([16, 12]);
+    expect(resolve(advanceTo(at({ phase: PHASE.COMBAT_AFTER_BLOCKERS, p: [furnace, mine('hill_giant')], fights: [['p-hill_giant', null]] }), PHASE.COMBAT_DAMAGE)).o.life).toBe(14);
+  });
+
+  it('destroys what Blood Frenzy made stronger, and lets it be cast only before damage', () => {
+    const s = casts(blocked('hill_giant', 'craw_wurm', { hand: ['blood_frenzy'] }), 'p-blood_frenzy', 'p-hill_giant');
+    expect(size(s, 'p-hill_giant')).toEqual([7, 3]);
+    const late = at({ phase: PHASE.COMBAT_AFTER_BLOCKERS, hand: ['blood_frenzy'], p: [mine('hill_giant')], fights: [['p-hill_giant', null]] });
+    expect(resolve(advanceTo(casts(late, 'p-blood_frenzy', 'p-hill_giant'), PHASE.CLEANUP)).p.bf).toEqual([]);
+    expect(cast({ ...late, phase: PHASE.MAIN_2 }, 'p-blood_frenzy', 'p-hill_giant').stack).toEqual([]);
+  });
+
+  it('flips coins for Chaotic Goo, Fighting Chance, Mogg Assassin and Wild Wurm', () => {
+    const goo = upkeep([mine('chaotic_goo', { counters: { P1P1: 3 } })]);
+    expect([true, false].map(won => flip(won, () => size(answer(goo, 'yes'), 'p-chaotic_goo')))).toEqual([[4, 4], [2, 2]]);
+    const chance = won => flip(won, () => casts(blocked('grizzly_bears', 'hill_giant', { hand: ['fighting_chance'] }), 'p-fighting_chance').o.bf[0].preventCombatDamageDealt ?? false);
+    expect([chance(true), chance(false)]).toEqual([true, false]);
+    const shot = use(at({ p: [mine('mogg_assassin'), mine('craw_wurm')], o: [theirs('hill_giant')] }), 'p-mogg_assassin', 'o-hill_giant', ability('mogg_assassin'));
+    expect(shot.pendingChoice.controller).toBe('o');
+    expect([true, false].map(won => flip(won, () => { const s = answer(shot, 'p-craw_wurm'); return [ids(s.p.bf).includes('p-craw_wurm'), s.o.bf.length]; }))).toEqual([[true, 0], [false, 1]]);
+    expect([true, false].map(won => flip(won, () => casts(at({ hand: ['wild_wurm'] }), 'p-wild_wurm').p.bf.length))).toEqual([1, 0]);
+  });
+
+  it('lets Cinder Crawler pump only while it is blocked', () => {
+    const pumped = s => size(use(s, 'p-cinder_crawler'), 'p-cinder_crawler');
+    expect([pumped(blocked('cinder_crawler', 'hill_giant')), pumped(at({ p: [mine('cinder_crawler')] }))]).toEqual([[2, 2], [1, 2]]);
+  });
+
+  it('shoots flyers with Dizzying Gaze, and keeps a blocker from Duct Crawler', () => {
+    const gaze = casts(at({ hand: ['dizzying_gaze'], p: [mine('hill_giant')], o: [theirs('scryb_sprites')] }), 'p-dizzying_gaze', 'p-hill_giant');
+    expect(use(gaze, 'p-dizzying_gaze', 'o-scryb_sprites', ability('dizzying_gaze')).o.bf).toEqual([]);
+    const s = use(at({ p: [mine('duct_crawler'), mine('grizzly_bears')], o: [theirs('hill_giant')] }), 'p-duct_crawler', 'o-hill_giant', ability('duct_crawler'));
+    expect(['p-duct_crawler', 'p-grizzly_bears'].map(iid => canBlockDuel(find(s, 'o-hill_giant'), find(s, iid), s.o.bf, s))).toEqual([false, true]);
+  });
+
+  it('keeps instants and abilities out of combat with Hand to Hand, but not mana', () => {
+    const fight = blocked('hill_giant', 'craw_wurm', { hand: ['shock'] });
+    const s = { ...fight, p: { ...fight.p, bf: [...fight.p.bf, mine('hand_to_hand'), mine('fireslinger'), mine('sol_ring')] } };
+    expect(cast(s, 'p-shock', 'o').stack).toEqual([]);
+    expect(use(s, 'p-fireslinger', 'o').o.life).toBe(20);
+    expect(go(s, { type: 'TAP_ART_MANA', who: 'p', iid: 'p-sol_ring' }).p.mana.C).toBe(11);
+    expect(casts({ ...s, phase: PHASE.MAIN_2, attackers: [], blockers: {} }, 'p-shock', 'o').o.life).toBe(18);
+  });
+
+  it('triggers on blocks with Heat of Battle and No Quarter', () => {
+    const fought = (id, att, bl) => resolve(go(at({ phase: PHASE.COMBAT_BLOCKERS, p: [mine(id), mine(att)], o: [theirs(bl)], fights: [[`p-${att}`, `o-${bl}`]] }), { type: 'ADVANCE_PHASE' }));
+    expect(fought('heat_of_battle', 'hill_giant', 'craw_wurm').o.life).toBe(19);
+    expect([ids(fought('no_quarter', 'hill_giant', 'craw_wurm').p.bf), fought('no_quarter', 'craw_wurm', 'hill_giant').o.bf.length, fought('no_quarter', 'hill_giant', 'gray_ogre').o.bf.length]).toEqual([['p-no_quarter'], 0, 0]);
+  });
+
+  it('asks each upkeep for Magmasaur, and bursts for its counters', () => {
+    const s = upkeep([mine('magmasaur', { counters: { P1P1: 4 } })], { o: [theirs('hill_giant'), theirs('air_elemental')] });
+    expect(size(answer(s, 'yes'), 'p-magmasaur')).toEqual([3, 3]);
+    const burst = answer(s, 'no');
+    expect([burst.p.bf.length, ids(burst.o.bf), burst.p.life, burst.o.life]).toEqual([0, ['o-air_elemental'], 16, 16]);
+  });
+
+  it('sends Mogg Bombers at a player as another creature enters', () => {
+    const s = answer(casts(at({ hand: ['grizzly_bears'], p: [mine('mogg_bombers')] }), 'p-grizzly_bears'), 'o');
+    expect([ids(s.p.bf), s.o.life]).toEqual([['p-grizzly_bears'], 17]);
+  });
+
+  it('limits the attacks of Mogg Conscripts, Mogg Flunkies and Monstrous Hound', () => {
+    const send = (s, ...list) => go({ ...s, phase: PHASE.COMBAT_ATTACKERS }, ...list.map(id => ({ type: 'DECLARE_ATTACKER', iid: `p-${id}` })));
+    const conscripts = at({ hand: ['grizzly_bears'], p: [mine('mogg_conscripts')] });
+    expect([send(conscripts, 'mogg_conscripts'), send(casts(conscripts, 'p-grizzly_bears'), 'mogg_conscripts')].map(s => s.attackers.length)).toEqual([0, 1]);
+    const flunkies = at({ p: [mine('mogg_flunkies'), mine('grizzly_bears')] });
+    const final = (...list) => go(send(flunkies, ...list), { type: 'ADVANCE_PHASE' });
+    expect([final('mogg_flunkies').attackers, find(final('mogg_flunkies'), 'p-mogg_flunkies').tapped, final('mogg_flunkies', 'grizzly_bears').attackers.length]).toEqual([[], false, 2]);
+    const blocks = go(at({ phase: PHASE.COMBAT_BLOCKERS, p: [mine('hill_giant')], o: [theirs('mogg_flunkies')], fights: [['p-hill_giant', 'o-mogg_flunkies']] }), { type: 'ADVANCE_PHASE' });
+    expect(blocks.blockers).toEqual({});
+    const hound = lands => at({ p: [mine('monstrous_hound'), ...many(mine('mountain'), lands)], o: [theirs('forest'), theirs('hill_giant')] });
+    expect([1, 2].map(n => send(hound(n), 'monstrous_hound').attackers.length)).toEqual([0, 1]);
+    expect([1, 2].map(n => canBlockDuel(find(hound(n), 'p-monstrous_hound'), find(hound(n), 'o-hill_giant'), hound(n).p.bf, hound(n)))).toEqual([false, true]);
+  });
+
+  it('counts for Mogg Squad and Pallimud, and changes sizes with Tahngarth\'s Rage and Reckless Ogre', () => {
+    expect(size(table(['mogg_squad', 'grizzly_bears', 'o-hill_giant']), 'p-mogg_squad')).toEqual([1, 1]);
+    expect(size(at({ p: [mine('pallimud')], o: [theirs('forest', { tapped: true }), theirs('swamp')] }), 'p-pallimud')).toEqual([1, 3]);
+    const raged = casts(at({ hand: ['tahngarths_rage'], p: [mine('hill_giant')] }), 'p-tahngarths_rage', 'p-hill_giant');
+    expect(size(raged, 'p-hill_giant')).toEqual([1, 2]);
+    const s = go({ ...raged, phase: PHASE.COMBAT_ATTACKERS }, { type: 'DECLARE_ATTACKER', iid: 'p-hill_giant' });
+    expect(size(s, 'p-hill_giant')).toEqual([6, 3]);
+    const ogre = (...with_) => { const t = at({ phase: PHASE.COMBAT_ATTACKERS, p: [mine('reckless_ogre'), mine('grizzly_bears')] }); return size(resolve(go(t, ...['p-reckless_ogre', ...with_].map(iid => ({ type: 'DECLARE_ATTACKER', iid })), { type: 'ADVANCE_PHASE' })), 'p-reckless_ogre'); };
+    expect([ogre(), ogre('p-grizzly_bears')]).toEqual([[6, 2], [3, 2]]);
+  });
+
+  it('lets the controller of a creature use Pandemonium', () => {
+    const s = casts(at({ active: 'o', p: [mine('pandemonium')], oHand: ['hill_giant'] }), 'o-hill_giant', null, {}, 'o');
+    expect([s.pendingChoice.controller, answer(s, 'p').p.life, answer(s, 'NONE').p.life]).toEqual(['o', 17, 20]);
+  });
+
+  it('reveals a card for Paroxysm', () => {
+    const wearing = top => {
+      const s = casts(at({ hand: ['paroxysm'], o: [theirs('hill_giant')] }), 'p-paroxysm', 'o-hill_giant');
+      return resolve(advanceTo({ ...s, phase: PHASE.END, o: { ...s.o, lib: [theirs(top, { iid: 'top' }), ...s.o.lib] } }, PHASE.UPKEEP));
+    };
+    expect([wearing('forest').o.bf.length, size(wearing('shock'), 'o-hill_giant')]).toEqual([0, [6, 6]]);
+  });
+
+  it('asks for two Mountains with Rathi Dragon', () => {
+    const s = casts(at({ hand: ['rathi_dragon'], p: many(mine('mountain'), 3) }), 'p-rathi_dragon');
+    const paid = answer(answer(s, 'p-mountain-0'), 'p-mountain-2');
+    expect([ids(paid.p.bf).sort(), ids(answer(s, 'NONE').p.bf).length]).toEqual([['p-mountain-1', 'p-rathi_dragon'], 3]);
+    expect(casts(at({ hand: ['rathi_dragon'], p: [mine('mountain')] }), 'p-rathi_dragon').p.bf).toHaveLength(1);
+  });
+
+  it('bursts and comes back with Shard Phoenix', () => {
+    const s = use(at({ p: [mine('shard_phoenix')], o: [theirs('grizzly_bears'), theirs('scryb_sprites')] }), 'p-shard_phoenix', null, ability('shard_phoenix'));
+    expect([ids(s.o.bf), ids(s.p.gy)]).toEqual([['o-scryb_sprites'], ['p-shard_phoenix']]);
+    const rises = phase => use({ ...s, phase }, 'p-shard_phoenix', null, ability('shard_phoenix', 1)).p.hand.length;
+    expect([rises(PHASE.UPKEEP), rises(PHASE.MAIN_1)]).toEqual([1, 0]);
+  });
+
+  it('gives a new hand with Shocker, and hands Starke of Rath over', () => {
+    const hit = resolve(advanceTo(at({ phase: PHASE.COMBAT_AFTER_BLOCKERS, p: [mine('shocker')], oHand: ['shock', 'hill_giant'], fights: [['p-shocker', null]] }), PHASE.COMBAT_DAMAGE));
+    expect([hit.o.hand.map(c => c.id), hit.o.gy.length]).toEqual([['forest', 'forest'], 2]);
+    const s = use(at({ p: [mine('starke_of_rath')], o: [theirs('hill_giant')] }), 'p-starke_of_rath', 'o-hill_giant', ability('starke_of_rath'));
+    expect([s.p.bf.length, ids(s.o.bf)]).toEqual([0, ['p-starke_of_rath']]);
+  });
+
+  it('forbids regeneration with Furnace Brood', () => {
+    const s = use(at({ p: [mine('furnace_brood')], o: [theirs('drudge_skeletons', { regenerating: true })], hand: ['shock'] }), 'p-furnace_brood', 'o-drudge_skeletons');
+    expect(casts(s, 'p-shock', 'o-drudge_skeletons').o.bf).toEqual([]);
+  });
+
+  describe('the AI', () => {
+    const plan = s => { const a = planAbility(s); return a && [a.sourceId, a.targets?.[0] ?? null]; };
+    const main = (o, p = [], more = {}) => at({ active: 'o', o: o.map(id => (id.iid ? id : theirs(id))), p: p.map(id => (id.iid ? id : mine(id))), ...more });
+    const targets = (id, s, x = null) => spellTargets(theirs(id), s, x);
+    const asks = s => chooseOption(s.pendingChoice, s);
+
+    it.each([
+      ['gets Duct Crawler past the only blocker', () => main(['duct_crawler'], ['hill_giant']), ['o-duct_crawler', 'p-hill_giant']],
+      ['shoots with Dizzying Gaze', () => main([theirs('hill_giant', { enchantments: [{ ...theirs('dizzying_gaze'), mod: {} }] }), 'dizzying_gaze'], ['scryb_sprites']), ['o-dizzying_gaze', 'p-scryb_sprites']],
+      ['flips for the best creature with Mogg Assassin', () => main(['mogg_assassin'], ['serra_angel', 'grizzly_bears']), ['o-mogg_assassin', 'p-serra_angel']],
+      ['gives Starke of Rath up for the best creature', () => main(['starke_of_rath'], ['serra_angel']), ['o-starke_of_rath', 'p-serra_angel']],
+      ['bursts with Shard Phoenix', () => main(['shard_phoenix'], ['savannah_lions', 'grizzly_bears', 'elvish_archers']), ['o-shard_phoenix', null]],
+      ['brings Shard Phoenix back', () => at({ active: 'o', phase: PHASE.UPKEEP, oGy: [theirs('shard_phoenix')] }), ['o-shard_phoenix', null]],
+    ])('%s', (_, state, expected) => expect(plan(state())).toEqual(expected));
+
+    it('casts the red spells where they help', () => {
+      const big = main(['savannah_lions'], ['serra_angel', 'grizzly_bears', 'hill_giant']);
+      expect([targets('apocalypse', big), targets('apocalypse', main(['serra_angel'], ['grizzly_bears']))]).toEqual([[], null]);
+      expect([targets('flame_wave', big), targets('flame_wave', main([], []))]).toEqual([['p'], null]);
+      expect(targets('deadshot', big)).toEqual(['p-serra_angel', 'p-hill_giant']);
+      expect(targets('rolling_thunder', big, 5)).toEqual([...Array(2).fill('p-grizzly_bears'), ...Array(3).fill('p-hill_giant')]);
+      expect(targets('mogg_infestation', big)).toEqual(['p']);
+      const lands = main(many(theirs('mountain'), 5), ['forest', 'island'], { oHand: ['mountain', 'swamp'] });
+      expect([targets('scorched_earth', lands, 2), castExtras(theirs('scorched_earth'), ['p-forest', 'p-island'], lands, 2).discards]).toEqual([['p-forest', 'p-island'], ['o-mountain', 'o-swamp']]);
+      const raid = at({ active: 'o', phase: PHASE.COMBAT_AFTER_BLOCKERS, pLife: 6, o: [theirs('hill_giant')], fights: [['o-hill_giant', null]] });
+      expect(targets('blood_frenzy', raid)).toEqual(['o-hill_giant']);
+      expect([permanentTargets(theirs('paroxysm'), main([], ['serra_angel'])), permanentTargets(theirs('tahngarths_rage'), main([], ['elvish_archers']))]).toEqual([['p-serra_angel'], ['p-elvish_archers']]);
+    });
+
+    it('answers the questions of the red cards', () => {
+      const dragon = casts(main([theirs('mountain', { iid: 'tapped', tapped: true }), ...many(theirs('mountain'), 2)], [], { oHand: ['rathi_dragon'] }), 'o-rathi_dragon', null, {}, 'o');
+      expect(asks(dragon)).toBe('tapped');
+      const shot = use(at({ p: [mine('mogg_assassin'), mine('craw_wurm')], o: [theirs('hill_giant')] }), 'p-mogg_assassin', 'o-hill_giant', ability('mogg_assassin'));
+      expect(asks(shot)).toBe('p-craw_wurm');
+      const fire = casts(main([], ['pandemonium', 'savannah_lions'], { oHand: ['hill_giant'] }), 'o-hill_giant', null, {}, 'o');
+      expect(asks(fire)).toBe('p-savannah_lions');
+    });
+
+    it('never sends Mogg Flunkies alone, and lets somebody else block', () => {
+      const alone = at({ active: 'o', phase: PHASE.COMBAT_ATTACKERS, o: [theirs('mogg_flunkies')] });
+      expect(aiDecide(alone).filter(a => a.type === 'DECLARE_ATTACKER')).toEqual([]);
+      const pressed = at({ phase: PHASE.COMBAT_BLOCKERS, oLife: 3, p: [mine('hill_giant')], o: [theirs('mogg_flunkies')], fights: [['p-hill_giant', null]] });
+      expect(aiDecide(pressed).filter(a => a.type === 'DECLARE_BLOCKER')).toEqual([]);
     });
   });
 });

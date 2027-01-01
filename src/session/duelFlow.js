@@ -19,7 +19,7 @@ import AI, {
 } from '../engine/AI.js';
 import { canSpare, chooseOption, commandPlan, freeCastPlan, transmutePlan } from '../engine/aiCards.js';
 import {
-  auraNumber, numberOn, lentCards, abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, heldByDefender, landBan, bandGroups, canBlockDuel, mostBlocks, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, attackPriceOf, castsLikeInstant, mirrorCost, paidAttackers, pitVictims, burnsOf, buybackMana, canPayToAttack, landDrops, withBuyback, xLimitsOf, xSymbols, xToPay,
+  DISCARDS_FOR_X, loneOf, auraNumber, numberOn, lentCards, abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, heldByDefender, landBan, bandGroups, canBlockDuel, mostBlocks, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, attackPriceOf, castsLikeInstant, mirrorCost, paidAttackers, pitVictims, burnsOf, buybackMana, canPayToAttack, landDrops, withBuyback, xLimitsOf, xSymbols, xToPay,
 } from '../engine/DuelCore.js';
 import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { ALL_CARDS } from '../data/cards.js';
@@ -386,7 +386,7 @@ export function createDuelFlow(host) {
       if (!targets.length) return null;
       maxX = null;
     }
-    return { iid: card.iid, kind: 'spell', targets, maxX, ...paysFor(card, cost, maxX, fixedX), uses: [{ card, effect: card.effect, moments: spellMoments(card), targets }] };
+    return { iid: card.iid, kind: 'spell', targets, maxX, ...(card.asks && { ask: card.asks[0].replace(/^c/, 'C') }), ...paysFor(card, cost, maxX, fixedX), uses: [{ card, effect: card.effect, moments: spellMoments(card), targets }] };
   }
 
   /** What Semaphore could choose together with this permanent. */
@@ -470,7 +470,16 @@ export function createDuelFlow(host) {
     return { most: Math.min(fightersAllowed(s), paidAttackers(s, [...able].sort((a, b) => attackPriceOf(s, a).length - attackPriceOf(s, b).length)).length), ...(prices.every(p => p === prices[0]) && { price: prices[0] }) };
   }
 
-  const attackers = () => state().p.bf.filter(canAttack).map(c => c.iid);
+  /** Mogg Flunkies can't attack if nobody else can. */
+  function attackers() {
+    const able = state().p.bf.filter(canAttack).map(c => c.iid);
+    return loneOf(state(), able) ? [] : able;
+  }
+  /** Which of these can't attack or block alone. */
+  const notAlone = iids => {
+    const shy = iids.filter(iid => loneOf(state(), [iid]));
+    return shy.length ? { notAlone: shy } : {};
+  };
 
   /** Jade Statue is no creature until the fight has begun. */
   const couldJoin = () => state().p.bf.some(c => c.activated?.effect === 'jadeStatue' && !c.tapped && !c.summoningSick && affords(abilityMana(c.activated.cost)));
@@ -489,9 +498,10 @@ export function createDuelFlow(host) {
   function blocks() {
     const s = state();
     const incoming = s.attackers.map(iid => getBF(s, iid)).filter(Boolean);
-    return Object.fromEntries(s.p.bf.filter(isCre)
+    const able = Object.fromEntries(s.p.bf.filter(isCre)
       .map(bl => [bl.iid, incoming.filter(at => canBlockDuel(bl, at, s.p.bf, s)).map(at => at.iid)])
       .filter(([, can]) => can.length));
+    return loneOf(s, Object.keys(able)) ? {} : able;
   }
 
   /** Whether the player could add anything to the stack. */
@@ -1092,7 +1102,7 @@ export function createDuelFlow(host) {
         return { kind: 'main', playable: playable(), ...tapping(), canAttack: s.phase === PHASE.MAIN_1 && (attackers().length > 0 || couldJoin()) };
       }
       if (s.phase === PHASE.COMBAT_ATTACKERS && !endingTurn() && attackers().length) {
-        return { kind: 'attack', attackers: attackers(), ...mostAttackers() };
+        return { kind: 'attack', attackers: attackers(), ...mostAttackers(), ...notAlone(attackers()) };
       }
       if (s.phase === PHASE.COMBAT_BLOCKERS) aiActs();
       leavePhase();
@@ -1101,7 +1111,7 @@ export function createDuelFlow(host) {
     if (s.phase === PHASE.COMBAT_BLOCKERS) {
       const possible = blocks();
       const several = Object.fromEntries(Object.keys(possible).map(iid => [iid, Math.min(possible[iid].length, mostBlocks(getBF(s, iid), s))]).filter(([, n]) => n > 1));
-      if (Object.keys(possible).length) return { kind: 'block', blocks: possible, ...(Object.keys(several).length && { several }), ...most() };
+      if (Object.keys(possible).length) return { kind: 'block', blocks: possible, ...(Object.keys(several).length && { several }), ...most(), ...notAlone(Object.keys(possible)) };
     } else if (aiActs() && (asking || state().stack.length)) {
       return null;
     }
@@ -1226,10 +1236,10 @@ export function createDuelFlow(host) {
     if (X_IS_MANA_VALUE.has(card.id)) x = manaValue(target);
     x = fixedXOf(card, state(), 'p') ?? x;
 
-    if (card.additionalCost?.type === 'discardCreaturesX') {
+    if (card.additionalCost?.type in DISCARDS_FOR_X) {
       const { discards = [] } = known;
-      const left = EXTRA_COSTS.discardCreaturesX(state()).filter(c => !discards.includes(c.iid));
-      if (discards.length < x) return pick(`${card.name}: choose a creature card to discard${x > 1 ? ` (${x - discards.length} to go)` : ''}`, left.map(cardOption), iid => ({ discards: [...discards, iid] }));
+      const left = EXTRA_COSTS[card.additionalCost.type](state()).filter(c => !discards.includes(c.iid));
+      if (discards.length < x) return pick(`${card.name}: choose a ${card.additionalCost.type === 'discardLandsX' ? 'land' : 'creature'} card to discard${x > 1 ? ` (${x - discards.length} to go)` : ''}`, left.map(cardOption), iid => ({ discards: [...discards, iid] }));
     } else if (card.additionalCost?.type === 'discardCardsX') {
       const { discards = [] } = known;
       const left = state().p.hand.filter(c => c.iid !== card.iid && !discards.includes(c.iid));
@@ -1308,16 +1318,30 @@ export function createDuelFlow(host) {
       if (types.length === 1) return again({ hack: { from: types[0] } });
       return pick(`${card.name}: choose a land type to change`, types.map(type => option(type, type)), from => ({ hack: { from } }));
     }
+    // Rolling Thunder: how much damage each target gets, until all of it is divided.
+    if (card.dividesX) {
+      const { given = [], next = target } = known;
+      const left = x - given.length;
+      const others = spellTargets(card, state()).filter(id => id !== next && !given.includes(id));
+      if (next && (left === 1 || !others.length)) return again({ given: [...given, ...Array(left).fill(next)], next: null });
+      if (next) {
+        return pick(`${card.name}: choose how much damage is dealt to ${targetOption(next).label}`, Array.from({ length: left }, (_, i) => option(String(i + 1), `${i + 1} damage`)),
+          n => ({ given: [...given, ...Array(Number(n)).fill(next)], next: null }));
+      }
+      if (left) return pick(`${card.name}: choose another target (${left} damage to go)`, others.map(targetOption), id => ({ next: id }));
+      const { given: _, next: __, ...rest } = known;
+      return cast(card, target, x, cost, { ...rest, moreTgts: given.slice(1) });
+    }
     if (card.moreTargets) {
       const aimed = [target, ...(known.moreTgts ?? [])];
       const upTo = card.moreTargets - aimed.length; // Reckless Spite has two, Tidal Surge up to three.
       const left = card.moreTargets === 'X' ? x - aimed.length : upTo >= 0 ? upTo : Infinity;
       const others = spellTargets(card, state()).filter(id => !aimed.includes(id) && id !== known.additionalCostIid && (!card.samePlayer || getBF(state(), id).controller === getBF(state(), target).controller) && (!known.hack || basicTypesOf(getBF(state(), id)).includes(known.hack.from)));
       if (left > 0 && !others.length && left < Infinity) x = aimed.length; // Fewer lands of this type than of another.
-      const kind = { alterLand: 'land', destroyThenSacrifice: 'enchantment' }[card.effect] ?? (/^ownBuried/.test(card.aim) ? 'creature card' : 'creature');
+      const kind = { alterLand: 'land', destroyThenSacrifice: 'enchantment' }[card.effect] ?? (/^ownBuried/.test(card.aim) ? 'creature card' : card.aim === 'land' ? 'land' : 'creature');
       if (left > 0 && others.length && !known.enough) {
         const done = left === Infinity || (upTo >= 0 && !card.exactTargets) ? [option('done', 'Done')] : [];
-        return pick(`${card.name}: choose another target ${kind}${left === Infinity ? '' : ` (${left} to go)`}`, [...done, ...others.map(targetOption)],
+        return pick(`${card.name}: ${card.asks?.[aimed.length] ?? `choose another target ${kind}${left === Infinity ? '' : ` (${left} to go)`}`}`, [...done, ...others.map(targetOption)],
           id => (id === 'done' ? { enough: true } : { moreTgts: [...(known.moreTgts ?? []), id] }));
       }
     }
@@ -1401,6 +1425,7 @@ export function createDuelFlow(host) {
     attack({ iids }) {
       const able = attackers();
       if (iids.some(iid => !able.includes(iid))) throw new Error("That creature can't attack.");
+      if (loneOf(state(), iids)) throw new Error("That creature can't attack alone.");
       if (iids.length > fightersAllowed(state())) throw new Error('No more than two creatures can attack.');
       if (paidAttackers(state(), iids.map(iid => getBF(state(), iid))).length < iids.length) throw new Error("You can't pay for that many attackers.");
       sendOut(iids, {});
@@ -1420,6 +1445,7 @@ export function createDuelFlow(host) {
     },
     block({ blocks: chosen }) {
       const able = blocks();
+      if (loneOf(state(), Object.keys(chosen))) throw new Error("That creature can't block alone.");
       if (Object.keys(chosen).length > fightersAllowed(state())) throw new Error('No more than two creatures can block.');
       for (const [blId, attIds] of Object.entries(chosen).map(([iid, at]) => [iid, [at].flat()])) {
         if (!attIds.every(attId => able[blId]?.includes(attId))) throw new Error("That creature can't block it.");

@@ -6,12 +6,12 @@
 export const AIMS = ['any', 'player', 'opponent', 'permanent', 'creature', 'land', 'artifact', 'enchantment', 'flyer', 'legend',
   'grounded', 'nonblack', 'tappedCreature', 'blocker', 'blockedCreature', 'thing', 'ownThing', 'attacker', 'itsBlocker', 'hurtCreature', 'nonbasicLand',
   'shadowed', 'shadowAttacker', 'firstStriker', 'trampler', 'ownCreature', 'foesEnchantment', 'ownAttacker', 'reflection', 'quickSpell',
-  'artifactOrCreature', 'nontokenCreature', 'allured', 'playerSpell', 'atSelf', 'bountied', 'accompanied',
+  'artifactOrCreature', 'nontokenCreature', 'allured', 'playerSpell', 'atSelf', 'bountied', 'accompanied', 'fighter', 'foesCreature',
   'buriedCreature', 'ownBuriedCard', 'ownBuriedCreature', 'ownBuriedArtifact', 'ownBuriedLand', 'ownBuriedInstant', 'ownBuriedSorcery'];
 
 /** Each op, with the fields it needs and the ones it may have. */
 export const OPS = {
-  damage: { needs: ['to', 'amount'] },
+  damage: { needs: ['to', 'amount'], may: ['from'] },
   draw: { needs: ['amount'], may: ['who'] },
   gainLife: { needs: ['amount'], may: ['who'] },
   loseLife: { needs: ['amount'], may: ['who'] },
@@ -89,6 +89,19 @@ export const OPS = {
   madden: { needs: [] },
   shedHand: { needs: [] },
   cardToTop: { needs: [], may: ['who'] },
+  coinFlip: { needs: [], may: ['win', 'lose'] },
+  doom: { needs: ['to'] },
+  cantBlockSource: { needs: ['to'] },
+  flipForBlockers: { needs: [] },
+  noRegeneration: { needs: ['to'] },
+  deadshot: { needs: [] },
+  assassinate: { needs: ['to'] },
+  infest: { needs: ['to', 'token', 'amount'] },
+  pandemonium: { needs: [] },
+  paroxysm: { needs: [] },
+  sacrificeUnless: { needs: ['land', 'amount'] },
+  newHand: { needs: [], may: ['who'] },
+  destroyAndDefect: { needs: ['to'] },
   gatherCounters: { needs: [] },
   // The steps after it are for "If you do".
   sacrificeSelf: { needs: [] },
@@ -97,8 +110,8 @@ export const OPS = {
 };
 
 const WHO = ['caster', 'opponent', 'target', 'eventPlayer'];
-/** Amounts that are counted as the spell or ability resolves. `{ count: group, times? }` is another. */
-const COUNTED = ['x', 'sacrificedPower', 'sacrificedToughness', 'targetHand', 'targetValue', 'eventAmount', 'attackers'];
+/** Amounts that are counted as the spell or ability resolves. `{ count: group, times? }` and `{ buried: name, plus }` are others. */
+const COUNTED = ['x', 'sacrificedPower', 'sacrificedToughness', 'targetHand', 'targetValue', 'eventAmount', 'attackers', 'ownCounters', 'ownHand', 'share'];
 
 /** Every list of steps on a card: [{ where, steps, aim }]. */
 export function scriptsOf(card) {
@@ -122,13 +135,13 @@ export function scriptErrors(card) {
     const bad = text => errors.push(`${card.id}: ${where}: ${text}`);
     if (aim !== undefined && !AIMS.includes(aim)) bad(`unknown aim ${aim}`);
     if (!Array.isArray(steps) || !steps.length) { bad('no steps'); continue; }
-    for (const step of steps) {
+    for (const step of steps.flatMap(s => [s, ...(s.win ?? []), ...(s.lose ?? [])])) {
       const op = OPS[step.op];
       if (!op) { bad(`unknown op ${step.op}`); continue; }
       const known = ['op', ...op.needs, ...(op.may ?? [])];
       for (const field of Object.keys(step)) if (!known.includes(field)) bad(`${step.op} has no field ${field}`);
       for (const field of op.needs) if (step[field] === undefined) bad(`${step.op} needs ${field}`);
-      if (step.amount !== undefined && !COUNTED.includes(step.amount) && !step.amount.count && !Number.isInteger(step.amount)) bad(`amount ${step.amount}`);
+      if (step.amount !== undefined && !COUNTED.includes(step.amount) && !step.amount.count && !step.amount.buried && !Number.isInteger(step.amount)) bad(`amount ${step.amount}`);
       if (step.who !== undefined && !WHO.includes(step.who)) bad(`who ${step.who}`);
       const usesTarget = step.to === 'target' || step.who === 'target';
       if (usesTarget && !aim) bad(`${step.op} uses a target, but there is no aim`);

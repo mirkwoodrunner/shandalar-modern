@@ -394,6 +394,26 @@ function hitEvents(prev, next, resolving) {
     .sort((a, b) => Number(b.first) - Number(a.first));
 }
 
+/**
+ * The coins flipped since `prev`, one event for each time that coins are flipped together. Mana Clash flips one for each
+ * player until both come up heads. Everything else that a card flips at once is one throw.
+ */
+function coinEvents(prev, next) {
+  const last = prev.coinFlips?.at(-1)?.n ?? 0;
+  const throws = [];
+  for (const flip of (next.coinFlips ?? []).filter(f => f.n > last)) {
+    const now = throws.at(-1);
+    if (now && now[0].name === flip.name && now.length < (flip.heads ? 2 : 8)) now.push(flip);
+    else throws.push([flip]);
+  }
+  const label = ({ who, won, heads }, all) => {
+    if (heads) return won ? 'Heads' : 'Tails';
+    if (all.filter(f => f.who === who).length > 1) return won ? 'Win' : 'Lose';
+    return who === 'p' ? `You ${won ? 'win' : 'lose'} the flip` : `Opponent ${won ? 'wins' : 'loses'} the flip`;
+  };
+  return throws.map(all => ({ type: 'coins', coins: all.map(f => ({ who: f.who, won: f.won, label: label(f, all) })) }));
+}
+
 /** What happened between two states, in the order to show it. */
 export function duelEvents(prev, next) {
   const events = [];
@@ -435,6 +455,9 @@ export function duelEvents(prev, next) {
   if (newAttackers.length) events.push({ type: 'attack', iids: newAttackers });
   const newBlocks = Object.keys(next.blockers).map(iid => [iid, blocksOf(next, iid)]).filter(([iid, at]) => at.some(a => !blocksOf(prev, iid).includes(a)));
   if (newBlocks.length) events.push({ type: 'block', blocks: Object.fromEntries(newBlocks) });
+
+  // What a flip decides comes after the coin has landed.
+  events.push(...coinEvents(prev, next));
 
   // A card with two sides turned over.
   for (const [iid, at] of after) {

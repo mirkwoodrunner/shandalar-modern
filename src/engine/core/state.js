@@ -64,6 +64,10 @@ export const isTraitor = (state, iid) => Boolean(state.turnState?.traitors?.incl
 /** Light of Day: "Black creatures can't attack or block." */
 export const dazzled = (state, c) => everyone(state).some(x => x.dazzles && !x.abilitiesLost && hasColor(c, x.dazzles));
 
+/** Monstrous Hound needs more lands than the other player has. */
+export const outnumbered = (state, c) => Boolean(c.needsMoreLands && !c.abilitiesLost)
+  && state[c.controller].bf.filter(isLand).length <= state[c.controller === 'p' ? 'o' : 'p'].bf.filter(isLand).length;
+
 export function canBlockDuel(bl, at, defBf, state = null) {
 // MTG rule 509.1a: blocking creatures must be untapped.
 if (bl.tapped) return false;
@@ -72,6 +76,9 @@ if (state && dazzled(state, bl)) return false;
 if (bl.cantBlockThisTurn) return false;
 if (curseOn(bl)) return false;
 if (bl.cantBlock && !bl.abilitiesLost) return false; // Craven Giant
+if (bl.eotBuffs?.some(b => b.cantBlockIid === at.iid)) return false; // Duct Crawler
+// Monstrous Hound: "This creature can't block unless you control more lands than attacking player."
+if (state && outnumbered(state, bl)) return false;
 // Village in the Clouds: "It can only block creatures with flying."
 if (bl.blocksOnlyFlyers && !bl.abilitiesLost && !hasKw(at, KEYWORDS.FLYING.id, state)) return false;
 // High Treason: this one attacks its own controller, so only their creatures block it.
@@ -274,12 +281,20 @@ export function reflected(state, amt, meta) {
 // over: see duelReducer.
 export const boostOf = (state, iid) => (state.turnState.boosts ?? []).filter(b => b.iid === iid).reduce((sum, b) => sum + b.by, 0);
 
-/** This damage with every Energy Boost on its source, as { state, amt, meta }, or null if there is none. */
+/** Furnace of Rath: "If a source would deal damage to a permanent or player, it deals double that damage instead." Each of them doubles it. */
+export const furnaces = state => everyone(state).filter(c => c.doublesDamage && !c.abilitiesLost).length;
+/** How much damage this source deals when it would deal that much. */
+export const raised = (state, iid, amt) => (amt > 0 ? (amt + boostOf(state, iid)) * 2 ** furnaces(state) : amt);
+
+/** This damage with every Energy Boost on its source and every Furnace of Rath, as { state, amt, meta }, or null if there is none. */
 export function boosted(state, amt, meta) {
-  const by = amt > 0 && meta?.sourceIid && !meta.boosted && !meta.isLifeLoss ? boostOf(state, meta.sourceIid) : 0;
-  if (!by) return null;
-  const boosts = state.turnState.boosts.map(b => (b.iid === meta.sourceIid ? { ...b, used: true } : b));
-  return { state: dlog({ ...state, turnState: { ...state.turnState, boosts } }, `Energy Boost: ${by} more damage.`, 'effect'), amt: amt + by, meta: { ...meta, boosted: true } };
+  if (amt <= 0 || !meta?.sourceIid || meta.boosted || meta.isLifeLoss) return null;
+  const by = boostOf(state, meta.sourceIid);
+  const more = raised(state, meta.sourceIid, amt);
+  if (more === amt) return null;
+  const boosts = state.turnState.boosts?.map(b => (b.iid === meta.sourceIid ? { ...b, used: true } : b));
+  const noted = by ? dlog({ ...state, turnState: { ...state.turnState, boosts } }, `Energy Boost: ${by} more damage.`, 'effect') : state;
+  return { state: furnaces(state) ? dlog(noted, `Furnace of Rath: ${more} damage instead of ${amt + by}.`, 'effect') : noted, amt: more, meta: { ...meta, boosted: true } };
 }
 
 // Shared pool-building + AI-vs-human branching for chooseDamageShieldSource

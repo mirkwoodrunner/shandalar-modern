@@ -37,10 +37,8 @@ public static class Autoplayer
             case "attack":
                 var biggestBlocker = view.Battlefield.Where(c => c.Controller == "o" && c.Creature && !c.Tapped)
                     .Select(c => c.Power).DefaultIfEmpty(0).Max();
-                return new("attack")
-                {
-                    Iids = ask.Attackers.Where(iid => Find(view, iid) is { } c && c.Power > 0 && (c.Flying || c.Toughness > biggestBlocker || c.Power >= 3)).Take(ask.Most).ToArray(),
-                };
+                string[] sent = [.. ask.Attackers.Where(iid => Find(view, iid) is { } c && c.Power > 0 && (c.Flying || c.Toughness > biggestBlocker || c.Power >= 3)).Take(ask.Most)];
+                return new("attack") { Iids = ask.Lone(sent) is null ? sent : [] };
         }
 
         var play = ask.Playable.FirstOrDefault(o => o.Kind == "land")
@@ -134,7 +132,7 @@ public static class Autoplayer
             string[] blocked = [.. good.Take(ask.Several.GetValueOrDefault(blocker, 1)).Select(a => a.Iid)];
             if (blocked.Length > 0) chosen[blocker] = blocked;
         }
-        return chosen;
+        return ask.Lone(chosen.Keys) is null ? chosen : [];
     }
 
     private static CardView? Find(DuelView view, string iid) => view.Battlefield.FirstOrDefault(c => c.Iid == iid);

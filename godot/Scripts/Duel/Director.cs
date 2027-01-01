@@ -97,6 +97,11 @@ public partial class Director : Node
                     Board.Layout();
                     await Pause(0.4f);
                     break;
+                case "coins":
+                    // Mana Clash can take many flips. After the first two they go by faster.
+                    var before = events.Take(i).Count(x => x.Type == "coins");
+                    await Effects.Toss(e.Coins, before < 2 ? 1 : 2.2f);
+                    break;
                 case "hit":
                     var hits = events.Skip(i).TakeWhile(x => x.Type == "hit").ToList();
                     i += hits.Count - 1;

@@ -8020,3 +8020,17 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | Amounts, such as life to pay, mana to prevent damage or kicks, are chosen with a slider instead of one button for each number. It is the picker that spells with X had, now with a slider too. Two numbers stay buttons | `Waiting.Amounts` (`DuelGame.cs`), `PickNumber` (`Hud.cs`), `PlayerInput.cs` |
 | The six card tests that the owner has finished are off the list | `src/session/testDecks.js` |
 | Tests | `tests/scenarios/tempest.test.js`, `src/session/__tests__/missingCards.test.js`, card tests `tempest-black`, `tempest-black-graveyard`, `tempest-ai-black` |
+
+## Tempest, step 3: red, and coin flips -- 2027-01-01 (TEMPEST-RED-1)
+
+| What | Where |
+|---|---|
+| The 35 cards, and the Goblin of Mogg Infestation | `src/data/cardsTempest.js`, `tokens.js` |
+| New steps and aims | `src/data/cardScripts.js`, `src/engine/core/scripts.js` (`docs/SYSTEMS.md` S36.2) |
+| The questions of Mogg Assassin and Rathi Dragon | `src/engine/core/questions.js` |
+| Doubled and divided damage, attacking and blocking alone, attack conditions | `DuelCore.js`, `core/state.js`, `core/turn.js`, `core/triggers.js`, `layers.js` (`docs/SYSTEMS.md` S36.9) |
+| What the AI does with them | `src/engine/aiCards.js` (`redSpell`, `redAbility`, `thunderPlan`, `scorchPlan`), `AI.js` |
+| What the player is offered and asked | `src/session/cardSupport.js`, `duelFlow.js`, `godot/Scripts/Duel/PlayerInput.cs` |
+| Coin flips of all cards, old ones too: Mana Clash, Mana Crypt, Bottle of Suleiman, Goblin Artisans, Mijae Djinn, Ydwen Efreet, Pandora's Box | `flipFor` (`DuelCore.js`), `coinEvents` (`src/session/duelView.js`) |
+| The coin: a sun on the winning side, a cross on the other. It lands before anything that depends on it happens | `godot/Scripts/Duel/Effects.Coins.cs`, `Director.cs`, sounds `flip` and `coin` |
+| Tests | `tests/scenarios/tempest.test.js`, `src/session/__tests__/missingCards.test.js`, card tests `tempest-red`, `tempest-red-combat`, `tempest-ai-red`, `coin-flips` |

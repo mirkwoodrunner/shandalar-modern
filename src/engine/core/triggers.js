@@ -4,10 +4,10 @@
 
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isLand, isLandOf, isOfType } from './cardTypes.js';
 import { numberOn } from './numbers.js';
-import { addCounters, addShackleCounters, changeControl, checkDeath, checkLegendRule, destroyLand, destroyPermanent, discardCard, dlog, drawD, getBF, hurt, hurtCreatures, hurtEveryone, isProtectedFromSource, loseLife, noteDestroyed, parted, recomputeTypeEffects, regenerateNow, willRegenerate, withoutAuraCard, zMove } from './state.js';
+import { addCounters, addShackleCounters, changeControl, checkDeath, checkLegendRule, destroyLand, destroyPermanent, discardCard, dlog, drawD, getBF, getPow, hurt, hurtCreatures, hurtEveryone, isProtectedFromSource, loseLife, noteDestroyed, parted, recomputeTypeEffects, regenerateNow, willRegenerate, withoutAuraCard, zMove } from './state.js';
 import { counters } from './effects.js';
 import { payMana } from './mana.js';
-import { BASIC_LAND_TYPES, COPIERS, altered, applyPermanentCopy, askLater, attachKudzu, counterSpell, createToken, flipCoin, kudzuHosts, makeId, pickRandom, worstLandToLose } from '../DuelCore.js';
+import { BASIC_LAND_TYPES, COPIERS, altered, applyPermanentCopy, askLater, attachKudzu, counterSpell, createToken, flipFor, kudzuHosts, makeId, pickRandom, worstLandToLose } from '../DuelCore.js';
 import { exchangeAtRandom } from './turn.js';
 import { queueUpkeepChoice, resolveUpkeep } from './upkeep.js';
 import { runScript } from './scripts.js';
@@ -51,6 +51,15 @@ export function evaluateCondition(state, card, condition, payload) {
   if (condition.type === 'noneOfType') return !everyone(state).some(c => (condition.cards || c.isToken) && isOfType(c, condition.kind)); // Spirit Mirror, and Sarcomancy, which counts cards too
   if (condition.type === 'hostTargeted') return Boolean(getBF(state, payload.cardId)?.enchantments?.some(e => e.iid === card.iid)); // Spinal Graft
   if (condition.type === 'ownCreatureDied') return payload.previousController === card.controller; // Grave Pact
+  // Red cards of Tempest
+  if (condition.type === 'anyBlocks') return payload.first; // Heat of Battle
+  // No Quarter: "becomes blocked by a creature with lesser power", "blocks a creature with lesser power"
+  if (condition.type === 'blockerWeaker' || condition.type === 'attackerWeaker') {
+    const [blocker, attacker] = [payload.blockerId, payload.attackerId].map(iid => getPow(getBF(state, iid), state));
+    return condition.type === 'blockerWeaker' ? blocker < attacker : attacker < blocker;
+  }
+  if (condition.type === 'hostsUpkeep') return everyone(state).some(c => c.controller === payload.activePlayer && c.enchantments?.some(e => e.iid === card.iid)); // Paroxysm
+  if (condition.type === 'selfAttacksAlone') return payload.attackerIids.length === 1 && payload.attackerIids[0] === card.iid; // Reckless Ogre
   if (condition.type === 'foesHaveNoCreatures') return !state[card.controller === 'p' ? 'o' : 'p'].bf.some(isCre); // Kezzerdrix
   if (condition.type === 'allNonlandOfColor') return state[card.controller].bf.every(c => isLand(c) || hasColor(c, condition.color)); // Zealots en-Dal
   // Sacred Ground: "a spell or ability an opponent controls causes a land to be put into your graveyard from the battlefield"
@@ -947,8 +956,9 @@ export function resolveTriggeredEffect(state, sourceCard, effect, payload) {
     }
     // Mana Crypt: "flip a coin. If you lose the flip, this artifact deals 3 damage to you."
     case 'flipOrDamageController': {
-      if (flipCoin()) return dlog(state, `${sourceCard.name}: the flip is won.`, 'effect');
-      return hurt(state, sourceCard.controller, effect.amount, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: inferSourceType(sourceCard) });
+      const [flipped, won] = flipFor(state, sourceCard.controller, sourceCard.name);
+      if (won) return dlog(flipped, `${sourceCard.name}: the flip is won.`, 'effect');
+      return hurt(flipped, sourceCard.controller, effect.amount, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: inferSourceType(sourceCard) });
     }
     // Verduran Enchantress: "you may draw a card."
     case 'drawCardController':

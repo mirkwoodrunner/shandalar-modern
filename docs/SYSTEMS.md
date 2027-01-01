@@ -4419,6 +4419,19 @@ no longer fits it, or is protected from the source, the whole script does nothin
 | `madden` | non-Wall creatures of the active player attack this turn if able, or are destroyed at the end step |
 | `shedHand` | the caster discards any number of creature cards, for two +1/+1 counters on the source each |
 | `cardToTop` | `who` puts a card from their hand on top of their library |
+| `coinFlip` | `win`, `lose`: the steps for each result |
+| `flipForBlockers` | a flip for each blocking creature. If it is won, that creature deals no combat damage this turn |
+| `doom` | `to: "target"`: destroyed at the beginning of the next end step |
+| `cantBlockSource` | `to: "target"` can't block the source this turn |
+| `noRegeneration` | `to: "target"` can't be regenerated this turn |
+| `deadshot` | the first target is tapped and deals damage equal to its power to the second |
+| `assassinate` | the opponent chooses a creature, and a coin flip decides which of the two is destroyed |
+| `infest` | destroys all creatures of the target player, who gets `amount` tokens for each that died |
+| `pandemonium` | the controller of the creature that entered may have it deal damage equal to its power to any target |
+| `paroxysm` | the enchanted creature's controller reveals a card: a land destroys the creature, anything else gives it +3/+3 |
+| `sacrificeUnless` | sacrifice `amount` lands of the type `land`, or the source |
+| `newHand` | `who` discards their hand and draws as many cards |
+| `destroyAndDefect` | `to: "target"` is destroyed, and its controller gains control of the source |
 
 `to: "subject"` is the card that the event is about: what was dealt damage, or what died. `who: "victim"` is the controller of
 what was dealt damage.
@@ -4506,6 +4519,19 @@ resolves. Countered, or with all of its targets gone, it goes to the graveyard a
 - **`powerPer`** on an Aura: +1/+0 for each counter of that kind on the Aura (Endless Scream).
 - **`paysAnyLife`** (Minion of the Wastes): any amount of life as it enters.
 - **Simplification:** if only one target of Cannibalize is left on resolution, an opponent's creature is exiled, and the caster's own gets the counters.
+
+## 36.9 Rules that came with the red cards of Tempest
+
+- **Coin flips** (`flipFor`): every flip goes through one function in `DuelCore.js`. The state keeps the last 200 flips in `coinFlips`,
+  each with its player, its result and the card. That list is only there to show them, and no rule reads it.
+- **Doubled damage** (`raised`, `furnaces`): each Furnace of Rath doubles all damage.
+- **Divided damage** (`dividesX`): Rolling Thunder names a target once for each 1 damage that it is dealt.
+- **Not alone** (`needsCompany`): a Mogg Flunkies that is the only attacker or blocker goes back as the declaration ends, and the screen
+  refuses it before that.
+- **Attack conditions** (`attackBan`): Mogg Conscripts needs a creature spell cast this turn, and Monstrous Hound more lands than the
+  defending player.
+- **Costs:** `discardCreaturesX` and `discardLandsX` discard X cards of a kind (Scorched Earth).
+- **Simplification:** with Mogg Assassin, the opponent chooses their target as the ability resolves, and not when it is activated.
 
 # 37. Numbers in texts
 

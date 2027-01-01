@@ -2,7 +2,7 @@
 // Combat: banding, blocking and dealing combat damage.
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
-import { addCounters, boostOf, boosted, canBlockDuel, checkDeath, checkWinConditions, consumeCreatureDamageShields, destroyPermanent, dlog, dmgWithShield, getBF, getPow, getTou, hurt, isProtectedFromSource, isTraitor, noteHit, settled, spiritLinkGain } from './state.js';
+import { addCounters, boosted, raised, canBlockDuel, checkDeath, checkWinConditions, consumeCreatureDamageShields, destroyPermanent, dlog, dmgWithShield, getBF, getPow, getTou, hurt, isProtectedFromSource, isTraitor, noteHit, settled, spiritLinkGain } from './state.js';
 import { createPendingChoice, emitEvent, processTriggerQueue, triggerDamage } from './triggers.js';
 import { everyone, hasColor, hasKw, isArt, isCre, isLegendary } from './cardTypes.js';
 import KEYWORDS from '../../data/keywords.js';
@@ -327,7 +327,7 @@ const attFS = hasKw(att, KEYWORDS.FIRST_STRIKE.id, ns);
 if (!isBlocked(ns, attId)) {
   if (!dealsNone(att) && attFS) {
     ns = hitUnblocked(ns, att, defW, ap);
-    if (hasLifelink) ns = hurt(ns, actrl, -(ap + boostOf(ns, att.iid)), att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
+    if (hasLifelink) ns = hurt(ns, actrl, -raised(ns, att.iid, ap), att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
     // Merchant Ship: "Whenever this creature attacks and isn't blocked, you gain 2 life."
     // Adapted from Card-Forge/forge (m/merchant_ship.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
     if (att.unblockedAttackGainLife) ns = triggerDamage(ns, att, actrl, actrl, -att.unblockedAttackGainLife);
@@ -395,7 +395,7 @@ const attFS = struckFirst.includes(att.iid);
 if (!isBlocked(ns, attId)) {
   if (!dealsNone(att) && !attFS) {
     ns = hitUnblocked(ns, att, defW, ap);
-    if (hasLifelink) ns = hurt(ns, actrl, -(ap + boostOf(ns, att.iid)), att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
+    if (hasLifelink) ns = hurt(ns, actrl, -raised(ns, att.iid, ap), att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
     // Merchant Ship: "Whenever this creature attacks and isn't blocked, you gain 2 life."
     // Adapted from Card-Forge/forge (m/merchant_ship.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
     if (att.unblockedAttackGainLife) ns = triggerDamage(ns, att, actrl, actrl, -att.unblockedAttackGainLife);

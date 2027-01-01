@@ -225,6 +225,9 @@ EFFECTS = {
     'shop': lambda: [mix((load(f'{RPG}/doorOpen_1.ogg'), 0.45), (room(mix((bell(2093, 0.7), 0.6), (bell(2637, 0.6), 0.5, 0.1), (bell(2093, 0.5), 0.35, 0.22)), 0.6, 0.2, 8000), 0.5, 0.12))],
     'stall': lambda: [load(f'{RPG}/cloth{n}.ogg') for n in (1, 3)],
     'coins': lambda: [load(f'{FANTASY}/item_coins_0{n}.ogg') for n in (1, 2, 3)],
+    # A coin is flipped, and lands
+    'flip': lambda: [room(mix((bell(3136, 0.5), 0.6), (bell(4699, 0.35), 0.3, 0.01), (whoosh(0.45, 900, 5000, 0.5, 95), 0.15, 0.03)), 0.5, 0.2, 9000)],
+    'coin': lambda: [room(mix(*((bell(p, d), v, t) for p, d, v, t in ((2489, 0.3, 0.7, 0), (2637, 0.22, 0.45, 0.11), (2794, 0.16, 0.3, 0.18), (2794, 0.12, 0.2, 0.225))), (boom(0.2, 210, 120, 0.4, 96), 0.3)), 0.5, 0.2, 8000)],
     'gem': lambda: [room(mix((load(f'{FANTASY}/item_gem_04.ogg'), 0.4), (bell(1760, 0.6), 0.35), (bell(2637, 0.6), 0.25, 0.07)), 0.7, 0.3, 8000)],
     'good': lambda: [room(mix((bell(587.33, 0.8), 0.5), (bell(880, 1.0), 0.45, 0.13)), 1.0, 0.35)],
     'bad': lambda: [room(mix((bell(220, 0.9), 0.6), (bell(174.6, 1.1), 0.6, 0.16)), 1.0, 0.3, 2500)],

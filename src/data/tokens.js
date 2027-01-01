@@ -170,6 +170,8 @@ export const TOKEN_DB = [
   { tokenId: "zombie", name: "Zombie", type: "Creature", subtype: "Zombie", power: 2, toughness: 2, color: "B", keywords: [] },
   // Lab Rats
   { tokenId: "rat", name: "Rat", type: "Creature", subtype: "Rat", power: 1, toughness: 1, color: "B", keywords: [] },
+  // Mogg Infestation
+  { tokenId: "goblin", name: "Goblin", type: "Creature", subtype: "Goblin", power: 1, toughness: 1, color: "R", keywords: [] },
   // Tooth and Claw
   { tokenId: "carnivore", name: "Carnivore", type: "Creature", subtype: "Beast", power: 3, toughness: 1, color: "R", keywords: [] },
   // Field of Souls

@@ -5,7 +5,7 @@
 import { everyone, hasColor, hasKw, homeLand, homeMissing, isArt, isCre, isInst, isLand, isLandOf, isLegendary, isSort } from './cardTypes.js';
 import { numberOn, rewritten } from './numbers.js';
 import { burnMana, canBlockDuel, changeControl, checkDeath, checkLegendRule, checkWinConditions, destroyPermanent, discardCard, dlog, drawD, endBorrowing, getBF, getPow, getTou, hurt, isProtectedFromSource, manaSurge, performDraws, recomputeTypeEffects, shackle, tapPermanent, zMove } from './state.js';
-import { COLOR_WORDS, altered, askLater, attackBan, attackPriceOf, duelReducer, flipCoin, foeOf, heldByDefender, ordersNow, pickRandom, randomColor, reduceAction, whenBlocksAreFinal, whenCombatEnds, whenImprisonedActs } from '../DuelCore.js';
+import { COLOR_WORDS, altered, askLater, attackBan, attackPriceOf, duelReducer, flipFor, foeOf, heldByDefender, ordersNow, outOfCombat, pickRandom, randomColor, reduceAction, whenBlocksAreFinal, whenCombatEnds, whenImprisonedActs } from '../DuelCore.js';
 import { basicTypeOf, isMad } from './lands.js';
 import { createPendingChoice, delayedSource, emitEvent, processTriggerQueue, tawnosCoffinReturn, trigger, triggerDamage } from './triggers.js';
 import { PHASE, PHASE_SEQUENCE } from '../phases.js';
@@ -134,12 +134,33 @@ export function exchangeAtRandom(state, source) {
 
 // Mijae Djinn: "Whenever this creature attacks, flip a coin. If you lose the flip,
 // remove this creature from combat and tap it."
+/** Mogg Flunkies: "This creature can't attack or block alone." One of them, where it is the only creature to do so: its iid, or null. */
+export function loneOf(state, iids) {
+  const [only, ...others] = new Set(iids);
+  const c = only && !others.length ? getBF(state, only) : null;
+  return c?.needsCompany && !c.abilitiesLost ? c.iid : null;
+}
+/** Whoever attacks or blocks alone and can't goes back as the declaration ends, as if it had never been declared. */
+function withoutLoners(state) {
+  if (state.phase === PHASE.COMBAT_ATTACKERS) {
+    const iid = loneOf(state, state.attackers ?? []);
+    if (!iid) return state;
+    const back = altered(outOfCombat(state, iid), iid, c => ({ tapped: c.tapped && hasKw(c, KEYWORDS.VIGILANCE.id, state), attackedThisTurn: undefined }));
+    return dlog({ ...back, turnState: { ...back.turnState, attackedThisCombat: back.turnState.attackedThisCombat?.filter(id => id !== iid) } }, `${getBF(state, iid).name} can't attack alone.`, 'rule');
+  }
+  if (state.phase !== PHASE.COMBAT_BLOCKERS) return state;
+  const iid = loneOf(state, Object.keys(state.blockers ?? {}));
+  return iid ? dlog(outOfCombat(state, iid), `${getBF(state, iid).name} can't block alone.`, 'rule') : state;
+}
+
 export function flipForAttackers(state) {
   let ns = state;
   for (const iid of state.attackers) {
     const c = getBF(ns, iid);
     if (!c?.flipsToAttack) continue;
-    if (flipCoin()) { ns = dlog(ns, `${c.name} wins the flip and attacks.`, "effect"); continue; }
+    let won;
+    [ns, won] = flipFor(ns, c.controller, c.name);
+    if (won) { ns = dlog(ns, `${c.name} wins the flip and attacks.`, "effect"); continue; }
     ns = tapPermanent(ns, c.controller, iid);
     ns = {
       ...ns, attackers: ns.attackers.filter(id => id !== iid),
@@ -218,6 +239,7 @@ if (s.turnState?.betweenStrikes) {
   const after = resolveCombat(s);
   return after.pendingChoice ? after : finishCombatDamagePostSteps(after);
 }
+s = withoutLoners(s);
 const idx = PHASE_SEQ.indexOf(s.phase);
 let next = PHASE_SEQ[(idx + 1) % PHASE_SEQ.length];
 
@@ -344,7 +366,7 @@ if (s.phase === PHASE.COMBAT_BLOCKERS) {
     const bl = getBF(ns, blId);
     const att = getBF(ns, attId);
     // `first`: "Whenever this creature blocks" triggers once, however many creatures it blocks.
-    if (bl && att) ns = emitEvent(ns, { type: 'ON_BLOCK', payload: { blockerId: blId, attackerId: attId, first: !blocking.has(blId) } });
+    if (bl && att) ns = emitEvent(ns, { type: 'ON_BLOCK', payload: { blockerId: blId, attackerId: attId, first: !blocking.has(blId), who: bl.controller } });
     blocking.add(blId);
     if (bl?.onBlock === 'grow') {
       ns = trigger(ns, { card: bl, controller: bl.controller, run: 'grow' }, { iid: blId, buff: { power: 2, toughness: 2 }, message: `${bl.name} gets +2/+2 until end of turn.` });

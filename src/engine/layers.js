@@ -48,6 +48,8 @@ const GROWS = {
   enchantments: (card, state) => [...state.p.bf, ...state.o.bf].filter(isEnchantment).length,
   // Ice Fiend
   ownOtherCreatures: (card, state) => state[card.controller]?.bf.filter(x => isCre(x) && x.iid !== card.iid).length ?? 0,
+  // Mogg Squad: "-1/-1 for each other creature on the battlefield."
+  otherCreatures: (card, state) => -[...state.p.bf, ...state.o.bf].filter(x => isCre(x) && x.iid !== card.iid).length,
   // Life Leech
   lowLife: (card, state) => {
     const life = state[card.controller]?.life ?? 20;
@@ -122,6 +124,7 @@ export const CDA_EVALUATORS = {
   sizeLeft: (card) => card.sizes - (card.chosenNumber ?? 0), // Perimeterradactyl, whose power is paidOnEntering
   // Segalasaurus: "power equal to the number of cards in the chosen player's hand, and base toughness equal to the number of cards in your hand."
   foesHand: (card, state) => state[card.controller === 'p' ? 'o' : 'p']?.hand.length ?? 0,
+  foesTappedLands: (card, state) => state[card.controller === 'p' ? 'o' : 'p']?.bf.filter(x => isLand(x) && x.tapped).length ?? 0, // Pallimud
   ownHand: (card, state) => state[card.controller]?.hand.length ?? 0,
   ownBuriedCreatures: (card, state) => state[card.controller]?.gy.filter(isCre).length ?? 0, // Revenant
   // Nameless Race: the life paid as it entered. Wood Elemental: the Forests sacrificed.
@@ -269,6 +272,11 @@ function collectEffects(card, state) {
     if (aura.mod.powerPer) {
       const n = [...state.p.bf, ...state.o.bf].find(c => c.iid === aura.iid)?.counters?.[aura.mod.powerPer] ?? 0;
       effects.push({ layer: '7c', power: n, toughness: 0, enterTs: enchTs });
+    }
+    // Tahngarth's Rage: "+3/+0 as long as it's attacking. Otherwise, it gets -2/-1."
+    if (aura.mod.onAttack) {
+      const [power, toughness] = card.attacking ? aura.mod.onAttack : aura.mod.offAttack;
+      effects.push({ layer: '7c', power, toughness, enterTs: enchTs });
     }
     // Aspect of Wolf: half the Forests of the Aura's controller, rounded down for
     // power and up for toughness.

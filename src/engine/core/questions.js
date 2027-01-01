@@ -2,7 +2,7 @@
 // The questions that effects put to a player, and what each answer does.
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
-import { COLOR_WORDS, COPIERS, ENCHANTABLE, ONLY_WHEN_CAST, TRIBUTES, altered, applyPermanentCopy, askCleansing, askLater, askRecall, attackBan, auraOn, buffed, buildDuelState, burn, canBeTarget, changedForGood, creatureAuras, destroyIfAble, doubled, emptyVault, foeOf, foesOf, gainsLife, heldAway, hostsFor, inLine, infected, lentTo, mayBlockAll, newHostsFor, offered, outOfCombat, partnersFor, pickRandom, playedAnew, playedFrom, printedOf, reduceAction, regenerationFrom, sacrificePrintedIn, shuffle, summoned, swapsFor, whenBlocksAreFinal } from '../DuelCore.js';
+import { COLOR_WORDS, COPIERS, flipFor, ENCHANTABLE, ONLY_WHEN_CAST, TRIBUTES, altered, applyPermanentCopy, askCleansing, askLater, askRecall, attackBan, auraOn, buffed, buildDuelState, burn, canBeTarget, changedForGood, creatureAuras, destroyIfAble, doubled, emptyVault, foeOf, foesOf, gainsLife, heldAway, hostsFor, inLine, infected, lentTo, mayBlockAll, newHostsFor, offered, outOfCombat, partnersFor, pickRandom, playedAnew, playedFrom, printedOf, reduceAction, regenerationFrom, sacrificePrintedIn, shuffle, summoned, swapsFor, whenBlocksAreFinal } from '../DuelCore.js';
 import { LAND_TYPE_MANA, isBasicLand, landColors, makesNoMana } from './lands.js';
 import { advPhase, drawForTurn, maxHandSize, offerSylvan } from './turn.js';
 import { blocksOf, currentFights } from './combat.js';
@@ -443,6 +443,17 @@ export const QUESTIONS = {
     if (left < 1 || !own.length) return ns;
     if (own.length > left) return askWhich(ns, 'edict', who, source, "choose a creature to sacrifice", own, { left });
     return own.reduce((s, c) => (getBF(s, c.iid) ? dlog(zMove(s, c.iid, who, who, "gy"), `${source.name}: ${who} sacrifices ${c.name}.`, "effect") : s), ns);
+  },
+  // Mogg Assassin: the other target, and then the flip.
+  assassinate(ns, { source, who, first }) {
+    const able = everyone(ns).filter(c => isCre(c) && canBeTarget(c, source, ns));
+    return able.length ? askWhich(ns, 'assassinate', who, source, `choose the creature that is destroyed if the flip is lost${getBF(ns, first) ? `, instead of ${getBF(ns, first).name}` : ""}`, able, { first }) : ns;
+  },
+  // Rathi Dragon: two Mountains.
+  sacrificeUnless(ns, { source, who, land, left, picks = [] }) {
+    const lands = ns[who].bf.filter(c => isLandOf(c, land) && !picks.includes(c.iid));
+    return lands.length < left ? SECOND_ANSWERS.sacrificeUnless(ns, { controller: who, source }, "NONE")
+      : askWhich(ns, 'sacrificeUnless', who, source, `you may choose a ${land} to sacrifice${left > 1 ? ` (${left} to go)` : ""}`, lands, { land, left, picks }, `Sacrifice ${source.name}`);
   },
   // The target of a trigger with a script. SIMPLIFICATION: it is chosen as the trigger resolves, not as it goes on the stack.
   aimTrigger(ns, { source, who, script, event }) {
@@ -980,6 +991,17 @@ export const SECOND_ANSWERS = {
     return played ?? dlog(ns, `${source.name}: ${foe} can't play ${card.name}.`, "effect");
   },
   edict: (ns, { controller: who, source, left }, id) => askLater(dlog(zMove(ns, id, who, who, "gy"), `${source.name}: ${who} sacrifices ${getBF(ns, id).name}.`, "effect"), 'edict', { source, who, left: left - 1 }),
+  assassinate(ns, { controller: who, source, first }, id) {
+    const [flipped, won] = flipFor(ns, foeOf(who), source.name);
+    const ns2 = dlog(flipped, `${source.name}: ${foeOf(who)} ${won ? "wins" : "loses"} the flip.`, "effect");
+    const c = getBF(ns2, won ? first : id);
+    return c ? destroyIfAble(ns2, c, source) : ns2;
+  },
+  sacrificeUnless(ns, { controller: who, source, land, left, picks = [] }, id) {
+    const go = (s, iid) => (getBF(s, iid) ? dlog(zMove(s, iid, who, getBF(s, iid).owner ?? who, "gy"), `${who} sacrifices ${getBF(s, iid).name}${iid === source.iid ? "" : ` for ${source.name}`}.`, "effect") : s);
+    if (id === "NONE") return go(ns, source.iid);
+    return left > 1 ? askLater(ns, 'sacrificeUnless', { source, who, land, left: left - 1, picks: [...picks, id] }) : [...picks, id].reduce(go, ns);
+  },
   aimTrigger: (ns, { controller: who, source, script, event }, id) => (id === "NONE" ? ns : runScript(ns, script, { card: source, caster: who, targets: [id], event })),
   protectColor: (ns, { iid }, id) => (getBF(ns, iid) ? dlog(buffed(ns, iid, { layerDef: { layer: 6, addProtection: [id] } }), `${getBF(ns, iid).name} has protection from ${COLOR_WORDS[id]} until end of turn.`, "effect") : ns),
   study(ns, { controller: who, iid, left, followUps, chained }, id) {

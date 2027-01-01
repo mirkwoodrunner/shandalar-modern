@@ -95,8 +95,8 @@ public partial class PlayerInput : Node
                 break;
             case "attack":
                 // The big button says to attack with all, and then to confirm, so a second press never calls the attack off.
-                Hud.Ask($"Choose {UpTo}{(_ask.Most == 1 ? "attacker" : "attackers")}{(_ask.Price == "" ? "" : $"\nEach costs {{{_ask.Price}}}")}",
-                    _picked.Count > 0 ? ($"Attack with {_picked.Count}", () => Answer(new("attack") { Iids = [.. _picked] }))
+                Hud.Ask(Lone is { } shy ? $"{Named(shy, true)} can't attack alone" : $"Choose {UpTo}{(_ask.Most == 1 ? "attacker" : "attackers")}{(_ask.Price == "" ? "" : $"\nEach costs {{{_ask.Price}}}")}",
+                    Lone is not null ? null : _picked.Count > 0 ? ($"Attack with {_picked.Count}", () => Answer(new("attack") { Iids = [.. _picked] }))
                         : _ask.Attackers.Length > _ask.Most ? null : ("Attack with all", AttackWithAll),
                     ("No attacks", () => Answer(new("attack") { Iids = [] })));
                 break;
@@ -107,8 +107,8 @@ public partial class PlayerInput : Node
                     _picked.Count == 0 ? null : ("Cancel", () => { _picked.Clear(); Refresh(); }));
                 break;
             case "block":
-                Hud.Ask(_blocker is null ? $"Choose {UpTo}{(_ask.Most == 1 ? "blocker" : "blockers")}" : BlocksOne ? "You may choose another attacker to block" : "Choose an attacker to block",
-                    (Board.Blocks.Count == 0 ? "No blocks" : "Confirm blocks", () => Answer(new("block") { Blocks = new(Board.Blocks) })));
+                Hud.Ask(_blocker is null && Lone is { } lone ? $"{Named(lone, true)} can't block alone" : _blocker is null ? $"Choose {UpTo}{(_ask.Most == 1 ? "blocker" : "blockers")}" : BlocksOne ? "You may choose another attacker to block" : "Choose an attacker to block",
+                    Lone is not null ? null : (Board.Blocks.Count == 0 ? "No blocks" : "Confirm blocks", () => Answer(new("block") { Blocks = new(Board.Blocks) })));
                 break;
             case "discard":
                 Hud.Ask($"{(_ask.Title == "" ? "" : $"{_ask.Title}: ")}Discard {_ask.Count}, {_picked.Count} chosen", _picked.Count == _ask.Count
@@ -119,12 +119,15 @@ public partial class PlayerInput : Node
         if (_ask is { Kind: "choice", OnTable: true })
             Hud.Ask(_ask.Title, null, _ask.Options.FirstOrDefault(o => o.Card is null) is { } none ? (none.Label, () => Answer(new("choose") { Id = none.Id })) : null);
         else if (_ask.Kind == "choice") Offer();
-        if (_aiming is not null) Hud.Ask(ChooseTarget, null, ("Cancel", Cancel));
+        if (_aiming is not null) Hud.Ask(TargetPrompt, null, ("Cancel", Cancel));
         Hud.Undo(_ask.CanUntap && _aiming is null && _ask.Kind is "main" or "reply" ? () => Answer(new("untap")) : null);
         Glow();
     }
 
     private const string ChooseTarget = "Choose a target";
+    private string TargetPrompt => _aiming is { Ask: not "" } option ? option.Ask : ChooseTarget;
+    /// <summary>The one attacker or blocker picked so far, if it can't do that alone.</summary>
+    private string? Lone => _ask.Lone(_ask.Kind == "block" ? Board.Blocks.Keys : _picked);
 
     /// <summary>Shows what there is to choose from: a graveyard if that is where the cards are, or else a list.</summary>
     private void Offer()
@@ -322,7 +325,7 @@ public partial class PlayerInput : Node
         if (_aiming is not null && Board.Find(_aiming.Iid) is { } source && !Hud.PickingX)
         {
             Arrow.Point(source.Centre, aimed is null ? OnTable(mouse) : SpotOf(aimed) ?? OnTable(mouse), aimed is null ? new("b06a4a") : CanTarget);
-            Hud.Prompt(aimed is null ? ChooseTarget : $"Target: {Named(aimed, true)}");
+            Hud.Prompt(aimed is null ? TargetPrompt : $"Target: {Named(aimed, true)}");
             Board.Mark(aimed is null ? [] : [aimed]);
         }
         else if (_blocker is not null) Arrow.Point(_blocker.Centre, Pad.InUse && Board.Find(_spot) is { } attacker ? attacker.Centre : OnTable(mouse), CanPlay);

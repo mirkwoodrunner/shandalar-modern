@@ -7,7 +7,7 @@
 // the start instead of getting stuck halfway through a duel.
 
 import { numberOn,
-  CAN_COUNTER, abilityManaWith, burnsOf, allBlocks, hasKilled, spiteOf, castableNow, colorWordsOf, counterColorOf, foesOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isAnt, isTimeFor, ownsIt, isChaotic, isColorless, isHushed, isQuick,
+  CAN_COUNTER, DISCARDS_FOR_X, abilityManaWith, burnsOf, allBlocks, hasKilled, spiteOf, castableNow, colorWordsOf, counterColorOf, foesOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isAnt, isTimeFor, ownsIt, isChaotic, isColorless, isHushed, isQuick,
   hasRod, retargets, isPerm, isProtectedFromSource, isSort, isUsedUp, ownAbility, payersFor, blockedByWall, canBeTarget, getBF, inCombat, canReflect, hasBandsWithOther, mostToEnter, hackPlaces, newHostsFor, partnersFor, swapsFor,
 } from '../engine/DuelCore.js';
 import { PHASE, PHASE_SEQUENCE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
@@ -179,6 +179,8 @@ const TARGETS = {
   nontokenCreature: (s, card) => creatures(s, card, c => !c.isToken),
   allured: (s, card) => creatures(s, card, (c, now) => getPow(c, now) <= (card.counters?.TREASURE ?? 0)),
   playerSpell: onStack(i => !i.isAbility && i.targets?.length === 1 && ['p', 'o'].includes(i.targets[0])),
+  fighter: (s, card) => creatures(s, card, c => inCombat(s, c)), // Blood Frenzy
+  foesCreature: (s, card) => creatures(s, card, c => c.controller === 'o'), // Mogg Assassin
   bountied: (s, card) => creatures(s, card, c => c.counters?.BOUNTY > 0),
   accompanied: (s, card) => creatures(s, card, c => s[c.controller].bf.some(x => isCre(x) && x.iid !== c.iid)), // Cannibalize
   atSelf: (s, card) => onStack(i => i.targets?.length === 1 && i.targets[0] === card.iid)(s),
@@ -737,7 +739,7 @@ function scriptUse({ aim, steps = [], castOnly } = {}) {
   // Shroud answers a spell. Tapping is for the opponent's upkeep and attack, and for before your own.
   const shrouds = steps.some(s => s.op === 'grantKeyword' && s.keyword === KEYWORDS.SHROUD.id);
   // The white cards of Tempest that answer a fight or a spell.
-  const moments = castOnly === 'ownEndStep' ? 't' : has('madden') ? 'u' : has('turnAround') || has('turnAway') ? 's' : has('swapSides') ? 'a' : has('becomeLandType') ? 'u' : has('recolor') ? 'b' : ['protect', 'guard', 'mute'].some(has) || (has('thenAim') && !has('loseKeyword')) ? 'abns' : has('stopFighting') ? 'bn' : has('withdraw') ? 'bn' : has('blockMore') ? 'a' : ['damage', 'destroy', 'gainLife', 'bounce', 'toLibraryTop', 'sacrifice', 'ransom'].some(has) ? 'abnse' : has('prevent') || has('regenerate') ? 'bns' : has('pump') ? 'bn'
+  const moments = castOnly === 'ownEndStep' ? 't' : has('doom') ? 'ab' : has('flipForBlockers') ? 'b' : has('cantBlockSource') ? 'a' : has('noRegeneration') ? 'bs' : has('madden') ? 'u' : has('turnAround') || has('turnAway') ? 's' : has('swapSides') ? 'a' : has('becomeLandType') ? 'u' : has('recolor') ? 'b' : ['protect', 'guard', 'mute'].some(has) || (has('thenAim') && !has('loseKeyword')) ? 'abns' : has('stopFighting') ? 'bn' : has('withdraw') ? 'bn' : has('blockMore') ? 'a' : ['damage', 'destroy', 'gainLife', 'bounce', 'toLibraryTop', 'sacrifice', 'ransom'].some(has) ? 'abnse' : has('prevent') || has('regenerate') ? 'bns' : has('pump') ? 'bn'
     : has('cantAttack') || has('mustAttack') ? 'u' : shrouds ? 'abns' : has('grantKeyword') ? 'abn' : has('tap') || has('tapOrUntap') ? 'uab' : 'e';
   return `${aim ?? 'none'} ${moments}`;
 }
@@ -962,6 +964,7 @@ export const EXTRA_COSTS = { sacrificeCreature: s => s.p.bf.filter(isCre), sacri
   discardRandom: s => s.p.hand.slice(1), // Not the spell itself.
   payLifeX: s => (s.p.life > 1 ? [s.p.life] : []),
   discardCreaturesX: s => s.p.hand.filter(isCre),
+  discardLandsX: s => s.p.hand.filter(isLand),
   discardCardsX: s => s.p.hand.slice(1) };
 
 /** Spells that exile two things. */
@@ -1011,7 +1014,8 @@ export function mostXOf(card, state) {
   if (card.effect === 'parch') return both(state).filter(c => isLandOf(c, 'Island') && !c.parched).length;
   // All of them have to be of one type.
   if (card.effect === 'alterLand') return Math.max(0, ...BASIC_TYPES.map(type => spellTargets(card, state).filter(iid => isLandOf(getBF(state, iid), type)).length));
-  if (card.additionalCost?.type === 'discardCreaturesX') return Math.min(spellTargets(card, state).length, EXTRA_COSTS.discardCreaturesX(state).length);
+  if (card.additionalCost?.type in DISCARDS_FOR_X) return Math.min(spellTargets(card, state).length, EXTRA_COSTS[card.additionalCost.type](state).length);
+  if (card.dividesX) return Infinity; // Rolling Thunder: one target can have all of it.
   // Abandon Hope: more than the opponent has in hand does nothing.
   if (card.additionalCost?.type === 'discardCardsX') return Math.min(state.p.hand.length - 1, Math.max(1, state.o.hand.length));
   if (card.moreTargets === 'X') return spellTargets(card, state).length;
@@ -1039,7 +1043,7 @@ function canPayRest(card, act, state) {
 function isTimely(card, act, state) {
   const myTurn = state.active === 'p';
   if ((act.myTurnOnly || /only during your turn/i.test(card.text ?? '')) && !myTurn) return false;
-  if (!isTimeFor(act, state, 'p')) return false;
+  if (!isTimeFor(act, state, 'p', card)) return false;
   if (act.myUpkeepOnly && !(myTurn && state.phase === PHASE.UPKEEP)) return false;
   if (act.blockersStepOnly && state.phase !== PHASE.COMBAT_AFTER_BLOCKERS) return false;
   if (act.anyUpkeepOnly && state.phase !== PHASE.UPKEEP) return false;
@@ -1137,7 +1141,8 @@ function sideAbility(card, ab, state, sorcerySpeed) {
     const pins = card.counters?.PIN ?? 0;
     return pins > 0 && !card.tapped ? { ...ability, cost: String(pins * 2) } : null;
   }
-  if (ab.zone === 'gy' && getBF(state, card.iid)) return null; // Carrionette
+  // Carrionette only works in the graveyard. Shard Phoenix has one ability for there and one for the battlefield.
+  if ((ab.zone === 'gy') === Boolean(getBF(state, card.iid))) return null;
   if (ab.perCounter) ability.cost = abilityManaWith(ab, null, state, { card }); // Skeleton Scavengers
   if (ab.sorceryOnly && !sorcerySpeed) return null;
   if (ab.life && state.p.life <= ab.life) return null;

@@ -23,20 +23,20 @@ import { MORE_ANSWERS, QUESTIONS, SECOND_RUNS, eurekaFits, isRevealed, knownName
 import { MORE_EFFECTS, blockedByWall, colorWordsOf, counters, floats, fuelIn, hackChoices, hackPlaces, hackWord, hasKilled, hasRod, isAnt, manaMade, meldedOf, toCreature } from './core/effects.js';
 import { auraNumber, changeNumber, eveningFalls, numberOn, pairOn, rewritten } from './core/numbers.js';
 export { auraNumber, changeNumber, eveningFalls, numberOn, rewritten };
-import { DISCARD_REPLACEMENTS, UNTIL_END_OF_TURN, addCounters, addShackleCounters, allAtOnce, attachAura, auraWithoutHost, boostOf, boosted, burnMana, buryShrunken, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, checkWinConditions, checkWorldRule, consumeCreatureDamageShields, cursed, dazzled, destroyAura, destroyLand, destroyPermanent, discardCard, dlog, dmgWithShield, drawD, endBorrowing, entered, getBF, getDisplayPT, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, isTraitor, isUntargetable, isUsedUp, loseLife, manaSurge, noteDestroyed, noteHit, noteKillers, notedDeed, outOfLife, ownAbility, parted, performDraws, recomputeTypeEffects, regenerateNow, resolveDamageShieldChoice, revertControlGrant, settled, shackle, shouldPromptPlayerForResponse, spiritLinkGain, spiteOf, storeShield, survivesZero, takesNoDamage, tapPermanent, usedAs, willRegenerate, withCounter, withoutAuraCard, zMove } from './core/state.js';
+import { DISCARD_REPLACEMENTS, UNTIL_END_OF_TURN, addCounters, addShackleCounters, allAtOnce, attachAura, auraWithoutHost, boosted, burnMana, buryShrunken, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, checkWinConditions, checkWorldRule, consumeCreatureDamageShields, cursed, dazzled, destroyAura, destroyLand, destroyPermanent, discardCard, dlog, dmgWithShield, drawD, endBorrowing, entered, getBF, getDisplayPT, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, isTraitor, isUntargetable, isUsedUp, loseLife, manaSurge, noteDestroyed, noteHit, noteKillers, notedDeed, outOfLife, outnumbered, raised, ownAbility, parted, performDraws, recomputeTypeEffects, regenerateNow, resolveDamageShieldChoice, revertControlGrant, settled, shackle, shouldPromptPlayerForResponse, spiritLinkGain, spiteOf, storeShield, survivesZero, takesNoDamage, tapPermanent, usedAs, willRegenerate, withCounter, withoutAuraCard, zMove } from './core/state.js';
 import { NO_PRIORITY_AFTER, applyHellsCaretakerReturn, applyRegrowthCreatureReturn, applyRegrowthReturn, askLibraryOrder, auraCard, balanceFrom, createPendingChoice, delayedSource, emitEvent, findLeftBattlefieldCard, offerCopy, processTriggerQueue, resolveTriggeredEffect, snapshotAndExileCreature, stackTriggers, stacksTriggers, takklemaggotDeathTrigger, tawnosCoffinReturn, trigger, triggerDamage, TRIGGER_RUNS } from './core/triggers.js';
 import { allBlocks, bandGroups, blocksOf, currentFights, finishCombatDamagePostSteps, getEffectiveBlockers, hasBandsWithOther, isBlocked, isDivision, mostBlocks, resolveCombat } from './core/combat.js';
-import { COMBAT_PHASES, PHASE_LBL, PHASE_SEQ, advPhase, drawForTurn, exchangeAtRandom, forcedBlocks, lemmingsJoin, maxHandSize, offerSylvan, putOnLibrary, recolorAtRandom, skipDrawToFast, sleepsBy, sylvanReturn } from './core/turn.js';
+import { COMBAT_PHASES, PHASE_LBL, PHASE_SEQ, advPhase, drawForTurn, exchangeAtRandom, forcedBlocks, lemmingsJoin, loneOf, maxHandSize, offerSylvan, putOnLibrary, recolorAtRandom, skipDrawToFast, sleepsBy, sylvanReturn } from './core/turn.js';
 import { LAND_TYPE_MANA, basicTypeOf, curseOn, invertedColors, isBasicLand, isHushed, isMad, landColors, makesNoMana } from './core/lands.js';
 export { LAND_TYPE_MANA, basicTypeOf, curseOn, invertedColors, isBasicLand, isHushed, isMad, landColors, makesNoMana };
-export { COMBAT_PHASES, PHASE_LBL, PHASE_SEQ, advPhase, drawForTurn, exchangeAtRandom, maxHandSize, offerSylvan, recolorAtRandom, sleepsBy, sylvanReturn };
+export { COMBAT_PHASES, PHASE_LBL, PHASE_SEQ, advPhase, drawForTurn, exchangeAtRandom, loneOf, maxHandSize, offerSylvan, recolorAtRandom, sleepsBy, sylvanReturn };
 export { allBlocks, bandGroups, blocksOf, currentFights, getEffectiveBlockers, hasBandsWithOther, isBlocked, mostBlocks, resolveCombat };
 
 // SECOND_RUNS reads the names of the questions while it loads, so the two tables are joined here, which loads after
 // every file in core/.
 Object.assign(TRIGGER_RUNS, SECOND_RUNS);
 export { NO_PRIORITY_AFTER, auraCard, createPendingChoice, emitEvent, processTriggerQueue, stacksTriggers, takklemaggotDeathTrigger, tawnosCoffinReturn, trigger, triggerDamage };
-export { DISCARD_REPLACEMENTS, UNTIL_END_OF_TURN, addCounters, attachAura, auraWithoutHost, burnMana, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, checkWinConditions, consumeCreatureDamageShields, cursed, destroyAura, destroyLand, destroyPermanent, discardCard, dlog, drawD, getBF, getDisplayPT, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, isTraitor, isUntargetable, isUsedUp, loseLife, noteDestroyed, ownAbility, parted, performDraws, recomputeTypeEffects, resolveDamageShieldChoice, revertControlGrant, settled, shouldPromptPlayerForResponse, spiteOf, takesNoDamage, tapPermanent, willRegenerate, withCounter, withoutAuraCard, zMove };
+export { DISCARD_REPLACEMENTS, UNTIL_END_OF_TURN, raised, addCounters, attachAura, auraWithoutHost, burnMana, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, checkWinConditions, consumeCreatureDamageShields, cursed, destroyAura, destroyLand, destroyPermanent, discardCard, dlog, drawD, getBF, getDisplayPT, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, isTraitor, isUntargetable, isUsedUp, loseLife, noteDestroyed, ownAbility, parted, performDraws, recomputeTypeEffects, resolveDamageShieldChoice, revertControlGrant, settled, shouldPromptPlayerForResponse, spiteOf, takesNoDamage, tapPermanent, willRegenerate, withCounter, withoutAuraCard, zMove };
 export { MORE_EFFECTS, blockedByWall, colorWordsOf, floats, fuelIn, hackChoices, hackPlaces, hackWord, hasKilled, hasRod, isAnt, manaMade, meldedOf };
 export { eurekaFits, isRevealed, knownNames, mostToEnter, playCommanded, retargets, tradedPlaces, twinsOf };
 export { abyssTargets, erhnamTargets, pitVictims };
@@ -137,7 +137,16 @@ return checkLegendRule(made.reduce((s, token) => cursed(s, token.iid), recompute
 // Gem Bazaar (randomMana): the color its next tap makes, as `produces`.
 export const randomColor = () => [shuffle([..."WUBRG"])[0]];
 export const pickRandom = list => shuffle([...list])[0];
-export const flipCoin = () => pickRandom([true, false]);
+const flipCoin = () => pickRandom([true, false]);
+/**
+ * Flips a coin for `who`: [the state, whether they won]. The state remembers the last flips, each with a number, so that the
+ * screen can show them. `heads`: nobody wins or loses the flip, and only heads or tails counts.
+ */
+export function flipFor(state, who, name, heads = false) {
+  const won = flipCoin();
+  const flips = state.coinFlips ?? [];
+  return [{ ...state, coinFlips: [...flips.slice(-199), { n: (flips.at(-1)?.n ?? 0) + 1, who, won, name, ...(heads && { heads }) }] }, won];
+}
 
 // What a permanent gets at random as it enters, wherever it comes from:
 // Gem Bazaar's color, Rainbow Knights' protection, and Aswan Jaguar's creature type,
@@ -630,8 +639,13 @@ const TIMES = {
   exceptBlocks: state => state.phase !== PHASE.COMBAT_BLOCKERS && state.phase !== PHASE.COMBAT_AFTER_BLOCKERS,
   beforeAttacks: state => PHASE_SEQUENCE.indexOf(state.phase) < PHASE_SEQUENCE.indexOf(PHASE.COMBAT_ATTACKERS), // Instigator
   foesTurnBeforeCombat: (state, who) => state.active !== who && PHASE_SEQUENCE.indexOf(state.phase) < PHASE_SEQUENCE.indexOf(PHASE.COMBAT_BEGIN), // Maddening Imp
+  yourUpkeep: (state, who) => state.active === who && state.phase === PHASE.UPKEEP, // Shard Phoenix
+  whileBlocked: (state, _, card) => state.attackers.includes(card.iid) && isBlocked(state, card.iid), // Cinder Crawler
 };
-export const isTimeFor = (ability, state, who) => !ability.only || TIMES[ability.only](state, who);
+/** Hand to Hand: "During combat, players can't cast instant spells or activate abilities that aren't mana abilities." */
+export const handToHand = state => COMBAT_PHASES.includes(state.phase) && everyone(state).some(c => c.noTricksInCombat && !c.abilitiesLost);
+const isManaAbility = ability => SIDE_MANA.has(ability.effect) || /^(add(Mana|BB)|sacrificeForMana|paidMana)/.test(ability.effect ?? "");
+export const isTimeFor = (ability, state, who, card = null) => (!ability.only || TIMES[ability.only](state, who, card)) && (isManaAbility(ability) || !handToHand(state));
 
 // The random effects of Faerie Dragon and Whimsy are the ones that the 1997 game had, as
 // listed by the maintainers of its code: slightlymagic.net/forum/viewtopic.php?p=216262
@@ -709,7 +723,9 @@ export function openPandorasBox(state) {
   if (!id) return state;
   let ns = state;
   for (const w of ["p", "o"]) {
-    if (!flipCoin()) continue;
+    const [flipped, won] = flipFor(ns, w, "Pandora's Box");
+    ns = flipped;
+    if (!won) continue;
     const copy = makeCardInstance(id, w);
     const enterTs = (ns.layerClock ?? 0) + 1;
     const token = { ...copy, isToken: true, enterTs, tapped: !!copy.entersTapped || kismetTaps(ns, copy, w), counters: { ...copy.etbCounters }, summoningSick: !hasKw(copy, KEYWORDS.HASTE.id), ...randomTraits(copy, ns, w) };
@@ -786,6 +802,9 @@ const isDoomedBy = ({ card, targets }, land) => (card.effect in LAND_BREAKERS ? 
 /** The mana value of a spell on the stack, where X counts (CR 202.3e). */
 export const manaValueOf = ({ card, xVal }) => (card.cmc ?? 0) + (card.cost?.match(/X/gi) ?? []).length * (xVal ?? 0);
 
+/** The spells that discard a card of this kind for each target. */
+export const DISCARDS_FOR_X = { discardCreaturesX: isCre, discardLandsX: isLand };
+
 /** When a spell may be cast, for those whose text says so (`castOnly`). */
 const CAST_ONLY = {
   opponentsUpkeep: (state, who) => state.active !== who && state.phase === PHASE.UPKEEP,
@@ -797,6 +816,7 @@ const CAST_ONLY = {
   foesAttack: (state, who) => state.active !== who && CAST_ONLY.attackersDeclared(state),
   anotherSpell: (state, who) => state.turnState.spellsCast?.[who] > 0, // Skyshroud Condor
   ownEndStep: (state, who) => state.active === who && state.phase === PHASE.END, // Necrologia
+  beforeDamage: state => PHASE_SEQUENCE.indexOf(state.phase) < PHASE_SEQUENCE.indexOf(PHASE.COMBAT_DAMAGE), // Blood Frenzy
 };
 /** Can `who` cast this whenever they could cast an instant? Rootwater Shaman: "You may cast Aura spells with enchant creature as though they had flash." */
 export const castsLikeInstant = (card, state, who) => isQuick(card)
@@ -804,7 +824,8 @@ export const castsLikeInstant = (card, state, who) => isQuick(card)
 export const castableNow = (card, state, who) => (!card.castOnly || CAST_ONLY[card.castOnly](state, who))
   && !state[who].grounded?.includes(card.iid) && !isBottled(card, state) && !waitsInLine(card, state, who)
   // Silence, a rule of some dungeons (docs/SYSTEMS.md S9.5): nobody can cast instants.
-  && !(state.dungeonMod === "SILENCE" && isInst(card));
+  && !(state.dungeonMod === "SILENCE" && isInst(card))
+  && !(isInst(card) && handToHand(state));
 
 /** Which spells Nether Void and its like trigger on (`taxesSpells`). */
 const TAXED_SPELLS = {
@@ -876,6 +897,9 @@ export function attackBan(state, c) {
   if (ruinsOver(state, c)) return "it has a ruin counter (Ruin)";
   if (dazzled(state, c)) return "black creatures can't attack (Light of Day)";
   if (curseOn(c)) return `it is enchanted with ${curseOn(c)}`;
+  // Mogg Conscripts, Monstrous Hound
+  if (c.attacksAfterCreature && !c.abilitiesLost && !state.turnState.creaturesCast?.[c.controller]) return "its controller hasn't cast a creature spell this turn";
+  if (outnumbered(state, c)) return "its controller doesn't control more lands than the defending player";
   // Oracle en-Vec: "the chosen creatures attack if able, and other creatures can't attack."
   if (ordersNow(state).some(o => !o.iids.includes(c.iid))) return "it wasn't chosen to attack (Oracle en-Vec)";
   // "Foresthome": it can't attack unless the defending player controls a Forest.
@@ -4757,17 +4781,15 @@ case "windsOfChange": {
 }
 // Mana Clash: "You and target opponent each flip a coin. Mana Clash deals 1
 // damage to each player whose coin comes up tails. Repeat this process until
-// both players' coins come up heads on the same flip." No flipCoin primitive
-// exists in this engine; Math.random() follows the same already-flagged
-// idiom used elsewhere (e.g. tempestEfreetExchange above) for coin-flip-shaped
-// randomness pending a seeded-RNG migration (out of scope for this batch).
+// both players' coins come up heads on the same flip."
 case "manaClash": {
   let bothHeads = false;
   let rounds = 0;
   while (!bothHeads && rounds < 100) {
     rounds++;
-    const casterHeads = Math.random() < 0.5;
-    const oppHeads = Math.random() < 0.5;
+    let casterHeads, oppHeads;
+    [ns, casterHeads] = flipFor(ns, caster, card.name, true);
+    [ns, oppHeads] = flipFor(ns, opp, card.name, true);
     if (!casterHeads) ns = hurt(ns, caster, numberOn(card, 0, 1), card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
     if (!oppHeads) ns = hurt(ns, opp, numberOn(card, 0, 1), card.name, { sourceIid: card.iid, sourceType: inferSourceType(card) });
     bothHeads = casterHeads && oppHeads;
@@ -5065,10 +5087,8 @@ case "lichETB": {
 // case). Adapted from Card-Forge/forge (g/goblin_artisans.txt), GPL-3.0. See
 // THIRD_PARTY_NOTICES.md.
 case "coinFlipDrawOrCounterArtifact": {
-  // OBSERVED (out of scope for this prompt): Math.random() here follows the
-  // same already-flagged coin-flip idiom used elsewhere (Mana Clash, Ydwen
-  // Efreet) pending a seeded-RNG migration.
-  const won = Math.random() < 0.5;
+  let won;
+  [ns, won] = flipFor(ns, caster, card.name);
   if (won) {
     ns = drawD(ns, caster);
     ns = dlog(ns, `${card.name}: wins the flip -- draws a card.`, "effect");
@@ -5142,10 +5162,13 @@ case "tapRandomCreatures": {
 }
 // Bottle of Suleiman: "Flip a coin. If you win the flip, create a 5/5 colorless Djinn artifact
 // creature token with flying. If you lose the flip, this artifact deals 5 damage to you."
-case "bottleOfSuleiman":
-  if (flipCoin()) ns = dlog(createToken(ns, "djinn_suleiman", 1, caster), `${card.name}: a Djinn appears.`, "effect");
+case "bottleOfSuleiman": {
+  let won;
+  [ns, won] = flipFor(ns, caster, card.name);
+  if (won) ns = dlog(createToken(ns, "djinn_suleiman", 1, caster), `${card.name}: a Djinn appears.`, "effect");
   else ns = hurt(dlog(ns, `${card.name}: the flip is lost.`, "effect"), caster, 5, card.name, srcMeta);
   break;
+}
 // Call from the Grave: "Put a random creature from a random graveyard into play under your
 // control. Call from the Grave deals to you an amount of damage equal to that creature's casting cost."
 case "callFromTheGrave": {
@@ -5851,6 +5874,9 @@ case "CAST_SPELL": {
   let chosenX = action.xVal || s.xVal || 1;
   // Part Water: "X target creatures".
   if (c.moreTargets === 'X') chosenX = chosenTargets.length;
+  // Rolling Thunder: a target is named once for each 1 damage that it gets.
+  const shares = c.dividesX ? [action.tgt, ...(action.moreTgts ?? [])].filter(Boolean).reduce((all, t) => ({ ...all, [t]: (all[t] ?? 0) + 1 }), {}) : null;
+  if (shares) chosenX = Object.values(shares).reduce((sum, n) => sum + n, 0);
   // Unnatural Selection: "without paying its mana cost", so X is 0 unless they pay for it.
   if (action.free) chosenX = action.xVal ?? 0;
   if (hasX) chosenX = fixedXOf(c, s, w) ?? chosenX;
@@ -5941,10 +5967,11 @@ case "CAST_SPELL": {
     s = dlog(discardCard(s, w, lost.iid, { cause: 'cost', sourceName: c.name }), `${w} discards ${lost.name} for ${c.name}.`, "effect");
     additionalCostPaid = { type: 'discardRandom', card: { ...lost } };
   }
-  // Aether Tide: "discard X creature cards." `action.discards` lists them, one for each target.
-  if (c.additionalCost?.type === 'discardCreaturesX') {
-    const lost = [...new Set(action.discards ?? [])].map(iid => s[w].hand.find(x => x.iid === iid && x.iid !== c.iid && isCre(x)));
-    if (!lost.length || lost.length !== chosenTargets.length || !lost.every(Boolean)) return dlog(s, `${c.name}: ${w} has to discard a creature card for each target.`, "rule");
+  // Aether Tide: "discard X creature cards." Scorched Earth: land cards. `action.discards` lists them, one for each target.
+  if (c.additionalCost?.type in DISCARDS_FOR_X) {
+    const fits = DISCARDS_FOR_X[c.additionalCost.type];
+    const lost = [...new Set(action.discards ?? [])].map(iid => s[w].hand.find(x => x.iid === iid && x.iid !== c.iid && fits(x)));
+    if (!lost.length || lost.length !== chosenTargets.length || !lost.every(Boolean)) return dlog(s, `${c.name}: ${w} has to discard a card for each target.`, "rule");
     s = lost.reduce((ns, x) => dlog(discardCard(ns, w, x.iid, { cause: 'cost', sourceName: c.name }), `${w} discards ${x.name} for ${c.name}.`, "effect"), s);
   }
   // Abandon Hope: "discard X cards."
@@ -5970,7 +5997,7 @@ case "CAST_SPELL": {
   s = { ...s, [w]: { ...s[w], mana: manaAfterPay, hand: s[w].hand.filter(x => x.iid !== action.iid), ...(guided && { northStar: undefined }) } };
   const item = { id: makeId(), card: c, caster: w, targets: chosenTargets, xVal: chosenX,
     fromColor: action.fromColor, toColor: action.toColor, fromKw: action.fromKw, toKw: action.toKw, additionalCostPaid,
-    ...(action.hack && { hack: action.hack }), ...(action.mark && { mark: action.mark }), ...(action.kicked && { kicked: action.kicked }), ...(bought && { buyback: true }) };
+    ...(action.hack && { hack: action.hack }), ...(action.mark && { mark: action.mark }), ...(action.kicked && { kicked: action.kicked }), ...(bought && { buyback: true }), ...(shares && { shares }) };
   if (w === "p") s = { ...s, spellsThisTurn: (s.spellsThisTurn || 0) + 1 };
   if (w === "p") s = { ...s, totalCardsCast: (s.totalCardsCast || 0) + 1 };
   const xSuffix = hasX && chosenX > 0 ? ` (X=${chosenX})` : '';
@@ -6004,7 +6031,8 @@ case "CAST_SPELL": {
   } });
   castState = notedDeed(processTriggerQueue(castState), w);
   const { spellsCast } = castState.turnState;
-  castState = { ...castState, turnState: { ...castState.turnState, spellsCast: { ...spellsCast, [w]: (spellsCast?.[w] ?? 0) + 1 } } };
+  castState = { ...castState, turnState: { ...castState.turnState, spellsCast: { ...spellsCast, [w]: (spellsCast?.[w] ?? 0) + 1 },
+    ...(isCre(c) && { creaturesCast: { ...castState.turnState.creaturesCast, [w]: true } }) } }; // Mogg Conscripts
   if (isInst(c)) {
     // Ichneumon Druid: "Whenever an opponent casts an instant spell other than the first instant spell that player casts
     // each turn, this creature deals 4 damage to that player."
@@ -6326,10 +6354,8 @@ case "DECLARE_BLOCKER": {
   // treated as unblocked by resolveCombat -- no extra bookkeeping needed.
   // Adapted from Card-Forge/forge (y/ydwen_efreet.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   if (!already && bl.coinFlipOnBlock && !s.turnState.camouflaged) {
-    // OBSERVED (out of scope for this prompt): Math.random() here follows the
-    // same already-flagged coin-flip idiom used elsewhere (Mana Clash) pending
-    // a seeded-RNG migration.
-    const won = Math.random() < 0.5;
+    let won;
+    [ns4, won] = flipFor(ns4, bl.controller, bl.name);
     if (!won) {
       delete nb[action.blId];
       ns4 = { ...ns4, blockers: nb, [blSide]: { ...ns4[blSide], bf: ns4[blSide].bf.map(x => x.iid === action.blId ? { ...x, blocking: null, cantBlockThisTurn: true } : x) } };
@@ -6464,6 +6490,7 @@ case "ACTIVATE_ABILITY": {
   if (named(card)?.zone === 'gy' && getBF(s, iid)) return dlog(s, `${card.name}: only from your graveyard.`, "rule");
   if (named(card)?.hostControllerOnly && auraOn(s, iid)?.host.controller !== w) return dlog(s, `${card.name}: only the enchanted creature's controller can do that.`, "rule");
   if (isHushed(card)) return dlog(s, `${card.name}'s abilities can't be activated${curseOn(card) ? ` (${curseOn(card)})` : " this turn"}.`, "rule");
+  if (named(card) && !isManaAbility(named(card)) && handToHand(s)) return dlog(s, `Hand to Hand: ${card.name}'s ability can't be activated during combat.`, "rule");
   if (isMad(card) && tapsToUse(abilityId ? card.activatedAbilities?.find(a => a.id === abilityId) : card.activated)) return dlog(s, `Madness: ${card.name} can't use an ability with {T}.`, "rule");
   if (tgt && tgt !== iid && getBF(s, tgt) && !FLIPPED.has(card.activated?.effect) && isUntargetable(getBF(s, tgt), s, false)) return dlog(s, `${getBF(s, tgt).name} can't be the target of ${card.name}.`, 'rule');
   // Blood Moon / Evil Presence: a land whose subtype was fully replaced (landTypeOverride)
@@ -6675,7 +6702,7 @@ case "ACTIVATE_ABILITY": {
       const mana = applyCostTax(abilityManaWith(ab, payer, s, { card, target: getBF(s, tgt) }), card, s, true);
       const has = ab.removes ? (card.counters?.[ab.removes] ?? 0) : 0;
       const isMana = SIDE_MANA.has(ab.effect);
-      if (!isTimeFor(ab, s, w)) return dlog(s, `${card.name}: not now.`, "info");
+      if (!isTimeFor(ab, s, w, card)) return dlog(s, `${card.name}: not now.`, "info");
       const spent = ab.effect === "batteryMana" ? Math.min(has, Math.max(0, (action.xVal ?? 1) - 1)) : ab.removes ? ab.removeCount ?? 1 : 0;
       if (ab.cost?.tap && card.tapped) return dlog(s, `${card.name} is already tapped.`, "info");
       // Discovered Country
@@ -6827,7 +6854,7 @@ case "ACTIVATE_ABILITY": {
   if (act.anyUpkeepOnly && s.phase !== PHASE.UPKEEP) {
     return dlog(s, `${card.name} can only be activated during any upkeep step.`, "info");
   }
-  if (!isTimeFor(act, s, w)) return dlog(s, `${card.name} can't be activated now.`, "info");
+  if (!isTimeFor(act, s, w, card)) return dlog(s, `${card.name} can't be activated now.`, "info");
   // Clergy of the Holy Nimbus: "Only your opponents may activate this ability."
   if (act.opponentsOnly && card.controller === w) return dlog(s, `Only an opponent can activate ${card.name}.`, "info");
   // "Activate only during your turn."

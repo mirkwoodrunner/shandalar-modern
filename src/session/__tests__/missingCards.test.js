@@ -611,3 +611,58 @@ it('@engine asks the player what the black cards of Tempest need to know', () =>
   now = untilAsked();
   expect([host.current().phase, offer(now, 'necrologia').length]).toEqual(['END', 1]);
 });
+
+it('@engine asks the player what the red cards of Tempest need to know', () => {
+  const title = step => step.waiting.title;
+  const hand = (...list) => list.map(id => real(id));
+  const jewels = copies('mox_ruby', 7);
+  // Rolling Thunder: an amount for each target, until all of it is divided.
+  start({ hand: hand('rolling_thunder'), bf: jewels }, { bf: [real('hill_giant', 'o'), real('savannah_lions', 'o')] });
+  const first = play('rolling_thunder', { target: 'hill_giant', x: 5 });
+  expect([title(first), ids(first)]).toEqual(['Rolling Thunder: choose how much damage is dealt to Hill Giant', ['1', '2', '3', '4', '5']]);
+  const second = choose('3');
+  expect([title(second), ids(second).sort()]).toEqual(['Rolling Thunder: choose another target (2 damage to go)', ['o', 'p', 'savannah_lions']]);
+  expect(title(choose('savannah_lions'))).toBe('Rolling Thunder: choose how much damage is dealt to Savannah Lions');
+  choose('1');
+  choose('o');
+  expect([host.current().o.bf.length, host.current().o.life]).toEqual([0, 19]);
+
+  // Deadshot: each target has its own prompt. Scorched Earth: a land card for each target.
+  let now = start({ hand: hand('deadshot', 'scorched_earth', 'forest', 'swamp'), bf: [real('craw_wurm'), ...jewels] }, { bf: [real('air_elemental', 'o'), real('island', 'o'), real('plains', 'o')] });
+  expect(offer(now, 'deadshot')[0].ask).toBe('Choose the creature to tap');
+  expect(title(play('deadshot', { target: 'craw_wurm' }))).toBe('Deadshot: choose the creature it deals damage to');
+  now = choose('air_elemental');
+  expect(offer(now, 'scorched_earth')[0]).toMatchObject({ targets: ['island', 'plains'], maxX: 2 });
+  const scorched = [play('scorched_earth', { target: 'island', x: 2 })];
+  scorched.push(choose('forest'), choose('swamp'));
+  expect(scorched.map(title)).toEqual(['Scorched Earth: choose a land card to discard (2 to go)', 'Scorched Earth: choose a land card to discard (1 to go)', 'Scorched Earth: choose another target land (1 to go)']);
+  choose('plains');
+  expect(host.current().o.bf.length).toBe(0);
+
+  // Shard Phoenix: in the graveyard only the ability that returns it, and that only in the player's upkeep.
+  expect(offer(start({ bf: jewels, gy: hand('shard_phoenix') }), 'shard_phoenix')).toHaveLength(0);
+  expect(offer(start({ bf: [real('shard_phoenix')], gy: [] }), 'shard_phoenix')).toHaveLength(1);
+
+  // Mogg Flunkies: only with somebody else, and not at all if there is nobody.
+  start({ bf: [real('mogg_flunkies'), real('grizzly_bears')] });
+  act({ type: 'toCombat' });
+  expect(untilAsked().waiting).toMatchObject({ kind: 'attack', attackers: ['mogg_flunkies', 'grizzly_bears'], notAlone: ['mogg_flunkies'] });
+  expect(() => act({ type: 'attack', iids: ['mogg_flunkies'] })).toThrow("can't attack alone");
+  expect(start({ bf: [real('mogg_flunkies')] }).waiting.canAttack).toBe(false);
+});
+
+it('@engine shows each coin flip: one throw for each round of Mana Clash', () => {
+  start({ hand: [real('mana_clash')], bf: copies('mox_ruby', 4) });
+  act({ type: 'play', iid: 'mana_clash', target: 'o' });
+  const thrown = [];
+  for (let i = 0; i < 20 && !thrown.length; i++) {
+    const step = parse(flow.next());
+    thrown.push(...step.events.filter(e => e.type === 'coins').map(e => e.coins));
+    if (step.waiting && !thrown.length) act({ type: 'pass' });
+  }
+  const last = thrown.pop();
+  expect(last.map(c => [c.who, c.label])).toEqual([['p', 'Heads'], ['o', 'Heads']]);
+  for (const coins of thrown) expect([coins.length, coins.some(c => c.label === 'Tails')]).toEqual([2, true]);
+  const lost = who => thrown.flat().filter(c => c.who === who && !c.won).length;
+  expect(['p', 'o'].map(who => host.current()[who].life)).toEqual([20 - lost('p'), 20 - lost('o')]);
+});

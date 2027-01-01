@@ -42,8 +42,9 @@ describe('@engine Scenario: Kird Ape', () => {
 
 describe('@engine Scenario: a copy has everything that is printed on the card', () => {
   // Everything but the color. Creatures with a printed toughness of 0 or * are left out, because most of them
-  // would die at once on this board. Commander Greven would be the only creature that he could sacrifice.
-  const creatures = ALL_CARDS.filter(c => c.type.includes('Creature') && typeof c.toughness === 'number' && c.toughness > 0 && ![VESUVAN, 'commander_greven_il_vec'].includes(c.id));
+  // would die at once on this board. Commander Greven would be the only creature that he could
+  // sacrifice, Rathi Dragon has too few Mountains, and Wild Wurm may return to the hand.
+  const creatures = ALL_CARDS.filter(c => c.type.includes('Creature') && typeof c.toughness === 'number' && c.toughness > 0 && ![VESUVAN, 'commander_greven_il_vec', 'rathi_dragon', 'wild_wurm'].includes(c.id));
   it(`for each of ${creatures.length} creatures`, () => {
     const missing = creatures.flatMap(({ id }) => {
       // The second Swamp is for the copy of Mold Demon.

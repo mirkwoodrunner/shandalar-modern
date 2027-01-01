@@ -281,6 +281,53 @@ export const TEST_DECKS = [
     ],
   },
   {
+    id: 'coin-flips', name: 'Coin flips', deck: 'GOBLIN_RAIDER', opponent: 'GOBLIN_RAIDER',
+    hand: ['black_lotus', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mana_clash', 'mana_clash', 'mogg_assassin', 'bottle_of_suleiman', 'mana_crypt', 'mijae_djinn'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mana_crypt', 'hill_giant', 'mogg_assassin'],
+    check: [
+      'Each coin flip is shown before anything that depends on it happens. The sun side wins, the cross side loses.',
+      'Mana Clash: both players flip a coin until both come up heads. After two rounds the coins go by faster.',
+      'Mana Crypt flips a coin in your upkeep, and your opponent\'s in theirs.',
+      'Look at how long each flip takes, and whether you can read the result.',
+    ],
+  },
+  {
+    id: 'tempest-red', name: 'Tempest: red choices', deck: 'GOBLIN_RAIDER', opponent: 'GREEN_STOMPY',
+    hand: ['black_lotus', 'black_lotus', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'rolling_thunder', 'deadshot', 'scorched_earth', 'mountain', 'mountain', 'mogg_assassin', 'dizzying_gaze'],
+    foeHand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'grizzly_bears', 'grizzly_bears', 'scryb_sprites', 'craw_wurm'],
+    check: [
+      'Rolling Thunder: choose X, then how much damage each target gets. Three or more are chosen with a slider.',
+      'Deadshot: the prompt says which creature to tap, and then which one it deals damage to.',
+      'Scorched Earth: discard a land card for each land that you destroy.',
+      'Mogg Assassin: your opponent chooses a creature too, and the log shows who won the coin flip.',
+      'Dizzying Gaze: the enchanted creature shoots flyers.',
+    ],
+  },
+  {
+    id: 'tempest-red-combat', name: 'Tempest: red creatures and combat', deck: 'GOBLIN_RAIDER', opponent: 'GREEN_STOMPY',
+    hand: ['black_lotus', 'black_lotus', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mogg_flunkies', 'mogg_conscripts', 'chaotic_goo', 'rathi_dragon', 'mountain', 'mountain', 'furnace_of_rath', 'shard_phoenix'],
+    foeHand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'grizzly_bears', 'grizzly_bears', 'giant_spider', 'llanowar_elves'],
+    check: [
+      'Mogg Flunkies: if you choose only them, the game says that they can\'t attack alone. The same goes for blocks.',
+      'Mogg Conscripts: they can attack only in a turn in which you cast a creature spell.',
+      'Rathi Dragon: choose two Mountains to sacrifice, or sacrifice the Dragon.',
+      'Chaotic Goo: in your upkeep you may flip a coin.',
+      'Furnace of Rath: all damage is doubled.',
+      'Shard Phoenix: sacrifice it, then return it to your hand in your upkeep. It lies beside your hand.',
+    ],
+  },
+  {
+    id: 'tempest-ai-red', name: 'Tempest: the opponent has the red cards', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'grizzly_bears', 'giant_spider', 'scryb_sprites', 'craw_wurm'],
+    foeHand: ['black_lotus', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mogg_assassin', 'rolling_thunder', 'magmasaur', 'pandemonium'],
+    check: [
+      'Mogg Assassin: choose your creature that is destroyed if your opponent loses the flip.',
+      'Pandemonium: each creature that enters may deal damage equal to its power. That goes for yours too.',
+      'Rolling Thunder: your opponent divides the damage.',
+      'Magmasaur: each upkeep your opponent removes a counter, or sacrifices it for damage to everybody.',
+    ],
+  },
+  {
     id: 'tempest-ai-black', name: 'Tempest: the opponent has the black cards', deck: 'GREEN_STOMPY', opponent: 'PM_RISEN_ZOMBIE',
     hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_ruby', 'grizzly_bears', 'craw_wurm', 'hill_giant', 'lightning_bolt', 'giant_growth'],
     foeHand: ['mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'bounty_hunter', 'plaguebearer', 'cannibalize', 'volraths_dungeon', 'sarcomancy', 'maddening_imp'],

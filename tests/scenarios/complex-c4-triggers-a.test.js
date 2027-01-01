@@ -96,7 +96,7 @@ describe('@engine-tier-complex-1 Scenario: Complex-tier Forge batch C4 checkpoin
     const attacker = makeCreature('atk-1', { controller: 'o', attacking: true });
     const base = { ...makeState({ phase: PHASE.COMBAT_BLOCKERS, active: 'o', pBf: [efreet], oBf: [attacker] }), attackers: ['atk-1'] };
     const originalRandom = Math.random;
-    Math.random = () => 0.9; // forces "loses the flip" (< 0.5 test is false)
+    Math.random = () => 0.1; // loses the flip
     try {
       const s1 = duelReducer(base, { type: 'DECLARE_BLOCKER', blId: 'ye-1', attId: 'atk-1' });
       expect(s1.p.bf.find(c => c.iid === 'ye-1').blocking).toBeNull();

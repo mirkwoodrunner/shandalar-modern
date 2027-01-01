@@ -22,7 +22,7 @@ import {
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getBF, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
   ABILITY_PRICES, heldByDefender, isProtectedFromSource, isUsedUp, mostBlocks, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, counterColorOf, blockedByWall, willRegenerate,
   blocksOf, canReflect, castableNow, payMana, numberOn, disguised, duelReducer,hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
-  isSort, retargets, curseOn, isHushed, auraOn, xToPay, meldedOf, tradedPlaces, waitsInLine, TRIBUTES, gearOf, hasRod, twinsOf, abilityManaWith, burnsOf, dearestArtifacts, recomputeTypeEffects, floats, fuelIn, hasKilled, inCombat, isAnt, isMad, isTimeFor, ownsIt, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, changeNumber, eveningFalls, rewritten, manaMade, parseMana, withBuyback,
+  isSort, raised, retargets, curseOn, isHushed, auraOn, xToPay, meldedOf, tradedPlaces, waitsInLine, TRIBUTES, gearOf, hasRod, twinsOf, abilityManaWith, burnsOf, dearestArtifacts, recomputeTypeEffects, floats, fuelIn, hasKilled, inCombat, isAnt, isMad, isTimeFor, ownsIt, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, changeNumber, eveningFalls, rewritten, manaMade, parseMana, withBuyback,
 } from './DuelCore.js';
 import { getCardById } from '../data/cards.js';
 import { PRINTED_IN } from '../data/printedIn.js';
@@ -75,11 +75,11 @@ const isShielded = (c, state) => isStopped(c, state) || [...(state.turnState?.da
 // Damage that is about to hit the AI: by unblocked attackers, or by a spell on the stack.
 function incoming(state) {
   if (state.active === 'p' && blocksMade(state)) {
-    return unblocked(state).filter(c => !isShielded(c, state) && !c.preventCombatDamageDealt).map(c => ({ source: c, damage: getPow(c, state) }));
+    return unblocked(state).filter(c => !isShielded(c, state) && !c.preventCombatDamageDealt).map(c => ({ source: c, damage: raised(state, c.iid, getPow(c, state)) }));
   }
   const item = top(state);
   if (item?.caster !== 'p' || !item.targets?.includes('o') || isShielded(item.card, state)) return [];
-  return [{ source: item.card, damage: burnOn(item, 'o') ?? (item.card.effect === 'damage5' ? numberOn(item.card, 0, 5) : 0) }];
+  return [{ source: item.card, damage: raised(state, null, burnOn(item, 'o') ?? (item.card.effect === 'damage5' ? numberOn(item.card, 0, 5) : 0)) }];
 }
 // The AI has attacked, and the player hasn't blocked yet.
 const raiding = state => state.active === 'o' && quiet(state) && state.phase === PHASE.COMBAT_AFTER_ATTACKERS;
@@ -93,14 +93,14 @@ const passesOn = (c, state) => (c.eotBuffs ?? []).filter(b => b.passTo && getBF(
 function dying(state) {
   const item = top(state);
   if (item) {
-    const damageTo = c => (item.caster === 'p' && item.targets?.includes(c.iid) ? burnOn(item, c.iid) ?? 0 : 0);
+    const damageTo = c => (item.caster === 'p' && item.targets?.includes(c.iid) ? raised(state, null, burnOn(item, c.iid) ?? 0) : 0);
     return creatures(state, 'o').filter(c => damageTo(c) && !isProtectedFromSource(c, item.card, state) && !isRedirected(c, item.card, state))
       .map(c => ({ c, missing: damageTo(c) - toughnessLeft(c, state) - (c.damageShield || 0) - passesOn(c, state) + 1 })).filter(d => d.missing > 0);
   }
   if (!blocksMade(state)) return [];
   return ownFights(state).filter(f => !f.c.regenerating && foreseeCombat(f.c, f.foes, f.allies, state).some(r => r.blockerDies))
     .map(f => ({ c: f.c, foes: f.foes.filter(foe => !isRedirected(f.c, foe, state)) }))
-    .map(f => ({ ...f, missing: totalPower(f.foes, state) - toughnessLeft(f.c, state) - (f.c.damageShield || 0) - passesOn(f.c, state) + 1 })).filter(d => d.missing > 0);
+    .map(f => ({ ...f, missing: raised(state, null, totalPower(f.foes, state)) - toughnessLeft(f.c, state) - (f.c.damageShield || 0) - passesOn(f.c, state) + 1 })).filter(d => d.missing > 0);
 }
 // Jade Monolith takes this creature's damage to `c` already.
 const isRedirected = (c, foe, state) => foe.preventCombatDamageDealt || isStopped(foe, state) || Boolean(state.turnState?.creatureDamageShields?.[c.iid]?.some(e => ['redirect', 'burst', 'guard'].includes(e.mode) && e.chosenSourceIid === foe.iid));
@@ -130,6 +130,14 @@ const AURAS = {
   virus: { foe: (c, state) => (c.counters?.VIRUS ? 0 : value(c, state) * (toughnessLeft(c, state) <= 2 ? 0.9 : 0.5)) },
   paralyze: { foe: (c, state) => (c.paralyzed || c.counters?.PARALYSIS || c.enchantments?.some(e => e.mod?.paralyzed) ? 0 : value(c, state) * 0.7) },
   // -- Tempest --
+  // Its creature picks off flyers.
+  dizzying_gaze: { own: (c, state) => (creatures(state, 'p').some(x => flies(x, state)) ? 60 : 20) },
+  paroxysm: { foe: (c, state) => value(c, state) * 0.4 },
+  // It makes an attacker stronger, and kills whoever has 1 toughness left at home.
+  tahngarths_rage: {
+    own: (c, state) => (isIdle(c) || isOfType(c, 'Wall') || toughnessLeft(c, state) < 2 ? 0 : 45),
+    foe: (c, state) => (toughnessLeft(c, state) <= 1 && !takesNoDamage(c) ? value(c, state) * 0.9 : 0),
+  },
   endless_scream: { own: (c, state) => (isOfType(c, 'Wall') || isIdle(c) ? 0 : blockable(c, state) ? 35 : 80) },
   spinal_graft: { own: c => (isIdle(c) ? 0 : 55) },
   flickering_ward: { own: (c, state) => (state.p.bf.some(x => isCre(x) && !isColorless(x)) ? value(c, state) * 0.3 : 0) },
@@ -440,6 +448,12 @@ const cursed = state => creatures(state, 'o').filter(c => !c.owner && !c.isToken
 
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
+  // Red cards of Tempest
+  furnace_of_rath: state => state.o.life > totalPower(creatures(state, 'p'), state) * 2 && totalPower(creatures(state, 'o'), state) > totalPower(creatures(state, 'p'), state),
+  hand_to_hand: state => !state.o.hand.some(isInst) && creatures(state, 'o').length > 0,
+  heat_of_battle: state => creatures(state, 'o').length >= creatures(state, 'p').length,
+  no_quarter: state => strong(state, 'o') > strong(state, 'p'),
+  pandemonium: state => creatures(state, 'o').length >= creatures(state, 'p').length && [...state.o.hand, ...state.o.lib].filter(isCre).length >= 8,
   // Black cards of Tempest
   death_pits_of_rath: state => creatures(state, 'p').length > creatures(state, 'o').length,
   grave_pact: state => creatures(state, 'o').length > 0,
@@ -825,7 +839,8 @@ const SCRIPT_AIMS = { permanent: () => true, land: isLand, creature: isCre, arti
   firstStriker: (c, _, state) => isCre(c) && hasKw(c, KEYWORDS.FIRST_STRIKE.id, state), trampler: (c, _, state) => isCre(c) && hasKw(c, KEYWORDS.TRAMPLE.id, state),
   ownCreature: c => isCre(c) && c.controller === 'o', ownAttacker: c => isCre(c) && c.attacking && c.controller === 'o', reflection: c => isOfType(c, 'Reflection'), foesEnchantment: c => isEnch(c) && c.controller === 'p',
   artifactOrCreature: c => isArt(c) || isCre(c), nontokenCreature: c => isCre(c) && !c.isToken, allured: (c, card, state) => isCre(c) && getPow(c, state) <= (card.counters?.TREASURE ?? 0),
-  bountied: c => isCre(c) && c.counters?.BOUNTY > 0, accompanied: (c, _, state) => isCre(c) && creatures(state, c.controller).length > 1 };
+  bountied: c => isCre(c) && c.counters?.BOUNTY > 0, accompanied: (c, _, state) => isCre(c) && creatures(state, c.controller).length > 1,
+  fighter: (c, _, state) => combats(state).some(f => f.att.iid === c.iid || f.blockers.some(b => b.iid === c.iid)), foesCreature: c => isCre(c) && c.controller === 'p' };
 const OWN_BURIED = { ownBuriedCard: () => true, ownBuriedCreature: isCre, ownBuriedArtifact: isArt, ownBuriedLand: isLand, ownBuriedInstant: isInst, ownBuriedSorcery: isSort };
 const stepOf = (thing, op) => thing.steps.find(s => s.op === op);
 
@@ -838,6 +853,8 @@ function scriptSpell(card, state, x) {
   if (blue !== undefined) return blue;
   const black = blackSpell(card, state, x);
   if (black !== undefined) return black;
+  const red = redSpell(card, state, x);
+  if (red !== undefined) return red;
   // Reality Anchor: on an attacker that the AI could stop without shadow. It draws a card, so it is never wasted.
   if (stepOf(card, 'loseKeyword')) return groundWalker(card, state, [stepOf(card, 'loseKeyword').keyword]) ?? (spareMana(state) ? first(bestOf(creatures(state, 'p').filter(c => canTarget(c, card, state)), state)) : null) ?? null;
   if (card.additionalCost?.type === 'payLifeX') return hatred(card, state)?.targets ?? null;
@@ -1320,7 +1337,7 @@ function blackSpell(card, state) {
     const best = state.o.gy.filter(isCre).sort((a, b) => presence(b, state) - presence(a, state)).slice(0, 2);
     return ownMain(state) && best.length === 2 ? best.map(c => c.iid) : null;
   }
-  if (card.moreTargets === 'X' && does('destroy')) {
+  if (card.moreTargets === 'X' && does('destroy') && card.aim !== 'land') {
     const theirs = prey(card.aim);
     return ownMain(state) && theirs.length && (theirs.length > 1 || value(theirs[0], state) >= 90) ? theirs.map(c => c.iid) : null;
   }
@@ -1368,6 +1385,118 @@ function blackAbility(card, state, ability) {
   if (does('cardToTop')) {
     const spare = count(state, 'o', isLand) >= 4 && state.p.hand.length && state.o.hand.find(isLand);
     return spare ? { targets: ['p'], extra: { sacIid: spare.iid } } : null;
+  }
+  return undefined;
+}
+
+/** Rolling Thunder: X damage, as one target for each 1 of it. It kills what it can, and the rest hits the player. */
+function thunderPlan(card, state, most) {
+  const shotsFor = damage => Math.ceil(damage / raised(state, null, 1)); // Half as many with a Furnace of Rath.
+  if (state.p.life <= raised(state, null, most)) return Array(shotsFor(state.p.life)).fill('p');
+  let left = most;
+  const shots = [];
+  let worth = 0;
+  for (const c of creatures(state, 'p').filter(b => canTarget(b, card, state) && !takesNoDamage(b) && !willRegenerate(b, state)).sort((a, b) => value(b, state) / toughnessLeft(b, state) - value(a, state) / toughnessLeft(a, state))) {
+    const needs = shotsFor(toughnessLeft(c, state) + (c.damageShield || 0));
+    if (needs > left || needs < 1) continue;
+    left -= needs;
+    worth += value(c, state);
+    shots.push(...Array(needs).fill(c.iid));
+  }
+  return ownMain(state) && worth >= 150 ? shots : null;
+}
+/** Scorched Earth: the lands that the AI doesn't need, for the best of the player's. */
+function scorchPlan(card, state, most) {
+  const fuel = count(state, 'o', isLand) >= 4 ? state.o.hand.filter(c => isLand(c)) : [];
+  const prey = state.p.bf.filter(c => isLand(c) && canTarget(c, card, state)).sort((a, b) => worthOf(b, state) - worthOf(a, state));
+  const n = Math.min(most, fuel.length, prey.length);
+  return n && ownMain(state) ? { targets: prey.slice(0, n).map(c => c.iid), fuel: fuel.slice(0, n) } : null;
+}
+
+// Of the value of a creature: what every one has, and what a 1/1 has on top of that.
+const JUST_A_CREATURE = 100;
+const GOBLIN_WORTH = 25;
+
+/** The red spells of Tempest that need a rule of their own. Undefined for any other, null to keep it. */
+function redSpell(card, state, x) {
+  const does = op => stepOf(card, op);
+  if (card.dividesX) return thunderPlan(card, state, x ?? 0);
+  if (card.additionalCost?.type === 'discardLandsX') return scorchPlan(card, state, x ?? 0)?.targets ?? null;
+  // Apocalypse
+  if (does('exile')?.to?.each) {
+    const all = who => state[who].bf.reduce((sum, c) => sum + worthOf(c, state), 0);
+    const hand = state.o.hand.filter(c => c.iid !== card.iid).length;
+    return ownMain(state) && all('p') - all('o') - 40 * hand >= 2 * MIN_SWEEP_GAIN ? [] : null;
+  }
+  // Blood Frenzy: 4 more damage wins the duel, or the player's best one fights for the last time.
+  if (does('doom')) {
+    if (!blocksMade(state)) return null;
+    const through = unblocked(state).filter(c => canTarget(c, card, state));
+    if (state.active === 'o' && through.length && raised(state, null, totalPower(unblocked(state), state) + 4) >= state.p.life) return [through[0].iid];
+    const safe = c => state.active === 'o' || blocked(state, c) || state.o.life - total(incoming(state)) - raised(state, null, 4) >= 5;
+    const best = bestOf(creatures(state, 'p').filter(c => SCRIPT_AIMS.fighter(c, card, state) && canTarget(c, card, state) && safe(c) && !willRegenerate(c, state)), state);
+    return best && value(best, state) >= 170 ? [best.iid] : null;
+  }
+  // Deadshot: the player's own creature can be the one that shoots, and it stays tapped.
+  if (does('deadshot')) {
+    const all = [...creatures(state, 'o'), ...creatures(state, 'p')].filter(c => canTarget(c, card, state));
+    const plans = all.flatMap(by => all.filter(c => c.controller === 'p' && c !== by && !takesNoDamage(c) && !willRegenerate(c, state) && raised(state, null, getPow(by, state)) >= toughnessLeft(c, state))
+      .map(c => ({ targets: [by.iid, c.iid], gain: value(c, state) + (by.controller === 'p' ? (by.tapped ? 0 : 20) : by.tapped ? 0 : -10) })));
+    const best = bestBy(plans, p => p.gain);
+    return ownMain(state) && best?.gain >= 150 ? best.targets : null;
+  }
+  // Flame Wave: to win, or for what it kills.
+  if (card.aim === 'player' && card.steps.some(s => s.op === 'damage' && s.to?.whose === 'target')) {
+    const damage = raised(state, null, does('damage').amount);
+    const killed = creatures(state, 'p').filter(c => !takesNoDamage(c) && !willRegenerate(c, state) && toughnessLeft(c, state) <= damage).reduce((sum, c) => sum + value(c, state), 0);
+    return ownMain(state) && (state.p.life <= damage || killed >= 200) ? ['p'] : null;
+  }
+  // Mogg Infestation: big creatures of the player's become small ones, or small ones of the AI's become twice as many.
+  if (does('infest')) {
+    const shrinks = who => creatures(state, who).filter(c => !willRegenerate(c, state)).reduce((sum, c) => sum + value(c, state) - JUST_A_CREATURE - 2 * GOBLIN_WORTH, 0);
+    const best = shrinks('p') >= -shrinks('o') ? { who: 'p', gain: shrinks('p') } : { who: 'o', gain: -shrinks('o') };
+    return ownMain(state) && best.gain >= MIN_SWEEP_GAIN ? [best.who] : null;
+  }
+  // Fighting Chance: for attackers that would be lost.
+  if (does('flipForBlockers')) return state.active === 'o' && blocksMade(state) && dying(state).reduce((sum, d) => sum + value(d.c, state), 0) >= 90 ? [] : null;
+  return undefined;
+}
+
+/** The red abilities of Tempest that need a rule of their own. Undefined for any other, null to keep it. */
+function redAbility(card, state, ability) {
+  const does = op => stepOf(ability, op);
+  const prey = is => bestOf(creatures(state, 'p').filter(c => canTarget(c, card, state) && is(c)), state);
+  // Duct Crawler: when it can get rid of everybody who could block it.
+  if (does('cantBlockSource')) {
+    const guards = beforeAttack(state) && attackers(state).some(c => c.iid === card.iid) ? creatures(state, 'p').filter(b => canBlockDuel(b, card, state.p.bf, state)) : [];
+    const able = guards.length && guards.every(c => canTarget(c, card, state)) && buildTapActions(state, String(2 * guards.length)).affordable;
+    return able ? { targets: [guards[0].iid] } : null;
+  }
+  // Furnace Brood: for somebody who would get away.
+  if (does('noRegeneration')) {
+    const caught = blocksMade(state) ? combats(state).flatMap(f => [f.att, ...f.blockers]).filter(c => c.controller === 'p' && willRegenerate(c, state) && canTarget(c, card, state)) : [];
+    const foes = c => combats(state).flatMap(f => (f.att.iid === c.iid ? f.blockers : f.blockers.some(b => b.iid === c.iid) ? [f.att] : []));
+    return aimedAt(first(bestOf(caught.filter(c => raised(state, null, totalPower(foes(c), state)) >= toughnessLeft(c, state)), state)));
+  }
+  // Mogg Assassin: the player picks the AI's best, and each goes half of the time.
+  if (does('assassinate')) {
+    const best = prey(() => true);
+    const risk = Math.max(0, ...creatures(state, 'o').map(c => value(c, state)));
+    return best && (ownMain(state) || spareMana(state)) && value(best, state) >= Math.max(45, risk) ? { targets: [best.iid] } : null;
+  }
+  // Starke of Rath: the player gets Starke, and can turn him against the AI. Once he is lost anyway, that doesn't matter.
+  if (does('destroyAndDefect')) {
+    const best = bestBy(state.p.bf.filter(c => (isArt(c) || isCre(c)) && canTarget(c, card, state)), c => worthOf(c, state));
+    const lost = isDoomed(card, state);
+    const next = Math.max(0, ...state.o.bf.filter(c => (isArt(c) || isCre(c)) && c.iid !== card.iid).map(c => worthOf(c, state)));
+    return best && (lost || ownMain(state)) && worthOf(best, state) >= (lost ? 45 : Math.max(170, next + 30)) ? { targets: [best.iid], urgent: lost } : null;
+  }
+  // Shard Phoenix
+  if (ability.only === 'yourUpkeep') return {};
+  const burst = does('damage');
+  if (burst?.to?.each === 'grounded' && givesItselfUp(ability)) {
+    const gain = sweepGain({ ...state, p: { ...state.p, life: 99 }, o: { ...state.o, life: 99 } }, raised(state, null, burst.amount), c => !flies(c, state));
+    return (ownMain(state) || blocksMade(state)) && gain >= (isDoomed(card, state) ? 1 : 60) ? { urgent: true } : null;
   }
   return undefined;
 }
@@ -1453,6 +1582,8 @@ function scriptAbility(card, state, ability) {
   if (blue !== undefined) return blue;
   const black = blackAbility(card, state, ability);
   if (black !== undefined) return black;
+  const red = redAbility(card, state, ability);
+  if (red !== undefined) return red;
   const own = shadowAbility(card, state, ability) ?? (ability.removes || ability.price ? counterAbility(card, state, ability) : undefined);
   if (own !== undefined) return own || null;
   if (does('grantKeyword')?.to?.whose === 'caster') return rally({ ...card, steps: ability.steps }, state) && { targets: [] };
@@ -2280,6 +2411,8 @@ export function chooseX(card, state, most) {
   }
   if (card.id === 'aether_tide') return tidePlan(card, state, most)?.targets.length ?? 0;
   if (card.additionalCost?.type === 'discardCardsX') return Math.min(most, hopeFuel(card, state).length, state.p.hand.length);
+  if (card.dividesX) return thunderPlan(card, state, most)?.length ?? 0;
+  if (card.additionalCost?.type === 'discardLandsX') return scorchPlan(card, state, most)?.targets.length ?? 0;
   if (card.moreTargets === 'X' && card.effect === 'script') return Math.min(most, blackSpell(card, state)?.length ?? 0);
   switch (card.effect) {
     case 'luckyNumber': {
@@ -2336,6 +2469,7 @@ const weakest = state => bestBy(creatures(state, 'o'), c => -(isDoomed(c, state)
 export function castExtras(card, targets, state, x) {
   if (card.additionalCost?.type === 'discardCardsX') return { discards: hopeFuel(card, state).slice(0, x).map(c => c.iid) };
   if (card.castOnly === 'ownEndStep') return { xVal: necroDraw(state) };
+  if (card.additionalCost?.type === 'discardLandsX') return { discards: scorchPlan(card, state, targets.length)?.fuel.map(c => c.iid), moreTgts: targets.slice(1) };
   if (card.additionalCost?.type === 'payLifeX') return { xVal: hatred(card, state)?.xVal };
   if (makesMana(card)) return { additionalCostIid: weakest(state)?.iid };
   if (card.id === 'aether_tide') return { discards: tidePlan(card, state, targets.length)?.fuel.map(c => c.iid), ...(targets.length > 1 && { moreTgts: targets.slice(1) }) };
@@ -2426,7 +2560,7 @@ function isUsable(card, ability, state) {
   if (taps && (isLand(card) && !isCre(card) ? card.tapped : !isReady(card, state))) return false;
   if (ability.removes && !(card.counters?.[ability.removes] >= (ability.removeCount ?? 1)) && ability.effect !== 'batteryMana') return false;
   if (ability.myTurnOnly && state.active !== 'o') return false;
-  if (!isTimeFor(ability, state, 'o')) return false;
+  if (!isTimeFor(ability, state, 'o', card)) return false;
   if (ability.myUpkeepOnly && !(state.active === 'o' && state.phase === PHASE.UPKEEP)) return false;
   if (ability.makes?.perCounter && !(card.counters?.[ability.makes.perCounter] > 0)) return false;
   if (/sacArt/.test(ability.cost) && !state.o.bf.some(isArt)) return false;
@@ -2443,7 +2577,8 @@ function isUsable(card, ability, state) {
 }
 
 // The best creature that `damage` kills, or the player if it is time for that.
-function shoot(card, state, damage, { hits = () => true, players = true } = {}) {
+function shoot(card, state, printed, { hits = () => true, players = true } = {}) {
+  const damage = raised(state, null, printed);
   if (players && state.p.life <= damage) return ['p'];
   const best = bestBy(creatures(state, 'p').filter(c => !takesNoDamage(c) && hits(c) && canTarget(c, card, state) && !willRegenerate(c, state)
     && toughnessLeft(c, state) + (c.damageShield || 0) <= damage && scoreThreat(c, state) >= 2), c => value(c, state));
@@ -3475,6 +3610,15 @@ export function chooseOption(choice, state) {
   }
   // Dauthi Mindripper, for two cards or more.
   if (choice.sourceCardId && ids.includes('yes') && getBF(state, choice.sourceCardId)?.id === 'dauthi_mindripper') return state.p.hand.length >= 2 ? 'yes' : 'no';
+  if (choice.sourceCardId && ids.includes('yes')) {
+    const source = getBF(state, choice.sourceCardId);
+    // Chaotic Goo gambles as long as it survives a loss. Magmasaur bursts once that wins the duel or sweeps the player's side.
+    if (source?.id === 'chaotic_goo') return source.counters?.P1P1 > 1 ? 'yes' : 'no';
+    if (source?.id === 'magmasaur') {
+      const n = raised(state, null, source.counters?.P1P1 ?? 0);
+      return n && sweepGain(state, n, c => !flies(c, state) && c.iid !== source.iid) >= value(source, state) ? 'no' : 'yes';
+    }
+  }
   const chosen = ANSWERS[choice.kind]?.(choice, state, ids);
   if (chosen) return chosen;
   if (ids.includes('flying') && ids.includes('firststrike')) return 'flying';
@@ -3778,8 +3922,16 @@ const ANSWERS = {
   swapBlockers: (choice, state, ids) => bestTrade(state, state.p.bf.find(c => c.iid === choice.iid)).partner?.iid ?? ids[0],
   edict: (choice, state, ids) => bestBy(state.o.bf.filter(c => ids.includes(c.iid)), c => -worthOf(c, state)).iid,
   // The target of a trigger: it tries each of them. Of cards that come back to the hand, the one that it wants most.
+  // Red cards of Tempest
+  assassinate: (choice, state, ids) => bestBy(inPlayOf(state, ids.filter(id => id !== choice.first || ids.length === 1)), c => (c.controller === 'p' ? 1 : -1) * value(c, state)).iid,
+  // Tapped Mountains first. The Dragon stays home if there are only a few.
+  sacrificeUnless: (choice, state, ids) => bestBy(state.o.bf.filter(c => ids.includes(c.iid)), c => (c.tapped ? 1 : 0) - landColors(c, state).length).iid,
   aimTrigger(choice, state, ids) {
     const { script, source } = choice;
+    // Pandemonium, Mogg Bombers
+    const blast = stepOf(script, 'damage');
+    const shot = blast && (shoot(source, state, blast.amount, { players: ids.includes('p'), hits: c => ids.includes(c.iid) })?.[0] ?? (ids.includes('p') ? 'p' : null));
+    if (shot) return shot;
     if (stepOf(script, 'regrow')) return bestBy(state.o.gy.filter(c => ids.includes(c.iid)), c => keepWorth(c, state) + (isCre(c) ? presence(c, state) / 100 : 0))?.iid;
     if (stepOf(script, 'hold')) return bestOf(creatures(state, 'p').filter(c => ids.includes(c.iid) && !c.lockedByIid), state)?.iid ?? ids[0];
     // Phyrexian Splicer: whoever gets past the blockers with it.

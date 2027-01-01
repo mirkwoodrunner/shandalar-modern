@@ -3,7 +3,7 @@
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
 import { everyone, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLegendary, isOfType, isSort } from './cardTypes.js';
-import { COLOR_WORDS, altered, applyPermanentCopy, askLater, buffed, burn, canBeTarget, changedForGood, counterSpell, createToken, destroyIfAble, fizzles, foeOf, gainsLife, outOfCombat, pickRandom, printedOf } from '../DuelCore.js';
+import { COLOR_WORDS, altered, applyPermanentCopy, askLater, buffed, burn, canBeTarget, changedForGood, counterSpell, createToken, destroyIfAble, fizzles, flipFor, foeOf, gainsLife, outOfCombat, pickRandom, printedOf } from '../DuelCore.js';
 import { blocksOf, isBlocked } from './combat.js';
 import { without } from './effects.js';
 import { UNTIL_END_OF_TURN, addCounters, changeControl, checkControlGrants, checkDeath, checkLegendRule, discardCard, dlog, drawD, getBF, getPow, getTou, hurtCreatures, isProtectedFromSource, loseLife, performDraws, recomputeTypeEffects, tapPermanent, zMove } from './state.js';
@@ -41,6 +41,8 @@ const KINDS = {
   allured: (c, state, card) => isCre(c) && getPow(c, state) <= (card.counters?.TREASURE ?? 0),
   bountied: c => isCre(c) && c.counters?.BOUNTY > 0, // Bounty Hunter
   accompanied: (c, state) => isCre(c) && state[c.controller].bf.some(x => isCre(x) && x.iid !== c.iid), // Cannibalize
+  fighter: c => isCre(c) && (c.attacking || c.blocking != null), // Blood Frenzy
+  foesCreature: (c, _, card) => isCre(c) && c.controller !== card.controller, // Mogg Assassin
 };
 /** The player of the event that set off a trigger: who cast, discarded, played a land or took damage, or whose turn it is. */
 const playerOfEvent = event => event?.who ?? event?.casterId ?? event?.activePlayer;
@@ -48,9 +50,9 @@ const playerOfEvent = event => event?.who ?? event?.casterId ?? event?.activePla
 const playerOf = (who, { caster, tgt, event }) => ({ caster, opponent: caster && foeOf(caster), target: tgt, eventPlayer: playerOfEvent(event), victim: event?.targetController }[who]);
 /** The card that the event is about: what was dealt damage or died. */
 const subjectOf = event => event?.targetId ?? event?.cardId;
-/** The permanent that a step means with `to`. `host` is what an Aura enchants, and `attacker` and `subject` are those of the event. */
+/** The permanent that a step means with `to`. `host` is what an Aura enchants, and `attacker`, `blocker` and `subject` are those of the event. */
 const permanentOf = (state, to, { card, tgt, event }) => (to === 'host' ? everyone(state).find(c => c.enchantments?.some(e => e.iid === card.iid))
-  : getBF(state, to === 'self' ? card.iid : to === 'attacker' ? event.attackerId : to === 'subject' ? subjectOf(event) : tgt));
+  : getBF(state, to === 'self' ? card.iid : to === 'attacker' ? event.attackerId : to === 'blocker' ? event.blockerId : to === 'subject' ? subjectOf(event) : tgt));
 /** All permanents that a step means with `{ each, whose?, keyword?, without?, color?, tapped?, nonbasic?, bare?, other? }`. `whose` is a player as for `who`. */
 const groupOf = (state, { each, whose, keyword, without, color, tapped, nonbasic, bare, other }, { card, caster, tgt, event } = {}) => everyone(state).filter(c => KINDS[each](c, state)
   && (!whose || c.controller === playerOf(whose, { caster, tgt, event })) && (!other || c.iid !== card.iid)
@@ -89,6 +91,11 @@ export const stillAimed = (state, { card, caster, targets }) => targets.some(id 
 
 /** The number that an amount stands for: itself, "x", or something counted as the spell or ability resolves. */
 function countOf(state, amount, { card, caster, tgt, xVal, paid, event }) {
+  if (amount === 'ownCounters') return getBF(state, card.iid)?.counters?.P1P1 ?? 0; // Magmasaur
+  if (amount === 'ownHand') return state[caster].hand.length; // Apocalypse
+  if (amount === 'share') return 0; // Rolling Thunder: each target has its own. See runScript.
+  // Kindle: "2 plus the number of cards named Kindle in all graveyards."
+  if (amount?.buried) return amount.plus + [...state.p.gy, ...state.o.gy].filter(c => c.name === amount.buried).length;
   // As much as the damage that set off the trigger, and the number of creatures that attack.
   if (amount === 'eventAmount') return event?.amount ?? 0;
   if (amount === 'attackers') return event?.attackerIids?.length ?? 0;
@@ -112,10 +119,14 @@ function becomes(state, iid, layerDef) {
 }
 
 const OPS = {
-  damage(state, { to, amount: printed }, { card, caster, tgt, amount, event }) {
+  /** `from: 'host'`: the enchanted creature deals it (Dizzying Gaze). Pandemonium names the creature itself. */
+  damage(state, { to, amount: printed, from }, { card, caster, tgt, amount, event }) {
+    const source = from === 'host' ? permanentOf(state, 'host', { card }) : from ?? card;
+    if (!source) return state;
+    if (from) return amount > 0 ? burn(state, source, tgt, amount) : state;
     if (to?.each) return hurtCreatures(state, groupOf(state, to, { card, caster, tgt }), amount, card);
     // Price of Progress counts what each player has.
-    if (to === 'eachPlayer') return [caster, foeOf(caster)].map(w => [w, countOf(state, printed, { caster: w })]).reduce((s, [w, n]) => (n > 0 ? burn(s, card, w, n) : s), state);
+    if (to === 'eachPlayer') return [caster, foeOf(caster)].map(w => [w, printed?.count ? countOf(state, printed, { caster: w }) : amount]).reduce((s, [w, n]) => (n > 0 ? burn(s, card, w, n) : s), state);
     return amount > 0 ? burn(state, card, playerOf(to, { caster, tgt, event }), amount) : state;
   },
   draw: (state, { who = 'caster' }, { caster, tgt, amount, event }) => drawD(state, playerOf(who, { caster, tgt, event }), amount),
@@ -131,7 +142,8 @@ const OPS = {
     return one ? kill(state, one) : state;
   },
   /** Pit Spawn: a creature that has died stays in the graveyard. */
-  exile(state, { to }, { card, tgt, event }) {
+  exile(state, { to }, { card, caster, tgt, event }) {
+    if (to?.each) return dlog(groupOf(state, to, { card, caster, tgt }).reduce((s, x) => (getBF(s, x.iid) ? zMove(s, x.iid, x.controller, x.owner ?? x.controller, 'exile') : s), state), `${card.name} exiles everything.`, 'effect'); // Apocalypse
     const c = permanentOf(state, to, { card, tgt, event });
     return c ? dlog(zMove(state, c.iid, c.controller, c.owner ?? c.controller, 'exile'), `${card.name} exiles ${c.name}.`, 'effect') : state;
   },
@@ -153,7 +165,8 @@ const OPS = {
     return dlog(ns, `${card.name} puts ${found.card.name} on top of ${found.owner}'s library.`, 'effect');
   },
   /** A card goes from its owner's graveyard to their hand. */
-  regrow(state, _, { card, tgt }) {
+  regrow(state, { to }, { card, tgt: aimed }) {
+    const tgt = to === 'self' ? card.iid : aimed; // Shard Phoenix
     const found = inGraveyard(state, tgt);
     return found ? dlog(zMove(state, tgt, found.owner, found.owner, 'hand'), `${card.name} returns ${found.card.name} to ${found.owner}'s hand.`, 'effect') : state;
   },
@@ -371,6 +384,71 @@ const OPS = {
   shedHand: (state, _, { card, caster }) => askLater(state, 'shedHand', { source: card, who: caster }),
   /** Volrath's Dungeon: "Target player puts a card from their hand on top of their library." */
   cardToTop: (state, { who = 'caster' }, { card, caster, tgt }) => askLater(state, 'cardToTop', { source: card, who: playerOf(who, { caster, tgt }) }),
+  /** "Flip a coin. If you win the flip, ... If you lose the flip, ..." */
+  coinFlip(state, { win = [], lose = [] }, { card, caster, tgt, xVal, event }) {
+    const [flipped, won] = flipFor(state, caster, card.name);
+    const ns = dlog(flipped, `${card.name}: ${caster} ${won ? 'wins' : 'loses'} the flip.`, 'effect');
+    return runScript(ns, { steps: won ? win : lose }, { card, caster, targets: [tgt].filter(Boolean), xVal, event });
+  },
+  /** "Destroy that creature at the beginning of the next end step." */
+  doom: (state, _, { tgt }) => (getBF(state, tgt) ? altered(state, tgt, () => ({ destroyAtNextEnd: true })) : state),
+  /** Duct Crawler: "Target creature can't block this creature this turn." */
+  cantBlockSource: (state, _, { card, tgt }) => (getBF(state, tgt) ? dlog(buffed(state, tgt, { cantBlockIid: card.iid }), `${getBF(state, tgt).name} can't block ${card.name} this turn.`, 'effect') : state),
+  /** Fighting Chance: "For each blocking creature, flip a coin. If you win the flip, prevent all combat damage that would be dealt by that creature this turn." */
+  flipForBlockers: (state, _, { card, caster }) => everyone(state).filter(c => isCre(c) && c.blocking != null).reduce((before, c) => {
+    const [s, won] = flipFor(before, caster, card.name);
+    return won ? dlog(altered(s, c.iid, () => ({ preventCombatDamageDealt: true })), `${card.name}: ${caster} wins the flip. ${c.name} deals no combat damage this turn.`, 'effect')
+      : dlog(s, `${card.name}: ${caster} loses the flip for ${c.name}.`, 'effect');
+  }, state),
+  noRegeneration: (state, _, { card, tgt }) => (getBF(state, tgt) ? dlog(altered(state, tgt, () => ({ cantRegenerateThisTurn: true, regenerating: false })), `${card.name}: ${getBF(state, tgt).name} can't be regenerated this turn.`, 'effect') : state),
+  /** Deadshot: the first target becomes tapped and deals damage equal to its power to the second. */
+  deadshot(state, _, { caster, aimed: [shooterIid, preyIid], targets }) {
+    const shooter = targets.includes(shooterIid) && getBF(state, shooterIid);
+    if (!shooter) return state;
+    const tapped = shooter.tapped ? state : tapPermanent(state, shooter.controller, shooterIid);
+    const power = getPow(shooter, state);
+    return targets.includes(preyIid) && power > 0 ? burn(dlog(tapped, `${caster} has ${shooter.name} shoot ${getBF(state, preyIid).name}.`, 'effect'), shooter, preyIid, power) : tapped;
+  },
+  /** Mogg Assassin. SIMPLIFICATION: the opponent chooses their target as this resolves. */
+  assassinate: (state, _, { card, caster, tgt }) => askLater(state, 'assassinate', { source: card, who: foeOf(caster), first: tgt }),
+  /** Mogg Infestation: tokens for each creature that died, and not for one that was regenerated or exiled. */
+  infest(state, { token, amount: each }, { card, tgt }) {
+    const doomed = state[tgt].bf.filter(isCre);
+    const ns = doomed.reduce((s, c) => (getBF(s, c.iid) ? destroyIfAble(s, getBF(s, c.iid), card) : s), state);
+    const died = doomed.filter(c => !getBF(ns, c.iid) && (c.isToken || inGraveyard(ns, c.iid))).length;
+    return died ? createToken(ns, token, died * each, tgt, card.iid) : ns;
+  },
+  /** "Whenever a creature enters, that creature's controller may have it deal damage equal to its power to any target of their choice." */
+  pandemonium(state, _, { card, event }) {
+    const c = getBF(state, event.cardId) ?? inGraveyard(state, event.cardId)?.card.lastForm;
+    const power = c ? getPow(c, state) : 0;
+    return power > 0 ? askLater(state, 'aimTrigger', { source: card, who: c.controller, event,
+      script: { aim: 'any', may: true, ask: `you may choose a target for ${power} damage from ${c.name}`, steps: [{ op: 'damage', to: 'target', amount: power, from: c }] } }) : state;
+  },
+  /** Paroxysm: "that player reveals the top card of their library. If that card is a land card, destroy that creature. Otherwise, it gets +3/+3 until end of turn." */
+  paroxysm(state, _, { card }) {
+    const c = permanentOf(state, 'host', { card });
+    const top = c && state[c.controller].lib[0];
+    if (!top) return state;
+    const ns = dlog(state, `${card.name}: ${c.controller} reveals ${top.name}.`, 'effect');
+    return isLand(top) ? destroyIfAble(ns, c, card) : dlog(buffed(ns, c.iid, { power: 3, toughness: 3 }), `${c.name} gets +3/+3 until end of turn.`, 'effect');
+  },
+  /** Rathi Dragon: "sacrifice it unless you sacrifice two Mountains." */
+  sacrificeUnless: (state, { land }, { card, caster, amount }) => (getBF(state, card.iid) ? askLater(state, 'sacrificeUnless', { source: card, who: caster, land, left: amount }) : state),
+  /** Shocker: "that player discards all the cards in their hand, then draws that many cards." */
+  newHand(state, { who = 'target' }, { card, caster, tgt, event }) {
+    const w = playerOf(who, { caster, tgt, event });
+    const { hand } = state[w];
+    const ns = hand.reduce((s, c) => discardCard(s, w, c.iid, { cause: 'effect', sourceName: card.name }), state);
+    return hand.length ? drawD(dlog(ns, `${card.name}: ${w} discards their hand and draws ${hand.length} card(s).`, 'effect'), w, hand.length) : state;
+  },
+  /** Starke of Rath: "Destroy target artifact or creature. That permanent's controller gains control of Starke." */
+  destroyAndDefect(state, _, { card, tgt }) {
+    const c = getBF(state, tgt);
+    const ns = destroyIfAble(state, c, card);
+    const self = getBF(ns, card.iid);
+    return self && self.controller !== c.controller ? dlog(changeControl(ns, self.iid, c.controller, null), `${c.controller} gains control of ${self.name}.`, 'effect') : ns;
+  },
   /** Sacred Ground: the land of the event comes back from its owner's graveyard. */
   returnLost(state, _, { card, event }) {
     const found = inGraveyard(state, event.cardIid);
@@ -439,7 +517,7 @@ export function aimsOf(state, aim, card, caster) {
 }
 
 /** `aim` and `steps` are those of the spell, ability or trigger, not of the card. `event` is the payload of what set off a trigger. */
-export function runScript(state, { steps, aim }, { card, caster, targets, xVal, paid, event }) {
+export function runScript(state, { steps, aim }, { card, caster, targets, xVal, paid, event, shares }) {
   const left = aim ? (targets ?? []).filter(id => fits(state, aim, id, card, caster)) : targets?.slice(0, 1) ?? [];
   if (aim && !left.length) return fizzles(state, card);
   const [tgt] = left;
@@ -450,6 +528,7 @@ export function runScript(state, { steps, aim }, { card, caster, targets, xVal, 
     if (!OPS[step.op]) return dlog(s, `${card.name}: unknown script op ${step.op}.`, 'script-error');
     if (needsSource >= 0 && i > needsSource && !getBF(state, card.iid)) return s; // Nothing was sacrificed.
     // A step for the target is for each of them (Tidal Surge).
-    return (step.to === 'target' && left.length > 1 ? left : [tgt]).reduce((ns, id) => OPS[step.op](ns, step, { card, caster, tgt: id, targets: left, amount: amounts[i], xVal, event }), s);
+    // `aimed` are all targets as they were chosen, and `shares` how much damage each of them gets (Rolling Thunder).
+    return (step.to === 'target' && left.length > 1 ? left : [tgt]).reduce((ns, id) => OPS[step.op](ns, step, { card, caster, tgt: id, targets: left, aimed: targets, amount: step.amount === 'share' ? shares?.[id] ?? 0 : amounts[i], xVal, event }), s);
   }, state);
 }

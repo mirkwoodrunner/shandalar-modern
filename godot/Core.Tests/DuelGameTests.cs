@@ -207,6 +207,7 @@ public class DuelGameTests
             case "attack" or "tap" or "untap": Assert.That(e.Iids, Is.Not.Empty); break;
             case "leave": Assert.That(e.Left, Is.Not.Empty); break;
             case "block": Assert.That(e.Blocks, Is.Not.Empty); break;
+            case "coins": Assert.That(e.Coins.Select(c => c.Label), Is.Not.Empty.And.All.Not.Empty); break;
         }
     }
 
