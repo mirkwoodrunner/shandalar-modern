@@ -490,6 +490,7 @@ case "sacrificeUnless_BRG":   // Vaevictis Asmadi
 case "sacrificeUnless_WUB":   // Chromium
 case "sacrificeUnless_GWU":   // Arcades Sabboth
 case "sacrificeUnless_G":     // Convert Creature
+case "sacrificeUnless_GG":    // Child of Gaea
 case "demonicHordesUpkeep": { // BBB, or tap it and lose a land
   if (w !== ns.active) break;
   const hordes = c.upkeep === "demonicHordesUpkeep";

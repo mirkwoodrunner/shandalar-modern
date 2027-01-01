@@ -2,7 +2,7 @@
 // Runs a card script: the steps that a spell, ability or trigger has in its card's data (docs/SYSTEMS.md S36).
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
-import { everyone, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLegendary, isOfType, isSort } from './cardTypes.js';
+import { everyone, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isOfType, isSort } from './cardTypes.js';
 import { COLOR_WORDS, becomeCreature, resolveEff, shuffle, altered,applyPermanentCopy, askLater, buffed, burn, canBeTarget, changedForGood, counterSpell, createToken, destroyIfAble, fizzles, flipFor, foeOf, gainsLife, hostsFor, outOfCombat, pickRandom, printedOf } from '../DuelCore.js';
 import { blocksOf, isBlocked } from './combat.js';
 import { askFromHand, without } from './effects.js';
@@ -110,6 +110,17 @@ const STACKED = {
   atSelf: (i, card) => i.targets?.length === 1 && i.targets[0] === card.iid, // Silver Wyvern
 };
 const inGraveyard = (state, iid) => ['p', 'o'].flatMap(w => state[w].gy.filter(c => c.iid === iid).map(c => ({ card: c, owner: w })))[0] ?? null;
+/** Gamekeeper: exiled, then cards are revealed until a creature card, which enters. The others go to the graveyard. */
+function gamekeeper(state, card, caster) {
+  const found = inGraveyard(state, card.iid);
+  if (!found) return state;
+  let ns = zMove(state, card.iid, found.owner, found.owner, 'exile');
+  const at = ns[caster].lib.findIndex(isCre);
+  const revealed = ns[caster].lib.slice(0, at < 0 ? undefined : at + 1);
+  ns = dlog(ns, `${card.name}: ${caster} reveals ${revealed.map(c => c.name).join(', ') || 'nothing'}.`, 'effect');
+  ns = revealed.filter(c => !isCre(c)).reduce((s, c) => zMove(s, c.iid, caster, caster, 'gy'), ns);
+  return at < 0 ? ns : zMove(ns, revealed[at].iid, caster, caster, 'bf');
+}
 
 /** Is this still something the aim allows? */
 export function fits(state, aim, id, card, caster) {
@@ -140,6 +151,7 @@ function countOf(state, amount, { card, caster, tgt, xVal, paid, event }) {
   if (amount?.buried) return amount.plus + [...state.p.gy, ...state.o.gy].filter(c => c.name === amount.buried).length;
   // As much as the damage that set off the trigger, and the number of creatures that attack.
   if (amount === 'eventAmount') return event?.amount ?? 0;
+  if (amount === 'eventFungus') return event?.fungus ?? 0;
   if (amount === 'attackers') return event?.attackerIids?.length ?? 0;
   if (amount === 'x') return xVal ?? 0;
   // An ability that removes all counters gets one more than it removed as its X (Essence Bottle, Torture Chamber).
@@ -362,7 +374,7 @@ const OPS = {
   sacrifice: (state, { who = 'target' }, { card, caster, tgt, amount }) => askLater(state, 'edict', { source: card, who: { caster, opponent: foeOf(caster), target: tgt }[who], left: amount }),
   /** Basic lands of the caster's choice go from the library onto the battlefield. */
   // `to: 'hand'` (Braidwood Sextant), `any` land (Crop Rotation), a creature `type` (Goblin Matron).
-  searchLand: (state, { tapped = false, may = false, land, to = 'bf', any, type }, { card, caster, amount }) => askLater(state, 'searchLand', { source: card, who: caster, to, left: amount ?? 1, may, tapped, ...(land && { land }), ...(any && { any }), ...(type && { type }) }),
+  searchLand: (state, { tapped = false, may = false, land, to = 'bf', any, type, creature }, { card, caster, amount }) => askLater(state, 'searchLand', { creature, source: card, who: caster, to, left: amount ?? 1, may, tapped, ...(land && { land }), ...(any && { any }), ...(type && { type }) }),
   /**
    * Wall of Tears: the creature that it blocks goes back to its owner's hand at end of combat, even if the Wall is gone by then.
    * Contempt (`to: 'host'`): the enchanted creature and the Aura. The Aura is last in the list, so it leaves first, before its creature takes it along.
@@ -964,6 +976,40 @@ const OPS = {
   gamble: (state, _, { card, caster }) => askLater(state, 'gamble', { source: card, who: caster }),
   /** Goblin Lackey and Sneak Attack: "You may put a creature card from your hand onto the battlefield." */
   putFromHand: (state, { subtype, creature, sneak }, { card, caster }) => askLater(state, 'putFromHand', { source: card, who: caster, subtype, creature, sneak }),
+  // The green cards of Urza's block.
+  /** Argothian Wurm: "any player may sacrifice a land", the player whose turn it is first. */
+  anyoneSacrificesLand: (state, _, { card, caster }) => (getBF(state, card.iid) ? askLater(state, 'wurm', { source: card, who: state.active, owner: caster, next: true }) : state),
+  /** Carpet of Flowers: once each turn, as much mana of one color as the opponent has Islands. */
+  carpet(state, _, { card, caster }) {
+    const islands = state[foeOf(caster)].bf.filter(c => isLandOf(c, 'Island')).length;
+    return !islands || state.turnState.carpets?.includes(card.iid) ? state : askLater(state, 'carpet', { source: card, who: caster, amount: islands });
+  },
+  enchantmentsToTop: (state, _, { card }) => everyone(state).filter(isEnch).reduce((s, c) => {
+    if (!getBF(s, c.iid)) return s; // An Aura that left with its permanent.
+    const owner = c.owner ?? c.controller;
+    const moved = zMove(s, c.iid, c.controller, owner, 'lib');
+    const { lib } = moved[owner];
+    const top = lib.find(x => x.iid === c.iid);
+    return top ? { ...moved, [owner]: { ...moved[owner], lib: [top, ...lib.filter(x => x !== top)] } } : moved;
+  }, dlog(state, `${card.name} puts the enchantments on top of their owners' libraries.`, 'effect')),
+  pastBlockers: (state, _, { card }) => (getBF(state, card.iid)
+    ? dlog(buffed(state, card.iid, { asUnblocked: true }), `${card.name} will deal its damage to the player.`, 'effect') : state),
+  mayDraw: (state, { who = 'caster' }, { card, caster, tgt, event }) => askLater(state, 'mayDraw', { source: card, who: playerOf(who, { caster, tgt, event }) ?? caster }),
+  gamekeeper: (state, _, { card, caster }) => gamekeeper(state, card, caster),
+  sacrificeEnchantmentOrSelf: (state, _, { card, caster }) => (getBF(state, card.iid) ? askLater(state, 'feedWurm', { source: card, who: caster }) : state),
+  /** Pattern of Rebirth: the search is by the player who controlled the creature. */
+  rebirth: (state, _, { card, caster }) => askLater(state, 'searchLand', { source: card, who: card.hostController ?? caster, to: 'bf', left: 1, creature: true, may: true }),
+  clearFungus: state => everyone(state).filter(c => c.counters?.FUNGUS)
+    .reduce((s, c) => altered(s, c.iid, x => ({ counters: { ...x.counters, FUNGUS: 0 } })), state),
+  /** Treefolk Mystic: "destroy all Auras attached to that creature." */
+  stripAuras(state, _, { card, event }) {
+    const other = getBF(state, event.blockerId === card.iid ? event.attackerId : event.blockerId);
+    return (other?.enchantments ?? []).reduce((s, e) => (getBF(s, e.iid) ? destroyIfAble(s, getBF(s, e.iid), card) : s), state);
+  },
+  destroyHost(state, _, { card }) {
+    const host = everyone(state).find(c => c.enchantments?.some(e => e.iid === card.iid));
+    return host ? destroyIfAble(state, host, card) : state;
+  },
   /** Goblin Welder: the artifact card is chosen as this resolves. */
   weld: (state, _, { card, caster, tgt }) => askLater(state, 'weld', { source: card, who: caster, target: tgt }),
   /** Incendiary: its controller chooses where the damage goes. */
@@ -1008,7 +1054,8 @@ const OPS = {
     return dlog({ ...state, [w]: { ...state[w], mana: pool } }, `${card.name}: ${w} gets +${mana}.`, 'mana');
   },
   /** `doomed`: "Destroy it at the beginning of the next end step." (Hornet Cannon) */
-  createToken(state, { token, doomed, fleeting }, { card, caster, amount }) {
+  createToken(state, { token, doomed, fleeting, who = 'caster' }, { card, caster: own, tgt, amount, event }) {
+    const caster = playerOf(who, { caster: own, tgt, event }); // Greener Pastures gives the other player theirs.
     const ns = createToken(state, token, amount, caster, card.iid);
     if (!doomed && !fleeting) return ns;
     // `fleeting`: Waylay's Knights are exiled at the next cleanup step.

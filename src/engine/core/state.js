@@ -702,7 +702,7 @@ export function noteHit(state, by, on, amount, name = "", combat = false) {
   // Jackal Pup, Mogg Maniac, Wall of Essence, and Death Pits of Rath for every creature
   const heeds = event => c => c.triggeredAbilities?.some(a => a.trigger.event === event);
   if (hurtOne && everyone(ns).some(heeds('ON_CREATURE_DAMAGED'))) {
-    ns = emitEvent(ns, { type: 'ON_CREATURE_DAMAGED', payload: { cardId: on, amount, combat, controller: getBF(ns, on)?.controller ?? getBF(state, on)?.controller } });
+    ns = emitEvent(ns, { type: 'ON_CREATURE_DAMAGED', payload: { cardId: on, sourceId: by, amount, combat, controller:getBF(ns, on)?.controller ?? getBF(state, on)?.controller } });
     if (!stacksTriggers(ns)) ns = processTriggerQueue(ns);
   }
   // "Whenever this creature deals damage to a creature", outside of combat. Combat damage has an event of its own (strike).
@@ -1382,7 +1382,7 @@ if (fromZone === 'bf' && tz !== 'bf' && !opts.suppressLeaveEvent) {
     // Bequeathal: "When enchanted creature dies, you draw two cards."
     for (const aura of (card.enchantments ?? []).filter(e => e.mod?.whenHostDies)) {
       // Incendiary counts the counters that the Aura had.
-      const source = { ...auraCard(aura), controller: aura.controller ?? fw, counters: getBF(s, aura.iid)?.counters ?? {} };
+      const source = { ...auraCard(aura), controller: aura.controller ?? fw, counters: getBF(s, aura.iid)?.counters ?? {}, hostController: fw };
       moved = trigger(moved, { card: source, controller: source.controller, run: 'script' }, { source, steps: aura.mod.whenHostDies });
     }
     // Sandals of Abdallah: "When that creature dies this turn, destroy this artifact."
@@ -1433,6 +1433,7 @@ if (fromZone === 'bf' && tz !== 'bf' && !opts.suppressLeaveEvent) {
       wasToken: Boolean(card.isToken),
       hadShadow: hasKw(card, 'SHADOW', s), // Dauthi Ghoul
       wasGreen: hasColor(card, 'G'), // Bereavement
+      fungus: card.counters?.FUNGUS ?? 0, // Sporogenesis
       blockingId: card.blocking || null,
       ...(card.blocking && s.alsoBlocks?.[iid] && { alsoBlockingIds: s.alsoBlocks[iid] }),
       blockedByIds: [...moved.p.bf, ...moved.o.bf].filter(x => x.blocking && (x.blocking === iid || s.alsoBlocks?.[x.iid]?.includes(iid))).map(x => x.iid),

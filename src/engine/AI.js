@@ -233,7 +233,8 @@ function manaFrom(card, state, color = 'C') {
 
 // The mana that Mana Flare, Wild Growth, Wildfire and Gauntlet of Might add when the AI taps this land for `mana`.
 const extraFrom = (land, mana, state) => [...state.p.bf, ...state.o.bf].filter(c => c.id === 'mana_flare').map(() => mana).join('')
-  + (land.enchantments ?? []).map(e => (e.mod?.wildGrowth ? 'G' : e.mod?.extraMana ?? '')).join('')
+  + (land.enchantments ?? []).map(e => (e.mod?.wildGrowth ? 'G' : e.mod?.anyExtra ? mana : e.mod?.extraMana ?? '')).join('')
+  + (isLandOf(land, 'Forest') ? [...state.p.bf, ...state.o.bf].filter(c => c.blooms && !c.abilitiesLost).map(() => 'G').join('') : '')
   + (isLandOf(land, 'Mountain') ? [...state.p.bf, ...state.o.bf].filter(c => c.id === 'gauntlet_of_might').map(() => 'R').join('') : '')
   + explosionOf(land, state); // Mana Explosion
 

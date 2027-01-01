@@ -250,7 +250,7 @@ export function halfPairs(state, who, skip = () => false) {
   return pairs;
 }
 
-export function applyOvergrowthTap(s, who, iid, mana) {
+export function applyOvergrowthTap(s, who, iid, mana, anyColor = null) {
 const c = s[who].bf.find(x => x.iid === iid);
 if (!c || c.tapped || !isLand(c) || makesNoMana(c)) return s;
 const colors = landColors({ ...c, controller: who }, s);
@@ -258,7 +258,9 @@ const colors = landColors({ ...c, controller: who }, s);
 if (!colors.length) return s;
 // Dale: "Add {R/G/W}{R/G/W}." The two can be different, and then `mana` names both.
 const mix = c.mixes > 1 && mana?.length === manaPerTap(c, s) && [...mana].every(color => colors.includes(color)) ? mana : null;
-const m = mix ? mix[0] : colors.includes(mana) || (mana?.length === 1 && !c.randomMana && !c.landTypeOverride && !c.bleached && !c.enchantments?.some(e => e.mod?.makesInstead) && !s[who].deepWater && !invertedColors(c, s) && !contaminated(s)) ? mana : colors[0] ?? "C";
+// Fertile Ground: the second letter is its color, so the first one is the land's.
+if (!mix && mana?.length === 2 && c.enchantments?.some(e => e.mod?.anyExtra)) return applyOvergrowthTap(s, who, iid, mana[0], mana[1]);
+const m = mix ? mix[0] : colors.includes(mana) || (mana?.length === 1 &&!c.randomMana && !c.landTypeOverride && !c.bleached && !c.enchantments?.some(e => e.mod?.makesInstead) && !s[who].deepWater && !invertedColors(c, s) && !contaminated(s)) ? mana : colors[0] ?? "C";
 // Mishra's Workshop: {T}: Add {C}{C}{C}.
 // Adapted from Card-Forge/forge (m/mishras_workshop.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 // SIMPLIFICATION: the "spend this mana only to cast artifact spells" restriction
@@ -299,6 +301,10 @@ for (let n = isLandOf(c, "Swamp") ? ns.turnState.muck ?? 0 : 0; n > 0; n--) addM
 for (const barbs of allBF_tap.filter(x => x.id === "manabarbs")) ns = triggerDamage(ns, barbs, barbs.controller, who, numberOn(barbs, 0, 1));
 // Scald: "Whenever a player taps an Island for mana, this enchantment deals 1 damage to that player."
 if (isLandOf(c, "Island")) for (const scald of allBF_tap.filter(x => x.scaldsIslands && !x.abilitiesLost)) ns = triggerDamage(ns, scald, scald.controller, who, 1);
+// Vernal Bloom: "Whenever a Forest is tapped for mana, its controller adds an additional {G}."
+if (isLandOf(c, "Forest")) for (const _ of allBF_tap.filter(x => x.blooms && !x.abilitiesLost)) addMana("G", "Vernal Bloom");
+// Fertile Ground: one more mana of any color, which the second letter of `mana` names.
+for (const aura of (c.enchantments ?? []).filter(e => e.mod?.anyExtra)) addMana(anyColor && "WUBRG".includes(anyColor) ? anyColor : m, aura.name);
 // Wild Growth: enchanted land produces +1G when tapped
 for (const _ of (c.enchantments ?? []).filter(e => e.mod?.wildGrowth)) addMana("G", "Wild Growth");
 for (const aura of (c.enchantments ?? []).filter(e => e.mod?.extraMana)) for (const color of aura.mod.extraMana) addMana(color, aura.name); // Wildfire, Overgrowth
@@ -374,7 +380,11 @@ export const chaosHarm = (state, who) => state[who].bf.filter(isChaotic).length;
 export function counterSpell(state, spell) {
   // Scragnoth: "This spell can't be countered."
   if (spell.card.uncounterable) return dlog(state, `${spell.card.name} can't be countered.`, "rule");
-  const ns = { ...state, stack: state.stack.filter(i => i.id !== spell.id) };
+  let ns = { ...state, stack: state.stack.filter(i => i.id !== spell.id) };
+  // Multani's Presence: "Whenever a spell you've cast is countered, draw a card."
+  for (const presence of ns[spell.caster].bf.filter(c => c.drawsWhenCountered && !c.abilitiesLost)) {
+    ns = trigger(ns, { card: presence, controller: spell.caster, run: 'script' }, { source: presence, steps: [{ op: 'draw', amount: 1 }] });
+  }
   if (spell.isCopy) return ns;
   return putAway(ns, spell.card, spell.caster, "gy");
 }
@@ -556,7 +566,7 @@ export function playedAnew(state, copy, targets) {
   const placed = skipEtbPush || getBF(ns, copy.iid) ? ns : { ...ns, [who]: { ...ns[who], bf: [...ns[who].bf, copy] } };
   return checkDeath(checkControlGrants(checkWorldRule(recomputeTypeEffects({ ...placed, skipEtbPush: false }))));
 }
-export const ENCHANTABLE = { permanent: () => true, land: isLand, artifact: isArt, enchantment: isEnch, wall: c => isCre(c) && isWall(c) };
+export const ENCHANTABLE = { permanent: () => true, land: isLand, swamp: c => isLandOf(c, 'Swamp'), artifact: isArt, enchantment: isEnch, wall: c => isCre(c) && isWall(c) };
 /** What an Aura that enters without having been cast can go on. For an enchantment that takes a creature, the creatures it can target. */
 export function hostsFor(state, card) {
   if (!card.subtype?.includes('Aura')) return everyone(state).filter(c => isCre(c) && canBeTarget(c, card, state) && !(c.isToken && card.effect === 'danceOfManyCopy'));
@@ -5597,6 +5607,16 @@ function ownRules(before, state) {
     const held = before[w].bf.filter(c => c.wardsOutside && !c.abilitiesLost);
     if (held.length && ns[w].gy.some(c => !before[w].gy.some(x => x.iid === c.iid))) {
       for (const c of held.filter(x => getBF(ns, x.iid))) ns = zMove(dlog(ns, `${c.name}: sacrificed.`, 'effect'), c.iid, w, c.owner ?? w, 'gy');
+    }
+    // Emperor Crocodile: "When you control no other creatures, sacrifice this creature."
+    for (const c of ns[w].bf.filter(x => x.needsOtherCreature && !x.abilitiesLost)) {
+      if (!ns[w].bf.some(x => x.iid !== c.iid && isCre(x))) ns = zMove(dlog(ns, `${c.name}: sacrificed (no other creatures).`, 'effect'), c.iid, w, c.owner ?? w, 'gy');
+    }
+    // Compost: "Whenever a black card is put into an opponent's graveyard from anywhere, you may draw a card."
+    for (const compost of everyone(ns).filter(c => c.drawsOnBlack && !c.abilitiesLost && c.controller !== w)) {
+      for (const _ of ns[w].gy.filter(x => hasColor(x, 'B') && !before[w].gy.some(y => y.iid === x.iid))) {
+        ns = trigger(ns, { card: compost, controller: compost.controller, run: 'script' }, { source: compost, steps: [{ op: 'mayDraw' }] });
+      }
     }
     // Covetous Dragon: "When you control no artifacts, sacrifice this creature."
     for (const c of ns[w].bf.filter(x => x.needsArtifact && !x.abilitiesLost)) {

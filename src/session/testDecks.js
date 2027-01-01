@@ -653,6 +653,26 @@ export const TEST_DECKS = [
     ],
   },
   {
+    id: 'urza-green', name: 'Urza: green spells and creatures', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'sol_ring', 'argothian_wurm', 'child_of_gaea', 'elvish_piper', 'lone_wolf', 'gang_of_elk', 'exploration', 'fertile_ground', 'vernal_bloom', 'sporogenesis', 'defense_of_the_heart', 'yavimaya_elder', 'plow_under', 'crosswinds'],
+    foeHand: ['mox_emerald', 'mox_ruby', 'mox_pearl', 'mox_pearl', 'mox_pearl', 'mountain', 'mountain', 'grizzly_bears', 'hill_giant', 'gray_ogre', 'serra_angel', 'lightning_bolt'],
+    check: [
+      'Each player may sacrifice a land to put Argothian Wurm on top of your library.',
+      'Lone Wolf asks, when it is blocked, whether its damage goes to the player.',
+      'Crosswinds gives creatures with flying -2/-0.',
+    ],
+  },
+  {
+    id: 'urza-ai-green', name: 'Urza: the opponent has green cards', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'island', 'island', 'swamp', 'grizzly_bears', 'hill_giant', 'hypnotic_specter', 'lightning_bolt', 'unholy_strength'],
+    foeHand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'forest', 'forest', 'carpet_of_flowers', 'compost', 'fecundity', 'greener_pastures', 'spreading_algae', 'venomous_fangs', 'titanias_chosen', 'treefolk_mystic', 'endless_wurm', 'harmonic_convergence'],
+    check: [
+      'Carpet of Flowers gives the opponent mana for your Islands.',
+      'Spreading Algae destroys your Swamp when it becomes tapped.',
+      'Harmonic Convergence puts all enchantments on top of their owners\' libraries.',
+    ],
+  },
+  {
     id: 'urza-auras', name: 'Urza: Auras that come back, and free spells', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
     hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'grizzly_bears', 'rancor', 'launch', 'momentum', 'treachery', 'peregrine_drake', 'snap'],
     foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'hill_giant', 'gray_ogre', 'lightning_bolt', 'terror'],

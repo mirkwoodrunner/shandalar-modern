@@ -628,7 +628,7 @@ ns = { ...ns, active: nx };
 ns = dlog(ns, `-- Turn ${ns.turn + 1} — ${nx} --`, "phase");
 }
 ns = { ...ns, turn: ns.turn + 1, landsPlayed: 0, attackers: [], blockers: {}, ...(ns.alsoBlocks && { alsoBlocks: {} }), spellsThisTurn: 0,
-  turnState: { ...ns.turnState, muted: undefined, voids: undefined, noEvasion: undefined, traitors: undefined, stayBlocked: undefined, waltzed: undefined, lifeDoubled: undefined, sorceries: undefined, martyrs: undefined, drewInDrawStep: undefined, creatureHits: undefined, shrieks: undefined, killers: undefined, fights: undefined, lastBlocks: undefined, glyphsOfLife: undefined, glyphsOfDoom: undefined, authority: undefined, didSomething: undefined, noAttacks: undefined, tabernacleSettled: undefined, damageTakers: undefined, instantsCast: undefined, spellsCast: undefined, muck: undefined, fell: undefined, falter: undefined, hurtWho: undefined, discardedValue: undefined, rods: undefined, manaExplosions: undefined, tappedBasics: undefined, lastAttackers: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], combatDamageShares: {}, bandOf: {} } };
+  turnState: { ...ns.turnState, muted: undefined, voids: undefined, noEvasion: undefined, traitors: undefined, stayBlocked: undefined, waltzed: undefined, lifeDoubled: undefined, sorceries: undefined, martyrs: undefined, drewInDrawStep: undefined, creatureHits: undefined, shrieks: undefined, killers: undefined, fights: undefined, lastBlocks: undefined, glyphsOfLife: undefined, glyphsOfDoom: undefined, authority: undefined, didSomething: undefined, noAttacks: undefined, tabernacleSettled: undefined, damageTakers: undefined, instantsCast: undefined, spellsCast: undefined, muck: undefined, carpets: undefined, fell: undefined, falter: undefined, hurtWho: undefined, discardedValue: undefined, rods: undefined, manaExplosions: undefined, tappedBasics: undefined, lastAttackers: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], combatDamageShares: {}, bandOf: {} } };
 // Meditate: "You skip your next turn."
 while (ns[ns.active].skipTurns > 0) {
   const who = ns.active;
@@ -882,6 +882,7 @@ return enterPhase(ns, next);
 export function enterPhase(ns, next) {
 // Eladamri's Vineyard: "At the beginning of each player's first main phase".
 if (next === PHASE.MAIN_1) ns = emitEvent(manaSurge(ns), { type: 'ON_FIRST_MAIN', payload: { activePlayer: ns.active } });
+if (next === PHASE.MAIN_2) ns = emitEvent(ns, { type: 'ON_SECOND_MAIN', payload: { activePlayer: ns.active } }); // Carpet of Flowers
 if ((next === PHASE.MAIN_1 || next === PHASE.MAIN_2) && ns[ns.active].drainedMana?.length) {
   const who = ns.active;
   const { drainedMana } = ns[who];

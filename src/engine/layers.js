@@ -549,7 +549,12 @@ function collectEffects(card, state) {
     effects.push({ layer: '7c', ...anthem(ownBf, 'Orcish Oriflamme', 1, 0), enterTs: 0 });
   }
 
-  // 13a. Rohgahh of Kher Keep: "Creatures you control named Kobolds of Kher
+  // Crosswinds: "Creatures with flying get -2/-0."
+  if (isCre(card)) {
+    for (const src of allBf) if (src.crosswinds && !src.abilitiesLost) effects.push({ layer: '7c', power: -2, toughness: 0, ifFlying: true, enterTs: src.enterTs ?? 0 });
+  }
+
+  // 13a. Rohgahh of Kher Keep:"Creatures you control named Kobolds of Kher
   //      Keep get +2/+2." Name-based anthem restricted to the same
   //      controller -- extends the existing name-based static-check idiom
   //      (Castle/Fortified Area/Weakstone/Orcish Oriflamme above) with a

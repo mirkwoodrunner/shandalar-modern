@@ -30,7 +30,13 @@ export function evaluateCondition(state, card, condition, payload) {
       && (!condition.nonbasic || !land.subtype?.includes('Basic'));
   }
   // The red cards of Urza's block.
-  if (condition.type === 'foeUnhurt') return !state.turnState.hurtWho?.includes(foeOf(payload.activePlayer)); // Antagonism
+  // The green cards of Urza's block.
+  if (condition.type === 'foeCreatures') return state[foeOf(card.controller)].bf.filter(isCre).length >= condition.amount; // Defense of the Heart
+  if (condition.type === 'fungusDied') return (payload.fungus ?? 0) > 0; // Sporogenesis
+  if (condition.type === 'selfMeets') return payload.blockerId === card.iid || payload.attackerId === card.iid; // Treefolk Mystic
+  if (condition.type === 'hostHurt') return Boolean(getBF(state, payload.sourceId)?.enchantments?.some(e => e.iid === card.iid)); // Venomous Fangs
+  // The red cards of Urza's block.
+  if (condition.type === 'foeUnhurt')return !state.turnState.hurtWho?.includes(foeOf(payload.activePlayer)); // Antagonism
   if (condition.type === 'castNothing') return !state.turnState.spellsCast?.[payload.activePlayer]; // Impatience
   if (condition.type === 'landsAtLeast') return [...state.p.bf, ...state.o.bf].filter(isLand).length >= condition.amount; // Impending Disaster
   if (condition.type === 'mostLands') return state[payload.activePlayer].bf.filter(isLand).length > state[foeOf(payload.activePlayer)].bf.filter(isLand).length; // Rivalry

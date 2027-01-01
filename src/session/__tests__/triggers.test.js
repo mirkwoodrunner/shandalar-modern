@@ -182,7 +182,9 @@ describe('@engine Triggers on the stack', () => {
 
   it('gives every card with a trigger something to say', () => {
     // Colossus of Sardia only has an ability to use during upkeep, which the engine offers then.
-    for (const c of ALL_CARDS.filter(x => (x.upkeep && !/OrphanCheck|sacrificeSelf/.test(x.upkeep)) || x.triggeredAbilities)) {
+    for (const c of ALL_CARDS.filter(x => ((x.upkeep && !/OrphanCheck|sacrificeSelf/.test(x.upkeep)) || x.triggeredAbilities)
+      // Lone Wolf and Thorn Elemental ask when they are blocked, which their text doesn't word that way.
+      && !['lone_wolf', 'thorn_elemental'].includes(x.id))) {
       expect(c.text, c.name).toMatch(/when|at the beginning|at end of|during your upkeep|leaves the battlefield/i);
     }
   });

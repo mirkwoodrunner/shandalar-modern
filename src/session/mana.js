@@ -30,6 +30,9 @@ const TRON = ['tower', 'mine', 'plant'];
 const makesMana = (land, state) => !makesNoMana(land) && !makesHalf(land) && manaPerTap(land, state) > 0
   && (Boolean(land.landTypeOverride || land.produces || land.manaCounter || land.enchantments?.some(e => e.mod?.makes || e.mod?.makesAny)) || !(land.activated || land.activatedAbilities));
 
+/** Does this land make one mana of its own and one of any color? */
+const fertile = (land, state) => manaPerTap(land, state) === 1 && Boolean(land.enchantments?.some(e => e.mod?.anyExtra));
+
 /** What one tap of this land makes, as DuelCore adds it up: once for each color it can give. */
 function landYields(land, state) {
   const { bf } = state.p;
@@ -39,10 +42,13 @@ function landYields(land, state) {
     .concat((land.enchantments ?? []).filter(e => e.mod?.extraMana).flatMap(e => [...e.mod.extraMana]));
   if (isLandOf(land, 'Mountain')) extra.push(...all.filter(c => c.name === 'Gauntlet of Might').map(() => 'R'));
   if (land.tronPiece && TRON.every(piece => bf.some(c => c.tronPiece === piece))) extra.push(...(land.tronPiece === 'tower' ? 'CC' : 'C'));
+  if (isLandOf(land, 'Forest')) extra.push(...all.filter(c => c.blooms && !c.abilitiesLost).map(() => 'G')); // Vernal Bloom
   extra.push(...explosionOf(land, state));
   const colors = landColors(land, state);
   // Dale and Moor: any two of their colors.
   if (land.mixes && manaPerTap(land, state) === 2) return colors.flatMap((a, i) => colors.slice(i).map(b => [a, b, ...Array(taps - 2).fill(a), ...extra]));
+  // Fertile Ground: the second mana is of any color.
+  if (fertile(land, state)) return colors.flatMap(color => ['W', 'U', 'B', 'R', 'G'].map(any => [color, any, ...extra]));
   return colors.map(color => [...Array(taps).fill(color), ...extra]);
 }
 
@@ -60,7 +66,7 @@ export function sourcesOf(state, exceptIid) {
     iid: cards[0].iid, iids: cards.map(c => ({ iid: c.iid, land: isLand(c) })), kind: 'half', creature: false, useful: true, yields: color ? [[color]] : ['W', 'U', 'B', 'R', 'G'].map(x => [x]) }));
   const whole = state.p.bf
     .filter(c => !makesHalf(c) && ![exceptIid].flat().includes(c.iid) && canTap(c, state) && ((isLand(c) && makesMana(c, state)) || (isManaAbility(c) && !isCostlyMana(c) && isTimeFor(c.activated, state, 'p'))))
-    .map(c => ({ iid: c.iid, mixes: isLand(c) && Boolean(c.mixes) && manaPerTap(c, state) === 2, kind: isLand(c) ? 'land' : c.activated.effect, creature: isCre(c), hurts: Boolean(c.tapDamage || c.restsAfterMana), free: c.landTypeOverride ? null : c.freeMana, useful: Boolean(c.activatedAbilities), yields: yieldsOf(c, state) }))
+    .map(c => ({ iid: c.iid, mixes: isLand(c) && ((Boolean(c.mixes) && manaPerTap(c, state) === 2) || fertile(c, state)), kind: isLand(c) ? 'land' : c.activated.effect, creature: isCre(c), hurts: Boolean(c.tapDamage || c.restsAfterMana), free: c.landTypeOverride ? null : c.freeMana, useful: Boolean(c.activatedAbilities), yields: yieldsOf(c, state) }))
     .filter(source => source.yields.length && source.yields[0].length); // A Reflecting Pool on its own makes nothing.
   return [...whole, ...pairs]
     // Creatures have other work to do. A land that makes more than one mana, with Wild Growth say, is kept for when it

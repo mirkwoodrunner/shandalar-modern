@@ -608,6 +608,24 @@ export const QUESTIONS = {
     const seen = only ? dlog(ns, `${source.name} shows ${from}'s hand: ${ns[from].hand.map(c => c.name).join(", ")}.`, "effect") : ns;
     return cards.length ? askWhich(seen, 'takeCard', who, source, `choose a card to discard${left > 1 ? ` (${Math.min(left, cards.length)} to go)` : ""}`, cards, { from, left, only, upTo }, upTo ? "Done" : undefined) : seen;
   },
+  // The green cards of Urza's block.
+  wurm(ns, { source, who, owner, next }) {
+    const lands = ns[who].bf.filter(c => isLand(c));
+    if (!lands.length) return next ? askLater(ns, 'wurm', { source, who: foeOf(who), owner, next: false }) : ns;
+    return askWhich(ns, 'wurm', who, source, `you may sacrifice a land to put ${source.name} on top of its owner's library`, lands, { owner, next }, "No");
+  },
+  carpet: (ns, { source, who, amount }) => createPendingChoice(ns, { kind: 'carpet', controller: who, sourceCardId: source.iid, source, amount,
+    prompt: `${source.name}: choose a color to add ${amount} mana, or nothing`,
+    options: [...['W', 'U', 'B', 'R', 'G'].map(id => ({ id, label: COLOR_WORDS[id] })), { id: "NONE", label: "Nothing" }] }),
+  mayDraw: (ns, { source, who }) => createPendingChoice(ns, { kind: 'mayDraw', controller: who, sourceCardId: source.iid, source,
+    prompt: `${source.name}: you may draw a card`, options: [{ id: "yes", label: "Draw a card" }, { id: "NONE", label: "No" }] }),
+  feedWurm(ns, { source, who }) {
+    const able = ns[who].bf.filter(c => isEnch(c));
+    const go = getBF(ns, source.iid);
+    if (!go) return ns;
+    return able.length ? askWhich(ns, 'feedWurm', who, source, `you may sacrifice an enchantment. If you don't, you sacrifice ${source.name}`, able, {}, `Sacrifice ${source.name}`)
+      : dlog(zMove(ns, go.iid, go.controller, go.owner ?? go.controller, "gy"), `${who} sacrifices ${go.name}.`, "effect");
+  },
   // "Destroy up to X target lands": the next one, or a target for the next point of damage to prevent.
   upTo(ns, { source, who, kind, does, steps, left }) {
     const pool = everyone(ns).filter(c => UP_TO[kind](c) && canBeTarget(c, source, ns));
@@ -1304,6 +1322,29 @@ export const SECOND_ANSWERS = {
     const lost = pickRandom(after[who].hand);
     after = dlog(discardCard(after, who, lost.iid, { cause: 'effect', sourceName: source.name }), `${source.name}: ${who} discards ${lost.name} at random.`, "effect");
     return { ...after, [who]: { ...after[who], lib: shuffle(after[who].lib) } };
+  },
+  wurm(ns, { controller: who, source, owner, next }, id) {
+    if (id === "NONE") return next ? askLater(ns, 'wurm', { source, who: foeOf(who), owner, next: false }) : ns;
+    const land = getBF(ns, id);
+    let after = dlog(zMove(ns, id, who, land.owner ?? who, "gy"), `${who} sacrifices ${land.name}.`, "effect");
+    const wurm = getBF(after, source.iid);
+    if (!wurm) return after;
+    const home = wurm.owner ?? wurm.controller;
+    after = zMove(after, wurm.iid, wurm.controller, home, "lib");
+    const { lib } = after[home];
+    const top = lib.find(x => x.iid === wurm.iid);
+    if (top) after = { ...after, [home]: { ...after[home], lib: [top, ...lib.filter(x => x !== top)] } };
+    return dlog(after, `${source.name} goes on top of ${home}'s library.`, "effect");
+  },
+  carpet(ns, { controller: who, source, amount }, id) {
+    if (id === "NONE") return ns;
+    const pool = { ...ns[who].mana, [id]: (ns[who].mana[id] || 0) + amount };
+    return dlog({ ...ns, [who]: { ...ns[who], mana: pool }, turnState: { ...ns.turnState, carpets: [...(ns.turnState.carpets ?? []), source.iid] } }, `${source.name}: ${who} gets +${amount}${id}.`, "mana");
+  },
+  mayDraw: (ns, { controller: who }, id) => (id === "NONE" ? ns : drawD(ns, who, 1)),
+  feedWurm(ns, { controller: who, source }, id) {
+    const go = getBF(ns, id === "NONE" ? source.iid : id);
+    return go ? dlog(zMove(ns, go.iid, go.controller, go.owner ?? go.controller, "gy"), `${who} sacrifices ${go.name}.`, "effect") : ns;
   },
   putFromHand(ns, { controller: who, source, sneak }, id) {
     if (id === "NONE") return ns;

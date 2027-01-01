@@ -370,3 +370,108 @@ describe('Urza block: red', () => {
     expect(advanceTo(advanceTo(play([], 'bubbling_muck'), 'CLEANUP'), 'UPKEEP').turnState.muck).toBeUndefined();
   });
 });
+
+describe('Urza block: green', () => {
+  const upkeepOf = (s, w) => advanceTo({ ...s, active: w === 'p' ? 'o' : 'p', phase: 'CLEANUP' }, 'UPKEEP');
+
+  it('asks for a land against Argothian Wurm', () => {
+    let s = casts(table(['o-forest'], { hand: ['argothian_wurm'] }), 'p-argothian_wurm');
+    s = answer(resolve(s), 'o-forest');
+    expect([ids(s.o.bf), ids(s.p.bf), s.p.lib[0].iid]).toEqual([[], [], 'p-argothian_wurm']);
+  });
+
+  it('adds mana with Carpet of Flowers, Fertile Ground and Vernal Bloom', () => {
+    const c = answer(resolve(advanceTo(table(['carpet_of_flowers', 'o-island', 'o-island'], { phase: 'COMBAT_AFTER_BLOCKERS' }), 'MAIN_2')), 'R');
+    expect(c.p.mana.R).toBe(2);
+    let s = play(['forest', 'vernal_bloom'], 'fertile_ground', 'p-forest');
+    s = go({ ...s, p: { ...s.p, mana: {} } }, { type: 'TAP_LAND', who: 'p', iid: 'p-forest', mana: 'GU' });
+    expect([s.p.mana.G, s.p.mana.U]).toEqual([2, 1]);
+  });
+
+  it('keeps or loses Child of Gaea, Endless Wurm, Emperor Crocodile', () => {
+    expect(ids(play([], 'emperor_crocodile').p.bf)).toEqual([]);
+    const w = answer(resolve(upkeepOf(table(['endless_wurm', 'crosswinds']), 'p')), 'p-crosswinds');
+    expect(ids(w.p.bf)).toEqual(['p-endless_wurm']);
+    const c = upkeepOf(table(['child_of_gaea']), 'p');
+    expect(JSON.stringify(c.upkeepChoices ?? c.pendingUpkeepChoice ?? c)).toContain('GG');
+  });
+
+  it('draws with Compost, Fecundity and Multani\'s Presence', () => {
+    const s = casts(table(['compost', 'fecundity', 'o-hypnotic_specter'], { hand: ['lightning_bolt'] }), 'p-lightning_bolt', 'o-hypnotic_specter');
+    const done = resolve(s);
+    expect(done.pendingChoice?.kind).toBe('mayDraw');
+    const c = cast(table(['multanis_presence'], { hand: ['grizzly_bears', 'counterspell'] }), 'p-grizzly_bears');
+    expect(casts(c, 'p-counterspell', c.stack[0].id).p.hand).toHaveLength(1);
+  });
+
+  it('weakens fliers, and shuffles enchantments away', () => {
+    expect(size(table(['crosswinds', 'serra_angel']), 'p-serra_angel')).toEqual([2, 4]);
+    const s = play(['crosswinds', 'o-crosswinds'], 'harmonic_convergence');
+    expect([ids(s.p.bf), ids(s.o.bf), s.o.lib[0].iid]).toEqual([[], [], 'o-crosswinds']);
+  });
+
+  it('fetches with Defense of the Heart, Gamekeeper and Yavimaya Elder', () => {
+    const t = table(['defense_of_the_heart', 'o-grizzly_bears', 'o-gray_ogre', 'o-hill_giant']);
+    t.p.lib = [mine('craw_wurm'), ...t.p.lib];
+    const s = answer(resolve(upkeepOf(t, 'p')), 'p-craw_wurm');
+    expect(ids(s.p.bf)).toContain('p-craw_wurm');
+    const g = table(['gamekeeper'], { hand: ['lightning_bolt'] });
+    g.p.lib = [mine('forest'), mine('craw_wurm'), ...g.p.lib];
+    const k = answer(resolve(casts(g, 'p-lightning_bolt', 'p-gamekeeper')), 'yes');
+    expect([ids(k.p.bf), ids(k.p.gy)]).toEqual([['p-craw_wurm'], ['p-lightning_bolt', 'p-forest']]);
+    const e = resolve(casts(table(['yavimaya_elder'], { hand: ['lightning_bolt'] }), 'p-lightning_bolt', 'p-yavimaya_elder'));
+    expect(e.pendingChoice?.kind).toBe('searchLand');
+  });
+
+  it('fights with Gang of Elk, Lone Wolf, Treefolk Mystic and Venomous Fangs', () => {
+    const blocked = (cards, fight) => resolve(advanceTo(table(cards, { phase: 'COMBAT_BLOCKERS', fights: [fight] }), 'COMBAT_AFTER_BLOCKERS'));
+    expect(size(blocked(['gang_of_elk', 'o-grizzly_bears'], ['p-gang_of_elk', 'o-grizzly_bears']), 'p-gang_of_elk')).toEqual([7, 6]);
+    let w = blocked(['lone_wolf', 'o-wall_of_stone'], ['p-lone_wolf', 'o-wall_of_stone']);
+    w = advanceTo(resolve(answer(w, 'yes')), 'MAIN_2');
+    expect(w.o.life).toBe(18);
+    const auras = play(['o-grizzly_bears'], 'venomous_fangs', 'o-grizzly_bears');
+    auras.phase = 'COMBAT_BLOCKERS'; auras.attackers = [];
+    let t = play(['craw_wurm'], 'venomous_fangs', 'p-craw_wurm');
+    t.o.bf.push(theirs('wall_of_stone'));
+    t = resolve(advanceTo({ ...t, phase: 'COMBAT_AFTER_BLOCKERS', attackers: ['p-craw_wurm'], blockers: { 'o-wall_of_stone': 'p-craw_wurm' }, o: { ...t.o, bf: t.o.bf.map(c => ({ ...c, blocking: 'p-craw_wurm' })) } }, 'MAIN_2'));
+    expect(ids(t.o.bf)).toEqual([]);
+    const m = table(['treefolk_mystic', 'o-grizzly_bears'], { phase: 'COMBAT_BLOCKERS', fights: [['p-treefolk_mystic', 'o-grizzly_bears']] });
+    const a = casts({ ...m, phase: 'MAIN_1', attackers: [], p: { ...m.p, hand: [mine('venomous_fangs')], mana: { G: 5, C: 5 } } }, 'p-venomous_fangs', 'o-grizzly_bears');
+    const after = resolve(advanceTo({ ...a, phase: 'COMBAT_BLOCKERS', attackers: ['p-treefolk_mystic'], blockers: m.blockers }, 'COMBAT_AFTER_BLOCKERS'));
+    expect(find(after, 'o-grizzly_bears').enchantments).toEqual([]);
+  });
+
+  it('grows Sporogenesis saprolings and Greener Pastures tokens', () => {
+    let s = answer(resolve(upkeepOf(table(['sporogenesis', 'grizzly_bears']), 'p')), 'p-grizzly_bears');
+    expect(find(s, 'p-grizzly_bears').counters.FUNGUS).toBe(1);
+    const t = table(['sporogenesis'], { hand: ['lightning_bolt'] });
+    t.p.bf.push(mine('grizzly_bears', { counters: { FUNGUS: 2 } }));
+    expect(resolve(casts(t, 'p-lightning_bolt', 'p-grizzly_bears')).p.bf.filter(c => c.isToken)).toHaveLength(2);
+    const g = resolve(upkeepOf(table(['greener_pastures', 'o-forest']), 'o'));
+    expect(g.o.bf.filter(c => c.isToken)).toHaveLength(1);
+  });
+
+  it('has Marker Beetles, Titania\'s Chosen, Spreading Algae and Pattern of Rebirth', () => {
+    const t = casts(table(['titanias_chosen'], { hand: ['giant_growth'] }), 'p-giant_growth', 'p-titanias_chosen');
+    expect(resolve(t).p.bf[0].counters.P1P1).toBe(1);
+    let s = play(['o-swamp'], 'spreading_algae', 'o-swamp');
+    s = resolve(go({ ...s, active: 'o' }, { type: 'TAP_LAND', who: 'o', iid: 'o-swamp' }));
+    expect([ids(s.o.bf), ids(s.p.hand)]).toEqual([[], ['p-spreading_algae']]);
+    const r = play(['grizzly_bears'], 'pattern_of_rebirth', 'p-grizzly_bears');
+    const dead = resolve(casts({ ...r, p: { ...r.p, hand: [mine('lightning_bolt')] } }, 'p-lightning_bolt', 'p-grizzly_bears'));
+    expect(dead.pendingChoice?.kind).toBe('searchLand');
+    const b = resolve(casts(table(['marker_beetles', 'grizzly_bears'], { hand: ['lightning_bolt'] }), 'p-lightning_bolt', 'p-marker_beetles'));
+    expect(size(answer(b, 'p-grizzly_bears'), 'p-grizzly_bears')).toEqual([3, 3]);
+  });
+
+  it('has Argothian Elder, Elvish Piper and Plow Under', () => {
+    const e = table(['argothian_elder', 'forest']);
+    e.p.bf[1] = { ...e.p.bf[1], tapped: true };
+    expect(find(use(e, 'p-argothian_elder'), 'p-forest').tapped).toBe(false);
+    let p = at({ p: [mine('elvish_piper')], hand: ['craw_wurm'] });
+    p = answer(use(p, 'p-elvish_piper'), 'p-craw_wurm');
+    expect(ids(p.p.bf)).toContain('p-craw_wurm');
+    const u = casts(table(['o-forest', 'o-island'], { hand: ['plow_under'] }), 'p-plow_under', 'o-forest', { moreTgts: ['o-island'] });
+    expect(u.o.bf).toEqual([]);
+  });
+});

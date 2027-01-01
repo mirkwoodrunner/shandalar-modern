@@ -4736,3 +4736,15 @@ if anything else happened because it left the battlefield.
 - SIMPLIFICATION: Parch always deals 4 damage to a blue creature.
 - SIMPLIFICATION: Molten Hydra's counters come off as the ability resolves.
 - SIMPLIFICATION: Goblin Welder's artifact card is chosen as the ability resolves.
+
+## 36.21 Rules of the green cards of Urza's block with code of their own
+
+- **Argothian Wurm:** each player, the one whose turn it is first, may sacrifice a land to put it on top of its owner's library.
+- **Carpet of Flowers:** in each of its controller's main phases, once a turn.
+- **Crosswinds:** -2/-0 in layer 7c for whatever has flying after layer 6.
+- **Compost, Emperor Crocodile:** checked after every action (`ownRules`).
+- **Fertile Ground:** `TAP_LAND` takes a second letter in `mana` for the color of the extra mana.
+- SIMPLIFICATION: Fertile Ground's extra mana has the land's color when the land is tapped by hand. Casting picks the
+  color it needs.
+- SIMPLIFICATION: Lone Wolf and Thorn Elemental ask when they are blocked, as a triggered ability.
+- SIMPLIFICATION: Argothian Elder untaps up to two lands of its controller, chosen as the ability resolves.

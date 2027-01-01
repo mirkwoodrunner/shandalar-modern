@@ -290,6 +290,11 @@ function goblinHill(card, state) {
 }
 
 const OTHER_AURAS = {
+  // Green Auras of Urza's block.
+  fertile_ground: (card, state) => first(hosts(card, state, 'o', isLand).find(c => !c.enchantments?.length)),
+  spreading_algae: (card, state) => theirLand(card, state, c => isLandOf(c, 'Swamp')),
+  pattern_of_rebirth: (card, state) => first(bestBy(hosts(card, state, 'o', isCre), c => -value(c, state))),
+  venomous_fangs: (card, state) => first(bestOf(hosts(card, state, 'o', isCre), state)),
   // Its creature takes one of the player's with it when it dies.
   chime_of_night: (card, state) => (creatures(state, 'p').some(c => !hasColor(c, 'B'))
     ? first(bestBy([...hosts(card, state, 'o', isCre), ...hosts(card, state, 'p', isCre)], c => -value(c, state))) : null),
@@ -494,6 +499,17 @@ const sharedTypes = (state, who) => creatures(state, who).reduce((sum, c) => sum
 
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
+  // Green cards of Urza's block
+  exploration: true, multanis_presence: true, sporogenesis: true,
+  carpet_of_flowers: state => state.p.bf.some(c => isLandOf(c, 'Island')),
+  compost: state => state.p.bf.some(c => hasColor(c, 'B')),
+  crosswinds: state => creatures(state, 'p').filter(c => flies(c, state)).length > creatures(state, 'o').filter(c => flies(c, state)).length,
+  defense_of_the_heart: true,
+  emperor_crocodile: state => creatures(state, 'o').length > 0,
+  endless_wurm: state => state.o.bf.some(isEnch),
+  fecundity: state => creatures(state, 'o').length >= creatures(state, 'p').length,
+  greener_pastures: state => count(state, 'o', isLand) > count(state, 'p', isLand),
+  vernal_bloom: state => count(state, 'o', c => isLandOf(c, 'Forest')) > count(state, 'p', c => isLandOf(c, 'Forest')),
   // Red cards of Urza's block
   goblin_festival: true, pyromancy: true,
   antagonism: state => creatures(state, 'o').length >= creatures(state, 'p').length,
@@ -1035,6 +1051,12 @@ const heavyHit = state => incoming(state).some(h => h.damage >= 3) || total(inco
 // Untapped again after it has attacked, to block.
 const untapsToBlock = (card, state) => (card.tapped && state.active === 'o' && state.phase === PHASE.MAIN_2 && quiet(state) ? {} : null);
 const URZA_SPELLS = {
+  // Green cards of Urza's block
+  harmonic_convergence: (card, state) => (ownMain(state) && count(state, 'p', isEnch) > count(state, 'o', isEnch) ? [] : null),
+  plow_under: (card, state) => {
+    const lands = state.p.bf.filter(c => isLand(c) && canTarget(c, card, state));
+    return ownMain(state) && lands.length >= 2 ? [...lands].sort((a, b) => a.tapped - b.tapped).slice(0, 2).map(c => c.iid) : null;
+  },
   // Red cards of Urza's block
   falter: (card, state) => (beforeAttack(state) && attackers(state).length && creatures(state, 'p').some(c => !c.tapped && !flies(c, state)) ? [] : null),
   gamble: (card, state) => (ownMain(state) && state.o.hand.length <= 1 ? [] : null),
@@ -1190,6 +1212,11 @@ const verses = card => card.counters?.VERSE ?? 0;
 const ripe = (card, state, n) => verses(card) >= n || (verses(card) > 0 && isDoomed(card, state));
 const theirCount = (state, is) => count(state, 'p', is);
 const URZA_ABILITIES = {
+  // Green cards of Urza's block
+  argothian_elder: () => null,
+  elvish_piper: (card, state) => (spareMana(state) && state.o.hand.some(c => isCre(c) && (c.cmc ?? 0) >= 4) ? {} : null),
+  marker_beetles: (card, state) => (isDoomed(card, state) ? { urgent: true } : null),
+  yavimaya_elder: (card, state) => (isDoomed(card, state) ? { urgent: true } : null),
   // Red cards of Urza's block
   goblin_festival: (card, state) => (spareMana(state) && state.p.life <= 3 ? at(['p']) : null),
   goblin_welder: () => null,
@@ -4436,6 +4463,12 @@ const inPlayOf = (state, ids) => [...state.o.bf, ...state.p.bf].filter(c => ids.
 
 /** Answers to the questions of single cards, by the kind of the choice. */
 const ANSWERS = {
+  // Green cards of Urza's block
+  // With lands to spare, one of them buys the Wurm back a turn later.
+  wurm: (choice, state, ids) => (choice.owner === 'p' && count(state, 'o', isLand) >= 5 ? bestBy(inPlayOf(state, ids), c => (c.tapped ? 1 : 0) - worthOf(c, state))?.iid ?? 'NONE' : 'NONE'),
+  carpet: (choice, state) => ['W', 'U', 'B', 'R', 'G'].find(color => state.o.hand.some(c => (c.cost ?? '').includes(color))) ?? 'G',
+  mayDraw: () => 'yes',
+  feedWurm: (choice, state, ids) => bestBy(inPlayOf(state, ids), c => -worthOf(c, state))?.iid ?? 'NONE',
   // Red cards of Urza's block
   gamble: (choice, state, ids) => bestBy(state.o.lib.filter(c => ids.includes(c.iid)), c => (isLand(c) ? 0 : c.cmc ?? 0)).iid,
   putFromHand: (choice, state, ids) => bestBy(state.o.hand.filter(c => ids.includes(c.iid)), c => c.cmc ?? 0)?.iid ?? 'NONE',

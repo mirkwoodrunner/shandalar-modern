@@ -45,7 +45,7 @@ export const OPS = {
   licid: { needs: ['end'], may: ['mod', 'abilities', 'triggers', 'control'] },
   unlicid: { needs: [] },
   sacrifice: { needs: ['amount'], may: ['who'] },
-  searchLand: { needs: ['amount'], may: ['tapped', 'may', 'land', 'to', 'any', 'type'] },
+  searchLand: { needs: ['amount'], may: ['tapped', 'may', 'land', 'to', 'any', 'type', 'creature'] },
   bounceLater: { needs: [], may: ['to'] },
   cantBlock: { needs: ['to'] },
   cantAttack: { needs: ['to'] },
@@ -57,7 +57,7 @@ export const OPS = {
   grantKeyword: { needs: ['to', 'keyword'] },
   addCounters: { needs: ['to', 'counter', 'amount'] },
   addMana: { needs: ['mana'], may: ['who'] },
-  createToken: { needs: ['token', 'amount'], may: ['doomed', 'fleeting'] },
+  createToken: { needs: ['token', 'amount'], may: ['doomed', 'fleeting', 'who'] },
   discard: { needs: ['amount'], may: ['who', 'picks', 'only', 'upTo'] },
   extraTurn: { needs: [], may: ['who'] },
   prevent: { needs: ['to', 'amount'], may: ['grows'] },
@@ -210,6 +210,17 @@ export const OPS = {
   falter: { needs: [] },
   gamble: { needs: [] },
   putFromHand: { needs: [], may: ['subtype', 'creature', 'sneak'] },
+  anyoneSacrificesLand: { needs: [] }, // Urza's block, green
+  carpet: { needs: [] },
+  enchantmentsToTop: { needs: [] },
+  pastBlockers: { needs: [] },
+  mayDraw: { needs: [], may: ['who'] },
+  gamekeeper: { needs: [] },
+  sacrificeEnchantmentOrSelf: { needs: [] },
+  rebirth: { needs: [] },
+  clearFungus: { needs: [] },
+  stripAuras: { needs: [] },
+  destroyHost: { needs: [] },
   weld: { needs: [] },
   incendiary: { needs: [] },
   sacrificeLand: { needs: ['who'] },
@@ -227,7 +238,7 @@ export const OPS = {
 
 const WHO = ['caster', 'opponent', 'target', 'eventPlayer', 'targetOwner', 'deadController', 'eventController'];
 /** Amounts that are counted as the spell or ability resolves. `{ count: group, times? }`, `{ buried: name, plus }`, `{ counters: kind }` and `{ perRemoved: n }` are others. */
-const COUNTED = ['x', 'sacrificedPower', 'sacrificedToughness', 'targetHand', 'targetValue', 'eventAmount', 'attackers', 'ownCounters', 'ownHand', 'share', 'eventToughness', 'sacrificedValue', 'handLead', 'discardedValue'];
+const COUNTED = ['x', 'sacrificedPower', 'sacrificedToughness', 'targetHand', 'targetValue', 'eventAmount', 'attackers', 'ownCounters', 'ownHand', 'share', 'eventToughness', 'sacrificedValue', 'handLead', 'discardedValue', 'eventFungus'];
 
 /** Every list of steps on a card: [{ where, steps, aim }]. */
 export function scriptsOf(card) {
