@@ -1142,6 +1142,10 @@ export function performDraws(s, who, n, followUps = [], chained = 0, studied = f
     // controller) -- doesn't fire when a different player draws. The
     // draw-step skip-instead replacement (DRAW phase block above) bypasses
     // this function entirely, so it correctly never fires there either.
+    // Booby Trap: "When the chosen player draws a card with the chosen name"
+    for (const trap of ns[who === "p" ? "o" : "p"].bf.filter(c => c.trapName === top.name && !c.abilitiesLost)) {
+      ns = emitEvent(dlog(ns, `${trap.name}: ${who} draws ${top.name}.`, "effect"), { type: "ON_TRAP_DRAWN", payload: { cardId: trap.iid, who } });
+    }
     const fastingCard = ns[who].bf.find(c => c.name === "Fasting");
     if (fastingCard) {
       ns = trigger(ns, { card: fastingCard, controller: who, run: 'destroyFasting', event: 'ON_DRAW' }, { who, iid: fastingCard.iid });
@@ -1470,6 +1474,19 @@ export function attachAura(state, hostIid, card, controller, mod) {
   const w = getBF(state, hostIid).controller;
   const record = { iid: card.iid, name: card.name, mod, controller, cardData: { ...card }, enterTs: state.layerClock ?? 0 };
   return { ...state, [w]: { ...state[w], bf: state[w].bf.map(c => (c.iid === hostIid ? { ...c, enchantments: [...(c.enchantments ?? []), record] } : c)) } };
+}
+
+/** The Oaths and Keepers compare the two players: is the opponent of `who` ahead in this, by at least `by`? */
+export function outdone(state, who, measure) {
+  const count = w => ({
+    creatures: () => state[w].bf.filter(isCre).length,
+    lands: () => state[w].bf.filter(isLand).length,
+    life: () => state[w].life,
+    hand: () => state[w].hand.length,
+    // The one with fewer creature cards in their graveyard is the one to go for.
+    buried: () => -state[w].gy.filter(isCre).length,
+  })[measure.split(':')[0]]();
+  return count(foeOf(who)) - count(who) >= Number(measure.split(':')[1] ?? 1);
 }
 
 // An Aura spell with nothing to go on goes to the graveyard instead of the battlefield (CR 608.2b, 303.4).

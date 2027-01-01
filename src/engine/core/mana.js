@@ -129,9 +129,12 @@ return p;
 // state. targetCard is the card being cast (spells) or the permanent whose
 // ability is being activated (abilities) -- never Gloom itself.
 // What makes a spell or an ability cheaper comes off the generic part afterwards. See spellDiscount.
+/** Aluren: "Any player may cast creature spells with mana value 3 or less without paying their mana costs and as though they had flash." */
+export const freeByAluren = (card, state) => isCre(card) && (card.cmc ?? 0) <= 3 && everyone(state).some(c => c.aluren && !c.abilitiesLost);
 export function applyCostTax(costStr, targetCard, state, requireEnchantment = false) {
 if (!costStr) return costStr;
-const cost = gloomTax(costStr, targetCard, state, requireEnchantment);
+// Aluren: nothing of the mana cost is left. What raises costs still does.
+const cost = gloomTax(!requireEnchantment && freeByAluren(targetCard, state) ? '0' : costStr, targetCard, state, requireEnchantment);
 if (requireEnchantment) return cheaperAbility(cost, targetCard, state);
 const price = overloaded(withStones(cheaperBy(cost, spellDiscount(targetCard, state)), targetCard, state), state);
 return state[targetCard.controller]?.northStar ? inAnyMana(price) : price;

@@ -4576,6 +4576,29 @@ resolves. Countered, or with all of its targets gone, it goes to the graveyard a
 - **Simplification:** the creature of Echo Chamber is chosen as the ability resolves, not as a target when it is activated.
   Reflecting Pool counts only colors and colorless that another land can make now, and not another Reflecting Pool's.
 
+## 36.12 Rules that came with the last cards of Tempest
+
+- **Keepers** (`only`): the ability can be activated only while the opponent has more of the measure (`TIMES` in `DuelCore.js`).
+- **Oaths** (`outdone`): at each player's upkeep, the player who is behind gets the effect. `outdone` in `core/state.js` compares
+  creatures, lands, life, cards in hand and creature cards in the graveyard.
+- **Licids** (`licid`, `unlicid`): the creature becomes an Aura on the target. Its controller gets an ability that ends the effect,
+  which resolves without the stack (`special`).
+- **Humility:** every creature is a 1/1 with no abilities. Counters and boosts count on top of that.
+- **Aluren:** creature spells with mana value 3 or less cost nothing for both players and can be cast at instant speed.
+  Taxes still apply.
+- **Dream Halls** (`halls` on `CAST_SPELL`): instead of the mana cost, the caster discards another card that shares a color.
+  X is then 0. Buyback and taxes are still paid.
+- **Invasion Plans:** all creatures block if able, and the attacking player declares the blocks.
+- **Volrath's Shapeshifter** (`shifts`): while the top card of its controller's graveyard is a creature, it is a copy of that card
+  and keeps its discard ability.
+- **Duplicity** (`hoardedBy`): the cards it holds are face down in exile, hidden from both players, until they come to hand.
+- **Ertai's Meddling:** the spell waits in exile for X upkeeps of its caster and then goes back on the stack with the same
+  targets. If its target is gone, it does nothing.
+- **Booby Trap** (`search`): the player writes the name of any card other than a basic land and picks it from the matches.
+- **Simplifications:** the AI names the card that there are most of among the cards in the player's library and hand. With
+  Dream Halls, a spell with X asks for X first, and X is then 0. The choice of Dream Halls and the AI's blocks under Invasion
+  Plans are made in `src/session/duelFlow.js`, not in `AI.js`, so the AI of the web game does neither.
+
 # 37. Numbers in texts
 
 Negate, Numerical Hack and Some Enchanted Evening change signs and numbers in the texts of other cards

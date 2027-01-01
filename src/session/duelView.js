@@ -492,12 +492,12 @@ export function duelEvents(prev, next) {
   for (const m of moved.filter(x => x.zone === 'bf' && x.iid !== resolving?.card.iid)) {
     events.push({ type: isLand(m.card) && m.from === 'hand' ? 'land' : 'enter', who: m.who, card: show(m.iid), from: m.from });
   }
-  const discarded = moved.filter(m => m.from === 'hand' && (m.zone === 'gy' || m.zone === 'exile'));
+  const discarded = moved.filter(m => m.from === 'hand' && (m.zone === 'gy' || m.zone === 'exile') && !m.card.faceDown);
   if (discarded.length) events.push({ type: 'discard', who: discarded[0].who, cards: discarded.map(m => show(m.iid)) });
   // Cards that go from a library to its graveyard, or into exile, where everybody sees them.
   for (const w of SIDES) {
     for (const to of ['gy', 'exile']) {
-      const milled = moved.filter(m => m.from === 'lib' && m.zone === to && before.get(m.iid).who === w);
+      const milled = moved.filter(m => m.from === 'lib' && m.zone === to && before.get(m.iid).who === w && !m.card.faceDown);
       if (milled.length) events.push({ type: 'mill', who: w, to, cards: milled.map(m => show(m.iid)) });
     }
   }

@@ -414,6 +414,72 @@ export const TEST_DECKS = [
     ],
   },
   {
+    id: 'tempest-keepers', name: 'Tempest: Oaths and Keepers', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['black_lotus', 'mox_emerald', 'mox_jet', 'mox_jet', 'mox_ruby', 'mox_ruby', 'mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'oath_of_druids', 'oath_of_mages', 'oath_of_lieges', 'oath_of_scholars', 'oath_of_ghouls',
+      'keeper_of_the_beasts', 'keeper_of_the_flame', 'keeper_of_the_light', 'keeper_of_the_mind', 'keeper_of_the_dead'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'gray_ogre', 'monss_goblin_raiders', 'hill_giant', 'goblin_balloon_brigade'],
+    check: [
+      'Oaths work in the upkeep of whoever is behind, your opponent too, and it is a choice.',
+      'Keepers can be activated only while your opponent is ahead in what the Keeper looks at.',
+      'Oath of Druids reveals cards until a creature card, which goes onto the battlefield.',
+    ],
+  },
+  {
+    id: 'tempest-licids', name: 'Tempest: Licids', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['black_lotus', 'black_lotus', 'mox_emerald', 'mox_jet', 'mox_ruby', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'grizzly_bears', 'calming_licid', 'dominating_licid', 'enraging_licid', 'gliding_licid',
+      'leeching_licid', 'nurturing_licid', 'stinging_licid', 'tempting_licid', 'transmogrifying_licid'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'gray_ogre', 'hill_giant', 'monss_goblin_raiders', 'lightning_bolt'],
+    check: [
+      'A Licid taps to become an Aura on a creature. It can\'t do that the turn it enters.',
+      'Use the Aura to pay for ending the effect. The Licid is a creature again right away.',
+      'When the enchanted creature dies, the Licid card goes to your graveyard.',
+    ],
+  },
+  {
+    id: 'tempest-ai-licids', name: 'Tempest: the opponent has Licids and Oaths', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'grizzly_bears', 'craw_wurm', 'hill_giant', 'llanowar_elves'],
+    foeHand: ['black_lotus', 'mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'mox_sapphire', 'mox_sapphire', 'mox_pearl', 'mox_emerald', 'dominating_licid', 'calming_licid', 'leeching_licid', 'keeper_of_the_dead', 'oath_of_mages'],
+    check: [
+      'Your opponent puts its Licids on your creatures.',
+      'When the enchanted creature leaves the battlefield, the Licid goes to its owner\'s graveyard.',
+      'Oath of Mages works for you too, if your opponent has more life.',
+    ],
+  },
+  {
+    id: 'tempest-decided', name: 'Tempest: Humility, Aluren, Dream Halls and more', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['black_lotus', 'black_lotus', 'black_lotus', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'mox_ruby', 'humility', 'aluren', 'dream_halls', 'invasion_plans',
+      'grizzly_bears', 'craw_wurm'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'gray_ogre', 'hill_giant', 'monss_goblin_raiders'],
+    check: [
+      'Humility: every creature is a 1/1 with no abilities.',
+      'Aluren: creature spells with mana value 3 or less cost nothing, and can be cast at instant speed.',
+      'Dream Halls: as you cast a spell, you may discard a card of its color instead of paying its mana cost.',
+      'Invasion Plans: when you attack, you choose how your opponent\'s creatures block.',
+    ],
+  },
+  {
+    id: 'tempest-names', name: 'Tempest: naming cards, and delayed spells', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['black_lotus', 'black_lotus', 'black_lotus', 'mox_emerald', 'mox_emerald', 'mox_sapphire', 'mox_sapphire', 'mox_ruby', 'booby_trap', 'cursed_scroll', 'wood_sage', 'duplicity',
+      'ertais_meddling', 'volraths_shapeshifter', 'craw_wurm'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'lightning_bolt', 'shock', 'gray_ogre', 'hill_giant'],
+    check: [
+      'Booby Trap: you find the card name in a search box. With a gamepad, letters appear on the screen.',
+      'Cursed Scroll: you name a card in your hand, and one card is revealed at random.',
+      'Ertai\'s Meddling: the spell comes back after as many upkeeps as you paid for X.',
+      'Volrath\'s Shapeshifter is the creature on top of your graveyard. Its {2} ability discards a card.',
+    ],
+  },
+  {
+    id: 'tempest-ai-decided', name: 'Tempest: the opponent has the enchantments', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'grizzly_bears', 'craw_wurm', 'hill_giant', 'llanowar_elves'],
+    foeHand: ['black_lotus', 'black_lotus', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'mox_sapphire', 'mox_sapphire', 'dream_halls', 'booby_trap', 'cursed_scroll', 'invasion_plans', 'gray_ogre', 'monss_goblin_raiders', 'hill_giant'],
+    check: [
+      'Your opponent\'s Booby Trap deals 10 damage when you draw the card it names.',
+      'Dream Halls: your opponent casts creatures by discarding cards.',
+      'Invasion Plans: when your opponent attacks, it chooses your blocks.',
+    ],
+  },
+  {
     id: 'tempest-ai-black', name: 'Tempest: the opponent has the black cards', deck: 'GREEN_STOMPY', opponent: 'PM_RISEN_ZOMBIE',
     hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_ruby', 'grizzly_bears', 'craw_wurm', 'hill_giant', 'lightning_bolt', 'giant_growth'],
     foeHand: ['mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'bounty_hunter', 'plaguebearer', 'cannibalize', 'volraths_dungeon', 'sarcomancy', 'maddening_imp'],

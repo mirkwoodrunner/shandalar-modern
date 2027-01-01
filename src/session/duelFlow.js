@@ -17,9 +17,9 @@
 import AI, {
   aiDecide, buildTapActions, chooseBandingDamageOrder, chooseCopyTarget, chooseGYCardReturn, chooseLegendRuleKeep, chooseRiverDivide, chooseRiverSides, evaluateCreatureValue,
 } from '../engine/AI.js';
-import { canSpare, chooseOption, commandPlan, freeCastPlan, transmutePlan } from '../engine/aiCards.js';
+import { canSpare, chooseOption, commandPlan, freeCastPlan, hallsPlan, invasionBlocks,transmutePlan } from '../engine/aiCards.js';
 import {
-  DISCARDS_FOR_X, loneOf, auraNumber, numberOn, lentCards, abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, heldByDefender, landBan, bandGroups, canBlockDuel, mostBlocks, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, attackPriceOf, castsLikeInstant, mirrorCost, paidAttackers, pitVictims, burnsOf, buybackMana, canPayToAttack, landDrops, withBuyback, xLimitsOf, xSymbols, xToPay,
+  DISCARDS_FOR_X, hallsCards, underInvasion,loneOf, auraNumber, numberOn, lentCards, abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, heldByDefender, landBan, bandGroups, canBlockDuel, mostBlocks, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, attackPriceOf, castsLikeInstant, mirrorCost, paidAttackers, pitVictims, burnsOf, buybackMana, canPayToAttack, landDrops, withBuyback, xLimitsOf, xSymbols, xToPay,
 } from '../engine/DuelCore.js';
 import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { ALL_CARDS } from '../data/cards.js';
@@ -371,14 +371,17 @@ export function createDuelFlow(host) {
     let targets = spellTargets(card, s);
     // Semaphore: what is tapped to pay for it can't be chosen.
     if (card.effect === 'semaphore') targets = targets.filter(iid => signalsWith(iid, targets, cost).length > 0);
-    if (targets?.length === 0 || !affords(cost)) return null;
+    // Dream Halls: a card can be discarded instead of the mana cost. Then X is 0.
+    const halls = hallsCards(s, 'p', card).length > 0 && affords(spellCost({ ...card, cost: '0' }));
+    if (targets?.length === 0 || (!affords(cost) && !halls)) return null;
     let maxX = null;
     const fixedX = fixedXOf(card, s, 'p');
+    if (halls && !affords(cost)) return { iid: card.iid, kind: 'spell', targets, maxX, ...(card.asks && { ask: card.asks[0].replace(/^c/, 'C') }), ...paysFor(card, spellCost({ ...card, cost: '0' }), null, null), uses: [{ card, effect: card.effect, moments: spellMoments(card), targets }] };
     if (fixedX !== null) {
       if (!affords(cost, xToPay(card, s, fixedX))) return null;
     } else if (hasX(card)) {
       maxX = mostXFor(card, cost, mostXOf(card, s));
-      if (maxX < 1) return null;
+      if (maxX < 1 && !halls) return null;
     } else if (card.additionalCost?.type === 'payLifeX') maxX = s.p.life - 1; // Hatred
     if (X_IS_MANA_VALUE.has(card.id)) {
       // Nothing is left to choose.
@@ -498,8 +501,10 @@ export function createDuelFlow(host) {
   function blocks() {
     const s = state();
     const incoming = s.attackers.map(iid => getBF(s, iid)).filter(Boolean);
-    const able = Object.fromEntries(s.p.bf.filter(isCre)
-      .map(bl => [bl.iid, incoming.filter(at => canBlockDuel(bl, at, s.p.bf, s)).map(at => at.iid)])
+    // Invasion Plans: the attacking player chooses the blocks, so on the player's turn the blockers are the opponent's.
+    const side = underInvasion(s) && s.active === 'p' ? s.o : s.p;
+    const able = Object.fromEntries(side.bf.filter(isCre)
+      .map(bl => [bl.iid, incoming.filter(at => canBlockDuel(bl, at, side.bf, s)).map(at => at.iid)])
       .filter(([, can]) => can.length));
     return loneOf(s, Object.keys(able)) ? {} : able;
   }
@@ -556,11 +561,16 @@ export function createDuelFlow(host) {
     const pending = state().stack.length;
     for (const act of aiDecide(state())) {
       if (['MULLIGAN', 'PASS_PRIORITY', 'RESOLVE_STACK'].includes(act.type)) continue;
+      // Invasion Plans: the attacker chooses the blocks, so the AI's own as it defends don't count.
+      if (act.type === 'DECLARE_BLOCKER' && underInvasion(state())) continue;
       acted = apply(act) || acted;
       // The rest of the plan assumed this resolved. Plan again once it has.
       if (state().stack.length > pending) break;
     }
-    return acted && (state().stack.length > pending || !pending);
+    // Dream Halls: what the AI can't pay for, it may cast by discarding a card.
+    const halls = !pending && state().stack.length === 0 ? hallsPlan(state()) : null;
+    if (halls) acted = apply(halls) || acted;
+    return acted &&(state().stack.length > pending || !pending);
   }
 
   /** The same scale the web duel uses to pick what the AI searches for. */
@@ -855,6 +865,7 @@ export function createDuelFlow(host) {
         options: shown.map(o => option(o.id, (o.label ?? '').replace(/[{}]/g, ''), cards.get(o.id))),
         ...(searches && { others: inOrder(s.p.lib.filter(c => !options.some(o => o.id === c.iid) && !s.pendingChoice.picks?.includes(c.iid))) }),
         ...(kind === 'foretell' && { others: s.o.lib.slice(0, 1) }),
+        ...(s.pendingChoice.search && { search: true }),
         answer: settle,
       };
     }
@@ -1026,11 +1037,11 @@ export function createDuelFlow(host) {
    * Puts a choice to the player. Permanents are picked on the battlefield, where it shows which copy wears what.
    * One other answer, such as "None", gets a button. With more of them it takes a list.
    */
-  function choiceStep({ title, options, others = [] }) {
+  function choiceStep({ title, options, others = [], search }) {
     const s = state();
     const cards = options.filter(o => o.card);
     const onTable = cards.length > 0 && options.length - cards.length < 2 && cards.every(o => getBF(s, o.id));
-    return { kind: 'choice', title, options, ...(onTable && { onTable }), ...(others.length && { others: others.map(c => faceOf(c, s)) }) };
+    return { kind: 'choice', title, options, ...(search && { search }), ...(onTable && { onTable }), ...(others.length && { others: others.map(c => faceOf(c, s)) }) };
   }
 
   /** One automatic step. Returns what the player is being asked, or null if the duel can go on. */
@@ -1104,11 +1115,14 @@ export function createDuelFlow(host) {
       if (s.phase === PHASE.COMBAT_ATTACKERS && !endingTurn() && attackers().length) {
         return { kind: 'attack', attackers: attackers(), ...mostAttackers(), ...notAlone(attackers()) };
       }
+      if (s.phase === PHASE.COMBAT_BLOCKERS && underInvasion(s) && Object.keys(blocks()).length) return { kind: 'block', blocks: blocks() };
       if (s.phase === PHASE.COMBAT_BLOCKERS) aiActs();
       leavePhase();
       return null;
     }
-    if (s.phase === PHASE.COMBAT_BLOCKERS) {
+    if (s.phase === PHASE.COMBAT_BLOCKERS && underInvasion(s)) {
+      for (const act of invasionBlocks(s)) apply(act);
+    } else if (s.phase === PHASE.COMBAT_BLOCKERS) {
       const possible = blocks();
       const several = Object.fromEntries(Object.keys(possible).map(iid => [iid, Math.min(possible[iid].length, mostBlocks(getBF(s, iid), s))]).filter(([, n]) => n > 1));
       if (Object.keys(possible).length) return { kind: 'block', blocks: possible, ...(Object.keys(several).length && { several }), ...most(), ...notAlone(Object.keys(possible)) };
@@ -1232,9 +1246,17 @@ export function createDuelFlow(host) {
     const again = more => prepareSpell(card, target, x, { ...known, ...more });
     const pick = (title, choices, answer) => ask(title, [...choices, CANCEL], id => { if (id !== 'cancel') again(answer(id)); });
     const boughtCost = card.buyback && spellCost({ ...card, cost: withBuyback(card, state()) });
-    const cost = known.buyback ? boughtCost : spellCost(card, known.kicked ?? '');
+    // Dream Halls. The mana cost goes, but not a buyback cost.
+    const cost = known.halls ? spellCost({ ...card, cost: known.buyback ? withBuyback({ ...card, cost: '0' }, state()) : '0' })
+      : known.buyback ? boughtCost : spellCost(card, known.kicked ?? '');
     if (X_IS_MANA_VALUE.has(card.id)) x = manaValue(target);
-    x = fixedXOf(card, state(), 'p') ?? x;
+    x = known.halls ? 0 : fixedXOf(card, state(), 'p') ?? x;
+
+    const inHalls = known.halls === undefined ? hallsCards(state(), 'p', card) : [];
+    if (inHalls.length) {
+      const inFull = affords(...spellWithX(card, cost, hasX(card) ? xToPay(card, state(), x) : 0));
+      return pick(`${card.name}: you may discard a card instead of paying its mana cost`, [...(inFull ? [option('pay', 'Pay the mana cost')] : []), ...inHalls.map(cardOption)], id => ({ halls: id === 'pay' ? null : id }));
+    }
 
     if (card.additionalCost?.type in DISCARDS_FOR_X) {
       const { discards = [] } = known;

@@ -9,7 +9,8 @@ import { blocksOf, currentFights } from './combat.js';
 import { auraCard, createPendingChoice, tawnosCoffinReturn } from './triggers.js';
 import { addCounters, buildDamageShieldPool, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, destroyAura, destroyPermanent, discardCard, dlog, drawD, getBF, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, loseLife, ownAbility, performDraws, recomputeTypeEffects, revertControlGrant, settled, tapPermanent, withCounter, zMove } from './state.js';
 import { MORE_EFFECTS } from './effects.js';
-import { aimsOf, fits, runScript } from './scripts.js';
+import { aimsOf, fits, holdFaceDown, runScript } from './scripts.js';
+import { ALL_CARDS } from '../../data/cards.js';
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isEnch, isInst, isLand, isLandOf, isOfType, isPerm, isSort, isWall } from './cardTypes.js';
 import { numberOn } from './numbers.js';
 import { applyCostTax, canPay, parseMana, payMana, xLimitsOf, xSymbols, xToPay } from './mana.js';
@@ -812,7 +813,29 @@ export const QUESTIONS = {
     return food.length ? askWhich(ns, 'devour', who, source, "you may choose a creature to sacrifice", food, { power, toughness }, "Done")
       : MORE_ANSWERS.devour(ns, { controller: who, source, power, toughness }, "NONE");
   },
-  diamond: (ns, { source, who }) => askWhich(ns, 'diamond', who, source, "you may choose a land card to discard", ns[who].hand.filter(isLand), {}, `Put ${source.name} into your graveyard`),
+  oath(ns, { source, who, measure }) {
+    // Oath of Lieges: the search itself can find nothing.
+    if (measure === 'lands') return askLater(ns, 'searchLand', { source, who, to: 'bf', left: 1, may: true });
+    if (measure === 'buried') {
+      const dead = ns[who].gy.filter(isCre);
+      return dead.length ? askWhich(ns, 'oath', who, source, "you may choose a creature card to return to your hand", dead, { measure }, "Return nothing") : ns;
+    }
+    const [prompt, yes, no] = {
+      creatures: ["you may reveal cards until you reveal a creature card", "Reveal cards", "Don't reveal"],
+      life: ["you may have it deal 1 damage to your opponent", "Deal 1 damage", "Deal no damage"],
+      hand: ["you may discard your hand and draw three cards", "Discard your hand and draw three", "Keep your hand"],
+    }[measure];
+    return askWhich(ns, 'oath', who, source, prompt, [{ iid: 'YES', name: yes }], { measure }, no);
+  },
+  scroll: (ns, { source, who, cards, tgt, amount }) => askWhich(ns, 'scroll', who, source, "choose a card name", cards, { tgt, amount, cards }),
+  sage: (ns, { source, who, names }) => askWhich(ns, 'sage', who, source, "choose a creature card name", names.map(name => ({ iid: name, name }))),
+  swapHoard: (ns, { source, who }) => askWhich(ns, 'swapHoard', who, source, "you may exile your hand and take the other exiled cards", [{ iid: 'YES', name: "Exchange them" }], {}, "Keep your hand"),
+  // Booby Trap names any card but a basic land. The list is long, so the screen searches it.
+  boobyName: (ns, { source, who }) => createPendingChoice(ns, {
+    kind: 'boobyName', controller: who, sourceCardId: source.iid, source, search: true, prompt: `${source.name}: choose a card name`,
+    options: [...new Set(ALL_CARDS.filter(c => !isBasicLand(c)).map(c => c.name))].sort().map(name => ({ id: name, label: name })),
+  }),
+  diamond: (ns, { source, who }) => askWhich(ns, 'diamond', who, source,"you may choose a land card to discard",ns[who].hand.filter(isLand), {}, `Put ${source.name} into your graveyard`),
   guild: (ns, { source, who, color }) => (color ? createPendingChoice(ns, {
     kind: 'guild', controller: who, sourceCardId: source.iid, source, color, prompt: `${source.name}: choose a creature type`,
     options: creatureTypesKnown(ns).map(type => ({ id: type, label: type })),
@@ -1377,6 +1400,36 @@ export const MORE_ANSWERS = {
   diamond(ns, { controller: who, source }, id) {
     if (id !== "NONE") return dlog(discardCard(ns, who, id, { cause: "effect", sourceName: source.name }), `${source.name} stays.`, "effect");
     return getBF(ns, source.iid) ? dlog(zMove(ns, source.iid, who, source.owner ?? who, "gy"), `${source.name} goes to the graveyard.`, "effect") : ns;
+  },
+  scroll(ns, { controller: who, source, cards, tgt, amount }, id) {
+    const named = cards.find(c => c.iid === id)?.name;
+    const shown = pickRandom(ns[who].hand);
+    if (!shown) return ns;
+    const told = dlog(ns, `${source.name}: ${who} names ${named} and reveals ${shown.name}.`, "effect");
+    return shown.name === named ? burn(told, source, tgt, amount) : told;
+  },
+  sage(ns, { controller: who, source }, name) {
+    const top = ns[who].lib.slice(0, 4);
+    const told = dlog(ns, `${source.name}: ${who} names ${name} and reveals ${top.map(c => c.name).join(", ") || "nothing"}.`, "effect");
+    return top.reduce((s, c) => zMove(s, c.iid, who, who, c.name === name ? "hand" : "gy"), told);
+  },
+  swapHoard(ns, { controller: who, source }, id) {
+    if (id !== "YES") return ns;
+    const held = ns[who].exile.filter(c => c.hoardedBy === source.iid);
+    const hidden =ns[who].hand.reduce((s, c) => holdFaceDown(s, who, c.iid, source.iid, "hand"), ns);
+    const taken = held.map(({ hoardedBy, faceDown, ...c }) => c);
+    return dlog({ ...hidden, [who]: { ...hidden[who], hand: taken, exile: hidden[who].exile.filter(c => !held.some(h => h.iid === c.iid)) } }, `${source.name}: ${who} exchanges their hand.`, "effect");
+  },
+  boobyName(ns, { source }, name) {
+    return dlog(altered(ns, source.iid, () => ({ trapName: name })), `${source.name}: ${name}.`, "effect");
+  },
+  oath(ns, { controller: who, source, measure }, id) {
+    if (id === "NONE") return ns;
+    if (measure === 'buried') return dlog(zMove(ns, id, who, who, "hand"), `${source.name}: ${who} returns a creature card.`, "effect");
+    if (measure === 'life') return burn(ns, source, foeOf(who), 1);
+    if (measure === 'hand') return drawD(ns[who].hand.reduce((s, c) => discardCard(s, who, c.iid, { cause: "effect", sourceName: source.name }), ns), who, 3);
+    // Oath of Druids: the creature goes to the battlefield, and what was revealed before it to the graveyard.
+    return runScript(ns, { steps: [{ op: 'digFor', find: 'creature', to: 'bf', rest: 'gy' }] }, { card: source, caster: who });
   },
   guild(ns, { controller: who, source, color }, id) {
     if (!color) return askLater(ns, 'guild', { source, who, color: id });

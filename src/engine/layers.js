@@ -161,8 +161,10 @@ function matchesGlobalTypeFilter(card, filter) {
     const t = card.type ?? '';
     return t.includes('Artifact') && !t.includes('Creature');
   }
+  // Humility: what is a creature now, animated or not.
+  if (filter === 'creature') return (card.typeEff ?? card.type ?? '').includes('Creature');
   const baseType = card.type ?? '';
-  const isBaseLand = baseType === 'Land' || baseType.includes('Land');
+  const isBaseLand =baseType === 'Land' || baseType.includes('Land');
   if (!isBaseLand) return false;
   if (filter === 'land') return true; // Living Plane
   const sub = card.subtype ?? '';

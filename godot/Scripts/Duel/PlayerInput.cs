@@ -140,6 +140,11 @@ public partial class PlayerInput : Node
             Hud.PickNumber(_ask.Title, range, range.Least == 0 ? 0 : range.Most, Say, n => Done($"{n}"), _ask.Options.Any(o => o.Id == "cancel") ? () => Done("cancel") : null);
             return;
         }
+        if (_ask.Search)
+        {
+            Hud.Search(_ask.Title, [.. _ask.Options.Select(o => new Choice(o.Id, o.Label, null, 1))], Done);
+            return;
+        }
         var cards = _ask.Options.Where(o => o.Card is not null).Select(o => o.Id).ToHashSet();
         var rest = _ask.Options.Where(o => o.Card is null).ToList();
         var graves = Board.View!.You.Graveyard.Concat(Board.View.Opponent.Graveyard).Select(c => c.Iid);

@@ -179,6 +179,8 @@ export const TOKEN_DB = [
   // Echo Chamber's copy takes everything from the creature that it copies. Volrath's Laboratory gives its token a color and a type.
   { tokenId: "echo", name: "Copy", type: "Creature", power: 0, toughness: 0, color: "", keywords: [] },
   { tokenId: "specimen", name: "Specimen", type: "Creature", power: 2, toughness: 2, color: "", keywords: [] },
+  // Keeper of the Beasts
+  { tokenId: "beast", name: "Beast", type: "Creature", subtype: "Beast", power: 2, toughness: 2, color: "G", keywords: [] },
   // Tooth and Claw
   { tokenId: "carnivore", name: "Carnivore", type: "Creature", subtype: "Beast", power: 3, toughness: 1, color: "R", keywords: [] },
   // Field of Souls

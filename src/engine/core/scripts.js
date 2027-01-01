@@ -7,7 +7,7 @@ import { COLOR_WORDS, altered, applyPermanentCopy, askLater, buffed, burn, canBe
 import { blocksOf, isBlocked } from './combat.js';
 import { askFromHand, without } from './effects.js';
 import { askLibraryOrder } from './triggers.js';
-import { UNTIL_END_OF_TURN, addCounters, changeControl, checkControlGrants, checkDeath, checkLegendRule, discardCard, dlog, drawD, getBF, getPow, getTou, hurtCreatures, isProtectedFromSource, loseLife, performDraws, recomputeTypeEffects, tapPermanent, zMove } from './state.js';
+import { UNTIL_END_OF_TURN, attachAura, destroyAura, outdone, revertControlGrant, addCounters,changeControl, checkControlGrants, checkDeath, checkLegendRule, discardCard, dlog, drawD, getBF, getPow, getTou, hurtCreatures, isProtectedFromSource, loseLife, performDraws, recomputeTypeEffects, tapPermanent, zMove } from './state.js';
 
 const isPlayer = id => id === 'p' || id === 'o';
 const KINDS = {
@@ -44,9 +44,10 @@ const KINDS = {
   accompanied: (c, state) => isCre(c) && state[c.controller].bf.some(x => isCre(x) && x.iid !== c.iid), // Cannibalize
   fighter: c => isCre(c) && (c.attacking || c.blocking != null), // Blood Frenzy
   foesCreature: (c, _, card) => isCre(c) && c.controller !== card.controller, // Mogg Assassin
+  foesNonblack: (c, _, card) => isCre(c) && c.controller !== card.controller && !hasColor(c, 'B'), // Keeper of the Dead
 };
 /** The player of the event that set off a trigger: who cast, discarded, played a land or took damage, or whose turn it is. */
-const playerOfEvent = event => event?.who ?? event?.casterId ?? event?.activePlayer;
+const playerOfEvent = event => event?.who ?? event?.casterId ?? event?.activePlayer ?? event?.controller;
 /** The player that a step means. */
 const playerOf = (who, { caster, tgt, event }) => ({ caster, opponent: caster && foeOf(caster), target: tgt, eventPlayer: playerOfEvent(event), victim: event?.targetController }[who]);
 /** The card that the event is about: what was dealt damage or died. */
@@ -68,6 +69,7 @@ const BURIED = {
 };
 /** What an aim allows on the stack. The target is the stack item's id, and `card` the source. */
 const STACKED = {
+  anySpell: i => !i.isAbility, // Ertai's Meddling
   quickSpell: i => !i.isAbility && (isInst(i.card) || isSort(i.card)),
   playerSpell: i => !i.isAbility && i.targets?.length === 1 && isPlayer(i.targets[0]), // Rebound
   atSelf: (i, card) => i.targets?.length === 1 && i.targets[0] === card.iid, // Silver Wyvern
@@ -112,9 +114,15 @@ function countOf(state, amount, { card, caster, tgt, xVal, paid, event }) {
 }
 
 /** What digFor looks for. */
-const FINDS = { white: c => hasColor(c, 'W'), land: isLand, basicLand: c => isLand(c) && Boolean(c.subtype?.startsWith('Basic')) };
+const FINDS = { creature: isCre, white: c => hasColor(c, 'W'),land: isLand, basicLand: c => isLand(c) && Boolean(c.subtype?.startsWith('Basic')) };
 
-const untap = (state, c) => checkControlGrants(altered(state, c.iid, () => ({ tapped: false })));
+/** From the library into exile, face down, as one of the cards that `source` holds. */
+export function holdFaceDown(state, who, iid, source, zone = 'lib') {
+  const card = state[who][zone].find(c => c.iid === iid);
+  return card ? { ...state, [who]: { ...state[who], [zone]: state[who][zone].filter(c => c.iid !== iid), exile: [...state[who].exile, { ...card, hoardedBy: source, faceDown: true }] } } : state;
+}
+
+const untap = (state, c) =>checkControlGrants(altered(state, c.iid, () => ({ tapped: false })));
 
 /** What a permanent is until end of turn: another color, or another land type. */
 function becomes(state, iid, layerDef) {
@@ -181,8 +189,75 @@ const OPS = {
   },
   /** `grows`: "When it regenerates this way, put a +1/+1 counter on it." (Skeleton Scavengers) See regenerateNow. */
   regenerate(state, { to, grows = false }, { card, tgt }) {
-    const c = getBF(state, to === 'self' ? card.iid : tgt);
+    const c = permanentOf(state, to, { card, tgt });
     return c ? dlog(altered(state, c.iid, () => ({ regenerating: grows ? 'grows' : true })), `${c.name} will regenerate.`, 'effect') : state;
+  },
+  /** Cursed Scroll: a card name from those in hand, then one of the cards at random. */
+  scroll(state, _, { card, caster, tgt, amount }) {
+    const named = [...new Map(state[caster].hand.map(c => [c.name, c])).values()];
+    return named.length ? askLater(state, 'scroll', { source: card, who: caster, cards: named.map(c => ({ iid: c.iid, name: c.name })), tgt, amount }) : state;
+  },
+  /** Wood Sage */
+  sage(state, _, { card, caster }) {
+    const names = [...new Set(state[caster].lib.filter(isCre).map(c => c.name))].sort();
+    return askLater(state, 'sage', { source: card, who: caster, names: names.length ? names : ['Nothing'] });
+  },
+  /** Duplicity: "exile the top five cards of your library face down." */
+  hoard(state, _, { card, caster }) {
+    return state[caster].lib.slice(0, 5).reduce((s, c) => holdFaceDown(s, caster, c.iid, card.iid), dlog(state, `${card.name}: ${caster} exiles cards face down.`, 'effect'));
+  },
+  swapHoard: (state, _, { card, caster }) => (state[caster].hand.length || state[caster].exile.some(c => c.hoardedBy === card.iid) ? askLater(state, 'swapHoard', { source: card, who: caster }) : state),
+  /** "When you lose control of this enchantment, put all cards exiled with this enchantment into their owner's graveyard." */
+  spill: (state, _, { card }) => ['p', 'o'].reduce((s, w) => s[w].exile.filter(c => c.hoardedBy === card.iid).reduce((ns, c) => {
+    const moved = zMove(ns, c.iid, w, w, 'gy');
+    return { ...moved, [w]: { ...moved[w], gy: moved[w].gy.map(x => (x.iid === c.iid ? { ...x, hoardedBy: undefined, faceDown: undefined } : x)) } };
+  }, s), state),
+  /** Ertai's Meddling: the spell waits in exile with X delay counters. See meddledReturn in turn.js. */
+  meddle(state, _, { card, tgt, amount }) {
+    const item = state.stack.find(i => i.id === tgt);
+    if (!item || amount < 1) return state;
+    const owner = item.card.owner ?? item.caster;
+    const exiled = { ...state, stack: state.stack.filter(i => i.id !== tgt), [owner]: { ...state[owner], exile: [...state[owner].exile, { ...item.card, controller: owner }] },
+      meddled: [...(state.meddled ?? []), { item, left: amount }] };
+    return dlog(exiled, `${card.name}: ${item.card.name} is exiled with ${amount} delay counter(s).`, 'effect');
+  },
+  /** Booby Trap: "choose an opponent and a card name other than a basic land card name." */
+  boobyName: (state, _, { card, caster }) => askLater(state, 'boobyName', { source: card, who: caster }),
+  /** The Oaths. The player whose upkeep it is decides, as long as their opponent is still ahead of them. */
+  oath(state, { measure }, { card, event }) {
+    const who = playerOfEvent(event);
+    return outdone(state, who, measure) ? askLater(state, 'oath', { source: card, who, measure }) : state;
+  },
+  /**
+   * The Licids: the creature becomes an Aura on the target creature, and `end` is what ends that. It is still the same
+   * card (`ownCard` is what leaves the battlefield), and `licidForm` is the creature that it turns back into.
+   */
+  licid(state, { mod = {}, end, abilities = [], triggers = [], control }, { card, caster, tgt }) {
+    const self = getBF(state, card.iid);
+    const host = getBF(state, tgt);
+    if (!self || !host || !isCre(self) || self.iid === host.iid) return state;
+    const aura = {
+      ...self, type: 'Enchantment', typeEff: undefined, subtype: 'Aura', subtypeEff: undefined, effect: 'enchantCreature', keywords: [], mod,
+      activated: undefined, triggeredAbilities: triggers, enchantments: [], eotBuffs: [], attacking: false, blocking: null,
+      ownCard: self.ownCard ?? self, licidForm: self,
+      activatedAbilities: [{ id: 'licid_end', mana: end, cost: {}, special: true, effect: 'script', steps: [{ op: 'unlicid' }], description: `{${end}}: End the Aura effect` }, ...abilities],
+    };
+    let ns = (self.enchantments ?? []).reduce((s, e) => destroyAura(s, self, e), state);
+    ns = { ...ns, attackers: ns.attackers.filter(id => id !== self.iid), [self.controller]: { ...ns[self.controller], bf: ns[self.controller].bf.map(c => (c.iid === self.iid ? aura : c)) } };
+    ns = attachAura(ns, host.iid, aura, caster, mod);
+    if (control) ns = changeControl(ns, host.iid, caster, { grantorIid: self.iid, condition: 'whileGrantorControlled' });
+    return checkDeath(recomputeTypeEffects(dlog(ns, `${self.name} becomes an Aura on ${host.name}.`, 'effect')));
+  },
+  /** "You may pay {W} to end this effect." */
+  unlicid(state, _, { card }) {
+    const self = getBF(state, card.iid);
+    if (!self?.licidForm) return state;
+    const host = everyone(state).find(c => c.enchantments?.some(e => e.iid === self.iid));
+    let ns = host?.controlGrant?.grantorIid === self.iid ? revertControlGrant(state, host.iid) : state;
+    const back = { ...self.licidForm, controller: self.controller, tapped: self.tapped, summoningSick: false, damage: 0, attacking: false, blocking: null, eotBuffs: [], enchantments: [] };
+    const drop = c => (c.enchantments?.some(e => e.iid === self.iid) ? { ...c, enchantments: c.enchantments.filter(e => e.iid !== self.iid) } : c);
+    for (const w of ['p', 'o']) ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => (c.iid === self.iid ? back : drop(c))) } };
+    return checkDeath(recomputeTypeEffects(dlog(ns, `${self.name} is a creature again.`, 'effect')));
   },
   /** "Put target creature card from a graveyard onto the battlefield under your control." With `while`, it stays for as long as the source stays tapped and under that control (Coffin Queen). See queenStirs. */
   reanimate(state, { while: lasts }, { card, caster, tgt }) {

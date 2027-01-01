@@ -125,6 +125,8 @@ public sealed record Waiting
     public CardView[] Others { get; init; } = [];
     /// <summary>For a choice: every card among the options is on the battlefield, and the player points at one there. One option can be no card.</summary>
     public bool OnTable { get; init; }
+    /// <summary>For a choice: there are so many options that the player writes a name to find one, as for Booby Trap.</summary>
+    public bool Search { get; init; }
 
     /// <summary>May this creature join these in a band? Only one member may lack banding, unless all of them are of a kind.</summary>
     public bool CanJoin(IReadOnlyCollection<string> band, string iid) =>

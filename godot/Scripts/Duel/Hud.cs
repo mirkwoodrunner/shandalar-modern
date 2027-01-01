@@ -51,6 +51,9 @@ public partial class Hud : CanvasLayer
     private readonly ScrollContainer _scroll = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
     private readonly HFlowContainer _options = new() { Alignment = FlowContainer.AlignmentMode.Center, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
     private readonly ColorTabs _tabs = new();
+    /// <summary>The field, the names and the letters of a search, while there is one.</summary>
+    private readonly VBoxContainer _search = new() { Visible = false, SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter };
+    private VBoxContainer? _matches;
     private readonly Button _never = Action(19, new("3a3440"));
     /// <summary>Goes over to another list for the same question, such as the other graveyard.</summary>
     private readonly Button _flip = Action(19, new("3f5a6b"));
@@ -263,7 +266,7 @@ public partial class Hud : CanvasLayer
         ways.AddThemeConstantOverride("separation", 24);
         ways.AddChild(_flip);
         ways.AddChild(_never);
-        foreach (var c in new Control[] { _question, _tabs, _scroll, ways }) column.AddChild(c);
+        foreach (var c in new Control[] { _question, _tabs, _search, _scroll, ways }) column.AddChild(c);
         _choices.AddChild(column);
         _tabs.Changed += () => { Sort(); if (Pad.InUse) _options.GetChildren().Cast<Control>().FirstOrDefault(c => c.Visible)?.GrabFocus(); };
         Pin(root, _choices, 0.5f, 0.5f, 0.5f, 0.5f, 0, 0, 0, 0);
@@ -306,7 +309,7 @@ public partial class Hud : CanvasLayer
     {
         // Without this the gamepad would have nowhere to start from.
         if (Visible && Choosing && !_locked && Pad.InUse && GetViewport().GuiGetFocusOwner() is null)
-            _options.GetChildren().Cast<Control>().FirstOrDefault(c => c.Visible)?.GrabFocus();
+            (_matches ?? (Node)_options).GetChildren().Cast<Control>().FirstOrDefault(c => c.Visible)?.GrabFocus();
     }
 
     public override void _UnhandledInput(InputEvent @event)
@@ -440,6 +443,43 @@ public partial class Hud : CanvasLayer
         _scroll.ScrollVertical = 0;
     }
 
+    /// <summary>
+    /// A name to find among very many, as for Booby Trap: a field to write in, the names that match it, and letters on
+    /// the screen for the gamepad.
+    /// </summary>
+    public void Search(string question, IReadOnlyList<Choice> names, Action<string> picked)
+    {
+        Choose(question, [], picked);
+        const int shown = 6;
+        var field = new LineEdit { PlaceholderText = "Type a card name", MaxLength = 60, CustomMinimumSize = new(LongestLine, 48) };
+        LetterPad.Style(field);
+        var letters = new LetterPad { Field = field, Names = true, Wanted = true, Stays = true };
+        var matches = new VBoxContainer { CustomMinimumSize = new(LongestLine, shown * 52) };
+        foreach (var part in new Control[] { field, matches, letters }) _search.AddChild(part);
+        (_matches, _search.Visible, _scroll.Visible) = (matches, true, false);
+
+        void List(string text)
+        {
+            foreach (var old in matches.GetChildren()) { matches.RemoveChild(old); old.QueueFree(); }
+            // Those that begin with what is written come first.
+            foreach (var choice in names.Where(n => n.Label.Contains(text, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(n => !n.Label.StartsWith(text, StringComparison.OrdinalIgnoreCase)).Take(shown))
+            {
+                var button = Action(19, new("3a3440"));
+                (button.Text, button.CustomMinimumSize, button.FocusMode) = (choice.Label, new(LongestLine, 46), Control.FocusModeEnum.All);
+                button.SetMeta("id", choice.Id);
+                button.Pressed += () => { EndChoice(); picked(choice.Id); };
+                matches.AddChild(button);
+            }
+        }
+        field.TextChanged += List;
+        field.TextSubmitted += _ => (matches.GetChildCount() > 0 ? matches.GetChild<Button>(0) : null)?.GrabFocus();
+        List("");
+        var size = new Vector2(Math.Max(LongestLine + 80, 880), 700);
+        (_choices.OffsetLeft, _choices.OffsetRight, _choices.OffsetTop, _choices.OffsetBottom) = (-size.X / 2, size.X / 2, -size.Y / 2, size.Y / 2);
+        if (!Pad.InUse) field.GrabFocus();
+    }
+
     /// <summary>Shows cards to look at, with nothing to choose.</summary>
     public void Look(string title, IReadOnlyList<Choice> cards, (string Text, Action Do)? flip = null)
     {
@@ -455,6 +495,8 @@ public partial class Hud : CanvasLayer
         _choices.Hide();
         Pointed = null;
         foreach (var old in _options.GetChildren()) { _options.RemoveChild(old); old.QueueFree(); }
+        foreach (var old in _search.GetChildren()) { _search.RemoveChild(old); old.QueueFree(); }
+        (_matches, _search.Visible, _scroll.Visible) = (null, false, true);
     }
 
     /// <summary>The button that goes over to another list, while there is one.</summary>
@@ -468,8 +510,8 @@ public partial class Hud : CanvasLayer
     /// <summary>The button for one choice, scrolled into view.</summary>
     public Button? FindChoice(string id)
     {
-        var button = _options.GetChildren().Cast<Button>().FirstOrDefault(b => b.GetMeta("id").AsString() == id);
-        if (button is not null) _scroll.EnsureControlVisible(button);
+        var button = (_matches ?? (Node)_options).GetChildren().Cast<Button>().FirstOrDefault(b => b.GetMeta("id").AsString() == id);
+        if (button is not null && _matches is null) _scroll.EnsureControlVisible(button);
         return button;
     }
 

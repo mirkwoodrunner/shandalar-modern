@@ -173,6 +173,7 @@ const TARGETS = {
   ownCreature: (s, card) => creatures(s, card, isMine),
   ownAttacker: inFight((c, s) => isMine(c) && attacks(c, s)),
   reflection: (s, card) => permanents(s, card, c => isOfType(c, 'Reflection')),
+  anySpell: onStack(i => !i.isAbility),
   quickSpell: onStack(i => !i.isAbility && (isInst(i.card) || isSort(i.card))),
   // Blue cards of Tempest
   artifactOrCreature: (s, card) => permanents(s, card, c => isArt(c) || isCre(c)),
@@ -181,6 +182,7 @@ const TARGETS = {
   playerSpell: onStack(i => !i.isAbility && i.targets?.length === 1 && ['p', 'o'].includes(i.targets[0])),
   fighter: (s, card) => creatures(s, card, c => inCombat(s, c)), // Blood Frenzy
   foesCreature: (s, card) => creatures(s, card, c => c.controller === 'o'), // Mogg Assassin
+  foesNonblack: (s, card) => creatures(s, card, c => c.controller === 'o' && !hasColor(c, 'B')), // Keeper of the Dead
   bountied: (s, card) => creatures(s, card, c => c.counters?.BOUNTY > 0),
   accompanied: (s, card) => creatures(s, card, c => s[c.controller].bf.some(x => isCre(x) && x.iid !== c.iid)), // Cannibalize
   atSelf: (s, card) => onStack(i => i.targets?.length === 1 && i.targets[0] === card.iid)(s),
@@ -304,7 +306,7 @@ const TARGETS = {
   // Energy Boost: a red creature, or anybody's red spell.
   boostable: (s, card) => [...creatures(s, card, c => hasColor(c, 'R')), ...s.stack.filter(i => !i.isAbility && hasColor(i.card, 'R')).map(i => i.card.iid)],
 };
-const STACK_KINDS = new Set(['spell', 'creatureSpell', 'artifactSpell', 'sorcerySpell', 'ownArtifactSpell', 'artifactAbility', 'counterable', 'instantOrSorcery', 'quickSpell', 'playerSpell', 'atSelf', 'coloredSpell', 'landBreaker', 'reflectable', 'retargetable']);
+const STACK_KINDS = new Set(['spell', 'creatureSpell', 'artifactSpell', 'sorcerySpell', 'ownArtifactSpell', 'artifactAbility', 'counterable', 'instantOrSorcery', 'quickSpell', 'anySpell', 'playerSpell', 'atSelf', 'coloredSpell', 'landBreaker', 'reflectable', 'retargetable']);
 
 // -- What each effect needs -----------------------------------------------------
 

@@ -4,7 +4,7 @@
 
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isLand, isLandOf, isOfType } from './cardTypes.js';
 import { numberOn } from './numbers.js';
-import { addCounters, addShackleCounters, changeControl, checkDeath, checkLegendRule, destroyLand, destroyPermanent, discardCard, dlog, drawD, getBF, getPow, hurt, hurtCreatures, hurtEveryone, isProtectedFromSource, loseLife, noteDestroyed, parted, recomputeTypeEffects, regenerateNow, willRegenerate, withoutAuraCard, zMove } from './state.js';
+import { addCounters, addShackleCounters, changeControl, checkDeath, checkLegendRule, destroyLand, destroyPermanent, discardCard, dlog, drawD, getBF, getPow, hurt, hurtCreatures, hurtEveryone, isProtectedFromSource, loseLife, noteDestroyed, outdone, parted,recomputeTypeEffects, regenerateNow, willRegenerate, withoutAuraCard, zMove } from './state.js';
 import { counters } from './effects.js';
 import { payMana } from './mana.js';
 import { BASIC_LAND_TYPES, COPIERS, altered, applyPermanentCopy, askLater, attachKudzu, counterSpell, createToken, flipFor, kudzuHosts, makeId, pickRandom, worstLandToLose } from '../DuelCore.js';
@@ -30,6 +30,14 @@ export function evaluateCondition(state, card, condition, payload) {
       && (!condition.color || Boolean(payload.colors?.includes(condition.color))) && (!condition.creature || payload.isCreature);
   }
   if (condition.type === 'byOpponent') return payload.who !== card.controller; // Dirtcowl Wurm, Megrim
+  if (condition.type === 'trapSprung') return payload.cardId === card.iid; // Booby Trap
+  // The Oaths look at the player whose upkeep it is.
+  if (condition.type === 'outdone') return outdone(state, payload.activePlayer, condition.measure);
+  // Licids that are Auras: Leeching and Stinging.
+  if (condition.type === 'hostUpkeep' || condition.type === 'hostTapped') {
+    const host = everyone(state).find(c => c.enchantments?.some(e => e.iid === card.iid));
+    return condition.type === 'hostTapped' ? payload.cardId === host?.iid : payload.activePlayer === host?.controller;
+  }
   // Green cards of Tempest
   if (condition.type === 'byController') return payload.who === card.controller; // Recycle
   if (condition.type === 'anotherLandPlayed') return payload.who === card.controller && payload.cardId !== card.iid; // City of Traitors

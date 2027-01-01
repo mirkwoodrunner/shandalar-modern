@@ -5,7 +5,7 @@
 import { everyone, hasColor, hasKw, homeLand, homeMissing, isArt, isCre, isInst, isLand, isLandOf, isLegendary, isSort } from './cardTypes.js';
 import { numberOn, rewritten } from './numbers.js';
 import { burnMana, canBlockDuel, changeControl, checkDeath, checkLegendRule, checkWinConditions, destroyPermanent, discardCard, dlog, drawD, endBorrowing, getBF, getPow, getTou, hurt, isProtectedFromSource, manaSurge, performDraws, recomputeTypeEffects, shackle, tapPermanent, zMove } from './state.js';
-import { COLOR_WORDS, altered, askLater, attackBan, attackPriceOf, duelReducer, flipFor, foeOf, heldByDefender, ordersNow, outOfCombat, pickRandom, randomColor, reduceAction, whenBlocksAreFinal, whenCombatEnds, whenImprisonedActs } from '../DuelCore.js';
+import { COLOR_WORDS, altered, askLater, attackBan, attackPriceOf, duelReducer, flipFor, foeOf, heldByDefender, ordersNow, outOfCombat, pickRandom, randomColor, reduceAction, underInvasion,whenBlocksAreFinal, whenCombatEnds, whenImprisonedActs } from '../DuelCore.js';
 import { basicTypeOf, isMad } from './lands.js';
 import { createPendingChoice, delayedSource, emitEvent, processTriggerQueue, tawnosCoffinReturn, trigger, triggerDamage } from './triggers.js';
 import { PHASE, PHASE_SEQUENCE } from '../phases.js';
@@ -97,6 +97,24 @@ export function sylvanReturn(state, who, { before, left, toReturn }) {
       ...(state[who].life >= price ? [{ id: 'PAY', label: `Pay ${price} life instead` }] : []),
     ],
   });
+}
+
+/**
+ * Ertai's Meddling: "At the beginning of each of that player's upkeeps, if that card is exiled, remove a delay counter
+ * from it. If the card has no delay counters on it, the player puts it onto the stack as a copy of the original spell."
+ */
+function meddledReturn(state) {
+  return (state.meddled ?? []).reduce((ns, held) => {
+    const { item } = held;
+    const who = item.caster;
+    const owner = item.card.owner ?? who;
+    if (who !== ns.active) return ns;
+    const others = ns.meddled.filter(m => m !== held);
+    if (!ns[owner].exile.some(c => c.iid === item.card.iid)) return { ...ns, meddled: others };
+    if (held.left > 1) return { ...ns, meddled: ns.meddled.map(m => (m === held ? { ...m, left: m.left - 1 } : m)) };
+    const back = { ...ns, meddled: others, [owner]: { ...ns[owner], exile: ns[owner].exile.filter(c => c.iid !== item.card.iid) } };
+    return dlog({ ...back, stack: [...back.stack, item], priorityWindow: true, priorityPasser: null }, `${item.card.name} returns to the stack.`, 'effect');
+  }, state);
 }
 
 export function putOnLibrary(state, who, card) {
@@ -208,7 +226,7 @@ export const COMBAT_PHASES = [
 /** Magnetic Web: the creatures with magnet counters that are attacking. */
 const magnetAttackers = state => (everyone(state).some(c => c.id === 'magnetic_web' && !c.abilitiesLost) ? state.attackers.filter(iid => getBF(state, iid)?.counters?.MAGNET > 0) : []);
 export const forcedBlocks = state => (state.phase !== PHASE.COMBAT_BLOCKERS ? state
-  : state[foeOf(state.active)].bf.filter(c => (c.mustBlock || (c.blocksIfAble && !c.abilitiesLost) || (c.counters?.MAGNET > 0 && magnetAttackers(state).length)) && isCre(c) && !blocksOf(state, c.iid).length).reduce((s, c) => {
+  : state[foeOf(state.active)].bf.filter(c => (underInvasion(state) || c.mustBlock ||(c.blocksIfAble && !c.abilitiesLost) || (c.counters?.MAGNET > 0 && magnetAttackers(state).length)) && isCre(c) && !blocksOf(state, c.iid).length).reduce((s, c) => {
     // Provoke and Watchdog: any attacker will do. Trumpeting Armodon, Crashing Boars and Magnetic Web name theirs.
     const pulled = c.counters?.MAGNET > 0 ? magnetAttackers(s) : [];
     const wanted = at => (pulled.length ? pulled.includes(at.iid) : typeof c.mustBlock !== 'string' || at.iid === c.mustBlock);
@@ -773,6 +791,7 @@ for (const w of ["p", "o"]) {
 }
 ns = emitEvent(ns, { type: 'ON_UPKEEP_START', payload: { activePlayer: ns.active } });
 ns = processTriggerQueue(ns);
+ns = meddledReturn(ns);
 // Hazezon Tamar: "create X Sand Warrior tokens at the beginning of your next
 // upkeep." Drained here (filtered to the entering player's own upkeep, not
 // every upkeep) rather than PHASE.END like Rukh Egg's pendingEndStepTokens,

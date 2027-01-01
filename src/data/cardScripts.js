@@ -3,9 +3,9 @@
 // everything else only reads it.
 
 /** What a spell or ability with a script may be aimed at: its `aim`. */
-export const AIMS = ['any', 'player', 'opponent', 'permanent', 'creature', 'land', 'artifact', 'enchantment', 'flyer', 'legend',
+export const AIMS = ['foesNonblack', 'any', 'player', 'opponent', 'permanent', 'creature', 'land', 'artifact', 'enchantment', 'flyer', 'legend',
   'grounded', 'nonblack', 'tappedCreature', 'blocker', 'blockedCreature', 'thing', 'ownThing', 'attacker', 'itsBlocker', 'hurtCreature', 'nonbasicLand',
-  'shadowed', 'shadowAttacker', 'firstStriker', 'trampler', 'ownCreature', 'foesEnchantment', 'ownAttacker', 'reflection', 'quickSpell',
+  'shadowed', 'shadowAttacker', 'firstStriker', 'trampler', 'ownCreature', 'foesEnchantment', 'ownAttacker', 'reflection', 'quickSpell', 'anySpell',
   'artifactOrCreature', 'nontokenCreature', 'allured', 'playerSpell', 'atSelf', 'bountied', 'accompanied', 'fighter', 'foesCreature',
   'buriedCreature', 'ownBuriedCard', 'ownBuriedCreature', 'ownBuriedArtifact', 'ownBuriedLand', 'ownBuriedInstant', 'ownBuriedSorcery'];
 
@@ -22,6 +22,16 @@ export const OPS = {
   regrow: { needs: ['to'] },
   mill: { needs: ['amount'], may: ['who'] },
   regenerate: { needs: ['to'], may: ['grows'] },
+  oath: { needs: ['measure'] },
+  scroll: { needs: ['amount'] },
+  sage: { needs: [] },
+  hoard: { needs: [] },
+  swapHoard: { needs: [] },
+  spill: { needs: [] },
+  meddle: { needs: ['amount'] },
+  boobyName: { needs: [] },
+  licid: { needs: ['end'], may: ['mod', 'abilities', 'triggers', 'control'] },
+  unlicid: { needs: [] },
   sacrifice: { needs: ['amount'], may: ['who'] },
   searchLand: { needs: ['amount'], may: ['tapped', 'may', 'land'] },
   bounceLater: { needs: [], may: ['to'] },

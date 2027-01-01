@@ -8057,3 +8057,14 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | What the AI does with them | `src/engine/aiCards.js` (`artifactSpell`, `ARTIFACT_ABILITIES`, `WHEN`, `ANSWERS`) |
 | The Premodern decks, now 32 | `src/data/decksPremodern.js` |
 | Tests | `tests/scenarios/tempest.test.js`, card tests `tempest-artifacts`, `tempest-artifacts-board`, `tempest-lands`, `tempest-ai-artifacts` |
+
+## Tempest, step 4: Keepers, Oaths, Licids and the ten cards of section 4 -- 2027-01-01 (TEMPEST-LAST-1)
+
+| What | Where |
+|---|---|
+| The 32 cards and the Beast token | `src/data/cardsTempest.js`, `tokens.js` |
+| New steps and their questions | `src/data/cardScripts.js`, `src/engine/core/scripts.js`, `questions.js` |
+| Dream Halls, Aluren, Invasion Plans, Humility, Volrath's Shapeshifter, Booby Trap, delayed spells | `DuelCore.js`, `core/mana.js`, `core/state.js`, `core/triggers.js`, `core/turn.js`, `layers.js` (`docs/SYSTEMS.md` S36.12) |
+| What the AI does with them | `src/engine/aiCards.js` (`keeperAbility`, `licidAbility`, `hallsPlan`, `invasionBlocks`, `WHEN`, `ANSWERS`), `src/session/duelFlow.js` |
+| The search box for card names | `godot/Scripts/Duel/Hud.cs` (`Search`), `PlayerInput.cs`, `godot/Core/Duel/DuelGame.cs` (`Waiting.Search`) |
+| Tests | `tests/scenarios/tempest.test.js`, card tests `tempest-keepers`, `tempest-licids`, `tempest-ai-licids`, `tempest-decided`, `tempest-names`, `tempest-ai-decided` |

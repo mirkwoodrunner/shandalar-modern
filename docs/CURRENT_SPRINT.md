@@ -28,6 +28,9 @@
   sandbox.
 - **Tempest, step 3, artifacts, lands and multicolor** -- 37 cards, so 557 of 589 are built, which ends step 3. The AI uses them. Four
   card tests in the sandbox. Up next: step 4, Licids, Oaths and Keepers, and the ten cards of section 4.
+- **Tempest, step 4** -- Licids, Oaths, Keepers and the ten cards of section 4: 32 cards, so all 589 are built. Booby Trap has a
+  search box for card names. Six card tests in the sandbox. Up next: the owner plays the card tests, then enemy decks, starting
+  decks, themes and prizes for Premodern.
 - **Rules, targets and libraries** (`MECHANICS_INDEX.md`, TEMPEST-NOTES-3) -- fifteen notes of the owner: Premodern plays by Modern rules,
   searches show the whole library, both graveyards are one button apart, auto-pass can be turned off, targets stand out, and Force of
   Nature has an entrance.

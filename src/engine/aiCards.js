@@ -21,7 +21,7 @@ import KEYWORDS from '../data/keywords.js';
 import {
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getBF, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
   ABILITY_PRICES, heldByDefender, isProtectedFromSource, isUsedUp, mostBlocks, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, counterColorOf, blockedByWall, willRegenerate,
-  blocksOf, canReflect, castableNow, payMana, numberOn, disguised, duelReducer,hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
+  blocksOf, canReflect, castableNow, hallsCards,payMana, numberOn, disguised, duelReducer,hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
   isSort, raised, retargets, curseOn, isHushed, auraOn, xToPay, meldedOf, tradedPlaces, waitsInLine, TRIBUTES, gearOf, hasRod, twinsOf, abilityManaWith, burnsOf, dearestArtifacts, recomputeTypeEffects, floats, fuelIn, hasKilled, inCombat, isAnt, isMad, isTimeFor, ownsIt, sizeFrom, spiteOf, takesNoDamage, hackPlaces, hackChoices, changeNumber, eveningFalls, rewritten, manaMade, parseMana, withBuyback,
 } from './DuelCore.js';
 import { getCardById } from '../data/cards.js';
@@ -451,6 +451,19 @@ const sharedTypes = (state, who) => creatures(state, who).reduce((sum, c) => sum
 
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
+  // Oaths work for whoever is behind, so the AI casts one while that is the AI.
+  oath_of_druids: state => creatures(state, 'p').length > creatures(state, 'o').length,
+  oath_of_ghouls: state => state.o.gy.filter(isCre).length > state.p.gy.filter(isCre).length,
+  oath_of_lieges: state => count(state, 'p', isLand) > count(state, 'o', isLand),
+  oath_of_mages: state => state.p.life > state.o.life,
+  oath_of_scholars: state => state.p.hand.length > state.o.hand.length,
+  cursed_scroll: true,
+  dream_halls: state => state.o.hand.filter(c => !isLand(c) && c.color).length >= 3,
+  duplicity: state => state.o.hand.length <= 2,
+  // The cards that needed a decision. Humility for the side that loses less by it, Invasion Plans for the side with more creatures.
+  humility: state => totalPower(creatures(state, 'p'), state) - creatures(state, 'p').length > totalPower(creatures(state, 'o'), state) - creatures(state, 'o').length,
+  invasion_plans: state => creatures(state, 'o').length >= creatures(state, 'p').length,
+  aluren: state => state.o.hand.filter(c => isCre(c) && c.cmc <= 3).length >= 2,
   // Artifacts of Tempest
   bullwhip: true,
   coat_of_arms: state => sharedTypes(state, 'o') > sharedTypes(state, 'p'),
@@ -868,7 +881,7 @@ export function transmutePlan(state, given = null, cost = '') {
 
 // Card scripts (data/cardScripts.js): what the AI does with one is read from its steps.
 const SCRIPT_AIMS = { permanent: () => true, land: isLand, creature: isCre, artifact: isArt, enchantment: isEnch, flyer: (c, _, state) => isCre(c) && flies(c, state), legend: c => isCre(c) && isLegendary(c),
-  grounded: (c, _, state) => isCre(c) && !flies(c, state), nonblack: c => isCre(c) && !hasColor(c, 'B'), tappedCreature: c => isCre(c) && c.tapped,
+  grounded: (c, _, state) => isCre(c) && !flies(c, state), nonblack: c => isCre(c) && !hasColor(c, 'B'), foesNonblack: c => isCre(c) && c.controller === 'p' && !hasColor(c, 'B'), tappedCreature: c => isCre(c) && c.tapped,
   blocker: (c, _, state) => combats(state).some(f => f.blockers.some(b => b.iid === c.iid)), blockedCreature: (c, _, state) => blocked(state, c),
   thing: c => isArt(c) || isCre(c) || isLand(c), ownThing: c => c.controller === 'o' && (isArt(c) || isCre(c) || isLand(c)),
   attacker: (c, _, state) => combats(state).some(f => f.att.iid === c.iid), hurtCreature: c => isCre(c) && c.damage > 0,
@@ -1614,6 +1627,11 @@ function greenAbility(card, state, ability) {
 
 /** The artifacts, lands and multicolor cards of Tempest that are cast by a rule of their own. Undefined for any other, null to keep it. */
 function artifactSpell(card, state) {
+  // Ertai's Meddling: on the biggest spell of the player's.
+  if (card.id === 'ertais_meddling') {
+    const spell = bestBy(state.stack.filter(i => i.caster === 'p' && !i.isAbility), i => i.card.cmc || 0);
+    return spell ? [[spell.id]] : [];
+  }
   if (card.id === 'dracoplasm') return creatures(state, 'o').length ? [] : null; // With nothing to eat it dies.
   // Mox Diamond: with a land card that it can do without.
   if (card.id === 'mox_diamond') return state.o.hand.filter(isLand).length >= (state.landsPlayed ? 1 : 2) ? [] : null;
@@ -1624,6 +1642,9 @@ function artifactSpell(card, state) {
 
 /** The abilities of those cards. Undefined for the ability of any other card, null to keep it. */
 const ARTIFACT_ABILITIES = {
+  cursed_scroll: (card, state) => (spareMana(state) && state.o.hand.length && state.o.hand.length <= 2
+    ? aimedAt(first(bestOf(creatures(state, 'p').filter(c => toughnessLeft(c, state) <= 2 && canTarget(c, card, state)), state))) ?? { targets: ['p'] } : null),
+  wood_sage: (card, state) => (spareMana(state) && state.o.lib.length > 12 ? {} : null),
   bullwhip: (card, state) => aimedAt(first(bestOf(creatures(state, 'p').filter(c => toughnessLeft(c, state) <= 1 && canTarget(c, card, state)), state))),
   // Cold Storage: takes in a creature that is about to die, and gives them all back at the end of the player's turn.
   cold_storage: (card, state, ability) => {
@@ -1766,10 +1787,76 @@ function abilityPlan(card, state, ability) {
   return { targets: best.targets, extra: { ...(best.fuel[0] && { sacIid: best.fuel[0].iid }), ...(best.fuel[1] && { sacIid2: best.fuel[1].iid }) }, urgent: !ownMain(state) };
 }
 
+/**
+ * Dream Halls: in its own main phase, the AI casts the biggest creature that it can't pay for, by discarding the
+ * cheapest card that shares a color with it and is worth less.
+ */
+export function hallsPlan(state) {
+  if (!ownMain(state)) return null;
+  for (const card of state.o.hand.filter(isCre).sort((a, b) => b.cmc - a.cmc)) {
+    const spare = hallsCards(state, 'o', card).filter(c => c.cmc < card.cmc).sort((a, b) => a.cmc - b.cmc)[0];
+    if (spare && castableNow(card, state, 'o') && !buildTapActions(state, applyCostTax(card.cost, card, state)).affordable) return { type: 'CAST_SPELL', who: 'o', iid: card.iid, halls: spare.iid };
+  }
+  return null;
+}
+
+/**
+ * Invasion Plans, when the AI attacks: it puts each creature of the player's on the attacker that loses the least by it,
+ * one that survives the block first, and among those the smallest.
+ */
+export function invasionBlocks(state) {
+  const incoming = state.attackers.map(iid => getBF(state, iid)).filter(Boolean);
+  return creatures(state, 'p').map(bl => {
+    const foe = bestBy(incoming.filter(at => canBlockDuel(bl, at, state.p.bf, state)),
+      at => (getTou(at, state) > getPow(bl, state) ? 100 : 0) - getPow(at, state));
+    return foe && { type: 'DECLARE_BLOCKER', blId: bl.iid, attId: foe.iid };
+  }).filter(Boolean);
+}
+
+/** The Keepers. DuelCore only allows one while the player is ahead in what it looks at. */
+function keeperAbility(card, state, ability) {
+  if (stepOf(ability, 'destroy')) {
+    const victim = bestBy(creatures(state, 'p').filter(c => !hasColor(c, 'B') && canTarget(c, card, state)), c => presence(c, state));
+    return victim && (spareMana(state) || beforeAttack(state)) ? { targets: [victim.iid] } : null;
+  }
+  return spareMana(state) ? {} : null;
+}
+
+/**
+ * The Licids: one that helps goes on the best of the AI's attackers, and one that harms on the best of the player's
+ * creatures. It ends the effect to save the Licid from a spell that is aimed at its creature.
+ */
+function licidAbility(card, state, ability) {
+  const host = [...state.p.bf, ...state.o.bf].find(c => c.enchantments?.some(e => e.iid === card.iid));
+  if (stepOf(ability, 'unlicid')) return host && state.stack.some(i => i.caster === 'p' && i.targets?.includes(host.iid)) ? {} : null;
+  if (stepOf(ability, 'regenerate')) return host?.controller === 'o' && dying(state).some(d => d.c.iid === host.iid) ? {} : null;
+  const step = stepOf(ability, 'licid');
+  if (!step) return null;
+  const mod = step.mod ?? {};
+  const best = (who, wanted = () => true) => bestBy(creatures(state, who).filter(c => c.iid !== card.iid && canTarget(c, card, state) && wanted(c)), c => presence(c, state));
+  const keyword = mod.keywords?.[0];
+  const harms = mod.cantAttack || mod.cantBlock || mod.givesControl || step.triggers;
+  let target;
+  if (mod.givesControl) target = best('p', c => presence(c, state) > presence(card, state));
+  else if (mod.cantBlock) target = beforeAttack(state) && attackers(state).some(c => c.iid !== card.iid) ? best('p', c => !c.tapped) : null;
+  else if (harms) target = best('p', c => !mod.cantAttack || getPow(c, state) >= 2);
+  else if (keyword === 'HASTE') target = beforeAttack(state) ? best('o', c => c.summoningSick && getPow(c, state) >= 2 && !hasKw(c, 'HASTE', state)) : null;
+  // What gives its creature an edge in combat goes on before the attack, on an attacker that is bigger than the Licid.
+  else if (beforeAttack(state) || (step.abilities && spareMana(state))) {
+    target = best('o', c => (step.abilities || attackers(state).includes(c)) && getPow(c, state) >= getPow(card, state) && (!keyword || !hasKw(c, keyword, state)));
+  }
+  const time = harms ? beforeAttack(state) || spareMana(state) : true;
+  return target && time ? { targets: [target.iid] } : null;
+}
+
 /** One use of a scripted ability that is worth it now, or null. A pump of its own source is planPump's (AI.js). */
 function scriptAbility(card, state, ability) {
   const does = op => stepOf(ability, op);
   const costsItself = givesItselfUp(ability);
+  if (card.id.startsWith('keeper_of_')) return keeperAbility(card, state, ability);
+  if (does('licid') || does('unlicid') || card.licidForm) return licidAbility(card, state, ability);
+  // Volrath's Shapeshifter: a creature in hand that is bigger than what it is now goes on top of the graveyard.
+  if (ability.id === 'shifter_discard') return spareMana(state) && state.o.hand.some(c => isCre(c) && getPow(c, state) > getPow(card, state)) ? {} : null;
   if (ARTIFACT_ABILITIES[card.id]) return ARTIFACT_ABILITIES[card.id](card, state, ability);
   const green = greenAbility(card, state, ability); // Before white: Hermit Druid digs too.
   if (green !== undefined) return green;
@@ -4197,6 +4284,22 @@ const ANSWERS = {
   devour: (choice, state, ids) => {
     const food = bestBy(state.o.bf.filter(c => ids.includes(c.iid)), c => -value(c, state));
     return food && (!choice.toughness || (choice.power < 4 && value(food, state) < 120)) ? food.iid : 'NONE';
+  },
+  // The Oaths: everything is worth taking, but drawing three new cards only for a poor hand.
+  // Cursed Scroll and Wood Sage: the name that there are most copies of.
+  scroll: (choice, state, ids) => bestBy(ids, id => state.o.hand.filter(c => c.name === choice.cards.find(x => x.iid === id).name).length),
+  sage: (choice, state, ids) => bestBy(ids, name => state.o.lib.filter(c => c.name === name).length),
+  swapHoard: (choice, state) => (state.o.exile.filter(c => c.hoardedBy === choice.source.iid).length > state.o.hand.length ? 'YES' : 'NONE'),
+  // Booby Trap: SIMPLIFICATION: it knows the player's deck, and names the card that there are most of, basic lands aside.
+  boobyName: (choice, state, ids) => {
+    const own = [...state.p.lib, ...state.p.hand].filter(c => ids.includes(c.name));
+    return bestBy([...new Set(own.map(c => c.name))], name => own.filter(c => c.name === name).length) ?? ids[0];
+  },
+  oath: (choice, state, ids) => {
+    if (choice.measure === 'buried') return bestBy(state.o.gy.filter(c => ids.includes(c.iid)), c => worthOf(c, state))?.iid ?? 'NONE';
+    if (choice.measure === 'hand') return state.o.hand.length < 3 ? 'YES' : 'NONE';
+    // With few cards left, revealing can empty the library.
+    return choice.measure === 'creatures' && state.o.lib.length < 10 ? 'NONE' : 'YES';
   },
   diamond: (choice, state, ids) => bestBy(state.o.hand.filter(c => ids.includes(c.iid)), c => -landColors(c, state).length)?.iid ?? 'NONE',
   // Volrath's Laboratory: its own first color, and the creature type that it has most of.

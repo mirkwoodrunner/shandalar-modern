@@ -15,7 +15,7 @@ import { CARD_HANDLERS } from './cardHandlers.js';
 import KEYWORDS from '../data/keywords.js';
 import { computeCharacteristics } from './layers.js';
 import { everyone, hasColor, hasKw, homeLand, homeMissing, homesGained, inferSourceType, isArt, isChaotic, isColorless, isCre, isEnch, isInst, isLand, isLandOf, isLandOfKind, isLegendary, isOneTooMany, isPerm, isQuick, isSort } from './core/cardTypes.js';
-import { applyCostTax, buybackMana, canPay, cheaperAbility, isColorBlind, moonGift, moonsOver, parseMana, payMana, payersOf, reflectedColor, withBuyback, withColorBlindness, xLimitsOf, xManaOf, xSymbols, xToPay, tapPain } from './core/mana.js';
+import { applyCostTax, buybackMana, canPay, cheaperAbility, freeByAluren, isColorBlind,moonGift, moonsOver, parseMana, payMana, payersOf, reflectedColor, withBuyback, withColorBlindness, xLimitsOf, xManaOf, xSymbols, xToPay, tapPain } from './core/mana.js';
 import { stillAimed } from './core/scripts.js';
 import { UPKEEP_CHOICE_HANDLERS, abyssTargets, erhnamTargets, pitVictims, queueUpkeepChoice, resolveUpkeep, upkeepAbilities } from './core/upkeep.js';
 import { isOfType, isWall } from './core/cardTypes.js';
@@ -23,7 +23,7 @@ import { MORE_ANSWERS, QUESTIONS, SECOND_RUNS, eurekaFits, isRevealed, knownName
 import { MORE_EFFECTS, blockedByWall, colorWordsOf, counters, floats, fuelIn, hackChoices, hackPlaces, hackWord, hasKilled, hasRod, isAnt, manaMade, meldedOf, toCreature } from './core/effects.js';
 import { auraNumber, changeNumber, eveningFalls, numberOn, pairOn, rewritten } from './core/numbers.js';
 export { auraNumber, changeNumber, eveningFalls, numberOn, rewritten };
-import { DISCARD_REPLACEMENTS, UNTIL_END_OF_TURN, addCounters, addShackleCounters, allAtOnce, attachAura, auraWithoutHost, boosted, burnMana, buryShrunken, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, checkWinConditions, checkWorldRule, consumeCreatureDamageShields, cursed, dazzled, destroyAura, destroyLand, destroyPermanent, discardCard, dlog, dmgWithShield, drawD, endBorrowing, entered, getBF, getDisplayPT, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, isTraitor, isUntargetable, isUsedUp, loseLife, manaSurge, noteDestroyed, noteHit, noteKillers, notedDeed, outOfLife, outnumbered, raised, ownAbility, parted, performDraws, recomputeTypeEffects, regenerateNow, resolveDamageShieldChoice, revertControlGrant, serene, settled, shackle, shouldPromptPlayerForResponse, spiritLinkGain, spiteOf, storeShield, survivesZero, takesNoDamage, tapPermanent, usedAs, willRegenerate, withCounter, withoutAuraCard, zMove } from './core/state.js';
+import { DISCARD_REPLACEMENTS, UNTIL_END_OF_TURN, outdone,addCounters, addShackleCounters, allAtOnce, attachAura, auraWithoutHost, boosted, burnMana, buryShrunken, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, checkWinConditions, checkWorldRule, consumeCreatureDamageShields, cursed, dazzled, destroyAura, destroyLand, destroyPermanent, discardCard, dlog, dmgWithShield, drawD, endBorrowing, entered, getBF, getDisplayPT, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, isTraitor, isUntargetable, isUsedUp, loseLife, manaSurge, noteDestroyed, noteHit, noteKillers, notedDeed, outOfLife, outnumbered, raised, ownAbility, parted, performDraws, recomputeTypeEffects, regenerateNow, resolveDamageShieldChoice, revertControlGrant, serene, settled, shackle, shouldPromptPlayerForResponse, spiritLinkGain, spiteOf, storeShield, survivesZero, takesNoDamage, tapPermanent, usedAs, willRegenerate, withCounter, withoutAuraCard, zMove } from './core/state.js';
 import { NO_PRIORITY_AFTER, applyHellsCaretakerReturn, applyRegrowthCreatureReturn, applyRegrowthReturn, askLibraryOrder, auraCard, balanceFrom, createPendingChoice, delayedSource, emitEvent, findLeftBattlefieldCard, offerCopy, processTriggerQueue, resolveTriggeredEffect, snapshotAndExileCreature, stackTriggers, stacksTriggers, takklemaggotDeathTrigger, tawnosCoffinReturn, trigger, triggerDamage, TRIGGER_RUNS } from './core/triggers.js';
 import { allBlocks, bandGroups, blocksOf, currentFights, finishCombatDamagePostSteps, getEffectiveBlockers, hasBandsWithOther, isBlocked, isDivision, mostBlocks, resolveCombat } from './core/combat.js';
 import { COMBAT_PHASES, PHASE_LBL, PHASE_SEQ, advPhase, drawForTurn, exchangeAtRandom, forcedBlocks, lemmingsJoin, loneOf, maxHandSize, offerSylvan, putOnLibrary, recolorAtRandom, skipDrawToFast, sleepsBy, sylvanReturn } from './core/turn.js';
@@ -646,6 +646,11 @@ const TIMES = {
   beforeAttacks: state => PHASE_SEQUENCE.indexOf(state.phase) < PHASE_SEQUENCE.indexOf(PHASE.COMBAT_ATTACKERS), // Instigator
   foesTurnBeforeCombat: (state, who) => state.active !== who && PHASE_SEQUENCE.indexOf(state.phase) < PHASE_SEQUENCE.indexOf(PHASE.COMBAT_BEGIN), // Maddening Imp
   yourUpkeep: (state, who) => state.active === who && state.phase === PHASE.UPKEEP, // Shard Phoenix
+  // The Keepers: "Choose target opponent who ... as you activate this ability."
+  foeMoreCreatures: (state, who) => outdone(state, who, 'creatures'),
+  foeFewerBuried: (state, who) => outdone(state, who, 'buried:2'),
+  foeMoreLife: (state, who) => outdone(state, who, 'life'),
+  foeMoreCards: (state, who) => outdone(state, who, 'hand:2'),
   whileBlocked: (state, _, card) => state.attackers.includes(card.iid) && isBlocked(state, card.iid), // Cinder Crawler
 };
 /** Hand to Hand: "During combat, players can't cast instant spells or activate abilities that aren't mana abilities." */
@@ -824,9 +829,14 @@ const CAST_ONLY = {
   ownEndStep: (state, who) => state.active === who && state.phase === PHASE.END, // Necrologia
   beforeDamage: state => PHASE_SEQUENCE.indexOf(state.phase) < PHASE_SEQUENCE.indexOf(PHASE.COMBAT_DAMAGE), // Blood Frenzy
 };
-/** Can `who` cast this whenever they could cast an instant? Rootwater Shaman: "You may cast Aura spells with enchant creature as though they had flash." */
-export const castsLikeInstant = (card, state, who) => isQuick(card)
-  || (Boolean(card.subtype?.includes("Aura")) && /^Enchant creature$/m.test(card.text ?? "") && state[who].bf.some(c => c.flashesAuras && !c.abilitiesLost));
+/** Dream Halls: "Rather than pay the mana cost for a spell, its controller may discard a card that shares a color with that spell." */
+export const hallsCards = (state, who, spell) => (everyone(state).some(c => c.dreamHalls && !c.abilitiesLost)
+  ? state[who].hand.filter(c => c.iid !== spell.iid && [...(spell.color ?? '')].some(color => hasColor(c, color))) : []);
+/** Invasion Plans: "All creatures block each combat if able. The attacking player chooses how each creature blocks each combat." */
+export const underInvasion = state => everyone(state).some(c => c.invasion && !c.abilitiesLost);
+/** Can `who` cast this whenever they could cast an instant?Rootwater Shaman: "You may cast Aura spells with enchant creature as though they had flash." */
+export const castsLikeInstant = (card, state, who) => isQuick(card) || freeByAluren(card, state)
+  ||(Boolean(card.subtype?.includes("Aura")) && /^Enchant creature$/m.test(card.text ?? "") && state[who].bf.some(c => c.flashesAuras && !c.abilitiesLost));
 export const castableNow = (card, state, who) => (!card.castOnly || CAST_ONLY[card.castOnly](state, who))
   && !state[who].grounded?.includes(card.iid) && !isBottled(card, state) && !waitsInLine(card, state, who)
   // Silence, a rule of some dungeons (docs/SYSTEMS.md S9.5): nobody can cast instants.
@@ -5521,9 +5531,32 @@ function frightened(state) {
 const withoutSpent = state => ['reflections', 'boosts', 'voids'].reduce((ns, kind) => (ns.turnState?.[kind]?.some(r => r.used)
   ? { ...ns, turnState: { ...ns.turnState, [kind]: ns.turnState[kind].filter(r => !r.used) } } : ns), state);
 
+/**
+ * Volrath's Shapeshifter: "As long as the top card of your graveyard is a creature card, this creature has the full
+ * text of that card and has the text '{2}: Discard a card.'" `ownCard` is the card itself, which is what leaves.
+ */
+function shifted(state) {
+  let changed = false;
+  const sides = {};
+  for (const w of ['p', 'o']) {
+    sides[w] = { ...state[w], bf: state[w].bf.map(c => {
+      const own = c.ownCard?.shifts ? c.ownCard : c.shifts ? c : null;
+      const top = own && state[w].gy[state[w].gy.length - 1];
+      const model = top && isCre(top) && !top.shifts && !c.abilitiesLost ? top : null;
+      if (!own || c.faceDown || (c.mimics ?? null) === (model?.iid ?? null)) return c;
+      changed = true;
+      const { iid, controller, owner, tapped, summoningSick, damage, counters, enchantments, eotBuffs, attacking, blocking, enterTs } = c;
+      const body = model ? { ...printedOf(model), ownCard: own, mimics: model.iid } : own;
+      return { ...body, ...(model && { activatedAbilities: [...(body.activatedAbilities ?? []), ...own.activatedAbilities] }),
+        iid, controller, owner, tapped, summoningSick, damage, counters, enchantments, eotBuffs, attacking, blocking, enterTs };
+    }) };
+  }
+  return changed ? checkDeath(recomputeTypeEffects({ ...state, ...sides })) : state;
+}
+
 export function duelReducer(before, action) {
   const state = withColorBlindness(before);
-  const acted = withColorBlindness(afterSubgame(unmasked(state, outOfLife(dryAcidRain(raiseShadows(buryShrunken(eveningFalls(signaled(staffed(askWaiting(whenUntapped(state, queenStirs(unlocked(cured(withoutSpent(frightened(moonlit(state, reduceAction(state, action), action)))))), action))))), action)))))));
+  const acted = shifted(withColorBlindness(afterSubgame(unmasked(state, outOfLife(dryAcidRain(raiseShadows(buryShrunken(eveningFalls(signaled(staffed(askWaiting(whenUntapped(state, queenStirs(unlocked(cured(withoutSpent(frightened(moonlit(state, reduceAction(state, action), action)))))), action))))), action))))))));
   const ns = targeted(state, acted);
   if (!stacksTriggers(ns)) return ns === acted ? ns : processTriggerQueue(ns);
   if (NO_PRIORITY_AFTER.has(action.type)) return ns;
@@ -5916,10 +5949,15 @@ case "CAST_SPELL": {
   const bought = c.buyback && action.buyback ? action.buyback : null;
   if (bought && !canBuyBack(s, w, c, bought)) return dlog(s, `${c.name}: ${w} can't pay for its buyback.`, 'rule');
   const printedCost = bought ? withBuyback(c, s) : c.ways || c.multikicker ? c.cost + (action.kicked ?? '') : c.cost; // Plasma Balls, "Kicker {B} or {G}"
+  // Dream Halls: `action.halls` is the card that is discarded instead of paying the mana cost. X is 0 then.
+  const halls = action.halls ? hallsCards(s, w, c).find(x => x.iid === action.halls) : null;
+  if (action.halls && !halls) return dlog(s, `${c.name}: that card can't be discarded for it.`, 'rule');
+  if (halls) chosenX = 0;
   // North Star isn't used up by a spell that doesn't need it.
   const ownCost = applyCostTax(printedCost, c, { ...s, [w]: { ...s[w], northStar: undefined } });
   const guided = Boolean(s[w].northStar) && !canPay(s[w].mana, ownCost, hasX ? xToPay(c, s, chosenX) : 0);
-  const taxedCastCost = action.free ? "0" : guided ? applyCostTax(printedCost, c, s) : ownCost;
+  // What raises the cost of a spell still does when another cost is paid instead of its mana cost.
+  const taxedCastCost = action.free ? "0" : halls ? applyCostTax(bought ? withBuyback({ ...c, cost: "0" }, s) : "0", c, s) :guided ? applyCostTax(printedCost, c, s) : ownCost;
   let xSpend = hasX ? xToPay(c, s, chosenX) : 0;
   if (c.id === 'power_sink') {
     // The caster pays for X like any other X spell, but never more than is left in
@@ -6019,6 +6057,7 @@ case "CAST_SPELL": {
     manaAfterPay = xmp;
   }
   s = { ...s, [w]: { ...s[w], mana: manaAfterPay, hand: s[w].hand.filter(x => x.iid !== action.iid), ...(guided && { northStar: undefined }) } };
+  if (halls) s = discardCard(s, w, halls.iid, { cause: 'cost', sourceName: c.name });
   const item = { id: makeId(), card: c, caster: w, targets: chosenTargets, xVal: chosenX,
     fromColor: action.fromColor, toColor: action.toColor, fromKw: action.fromKw, toKw: action.toKw, additionalCostPaid,
     ...(action.hack && { hack: action.hack }), ...(action.mark && { mark: action.mark }), ...(action.kicked && { kicked: action.kicked }), ...(bought && { buyback: true }), ...(shares && { shares }) };
@@ -6769,7 +6808,8 @@ case "ACTIVATE_ABILITY": {
       if (ab.onceEachTurn) ns = { ...ns, turnState: { ...ns.turnState, activatedOnceIids: [...(ns.turnState.activatedOnceIids || []), usedAs(card, ab)] } };
       const host = ab.by && everyone(s).find(c => c.enchantments?.some(e => e.iid === iid));
       const abItem = { id: makeId(), card: { ...card, effect: ab.effect, ...Object.fromEntries(ABILITY_DATA.filter(key => ab[key]).map(key => [key, ab[key]])) }, ...(host && { hostIid: host.iid }), caster: w, targets: ab.targets || ab.aim ? [tgt] : [], xVal: ab.xIsToughness ? Math.max(0, getTou(payer, s)) : spent + 1, isAbility: true, ...(payer && { sacrificedCard: payer }), ...(action.chosenColor && { chosenColor: action.chosenColor }) };
-      if (isMana) return resolveEff(ns, abItem);
+      // `special` uses no stack, as for "You may pay {W} to end this effect."
+      if (isMana || ab.special) return resolveEff(ns, abItem);
       if (ab.cost?.tap) ns = whenImprisonedActs(ns, iid, abItem.id);
       return dlog({ ...ns, stack: [...ns.stack, abItem], priorityWindow: true, priorityPasser: null }, `${card.name}: activated ${ab.effect}.`, "effect");
     }

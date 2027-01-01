@@ -1,6 +1,6 @@
 # Tempest: the first Premodern block (proposal)
 
-Status: proposed on 2026-12-31, answered in part the same day (section 8). Built so far: steps 1 and 2, and of step 3 Buyback, the white, the blue, the black, the red, the green, and the artifacts, lands and multicolor cards, which are 557 cards. It is step 4 of `docs/CARD_SETS_PLAN.md`, "Order", and Phase 3 of
+Status: proposed on 2026-12-31, answered in part the same day (section 8). Built: steps 1 to 4, all 589 cards (2027-01-01). It is step 4 of `docs/CARD_SETS_PLAN.md`, "Order", and Phase 3 of
 `docs/CARD_SCRIPT_LAYER_PROPOSAL.md`.
 
 The block is Tempest, Stronghold and Exodus. The world stays the one of today: the same map, towns, dungeons, mages, figures and

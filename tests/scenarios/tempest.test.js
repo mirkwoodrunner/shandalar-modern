@@ -14,7 +14,7 @@ import { castExtras, chooseOption, permanentTargets, planAbility, spellTargets }
 import { CARD_DB_TEMPEST } from '../../src/data/cardsTempest.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { unsupportedCards } from '../../src/session/cardSupport.js';
-import { planPayment } from '../../src/session/mana.js';
+import { isArt } from '../../src/engine/core/cardTypes.js';
 import { advanceTo, answer, at, cast, casts, find, go, ids, many, mine, put, resolve, theirs, use } from './_table.js';
 
 const size = (s, iid) => [getPow(find(s, iid), s), getTou(find(s, iid), s)];
@@ -1637,5 +1637,143 @@ describe('The red cards of Tempest with rules of their own', () => {
       expect(go(s, { type: 'TAP_LAND', who: 'p', iid: 'p-reflecting_pool' })).toBe(s);
       expect(planPayment(s, 'R')).toBeNull();
     });
+  });
+});
+
+describe('Keepers, Oaths and Licids', () => {
+  const main = (p = [], o = [], more = {}) => at({ p: p.map(c => (typeof c === 'string' ? mine(c) : c)), o: o.map(c => (typeof c === 'string' ? theirs(c) : c)), ...more });
+  const side = (id, n = 0) => ({ abilityId: CARD_DB_TEMPEST.find(c => c.id === id).activatedAbilities[n].id });
+  const keeper = (id, s, tgt) => use(s, `p-${id}`, tgt, side(id));
+  // The player's upkeep, after the opponent's turn.
+  const upkeep = (p, o, more = {}) => resolve(advanceTo(main(p, o, { active: 'o', phase: PHASE.END, ...more }), PHASE.UPKEEP));
+  const attach = (id, host, theirsToo = []) => use(main([id, ...(host.startsWith('p-') ? [host.slice(2)] : [])], [...(host.startsWith('o-') ? [host.slice(2)] : []), ...theirsToo]), `p-${id}`, host, side(id));
+
+  it('lets a Keeper work only while the opponent is ahead', () => {
+    const behind = main(['keeper_of_the_flame'], [], { pLife: 10 });
+    expect(keeper('keeper_of_the_flame', behind).o.life).toBe(18);
+    expect(keeper('keeper_of_the_flame', main(['keeper_of_the_flame'])).o.life).toBe(20);
+    expect(find(keeper('keeper_of_the_beasts', main(['keeper_of_the_beasts'], ['grizzly_bears', 'hill_giant'])), 'p-keeper_of_the_beasts').tapped).toBe(true);
+  });
+
+  it('asks the player whose upkeep it is about an Oath', () => {
+    const mages = upkeep(['oath_of_mages'], [], { pLife: 10 });
+    expect(mages.pendingChoice.controller).toBe('p');
+    expect(answer(mages, 'YES').o.life).toBe(19);
+    expect(upkeep(['oath_of_mages'], []).pendingChoice ?? null).toBeNull();
+    const druids = answer(upkeep(['oath_of_druids'], ['grizzly_bears']), 'YES');
+    expect(druids.p.bf.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('turns a Licid into an Aura and back', () => {
+    const calm = attach('calming_licid', 'o-hill_giant');
+    expect(find(calm, 'o-hill_giant').enchantments.map(e => e.mod)).toEqual([{ cantAttack: true }]);
+    expect(find(calm, 'p-calming_licid').type).toBe('Enchantment');
+    const back = go(calm, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'p-calming_licid', abilityId: 'licid_end' });
+    expect(find(back, 'o-hill_giant').enchantments).toEqual([]);
+    expect([find(back, 'p-calming_licid').type, size(back, 'p-calming_licid'), back.stack.length]).toEqual(['Creature', [2, 2], 0]);
+  });
+
+  it.each([
+    ['takes control with Dominating Licid', () => attach('dominating_licid', 'o-hill_giant'), s => ids(s.p.bf).sort(), ['o-hill_giant', 'p-dominating_licid']],
+    ['gives fear with Corrupting Licid', () => attach('corrupting_licid', 'p-grizzly_bears'), s => words(s, 'p-grizzly_bears'), ['FEAR']],
+    ['makes an artifact creature with Transmogrifying Licid', () => attach('transmogrifying_licid', 'p-grizzly_bears'), s => [size(s, 'p-grizzly_bears'), isArt(find(s, 'p-grizzly_bears'))], [[3, 3], true]],
+    ['hurts the controller in their upkeep with Leeching Licid', () => resolve(advanceTo({ ...attach('leeching_licid', 'o-hill_giant'), phase: PHASE.CLEANUP }, PHASE.UPKEEP)), s => s.o.life, 19],
+  ])('%s', (_, play, seen, expected) => expect(seen(play())).toEqual(expected));
+
+  it('sends the Licid card to the graveyard with its creature', () => {
+    const calm = attach('calming_licid', 'o-grizzly_bears');
+    const dead = casts({ ...calm, p: { ...calm.p, hand: [mine('shock')] } }, 'p-shock', 'o-grizzly_bears');
+    expect(dead.p.gy.filter(c => c.iid === 'p-calming_licid').map(c => c.type)).toEqual(['Creature']);
+    expect(ids(dead.p.bf)).toEqual([]);
+  });
+
+  it('has the AI attach a Licid and take the best creature', () => {
+    const s = at({ active: 'o', o: [theirs('dominating_licid'), theirs('island'), theirs('island'), theirs('island')], p: [mine('grizzly_bears'), mine('serra_angel')] });
+    expect(aiDecide(s).find(a => a.type === 'ACTIVATE_ABILITY')).toMatchObject({ iid: 'o-dominating_licid', tgt: 'p-serra_angel' });
+  });
+});
+
+describe('the ten cards that needed a decision', () => {
+  const main = (p = [], o = [], more = {}) => at({ p: p.map(c => (typeof c === 'string' ? mine(c) : c)), o: o.map(c => (typeof c === 'string' ? theirs(c) : c)), ...more });
+
+  it('takes abilities and size with Humility, and gives them back', () => {
+    const s = casts(main(['serra_angel'], [], { hand: ['humility'] }), 'p-humility');
+    expect([size(s, 'p-serra_angel'), words(s, 'p-serra_angel')]).toEqual([[1, 1], []]);
+    const freed = casts({ ...s, p: { ...s.p, hand: [mine('disenchant')] } }, 'p-disenchant', 'p-humility');
+    expect([size(freed, 'p-serra_angel'), words(freed, 'p-serra_angel').includes('FLYING')]).toEqual([[4, 4], true]);
+  });
+
+  it('lets small creatures in for free and at instant speed with Aluren', () => {
+    const s = main(['aluren'], [], { hand: ['grizzly_bears', 'craw_wurm'], mana: 0, active: 'o' });
+    expect(ids(casts(s, 'p-grizzly_bears').p.bf)).toContain('p-grizzly_bears');
+    expect(go(s, { type: 'CAST_SPELL', who: 'p', iid: 'p-craw_wurm' }).stack).toEqual([]);
+  });
+
+  it('deals 2 damage with Cursed Scroll when the named card is revealed', () => {
+    const s = use(main(['cursed_scroll'], [], { hand: ['shock'] }), 'p-cursed_scroll', 'o');
+    expect(answer(s, s.pendingChoice.options[0].id).o.life).toBe(18);
+  });
+
+  it('puts the named cards in hand with Wood Sage', () => {
+    const table = main(['wood_sage']);
+    table.p.lib = [mine('grizzly_bears'), mine('forest'), ...table.p.lib];
+    const s = answer(use(table, 'p-wood_sage'), 'Grizzly Bears');
+    expect([ids(s.p.hand), s.p.gy.length]).toEqual([['p-grizzly_bears'], 3]);
+  });
+
+  it('exchanges the hand for the five cards of Duplicity, and loses them with it', () => {
+    const held = casts(main([], [], { hand: ['duplicity', 'shock'] }), 'p-duplicity');
+    expect(held.p.exile.filter(c => c.faceDown)).toHaveLength(5);
+    const upkeep = resolve(advanceTo({ ...held, active: 'o', phase: PHASE.END }, PHASE.UPKEEP));
+    const swapped = answer(upkeep, 'YES');
+    expect([swapped.p.hand.length, ids(swapped.p.exile)]).toEqual([5, ['p-shock']]);
+    const gone = casts({ ...swapped, p: { ...swapped.p, hand: [mine('disenchant')], mana: held.p.mana } }, 'p-disenchant', 'p-duplicity');
+    expect(ids(gone.p.gy)).toContain('p-shock');
+  });
+
+  it("brings a spell back after Ertai's Meddling", () => {
+    const table = main([], [], { active: 'o', oHand: ['shock'], hand: ['ertais_meddling'] });
+    const shocked = go(table, { type: 'CAST_SPELL', who: 'o', iid: 'o-shock', tgt: 'p' });
+    const meddled = resolve(go(shocked, { type: 'CAST_SPELL', who: 'p', iid: 'p-ertais_meddling', tgt: shocked.stack[0].id, xVal: 1 }));
+    expect([meddled.p.life, ids(meddled.o.exile), meddled.stack.length]).toEqual([20, ['o-shock'], 0]);
+    const back = resolve(advanceTo({ ...meddled, active: 'p', phase: PHASE.END }, PHASE.UPKEEP));
+    expect([back.p.life, ids(back.o.exile)]).toEqual([18, []]);
+  });
+
+  it('springs Booby Trap when the named card is drawn', () => {
+    const set = answer(casts(main([], [], { hand: ['booby_trap'] }), 'p-booby_trap'), 'Shock');
+    set.o.lib = [theirs('shock'), ...set.o.lib];
+    const drawn = resolve(advanceTo({ ...set, phase: PHASE.END }, PHASE.DRAW));
+    expect([drawn.o.life, ids(drawn.p.gy)]).toEqual([10, ['p-booby_trap']]);
+  });
+
+  it("makes Volrath's Shapeshifter the creature on top of the graveyard", () => {
+    const s = go(main(['volraths_shapeshifter'], [], { pGy: [mine('serra_angel')] }), { type: 'OPEN_PRIORITY_WINDOW' });
+    expect([find(s, 'p-volraths_shapeshifter').name, size(s, 'p-volraths_shapeshifter')]).toEqual(['Serra Angel', [4, 4]]);
+    const after = go({ ...s, p: { ...s.p, gy: [mine('serra_angel'), mine('shock')] } }, { type: 'OPEN_PRIORITY_WINDOW' });
+    expect(find(after, 'p-volraths_shapeshifter').name).toBe("Volrath's Shapeshifter");
+  });
+
+  it('casts a spell by discarding a card of its color with Dream Halls', () => {
+    const s = main(['dream_halls'], [], { hand: ['shock', 'lightning_bolt'], mana: 0 });
+    const cast = resolve(go(s, { type: 'CAST_SPELL', who: 'p', iid: 'p-shock', tgt: 'o', halls: 'p-lightning_bolt' }));
+    expect([cast.o.life, ids(cast.p.gy).sort()]).toEqual([18, ['p-lightning_bolt', 'p-shock']]);
+  });
+
+  it('makes every creature block with Invasion Plans', () => {
+    const s = main(['invasion_plans', 'grizzly_bears'], ['hill_giant', 'gray_ogre'], { phase: PHASE.COMBAT_ATTACKERS });
+    const fought = advanceTo(go(s, { type: 'DECLARE_ATTACKER', iid: 'p-grizzly_bears' }), PHASE.COMBAT_AFTER_BLOCKERS);
+    expect(Object.keys(fought.blockers).sort()).toEqual(['o-gray_ogre', 'o-hill_giant']);
+  });
+});
+
+describe('the AI and the cards that name a card', () => {
+  it('names what the player has most of for Booby Trap', () => {
+    const s = casts(at({ active: 'o', oHand: ['booby_trap'] }), 'o-booby_trap', undefined, { who: 'o' });
+    s.p.lib = [mine('shock', { iid: 'a' }), mine('shock', { iid: 'b' }), mine('grizzly_bears'), ...s.p.lib];
+    const entered = s;
+    expect(entered.pendingChoice).toMatchObject({ kind: 'boobyName', controller: 'o' });
+    const named = go(entered, { type: 'RESOLVE_CHOICE', optionId: chooseOption(entered.pendingChoice, entered) });
+    expect(named.o.bf.find(c => c.id === 'booby_trap').trapName).toBe('Shock');
   });
 });
