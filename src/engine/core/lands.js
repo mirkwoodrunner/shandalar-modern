@@ -41,7 +41,12 @@ export function landColors(land, state) {
 
 // Diamond Valley and The Tabernacle at Pendrell Vale make no mana, unless they have become another land.
 // Orcish Canal: "Activate this ability only if there is no tide counter on Orcish Canal."
-export const makesNoMana = land => isMad(land) || Boolean((land.noMana || (land.tides && land.counters?.TIDE > 0)) && !land.landTypeOverride && !land.enchantments?.some(e => e.mod?.makes || e.mod?.makesAny));
+export const makesNoMana = land => isMad(land) || isHushed(land) || Boolean((land.noMana || (land.tides && land.counters?.TIDE > 0)) && !land.landTypeOverride && !land.enchantments?.some(e => e.mod?.makes || e.mod?.makesAny));
 
 /** Madness: its creature "must attack each combat if able, and cannot activate abilities with {T} as part of the activation cost." */
 export const isMad = card => Boolean(card.enchantments?.some(e => e.mod?.mad));
+
+/** Volrath's Curse, unless the creature's controller has paid to ignore it this turn: its name, or null. */
+export const curseOn = card => card.enchantments?.find(e => e.mod?.curse && !card.ignoredCurses?.includes(e.iid))?.name ?? null;
+/** Whether this permanent's activated abilities can't be activated: that, or Interdict this turn. Mana abilities count as well. */
+export const isHushed = card => Boolean(card.hushed || curseOn(card));

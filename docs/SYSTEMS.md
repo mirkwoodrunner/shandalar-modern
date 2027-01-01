@@ -4338,7 +4338,7 @@ A trigger with an `aim` asks its controller for the target as it resolves (`aimT
 
 ## 36.2 Aim and steps
 
-`aim` is one of `any` (a creature or a player), `player`, `creature`, `land`, `artifact`, `enchantment`, `flyer`, `legend` (a legendary creature), `grounded` (a creature without flying), `nonblack`, `tappedCreature`, `blocker`, `blockedCreature`, `thing` (an artifact, creature or land), `permanent`, `ownThing` (one of those that the controller of the source controls), `attacker`, `itsBlocker` (a creature that blocks the source), `hurtCreature` (a creature with damage on it), `nonbasicLand`, `buriedCreature` (a creature card in any graveyard), `ownBuriedCard`, `ownBuriedCreature`, `ownBuriedArtifact`, `ownBuriedLand`, `ownBuriedInstant`, `ownBuriedSorcery`, `shadowed`, `shadowAttacker`, `firstStriker`, `trampler`, `ownCreature`, `foesEnchantment`. If the target
+`aim` is one of `any` (a creature or a player), `player`, `creature`, `land`, `artifact`, `enchantment`, `flyer`, `legend` (a legendary creature), `grounded` (a creature without flying), `nonblack`, `tappedCreature`, `blocker`, `blockedCreature`, `thing` (an artifact, creature or land), `permanent`, `ownThing` (one of those that the controller of the source controls), `attacker`, `itsBlocker` (a creature that blocks the source), `hurtCreature` (a creature with damage on it), `nonbasicLand`, `buriedCreature` (a creature card in any graveyard), `ownBuriedCard`, `ownBuriedCreature`, `ownBuriedArtifact`, `ownBuriedLand`, `ownBuriedInstant`, `ownBuriedSorcery`, `shadowed`, `shadowAttacker`, `firstStriker`, `trampler`, `ownCreature`, `foesEnchantment`, `artifactOrCreature`, `nontokenCreature`, `allured` (a creature with power up to the treasure counters on the source), `playerSpell` (a spell on the stack that targets only a player), `atSelf` (a spell or ability on the stack that targets only the source). If the target
 no longer fits it, or is protected from the source, the whole script does nothing.
 
 | Op | Fields |
@@ -4355,7 +4355,7 @@ no longer fits it, or is protected from the source, the whole script does nothin
 | `reanimate` | `to: "target"`: onto the battlefield under the caster's control |
 | `sacrifice` | `amount`; `who`. That player chooses the creatures |
 | `searchLand` | `amount` basic lands onto the battlefield; `tapped`; `may` stop early; `land`: any card with that land type instead |
-| `bounceLater` | the creature that the source blocks returns to its owner's hand at end of combat |
+| `bounceLater` | the creature that the source blocks returns to its owner's hand at end of combat. `to: "host"`: the enchanted creature and the Aura |
 | `cantBlock` | `to: "target"`, this turn |
 | `loot` | draw `amount`, then discard `discard` (1) |
 | `discard` | `amount`; `who`. The player picks the cards, the AI discards at random. `picks: "caster"`: the caster sees the hand and chooses one. `picks: "random"`: at random |
@@ -4369,7 +4369,7 @@ no longer fits it, or is protected from the source, the whole script does nothin
 | `createToken` | `token`; `amount` |
 | `loseKeyword` | `to`; `keyword`, until end of turn |
 | `hold` | `to: "target"`: tapped, and it doesn't untap for as long as the source stays tapped |
-| `gainControl` | `to: "target"`: a permanent effect |
+| `gainControl` | `to: "target"`: a permanent effect. `while: "enchanted"`: for as long as that creature is enchanted |
 | `outOfTheFight` | `to: "target"`: untap it, and it neither deals nor is dealt combat damage this turn |
 | `strikeInstead` | `to: "target"`: the source, if unblocked, deals its combat damage to that creature instead of the player |
 | `passDamage` | `to: "target"`: the next 1 damage to the source is dealt to that creature instead |
@@ -4380,7 +4380,7 @@ no longer fits it, or is protected from the source, the whole script does nothin
 | `cantAttack`, `mustAttack` | `to: "target"`, this turn |
 | `animate` | `to: "target"`; `power`, `toughness`: also a creature of that size, a permanent effect |
 | `digFor` | `find`: `white`, `land` or `basicLand`. Reveals cards from the library until that one: it goes to `to`, the others to `rest` |
-| `fetchSame` | searches the library for a card with the source's name |
+| `fetchSame` | searches the library for a card with the source's name. `of: "target"`: with the name of the target |
 | `returnLost` | the land of the event comes back from its owner's graveyard |
 | `strikeItself` | `to: "target"` deals damage to itself equal to its power |
 | `stopFighting` | `to: "target"` deals no combat damage this turn |
@@ -4392,6 +4392,23 @@ no longer fits it, or is protected from the source, the whole script does nothin
 | `mute` | `to: "target"`, a spell: it deals no damage this turn |
 | `keepOnly` | `kinds`; `among`: each player chooses one permanent of each kind, and sacrifices the others |
 | `giveOrders` | `to: "target"`, an opponent: chooses the creatures that attack on their next turn |
+| `untap` | `to`: a permanent or a group |
+| `recolor`, `becomeLandType` | `to: "target"`; `color` or `land`, until end of turn |
+| `becomeCopy` | the source becomes a copy of the creature that entered, and keeps this ability |
+| `exchangeWith` | `to: "target"`: exchange control of it and another permanent that shares a type (artifact or creature) |
+| `swapSides` | the caster and the opponent gain control of each other's creatures until end of turn, untapped and with haste |
+| `skipTurn` | the caster skips their next turn |
+| `sacrificeAtCleanup` | the source is sacrificed in the next cleanup step |
+| `counterIt` | counters the spell that set off the trigger |
+| `turnAround`, `turnAway` | `to: "target"`: a spell on the stack gets another player, or another creature, as its target |
+| `returnLand` | `who` returns a land to its owner's hand |
+| `payOrSacrifice` | for each creature, its controller pays {1} or sacrifices a permanent |
+| `cache` | draw `amount`, then put two cards from the hand both on top or both on the bottom of the library |
+| `intuition` | reveal `amount` cards from the library. The opponent chooses the one for the hand, and the rest go to the graveyard |
+| `exileLands` | exile any number of land cards from the library |
+| `ransack` | `amount` cards from the top of the target's library: any number to the bottom, the rest on top, in any order |
+| `foretell` | look at the top card of the opponent's library, which may go to the bottom |
+| `look` | `who`: look at the top card of that player's library |
 | `dance` | the top creature card of the caster's graveyard onto the battlefield with haste, exiled at the next end step |
 
 An `amount` is a number, or `"x"` for the X that was paid. The set of ops is closed: adding one changes this table and
@@ -4446,6 +4463,21 @@ resolves. Countered, or with all of its targets gone, it goes to the graveyard a
 - **Oracle en-Vec:** `state.orders` holds the chosen creatures until the end step of that player's next turn.
 - **"You may" as a creature dies:** the ability still resolves after the source has left the battlefield.
 - **Simplifications:** the second target of Kor Chant is chosen on resolution. Scapegoat needs at least one target.
+
+## 36.7 Rules that came with the blue cards of Tempest
+
+- **`attackTax`** (Propaganda): each attacker costs its controller that much mana. It is paid as the attacker is declared, from the pool first and
+  then from untapped lands, and then from artifacts such as a Mox (`attackPriceOf`, `paidToAttack`). `paidAttackers` says how many can be paid for.
+- **`mod.curse`** (Volrath's Curse): the creature can't attack, block or use its activated abilities, mana abilities included (`curseOn`,
+  `isHushed` in `core/lands.js`). `hostControllerOnly` marks the ability that only the creature's controller may activate.
+  SIMPLIFICATION: that ability doesn't use the stack.
+- **Interdict** (`counterActivated`) also keeps the permanent's activated abilities from being activated until end of turn (`hushed`).
+- **A trigger with `price` and `offer`** (Equilibrium) asks its controller for the mana as it resolves, and then for the target.
+- **Lasting effects of permanents**, each a field on the card: `mirrorsFoes` (Escaped Shapeshifter), `flashesAuras` (Rootwater Shaman), `creaturesSleep`
+  (Intruder Alarm), `sleepsAgainst` (Walking Dream), `unblockableAlone` (Dream Prowler). `castOnly: "anotherSpell"` is Skyshroud Condor's limit.
+- **Costs:** `additionalCost: "discardCreaturesX"` (Aether Tide), `price: "untappedCreatures"` (Tradewind Rider taps two) and `price: "anyPermanent"`.
+- **Entering as a copy** chooses a permanent without targeting it, so it sets off no "becomes the target" trigger.
+- **Simplifications:** the second permanent of Legerdemain is chosen on resolution. Precognition always shows the card.
 
 # 37. Numbers in texts
 

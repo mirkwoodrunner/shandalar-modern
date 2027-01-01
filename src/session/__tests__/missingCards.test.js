@@ -114,7 +114,7 @@ describe('@engine The missing cards in the duel flow', () => {
     const step = start({ bf: [real('diamond_valley'), real('hill_giant'), real('giant_spider')] });
     expect(offer(step, 'diamond_valley')).toHaveLength(1);
     const asked = play('diamond_valley');
-    expect([asked.waiting.title, ids(asked)]).toEqual(['Diamond Valley: choose one to sacrifice', ['hill_giant', 'giant_spider']]);
+    expect([asked.waiting.title, ids(asked)]).toEqual(['Diamond Valley: choose a creature to sacrifice', ['hill_giant', 'giant_spider']]);
     expect(choose('giant_spider').view.you.life).toBe(step.view.you.life + 4);
     expect(offer(start({ bf: [real('diamond_valley')] }), 'diamond_valley')).toEqual([]);
   });
@@ -442,7 +442,7 @@ it('@engine asks the player what the white cards of Tempest need to know', () =>
   const hand = (...list) => list.map(id => real(id));
   const jewels = copies('mox_pearl', 4);
   start({ hand: hand('scapegoat'), bf: [real('hill_giant'), real('grizzly_bears'), real('craw_wurm'), ...jewels] });
-  expect(title(play('scapegoat', { target: 'hill_giant' }))).toBe('Scapegoat: choose one to sacrifice');
+  expect(title(play('scapegoat', { target: 'hill_giant' }))).toBe('Scapegoat: choose a creature to sacrifice');
   const more = choose('craw_wurm');
   expect([title(more), ids(more)]).toEqual(['Scapegoat: choose another target creature', ['done', 'grizzly_bears']]);
   choose('grizzly_bears');
@@ -522,4 +522,52 @@ it('@engine stops in each step with auto-pass off, until the player passes the t
   act({ type: 'passTurn' });
   untilAsked();
   expect(where()).toEqual(['p', 'UPKEEP', 'reply']);
+});
+
+it('@engine asks the player what the blue cards of Tempest need to know', () => {
+  const title = step => step.waiting.title;
+  const hand = (...list) => list.map(id => real(id));
+  const jewels = copies('mox_sapphire', 6);
+  start({ hand: hand('aether_tide', 'hill_giant', 'grizzly_bears', 'craw_wurm'), bf: jewels }, { bf: [real('serra_angel', 'o'), real('air_elemental', 'o')] });
+  const tide = [play('aether_tide', { target: 'serra_angel', x: 2 })];
+  tide.push(choose('hill_giant'));
+  tide.push(choose('craw_wurm'));
+  expect(tide.map(title)).toEqual(['Aether Tide: choose a creature card to discard (2 to go)', 'Aether Tide: choose a creature card to discard (1 to go)', 'Aether Tide: choose another target creature (1 to go)']);
+  choose('air_elemental');
+  expect([host.current().o.bf.length, host.current().p.hand.map(c => c.id)]).toEqual([0, ['grizzly_bears']]);
+
+  // Mask of the Mimic sacrifices a creature, and Tradewind Rider taps two.
+  start({ hand: hand('mask_of_the_mimic'), bf: [real('grizzly_bears'), ...jewels], lib: hand('craw_wurm', 'forest') }, { bf: [real('craw_wurm', 'o', { iid: 'foe' })] });
+  const mask = play('mask_of_the_mimic', { target: 'foe' });
+  expect([title(mask), ids(mask)]).toEqual(['Mask of the Mimic: choose a creature to sacrifice', ['grizzly_bears']]);
+  const copy = choose('grizzly_bears');
+  expect([title(copy), ids(copy)]).toEqual(['Mask of the Mimic: choose a Craw Wurm', expect.arrayContaining(['craw_wurm'])]);
+  choose('craw_wurm');
+  start({ bf: [real('tradewind_rider'), real('grizzly_bears'), real('hill_giant'), real('craw_wurm')] }, { bf: [real('forest', 'o')] });
+  const rider = play('tradewind_rider', { target: 'forest' });
+  expect([title(rider), ids(rider)]).toEqual([expect.stringMatching(/^Tradewind Rider: choose .*tap/), ['grizzly_bears', 'hill_giant', 'craw_wurm']]);
+  choose('grizzly_bears');
+  choose('craw_wurm');
+  expect([host.current().o.bf.length, host.current().p.bf.find(c => c.id === 'hill_giant').tapped]).toEqual([0, false]);
+
+  // What can be aimed at what: a spell that targets only a player, and one that targets only the Wyvern.
+  const facing = target => ({ stack: [{ id: 's1', card: real('lightning_bolt', 'o'), caster: 'o', targets: [target], xVal: 1 }], priorityWindow: true });
+  const reply = target => start({ hand: hand('rebound'), bf: [real('silver_wyvern'), ...jewels] }, {}, facing(target));
+  expect(['p', 'silver_wyvern'].map(t => ['rebound', 'silver_wyvern'].map(id => offer(reply(t), id).length))).toEqual([[1, 0], [0, 1]]);
+
+  // Only the controller of the cursed creature may sacrifice for it, and only the Aura's returns it.
+  const curse = (who, host) => start({ bf: [...(who === 'p' ? [] : [real('volraths_curse', 'p', { enchantedIid: host })]), real('hill_giant', 'p', who === 'p' ? { enchantments: [{ iid: 'volraths_curse', name: "Volrath's Curse", controller: 'o', mod: { curse: true } }] } : {}), ...jewels] },
+    { bf: [...(who === 'p' ? [real('volraths_curse', 'o')] : []), real('craw_wurm', 'o', who === 'o' ? { enchantments: [{ iid: 'volraths_curse', name: "Volrath's Curse", controller: 'p', mod: { curse: true } }] } : {})] });
+  expect(offer(curse('p', 'hill_giant'), 'volraths_curse')).toHaveLength(1);
+  expect(title(play('volraths_curse'))).toBe("Volrath's Curse: choose a permanent to sacrifice");
+  choose('p-mox_sapphire5');
+  expect(host.current().p.gy.map(c => c.id)).toContain('mox_sapphire');
+  expect(offer(curse('o', 'craw_wurm'), 'volraths_curse')).toHaveLength(1);
+  play('volraths_curse');
+  expect(host.current().p.hand.map(c => c.id)).toEqual(['volraths_curse']);
+
+  // Propaganda: how many can attack, and the price.
+  start({ bf: [real('hill_giant'), real('grizzly_bears'), ...copies('forest', 3)] }, { bf: [real('propaganda', 'o')] });
+  act({ type: 'toCombat' });
+  expect(untilAsked().waiting).toMatchObject({ kind: 'attack', most: 1, price: '2' });
 });

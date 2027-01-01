@@ -40,6 +40,10 @@ export function evaluateCondition(state, card, condition, payload) {
   if (condition.type === 'ownNontokenDied') return payload.owner === card.controller && !payload.wasToken; // Field of Souls
   // Curiosity: "Whenever enchanted creature deals damage to an opponent"
   if (condition.type === 'hostHurtOpponent') return payload.who !== card.controller && Boolean(getBF(state, payload.sourceIid)?.enchantments?.some(e => e.iid === card.iid));
+  // Contempt, Cunning: "When enchanted creature attacks", "... blocks"
+  if (condition.type === 'hostAttacks') return payload.attackerIids.some(iid => getBF(state, iid)?.enchantments?.some(e => e.iid === card.iid));
+  if (condition.type === 'hostBlocks') return payload.first && Boolean(getBF(state, payload.blockerId)?.enchantments?.some(e => e.iid === card.iid));
+  if (condition.type === 'creatureEnters') return isCre(getBF(state, payload.cardId) ?? {}); // Intruder Alarm
   if (condition.type === 'handAtMost') return state[card.controller].hand.length <= condition.amount; // Scalding Tongs
   if (condition.type === 'handAtLeast') return state[card.controller].hand.length >= condition.amount; // Thumbscrews
   if (condition.type === 'lifeAtMost') return state[card.controller].life <= condition.amount; // Convalescence
@@ -448,6 +452,7 @@ export function resolveTriggeredEffect(state, sourceCard, effect, payload) {
     // A card script. One with an aim asks for its target now.
     case 'script': {
       const caster = payload.abilityController ?? sourceCard.controller;
+      if (effect.price) return askLater(state, 'payForScript', { source: sourceCard, who: caster, script: effect, event: payload }); // Equilibrium
       return effect.aim ? askLater(state, 'aimTrigger', { source: sourceCard, who: caster, script: effect, event: payload })
         : runScript(state, effect, { card: sourceCard, caster, targets: [], event: payload });
     }

@@ -5,7 +5,7 @@
 // Unspent mana hurts under the classic rules, so a source that makes two mana
 // is only tapped when both are needed, unless nothing else will do.
 
-import { dolphinHelp, halfPairs, makesHalf, moonGift, explosionOf, hasKw, isColorBlind, isCre, isLand, isLandOf, isMad, isTimeFor, landColors, makesNoMana, manaPerTap, parseMana, payersOf, reflectedColor } from '../engine/DuelCore.js';
+import { dolphinHelp, halfPairs, makesHalf, moonGift, explosionOf, hasKw, isColorBlind, isCre, isHushed, isLand, isLandOf, isMad, isTimeFor, landColors, makesNoMana, manaPerTap, parseMana, payersOf, reflectedColor } from '../engine/DuelCore.js';
 import { KEYWORDS } from '../data/keywords.js';
 
 const COLORS = ['W', 'U', 'B', 'R', 'G', 'C'];
@@ -15,7 +15,7 @@ const sum = pool => Object.values(pool).reduce((a, b) => a + b, 0);
 export const canTap = (card, state) => !card.tapped && !isMad(card)
   && (!isCre(card) || !card.summoningSick || hasKw(card, KEYWORDS.HASTE.id, state));
 
-export const isManaAbility = card => !isLand(card) && !card.abilitiesLost && /^(add(Mana|BB)|sacrificeForMana|paidMana)/.test(card.activated?.effect ?? '');
+export const isManaAbility = card => !isLand(card) && !card.abilitiesLost && !isHushed(card) && /^(add(Mana|BB)|sacrificeForMana|paidMana)/.test(card.activated?.effect ?? '');
 
 /**
  * Mana the player has to ask for: it costs mana, life or a permanent, or the source stays

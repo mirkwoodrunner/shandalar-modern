@@ -174,7 +174,7 @@ describe('@engine Card support', () => {
     it('asks what to sacrifice for an ability', () => {
       start({ p: { bf: ['fallen_angel', 'grizzly_bears', 'hill_giant'] } });
       const asked = play('fallen_angel');
-      expect([asked.title, labels(asked)]).toEqual(['Fallen Angel: choose one to sacrifice', ['Grizzly Bears', 'Hill Giant', 'Fallen Angel', 'Cancel']]);
+      expect([asked.title, labels(asked)]).toEqual(['Fallen Angel: choose a creature to sacrifice', ['Grizzly Bears', 'Hill Giant', 'Fallen Angel', 'Cancel']]);
       choose('cancel');
       expect(now().p.bf).toHaveLength(3);
       play('fallen_angel');

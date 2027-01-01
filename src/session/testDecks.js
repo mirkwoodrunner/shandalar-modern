@@ -276,4 +276,41 @@ export const TEST_DECKS = [
       'They take a losing attacker back with Reconnaissance.',
     ],
   },
+  {
+    id: 'tempest-blue', name: 'Tempest: blue choices', deck: 'BLUE_CONTROL', opponent: 'GOBLIN_RAIDER',
+    hand: ['black_lotus', 'black_lotus', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'intuition', 'dream_cache', 'ransack', 'precognition', 'legerdemain', 'mana_severance', 'rootwater_mystic'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'hill_giant', 'monss_goblin_raiders', 'shock'],
+    check: [
+      'Intuition: you choose three cards from your library, and your opponent chooses the one that goes to your hand.',
+      'Dream Cache: first choose the top or the bottom of your library, then the two cards.',
+      'Ransack: choose the cards that go to the bottom, press Done, then put the rest in order.',
+      'Precognition: in your upkeep you see the top card of your opponent\'s library, and can put it on the bottom.',
+      'Legerdemain: exchange one of your creatures or artifacts for one of theirs.',
+      'Mana Severance: exile all lands from your library at once, or one by one.',
+    ],
+  },
+  {
+    id: 'tempest-blue-combat', name: 'Tempest: blue creatures and control', deck: 'BLUE_CONTROL', opponent: 'GOBLIN_RAIDER',
+    hand: ['black_lotus', 'black_lotus', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'propaganda', 'tradewind_rider', 'volraths_curse', 'silver_wyvern', 'reins_of_power', 'unstable_shapeshifter', 'legacys_allure', 'interdict'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'hill_giant', 'monss_goblin_raiders', 'monss_goblin_raiders', 'shock'],
+    check: [
+      'Propaganda: your opponent pays {2} for each creature that attacks you.',
+      'Tradewind Rider: tap it and two other creatures to return any permanent to its owner\'s hand.',
+      'Volrath\'s Curse: the creature can\'t attack or block. {1}{U} returns the Aura to your hand.',
+      'Reins of Power: you get all of their creatures for the turn, untapped, and they get yours.',
+      'Unstable Shapeshifter becomes a copy of each creature that enters.',
+      'Legacy\'s Allure: put a treasure counter on it in each upkeep, then take a creature with that much power or less.',
+    ],
+  },
+  {
+    id: 'tempest-ai-blue', name: 'Tempest: the opponent has the blue cards', deck: 'GREEN_STOMPY', opponent: 'PM_TIDAL_SORCERER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_ruby', 'grizzly_bears', 'craw_wurm', 'hill_giant', 'lightning_bolt', 'giant_growth'],
+    foeHand: ['mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'propaganda', 'volraths_curse', 'tradewind_rider', 'rebound', 'fade_away', 'legacys_allure'],
+    check: [
+      'Propaganda: the prompt says how many creatures you can attack with, and that each of them costs {2}.',
+      'Volrath\'s Curse: you can sacrifice a permanent, and then your creature can attack and block until end of turn.',
+      'Rebound sends your Lightning Bolt back at you, if you aimed it at your opponent.',
+      'Fade Away: you choose how many of your creatures to pay {1} for, and what to sacrifice for the others.',
+    ],
+  },
 ];

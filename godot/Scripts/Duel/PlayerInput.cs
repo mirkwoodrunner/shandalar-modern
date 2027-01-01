@@ -96,7 +96,7 @@ public partial class PlayerInput : Node
                 break;
             case "attack":
                 // The big button says to attack with all, and then to confirm, so a second press never calls the attack off.
-                Hud.Ask($"Choose {UpTo}attackers",
+                Hud.Ask($"Choose {UpTo}{(_ask.Most == 1 ? "attacker" : "attackers")}{(_ask.Price == "" ? "" : $"\nEach costs {{{_ask.Price}}}")}",
                     _picked.Count > 0 ? ($"Attack with {_picked.Count}", () => Answer(new("attack") { Iids = [.. _picked] }))
                         : _ask.Attackers.Length > _ask.Most ? null : ("Attack with all", AttackWithAll),
                     ("No attacks", () => Answer(new("attack") { Iids = [] })));
@@ -108,7 +108,7 @@ public partial class PlayerInput : Node
                     _picked.Count == 0 ? null : ("Cancel", () => { _picked.Clear(); Refresh(); }));
                 break;
             case "block":
-                Hud.Ask(_blocker is null ? $"Choose {UpTo}blockers" : BlocksOne ? "You may choose another attacker to block" : "Choose an attacker to block",
+                Hud.Ask(_blocker is null ? $"Choose {UpTo}{(_ask.Most == 1 ? "blocker" : "blockers")}" : BlocksOne ? "You may choose another attacker to block" : "Choose an attacker to block",
                     (Board.Blocks.Count == 0 ? "No blocks" : "Confirm blocks", () => Answer(new("block") { Blocks = new(Board.Blocks) })));
                 break;
             case "discard":

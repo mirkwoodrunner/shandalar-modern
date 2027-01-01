@@ -239,6 +239,13 @@ export const MORE_EFFECTS = {
   counterInstant: counters,
   counterNoncreature: counters,
   counterAimedAtYours: counters,
+  // Interdict: "That permanent's activated abilities can't be activated this turn. Draw a card."
+  counterActivated: countered((ns, ability, card, caster) => drawD(altered(dlog({ ...ns, stack: ns.stack.filter(i => i.id !== ability.id) }, `${card.name} counters the ability of ${ability.card.name}.`, "effect"), ability.card.iid, () => ({ hushed: true })), caster)),
+  // Volrath's Curse: "That creature's controller may sacrifice a permanent of their choice for that player to ignore this effect until end of turn."
+  ignoreCurse(ns, { card, caster }) {
+    const host = everyone(ns).find(c => c.enchantments?.some(e => e.iid === card.iid));
+    return host ? altered(dlog(ns, `${caster} ignores ${card.name} on ${host.name} until end of turn.`, "effect"), host.iid, c => ({ ignoredCurses: [...(c.ignoredCurses ?? []), card.iid] })) : ns;
+  },
   counterArtifactAbility: countered((ns, ability, card) => dlog({ ...ns, stack: ns.stack.filter(i => i.id !== ability.id) }, `${card.name} counters the ability of ${ability.card.name}.`, "effect")),
   manaDrain: countered((ns, spell, card, caster) => {
     const after = counterSpell(ns, spell);

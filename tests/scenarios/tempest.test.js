@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { blocksOf, canBlockDuel, getPow, getTou } from '../../src/engine/DuelCore.js';
 import { computeCharacteristics } from '../../src/engine/layers.js';
 import { aiDecide } from '../../src/engine/AI.js';
-import { castExtras, chooseOption, planAbility, spellTargets } from '../../src/engine/aiCards.js';
+import { castExtras, chooseOption, permanentTargets, planAbility, spellTargets } from '../../src/engine/aiCards.js';
 import { CARD_DB_TEMPEST } from '../../src/data/cardsTempest.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { unsupportedCards } from '../../src/session/cardSupport.js';
@@ -877,6 +877,219 @@ describe('The white cards of Tempest with rules of their own', () => {
       expect(asks(kept)).toBe('o-craw_wurm');
       const ordered = use(table(['oracle_en_vec', 'o-craw_wurm', 'grizzly_bears']), 'p-oracle_en_vec', 'o', { abilityId: 'oracle_en_vec_orders' });
       expect(asks(ordered)).toBe('o-craw_wurm');
+    });
+  });
+});
+
+describe('The blue cards of Tempest with rules of their own', () => {
+  const to = (s, phase) => resolve(advanceTo(s, phase));
+  const ability = (id, n = 0) => ({ abilityId: CARD_DB_TEMPEST.find(c => c.id === id).activatedAbilities[n].id });
+  const board = s => [ids(s.p.bf), ids(s.o.bf)];
+  const lib = (s, ...cards) => { s.p.lib = [...cards.map(id => mine(id)), ...s.p.lib.slice(0, 5)]; return s; };
+  const attack = (s, ...who) => who.reduce((t, id) => go(t, { type: 'DECLARE_ATTACKER', iid: id }), s);
+
+  it('draws and sorts cards with Dream Cache, Intuition, Mana Severance, Ransack and Precognition', () => {
+    const cached = answer(answer(answer(casts(table([], { hand: ['dream_cache', 'shock', 'leap'] }), 'p-dream_cache'), 'BOTTOM'), 'p-shock'), 'p-leap');
+    expect([cached.p.hand.length, ids(cached.p.lib.slice(-2))]).toEqual([3, ['p-shock', 'p-leap']]);
+    let found = casts(lib(table([], { hand: ['intuition'] }), 'shock', 'leap', 'terror'), 'p-intuition', 'o');
+    for (const id of ['p-shock', 'p-leap', 'p-terror']) found = answer(found, id);
+    expect(found.pendingChoice).toMatchObject({ kind: 'intuitionGive', controller: 'o' });
+    found = answer(found, 'p-leap');
+    expect([ids(found.p.hand), ids(found.p.gy).sort()]).toEqual([['p-leap'], ['p-intuition', 'p-shock', 'p-terror']]);
+    const bare = answer(casts(lib(table([], { hand: ['mana_severance'] }), 'shock'), 'p-mana_severance'), 'ALL');
+    expect([ids(bare.p.lib), bare.p.exile.length]).toEqual([['p-shock'], 5]);
+    const s = lib(table([], { hand: ['ransack'] }), 'shock', 'leap', 'terror', 'disenchant', 'giant_growth');
+    const sorted = ['p-leap', 'p-shock', 'NONE', 'p-giant_growth', 'p-terror'].reduce(answer, casts(s, 'p-ransack', 'p'));
+    expect([ids(sorted.p.lib.slice(0, 3)), ids(sorted.p.lib.slice(-2))]).toEqual([['p-giant_growth', 'p-terror', 'p-disenchant'], ['p-leap', 'p-shock']]);
+    const upkeep = to(at({ active: 'o', phase: PHASE.END, p: [mine('precognition')] }), PHASE.UPKEEP);
+    expect(upkeep.pendingChoice.kind).toBe('foretell');
+    expect(answer(upkeep, 'BOTTOM').o.lib.at(-1).iid).toBe(upkeep.o.lib[0].iid);
+  });
+
+  it('skips the next turn after Meditate', () => {
+    const s = casts(table([], { hand: ['meditate'] }), 'p-meditate');
+    const theirTurn = to(s, PHASE.UPKEEP);
+    const next = to(theirTurn, PHASE.UPKEEP);
+    expect([s.p.hand.length, theirTurn.active, next.active, next.turn > theirTurn.turn, to(next, PHASE.UPKEEP).active]).toEqual([4, 'o', 'o', true, 'p']);
+  });
+
+  it('counters an ability with Interdict, and stops the permanent for the turn', () => {
+    const shot = go(at({ active: 'o', hand: ['interdict'], o: [theirs('fireslinger')] }), { type: 'ACTIVATE_ABILITY', who: 'o', iid: 'o-fireslinger', tgt: 'p' });
+    const stopped = casts(shot, 'p-interdict', shot.stack[0].id);
+    expect([stopped.p.life, stopped.p.hand.length]).toEqual([20, 1]);
+    const again = s => use({ ...s, o: { ...s.o, bf: s.o.bf.map(c => ({ ...c, tapped: false })) } }, 'o-fireslinger', 'p', {}, 'o').p.life;
+    expect([again(stopped), again(to(to(stopped, PHASE.UPKEEP), PHASE.UPKEEP))]).toEqual([20, 19]);
+  });
+
+  it('changes targets with Rebound and Silver Wyvern', () => {
+    const shock = cast(at({ active: 'o', hand: ['rebound'], oHand: ['shock'] }), 'o-shock', 'p', {}, 'o');
+    const back = casts(shock, 'p-rebound', shock.stack[0].id);
+    expect([back.p.life, back.o.life]).toEqual([20, 18]);
+    const bolt = cast(at({ active: 'o', p: [mine('silver_wyvern')], o: [theirs('grizzly_bears')], oHand: ['lightning_bolt'] }), 'o-lightning_bolt', 'p-silver_wyvern', {}, 'o');
+    const asked = use(bolt, 'p-silver_wyvern', bolt.stack[0].id, ability('silver_wyvern'));
+    const options = asked.pendingChoice.options.map(o => o.id);
+    expect(options.every(id => id.endsWith('grizzly_bears'))).toBe(true);
+    expect(board(answer(asked, options[0]))).toEqual([['p-silver_wyvern'], []]);
+  });
+
+  it('changes control with Legacy\'s Allure, Legerdemain, Rootwater Matriarch, Steal Enchantment and Reins of Power', () => {
+    const allure = counters => at({ p: [mine('legacys_allure', { counters: { TREASURE: counters } })], o: [theirs('grizzly_bears')] });
+    expect([1, 2].map(n => board(use(allure(n), 'p-legacys_allure', 'o-grizzly_bears', ability('legacys_allure'))))).toEqual([[[], ['o-grizzly_bears']], [['o-grizzly_bears'], []]]); // Too big with one counter
+    const swap = casts(table(['sol_ring', 'grizzly_bears', 'o-hill_giant', 'o-forest'], { hand: ['legerdemain'] }), 'p-legerdemain', 'o-hill_giant');
+    expect(swap.pendingChoice.options.map(o => o.id)).toEqual(['p-grizzly_bears']);
+    expect(board(answer(swap, 'p-grizzly_bears')).map(l => [...l].sort())).toEqual([['o-hill_giant', 'p-sol_ring'], ['o-forest', 'p-grizzly_bears']]);
+    // The creature goes back once nothing enchants it any more.
+    const worn = casts(table(['rootwater_matriarch', 'o-hill_giant'], { hand: ['pacifism', 'disenchant'] }), 'p-pacifism', 'o-hill_giant');
+    const held = use(worn, 'p-rootwater_matriarch', 'o-hill_giant', ability('rootwater_matriarch'));
+    expect(ids(held.p.bf)).toContain('o-hill_giant');
+    expect(ids(casts(held, 'p-disenchant', 'p-pacifism').o.bf)).toEqual(['o-hill_giant']);
+    expect(ids(casts(table(['o-propaganda'], { hand: ['steal_enchantment'] }), 'p-steal_enchantment', 'o-propaganda').p.bf)).toContain('o-propaganda');
+    const reins = casts(at({ hand: ['reins_of_power'], p: [mine('grizzly_bears')], o: [theirs('hill_giant', { tapped: true, summoningSick: true })] }), 'p-reins_of_power', 'o');
+    expect([board(reins), find(reins, 'o-hill_giant').tapped]).toEqual([[['o-hill_giant'], ['p-grizzly_bears']], false]);
+    expect(to(attack(to(reins, PHASE.COMBAT_ATTACKERS), 'o-hill_giant'), PHASE.COMBAT_END).o.life).toBe(17);
+    expect(board(to(reins, PHASE.UPKEEP))).toEqual([['p-grizzly_bears'], ['o-hill_giant']]);
+  });
+
+  it('asks two mana for each attacker with Propaganda', () => {
+    const s = at({ phase: PHASE.COMBAT_ATTACKERS, mana: 0, p: [mine('hill_giant'), mine('grizzly_bears'), ...many(mine('forest'), 3)], o: [theirs('propaganda')] });
+    const sent = attack(s, 'p-hill_giant', 'p-grizzly_bears');
+    expect([sent.attackers, sent.p.bf.filter(c => c.id === 'forest' && c.tapped).length]).toEqual([['p-hill_giant'], 2]);
+    // Artifacts pay what the lands can't.
+    const jewels = { ...s, p: { ...s.p, bf: [...s.p.bf, mine('mox_jet')] } };
+    const both = attack(jewels, 'p-hill_giant', 'p-grizzly_bears');
+    expect([both.attackers.length, both.p.bf.filter(c => c.tapped && !c.attacking).length, Object.values(both.p.mana).every(n => n === 0)]).toEqual([2, 4, true]);
+  });
+
+  it('takes the keywords of the opponent\'s creatures with Escaped Shapeshifter, and copies with Unstable Shapeshifter', () => {
+    const s = table(['escaped_shapeshifter', 'o-air_elemental', 'o-white_knight']);
+    expect([words(s, 'p-escaped_shapeshifter').sort(), words(table(['escaped_shapeshifter', 'air_elemental']), 'p-escaped_shapeshifter')]).toEqual([['FIRST_STRIKE', 'FLYING'], []]);
+    const first = casts(table(['unstable_shapeshifter'], { hand: ['hill_giant', 'grizzly_bears'] }), 'p-hill_giant');
+    expect([find(first, 'p-unstable_shapeshifter').name, size(first, 'p-unstable_shapeshifter')]).toEqual(['Hill Giant', [3, 3]]);
+    expect(size(casts(first, 'p-grizzly_bears'), 'p-unstable_shapeshifter')).toEqual([2, 2]);
+  });
+
+  it('keeps the limits of Fylamarid, Dream Prowler, Walking Dream, Skyshroud Condor and Rootwater Shaman', () => {
+    const fly = table(['fylamarid', 'o-air_elemental', 'o-serra_angel']);
+    const blocks = (s, foe, own) => canBlockDuel(find(s, foe), find(s, own), s.o.bf, s);
+    const painted = use(fly, 'p-fylamarid', 'o-serra_angel', ability('fylamarid'));
+    expect([blocks(fly, 'o-air_elemental', 'p-fylamarid'), blocks(fly, 'o-serra_angel', 'p-fylamarid'), blocks(painted, 'o-serra_angel', 'p-fylamarid')]).toEqual([false, true, false]);
+    const prowl = (...who) => attack(table(['dream_prowler', 'hill_giant', 'o-grizzly_bears'], { phase: PHASE.COMBAT_ATTACKERS }), ...who);
+    expect([prowl('p-dream_prowler'), prowl('p-dream_prowler', 'p-hill_giant')].map(s => blocks(s, 'o-grizzly_bears', 'p-dream_prowler'))).toEqual([false, true]);
+    const sleeps = foes => find(to(at({ active: 'o', phase: PHASE.END, p: [mine('walking_dream', { tapped: true })], o: many(theirs('grizzly_bears'), foes) }), PHASE.UPKEEP), 'p-walking_dream').tapped;
+    expect([sleeps(1), sleeps(2)]).toEqual([false, true]);
+    const s = table([], { hand: ['skyshroud_condor', 'shock'] });
+    expect([casts(s, 'p-skyshroud_condor').p.bf.length, casts(casts(s, 'p-shock', 'o'), 'p-skyshroud_condor').p.bf.length]).toEqual([0, 1]);
+    const late = own => casts(at({ active: 'o', p: own.map(id => mine(id)), hand: ['pacifism'], o: [theirs('hill_giant')] }), 'p-pacifism', 'o-hill_giant').p.hand.length;
+    expect([late([]), late(['rootwater_shaman'])]).toEqual([1, 0]);
+  });
+
+  it('holds a creature with Volrath\'s Curse until its controller sacrifices a permanent', () => {
+    const s = casts(at({ hand: ['volraths_curse'], o: [theirs('fireslinger'), theirs('forest')], p: [mine('grizzly_bears')] }), 'p-volraths_curse', 'o-fireslinger');
+    const shoots = t => use(t, 'o-fireslinger', 'p', {}, 'o').p.life;
+    expect([shoots(s), canBlockDuel(find(s, 'o-fireslinger'), find(s, 'p-grizzly_bears'), s.o.bf, s)]).toEqual([20, false]);
+    const free = use(s, 'p-volraths_curse', null, { ...ability('volraths_curse'), sacIid: 'o-forest' }, 'o');
+    expect([ids(free.o.gy), shoots(free), canBlockDuel(find(free, 'o-fireslinger'), find(free, 'p-grizzly_bears'), free.o.bf, free)]).toEqual([['o-forest'], 19, true]);
+    expect(use(s, 'p-volraths_curse', null, ability('volraths_curse', 1)).p.hand).toHaveLength(1);
+  });
+
+  it('sends Contempt and Cunning away after the fight', () => {
+    const fought = id => to(attack(to(casts(table(['grizzly_bears'], { hand: [id] }), `p-${id}`, 'p-grizzly_bears'), PHASE.COMBAT_ATTACKERS), 'p-grizzly_bears'), PHASE.MAIN_2);
+    expect(ids(fought('contempt').p.hand).sort()).toEqual(['p-contempt', 'p-grizzly_bears']);
+    const cunning = fought('cunning');
+    expect([cunning.o.life, size(cunning, 'p-grizzly_bears')]).toEqual([15, [5, 5]]);
+    const after = to(cunning, PHASE.UPKEEP);
+    expect([size(after, 'p-grizzly_bears'), ids(after.p.gy)]).toEqual([[2, 2], ['p-cunning']]);
+  });
+
+  it('notices spells with Hesitation, Mana Breach, Equilibrium and Mirozel', () => {
+    const met = casts(at({ hand: ['grizzly_bears'], o: [theirs('hesitation')] }), 'p-grizzly_bears');
+    expect([board(met), ids(met.p.gy)]).toEqual([[[], []], ['p-grizzly_bears']]);
+    const breach = casts(table(['o-mana_breach', 'forest', 'island'], { hand: ['grizzly_bears'] }), 'p-grizzly_bears');
+    expect(breach.pendingChoice).toMatchObject({ kind: 'returnLand', controller: 'p' });
+    expect(ids(answer(breach, 'p-island').p.hand)).toEqual(['p-island']);
+    const offered = casts(table(['equilibrium', 'o-hill_giant'], { hand: ['grizzly_bears'] }), 'p-grizzly_bears');
+    expect(offered.pendingChoice.kind).toBe('payForScript');
+    const aimed = answer(offered, 'PAY');
+    expect(ids((aimed.pendingChoice ? answer(aimed, 'o-hill_giant') : aimed).o.hand)).toEqual(['o-hill_giant']);
+    expect(ids(casts(table(['mirozel'], { hand: ['shock'] }), 'p-shock', 'p-mirozel').p.hand)).toEqual(['p-mirozel']);
+  });
+
+  it('keeps creatures tapped with Intruder Alarm until another one enters', () => {
+    const s = to(at({ active: 'o', phase: PHASE.END, hand: ['grizzly_bears'], p: [mine('intruder_alarm'), mine('hill_giant', { tapped: true }), mine('forest', { tapped: true })] }), PHASE.MAIN_1);
+    const entered = casts({ ...s, p: { ...s.p, mana: { ...s.p.mana, G: 2, C: 2 } } }, 'p-grizzly_bears');
+    expect([s, entered].map(t => ['p-hill_giant', 'p-forest'].map(id => find(t, id).tapped))).toEqual([[true, false], [false, false]]);
+  });
+
+  it('takes the prices of Fade Away, Aether Tide, Mask of the Mimic and Tradewind Rider', () => {
+    const fade = casts(table(['grizzly_bears', 'hill_giant', 'forest', 'o-craw_wurm'], { hand: ['fade_away'] }), 'p-fade_away');
+    const gone = ['1', 'p-forest', '0'].reduce((s, id) => (s.pendingChoice ? answer(s, id) : s), fade);
+    expect(board(gone)).toEqual([['p-grizzly_bears', 'p-hill_giant'], []]);
+    const tide = casts(table(['o-hill_giant', 'o-craw_wurm'], { hand: ['aether_tide', 'grizzly_bears', 'air_elemental'] }), 'p-aether_tide', 'o-hill_giant', { xVal: 2, moreTgts: ['o-craw_wurm'], discards: ['p-grizzly_bears', 'p-air_elemental'] });
+    expect([tide.o.bf, ids(tide.p.hand)]).toEqual([[], []]);
+    const mimic = casts(lib(table(['grizzly_bears', 'o-craw_wurm'], { hand: ['mask_of_the_mimic'] }), 'shock', 'craw_wurm'), 'p-mask_of_the_mimic', 'o-craw_wurm', { additionalCostIid: 'p-grizzly_bears' });
+    expect(mimic.pendingChoice.options.map(o => o.id).filter(id => id !== 'NONE')).toEqual(['p-craw_wurm']);
+    expect(ids(answer(mimic, 'p-craw_wurm').p.bf)).toEqual(['p-craw_wurm']);
+    const rider = use(table(['tradewind_rider', 'grizzly_bears', 'hill_giant', 'o-forest']), 'p-tradewind_rider', 'o-forest', { ...ability('tradewind_rider'), sacIid: 'p-grizzly_bears', sacIid2: 'p-hill_giant' });
+    expect([rider.o.bf.length, rider.p.bf.every(c => c.tapped)]).toEqual([0, true]);
+  });
+
+  it('turns a land into an Island with Tidal Warrior', () => {
+    const s = use(table(['tidal_warrior', 'segovian_leviathan', 'o-forest', 'o-hill_giant']), 'p-tidal_warrior', 'o-forest', ability('tidal_warrior'));
+    expect(canBlockDuel(find(s, 'o-hill_giant'), find(s, 'p-segovian_leviathan'), s.o.bf, s)).toBe(false);
+  });
+
+  describe('the AI', () => {
+    const plan = s => { const a = planAbility(s); return a && [a.sourceId, a.targets?.[0] ?? null]; };
+    const main = (o, p = [], more = {}) => at({ active: 'o', o: o.map(id => (id.iid ? id : theirs(id))), p: p.map(id => (id.iid ? id : mine(id))), ...more });
+    const targets = (id, s, x = null) => spellTargets(theirs(id), s, x);
+    const bolt = (id, tgt, more) => cast(at({ hand: [id], ...more }), `p-${id}`, tgt);
+    const asks = s => chooseOption(s.pendingChoice, s);
+
+    it.each([
+      ['takes a big creature with Legacy\'s Allure', () => main([theirs('legacys_allure', { counters: { TREASURE: 4 } })], ['serra_angel', 'grizzly_bears']), ['o-legacys_allure', 'p-serra_angel']],
+      ['waits with one treasure counter', () => main([theirs('legacys_allure', { counters: { TREASURE: 1 } })], ['serra_angel', 'savannah_lions']), null],
+      ['takes an enchanted creature with Rootwater Matriarch', () => main(['rootwater_matriarch'], [mine('hill_giant', { enchantments: [{ iid: 'x', name: 'Leap', mod: {}, controller: 'p' }] }), 'serra_angel']), ['o-rootwater_matriarch', 'p-hill_giant']],
+      ['returns the best permanent with Tradewind Rider', () => main(['tradewind_rider', 'grizzly_bears', 'wall_of_wood'], ['serra_angel']), ['o-tradewind_rider', 'p-serra_angel']],
+      ['sends a burn spell on with Silver Wyvern', () => bolt('lightning_bolt', 'o-silver_wyvern', { o: [theirs('silver_wyvern')], p: [mine('hill_giant')] }), ['o-silver_wyvern', expect.any(String)]],
+      ['makes an Island for an islandwalker', () => main(['tidal_warrior', 'segovian_leviathan'], ['forest', 'hill_giant']), ['o-tidal_warrior', 'p-forest']],
+      ['keeps its permanents from Volrath\'s Curse', () => resolve(cast(main(['hill_giant', 'forest'], ['wall_of_stone'], { hand: ['volraths_curse'] }), 'p-volraths_curse', 'o-hill_giant')), null],
+    ])('%s', (_, board, expected) => expect(plan(board())).toEqual(expected));
+
+    it('casts the blue spells where they help', () => {
+      expect(targets('rebound', bolt('lightning_bolt', 'o', {}))).toEqual([expect.any(String)]);
+      expect(targets('rebound', bolt('lightning_bolt', 'o-hill_giant', { o: [theirs('hill_giant')] }))).toBeNull();
+      expect(targets('legerdemain', main(['savannah_lions'], ['serra_angel']))).toEqual(['p-serra_angel']);
+      expect(targets('legerdemain', main(['serra_angel'], ['savannah_lions']))).toBeNull();
+      expect(permanentTargets(theirs('volraths_curse'), main([], ['serra_angel', 'savannah_lions']))).toEqual(['p-serra_angel']);
+      expect(permanentTargets(theirs('steal_enchantment'), main([], ['propaganda']))).toEqual(['p-propaganda']);
+      const killing = main(['savannah_lions'], ['craw_wurm', 'craw_wurm'].map((id, i) => mine(id, { iid: `w${i}` })), { pLife: 6 });
+      expect([targets('reins_of_power', killing), targets('reins_of_power', main(['savannah_lions'], ['craw_wurm']))]).toEqual([['p'], null]);
+      const tide = main(['hill_giant'], ['serra_angel'], { pLife: 3, oHand: ['craw_wurm'] });
+      expect([targets('aether_tide', tide, 1), castExtras(theirs('aether_tide'), ['p-serra_angel'], tide).discards]).toEqual([['p-serra_angel'], ['o-craw_wurm']]);
+      const mimic = main(['savannah_lions'], ['craw_wurm']);
+      mimic.o.lib[3] = theirs('craw_wurm');
+      expect([targets('mask_of_the_mimic', mimic), castExtras(theirs('mask_of_the_mimic'), ['p-craw_wurm'], mimic).additionalCostIid]).toEqual([['p-craw_wurm'], 'o-savannah_lions']);
+      const quiet = { ...main([], []), phase: PHASE.MAIN_2 };
+      expect([targets('meditate', quiet), targets('meditate', { ...main([], ['craw_wurm', 'serra_angel']), phase: PHASE.MAIN_2 })]).toEqual([[], null]);
+    });
+
+    it('attacks only with what it can pay for under Propaganda', () => {
+      const s = at({ active: 'o', phase: PHASE.COMBAT_ATTACKERS, mana: 0, p: [mine('propaganda')], o: [theirs('craw_wurm'), theirs('hill_giant'), ...many(theirs('forest'), 3)], pLife: 5 });
+      expect(aiDecide(s).filter(a => a.type === 'DECLARE_ATTACKER').map(a => a.iid)).toEqual(['o-craw_wurm']);
+    });
+
+    it('answers the questions of the blue cards', () => {
+      const breach = casts(at({ active: 'o', p: [mine('mana_breach')], o: [theirs('forest'), theirs('island', { tapped: true })], oHand: ['grizzly_bears'] }), 'o-grizzly_bears', null, {}, 'o');
+      expect(asks(breach)).toBe('o-island');
+      const s = at({ hand: ['intuition'] });
+      s.p.lib = ['craw_wurm', 'forest', 'shock'].map(id => mine(id));
+      const given = ['p-craw_wurm', 'p-forest', 'p-shock'].reduce(answer, casts(s, 'p-intuition', 'o'));
+      expect(asks(given)).toBe('p-forest');
+      const fade = at({ active: 'o', mana: 0, o: [theirs('serra_angel'), theirs('hill_giant'), theirs('forest', { tapped: true })], oHand: ['fade_away'] });
+      fade.o.mana = { ...fade.o.mana, U: 1, C: 3 }; // One is left to pay with.
+      let t = casts(fade, 'o-fade_away', null, {}, 'o');
+      for (let i = 0; t.pendingChoice && i < 6; i++) t = answer(t, asks(t));
+      expect(ids(t.o.bf)).toEqual(['o-serra_angel', 'o-hill_giant']);
     });
   });
 });

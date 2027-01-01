@@ -4,6 +4,7 @@
 
 import { computeCharacteristics } from '../layers.js';
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isColorless, isCre, isLand, isLandOf, isLandOfKind, isLegendary, isWall } from './cardTypes.js';
+import { curseOn } from './lands.js';
 import { numberOn } from './numbers.js';
 import KEYWORDS from '../../data/keywords.js';
 import { COPIERS, altered, askLater, askWhatToCopy, createToken, drawnToRod, enterEffect, foeOf, gearOf, getLifeFloor, kismetTaps, neverBack, printedOf, randomTraits, ruinsOver, turnUp, whenCreatureDies, whenPermanentEnters, whenPermanentLeaves, withoutPrinted } from '../DuelCore.js';
@@ -69,6 +70,7 @@ if (bl.tapped) return false;
 if (state && dazzled(state, bl)) return false;
 // Ydwen Efreet: lost the coin flip this combat -- can't block again this turn.
 if (bl.cantBlockThisTurn) return false;
+if (curseOn(bl)) return false;
 if (bl.cantBlock && !bl.abilitiesLost) return false; // Craven Giant
 // Village in the Clouds: "It can only block creatures with flying."
 if (bl.blocksOnlyFlyers && !bl.abilitiesLost && !hasKw(at, KEYWORDS.FLYING.id, state)) return false;
@@ -97,6 +99,8 @@ if (atProt.some(q => blColor.includes(PROT_MAP[q] || q) || (q === 'artifact' && 
 // Shiva the Destroyer: "can't block white creatures."
 if (bl.cantBlockColor && hasColor(at, bl.cantBlockColor)) return false;
 if (bl.enchantments?.some(e => e.mod?.cantBlock)) return false; // Sanctuary
+// Dream Prowler: "can't be blocked as long as it's attacking alone."
+if (at.unblockableAlone && !at.abilitiesLost && state?.attackers?.every(iid => iid === at.iid)) return false;
 // Bricklayer: "A creature with any brick counters on it can't block or be blocked." Ruin and Paxin's Helm
 if (bl.counters?.BRICK || at.counters?.BRICK || (state && ruinsOver(state, bl))) return false;
 if (state && !bl.subtype?.includes('Wall') && gearOf(state, at.iid).some(g => g.equip?.onlyWallsBlock)) return false;
@@ -1027,6 +1031,8 @@ export const DRAW_FOLLOWUPS = {
   },
 
   sylvanReturn,
+  // Dream Cache: "..., then put two cards from your hand both on top of your library or both on the bottom of your library."
+  cacheCards: (ns, who, { source }) => askLater(ns, 'cache', { source, who }),
 };
 
 export function runDrawFollowUps(ns, who, followUps) {
@@ -1126,7 +1132,7 @@ export const FORGOTTEN_ON_LEAVING = [
   "abilitiesLost", "attackedLastTurn", "bandId", "beganTurnUntapped", "berserked", "bleached", "blocksAllAttackers", "canAttackDespiteDefender", "cantAttackTurn", "cantBlockThisTurn", "cantPreventOrRedirectDamage",
   "cantRegenerateThisTurn", "damageSeen", "damageShield", "destroyAtNextEnd", "destroyIfIdleAtEnd", "exileAtNextEnd", "wordsBefore", "ebonyHorsed", "exileOnDeathThisTurn", "forestWhile",
   "hasDamagedPlayers", "holdsIids", "shieldsIid", "equipsIid", "hexesIid", "preyOf", "backInUpkeepOf", "lockedByIid", "mustAttack", "mustBlock", "signals", "quieted", "standsInFor", "fusedWith", "secondAbility", "paralyzed", "parched", "preventAllDamageByThisTurn", "preventAllDamageToThisTurn", "preventCombatDamageDealt",
-  "animatedFrom", "isNow", "ophionMark", "regenerating", "returnToHandNextEnd", "skipNextUntap", "swampFor", "untapStepsSkipRemaining", "vaultIids",
+  "hushed", "ignoredCurses", "goesAtCleanup", "animatedFrom", "isNow", "ophionMark", "regenerating", "returnToHandNextEnd", "skipNextUntap", "swampFor", "untapStepsSkipRemaining", "vaultIids",
 ];
 
 /** Fusion is gone, or its creature is about to leave: they are two again. SIMPLIFICATION: Auras, damage and later counters stay on the first. */
@@ -1694,6 +1700,8 @@ export function endBorrowing(state) {
 export function checkControlGrants(state) {
   const freed = [...state.p.bf, ...state.o.bf].find(({ controlGrant: grant, ...card }) => {
     if (grant?.condition === UNTIL_END_OF_TURN) return false;
+    // Rootwater Matriarch: "for as long as that creature is enchanted", whatever happens to the Matriarch.
+    if (grant?.condition === 'whileEnchanted') return !card.enchantments?.length;
     const grantor = grant && getBF(state, grant.grantorIid);
     return grant && !(grantor && CONTROL_CONDITIONS[grant.condition](card, grantor, state));
   });

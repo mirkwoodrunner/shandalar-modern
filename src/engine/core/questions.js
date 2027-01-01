@@ -3,13 +3,13 @@
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
 import { COLOR_WORDS, COPIERS, ENCHANTABLE, ONLY_WHEN_CAST, TRIBUTES, altered, applyPermanentCopy, askCleansing, askLater, askRecall, attackBan, auraOn, buffed, buildDuelState, burn, canBeTarget, changedForGood, creatureAuras, destroyIfAble, doubled, emptyVault, foeOf, foesOf, gainsLife, heldAway, hostsFor, inLine, infected, lentTo, mayBlockAll, newHostsFor, offered, outOfCombat, partnersFor, pickRandom, playedAnew, playedFrom, printedOf, reduceAction, regenerationFrom, sacrificePrintedIn, shuffle, summoned, swapsFor, whenBlocksAreFinal } from '../DuelCore.js';
-import { LAND_TYPE_MANA, isBasicLand, landColors } from './lands.js';
+import { LAND_TYPE_MANA, isBasicLand, landColors, makesNoMana } from './lands.js';
 import { advPhase, drawForTurn, maxHandSize, offerSylvan } from './turn.js';
 import { blocksOf, currentFights } from './combat.js';
 import { auraCard, createPendingChoice, tawnosCoffinReturn } from './triggers.js';
 import { addCounters, buildDamageShieldPool, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, destroyAura, destroyPermanent, discardCard, dlog, drawD, getBF, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, loseLife, ownAbility, performDraws, recomputeTypeEffects, revertControlGrant, settled, tapPermanent, withCounter, zMove } from './state.js';
 import { MORE_EFFECTS } from './effects.js';
-import { aimsOf, runScript } from './scripts.js';
+import { aimsOf, fits, runScript } from './scripts.js';
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isEnch, isInst, isLand, isLandOf, isPerm, isSort, isWall } from './cardTypes.js';
 import { numberOn } from './numbers.js';
 import { applyCostTax, canPay, parseMana, payMana, xLimitsOf, xSymbols, xToPay } from './mana.js';
@@ -45,7 +45,7 @@ export function startSubgame(state, { who, name = "Shahrazad", first: chosen }) 
 export function landsFor(state, who, symbols, used = []) {
   const [next, ...rest] = [...symbols].sort((a, b) => (a === "1") - (b === "1"));
   if (!next) return [];
-  const free = state[who].bf.filter(c => isLand(c) && !c.tapped && !used.includes(c.iid) && !c.noMana && !(isCre(c) && c.summoningSick)).map(c => ({ iid: c.iid, colors: landColors(c, state) }))
+  const free = state[who].bf.filter(c => isLand(c) && !c.tapped && !used.includes(c.iid) && !makesNoMana(c) && !(isCre(c) && c.summoningSick)).map(c => ({ iid: c.iid, colors: landColors(c, state) }))
     .filter(({ colors }) => (next === "1" ? colors.length : colors.includes(next))).sort((a, b) => a.colors.length - b.colors.length);
   const tried = new Set(); // Lands that make the same mana are as good as each other.
   for (const { iid, colors } of free) {
@@ -550,10 +550,90 @@ export const QUESTIONS = {
     return ns;
   },
   // Pipe. The host only offers what the spell can really be aimed at.
-  pipe(ns, { source, who, itemId }) {
+  pipe(ns, { source, who, itemId, onlyCreatures = false }) {
     const item = ns.stack.find(i => i.id === itemId);
-    const options = item ? retargets(ns, item) : [];
+    const options = item ? retargets(ns, item).filter(o => !onlyCreatures || isCre(getBF(ns, o.id.slice(o.id.indexOf(":") + 1)) ?? {})) : [];
     return options.length ? createPendingChoice(ns, { kind: 'pipe', controller: who, sourceCardId: source.iid, source, itemId, prompt: `${source.name}: choose a new target for ${item.card.name}`, options }) : ns;
+  },
+  // -- Blue cards of Tempest --
+  // Equilibrium: "you may pay {1}. If you do, ..." Nobody is asked if there is nothing to aim at.
+  payForScript: (ns, { source, who, script, event }) => (script.aim && !aimsOf(ns, script.aim, source, who).length ? ns
+    : askToPay(ns, 'payForScript', who, source, script.price, script.offer, `Pay {${script.price}}`, "No", { script, event })),
+  // Legerdemain: "another target permanent that shares one of those types with it". One of the same controller would change nothing.
+  exchangeWith(ns, { source, who, iid }) {
+    const first = getBF(ns, iid);
+    const able = first ? ns[foeOf(first.controller)].bf.filter(c => [isArt, isCre].some(is => is(c) && is(first)) && canBeTarget(c, source, ns, true)) : [];
+    return able.length ? askWhich(ns, 'exchangeWith', who, source, `choose a permanent to exchange ${first.name} for`, able, { iid }) : dlog(ns, `${source.name}: there is nothing to exchange it for.`, "effect");
+  },
+  returnLand(ns, { source, who }) {
+    const lands = ns[who].bf.filter(isLand);
+    return lands.length ? askWhich(ns, 'returnLand', who, source, "choose a land to return to its owner's hand", lands) : ns;
+  },
+  // Fade Away: first how many creatures the player pays for, then what goes for the others. Both players sacrifice at once.
+  fadeAway(ns, { source, players, picks = [], left = null }) {
+    const [who, ...rest] = players;
+    if (!who) return offered(ns, source, picks);
+    const n = ns[who].bf.filter(isCre).length;
+    const own = ns[who].bf.filter(c => !picks.includes(c.iid));
+    if (!n || left === 0 || !own.length) return QUESTIONS.fadeAway(ns, { source, players: rest, picks });
+    if (left !== null) {
+      if (own.length <= left) return QUESTIONS.fadeAway(ns, { source, players: rest, picks: [...picks, ...own.map(c => c.iid)] });
+      return askWhich(ns, 'fadeAway', who, source, `choose a permanent to sacrifice (${left} to go)`, own, { players, picks, left });
+    }
+    return createPendingChoice(ns, {
+      kind: 'fadeAway', controller: who, sourceCardId: source.iid, source, players, picks, left, creatures: n, prompt: `${source.name}: pay {1} for each of your creatures, or sacrifice a permanent for it`,
+      options: Array.from({ length: n + 1 }, (_, paid) => n - paid).map(paid => ({ id: String(paid), ...(paid && { price: String(paid) }),
+        label: [paid && `Pay {${paid}}`, n - paid && `sacrifice ${n - paid}`].filter(Boolean).join(" and ").replace(/^s/, "S") })),
+    });
+  },
+  // Dream Cache: "put two cards from your hand both on top of your library or both on the bottom."
+  cache(ns, { source, who, where = null, picks = [] }) {
+    const { hand } = ns[who];
+    if (!hand.length) return ns;
+    if (!where) {
+      return createPendingChoice(ns, { kind: 'cache', controller: who, sourceCardId: source.iid, source, where, picks, prompt: `${source.name}: choose where two cards from your hand go`,
+        options: [{ id: "TOP", label: "On top of your library" }, { id: "BOTTOM", label: "On the bottom of your library" }] });
+    }
+    const first = picks[0] && hand.find(c => c.iid === picks[0]);
+    return askWhich(ns, 'cache', who, source, first ? `choose a card to put under ${first.name}` : `choose a card to put on ${where === "TOP" ? "top" : "the bottom"}`, hand.filter(c => c !== first), { where, picks });
+  },
+  // Intuition: three cards, and then the opponent's choice.
+  intuition(ns, { source, who, left, picks = [] }) {
+    const cards = ns[who].lib.filter(c => !picks.includes(c.iid));
+    if (left && cards.length) return askWhich(ns, 'intuition', who, source, `choose a card to reveal${left > 1 ? ` (${left} to go)` : ""}`, cards, { left, picks });
+    const shown = picks.map(iid => ns[who].lib.find(c => c.iid === iid));
+    return shown.length ? askWhich(dlog(ns, `${source.name}: ${who} reveals ${shown.map(c => c.name).join(", ")}.`, "effect"), 'intuitionGive', foeOf(who), source, "choose the card that goes to your opponent's hand. The others go to the graveyard", shown, { owner: who }) : ns;
+  },
+  exileLands(ns, { source, who, taken = 0 }) {
+    const lands = ns[who].lib.filter(isLand);
+    if (!lands.length) return SECOND_ANSWERS.exileLands(ns, { controller: who, source, taken }, "NONE");
+    const choice = askWhich(ns, 'exileLands', who, source, `choose the land cards to exile${taken ? ` (${taken} so far)` : ""}`, lands, { taken }, "Done");
+    const options = [{ id: "ALL", label: "All of them" }, ...choice.pendingChoice.options];
+    return { ...choice, pendingChoice: { ...choice.pendingChoice, options } };
+  },
+  // Ransack. `left` are the cards that have no place yet, and `under` and `top` those that go to the bottom and on top, in order.
+  ransack(ns, { source, who, owner, left, under = [], top = [], sorting = false }) {
+    const cards = left.map(iid => ns[owner].lib.find(c => c.iid === iid)).filter(Boolean);
+    const args = { owner, left, under, top };
+    if (cards.length && !sorting) return askWhich(ns, 'ransack', who, source, under.length ? "choose the next card to put on the bottom" : "choose a card to put on the bottom", cards, args, "Done");
+    if (cards.length > 1) return askWhich(ns, 'ransack', who, source, top.length ? "choose the next card" : "choose the card to put on top", cards, { ...args, sorting });
+    const at = iid => ns[owner].lib.find(c => c.iid === iid);
+    const placed = [...top, ...left, ...under];
+    const lib = [...[...top, ...left].map(at), ...ns[owner].lib.filter(c => !placed.includes(c.iid)), ...under.map(at)];
+    return dlog({ ...ns, [owner]: { ...ns[owner], lib } }, `${source.name}: ${who} puts ${under.length} card(s) on the bottom of ${owner}'s library and the rest on top.`, "effect");
+  },
+  // Precognition: "you may look at the top card of target opponent's library. If you do, you may put that card on the bottom".
+  foretell(ns, { source, who }) {
+    const [top] = ns[foeOf(who)].lib;
+    return top ? createPendingChoice(ns, {
+      kind: 'foretell', controller: who, sourceCardId: source.iid, source, prompt: `${source.name}: ${top.name} is on top of your opponent's library`,
+      options: [{ id: "KEEP", label: "Leave it on top" }, { id: "BOTTOM", label: "Put it on the bottom" }],
+    }) : ns;
+  },
+  // Rootwater Mystic. The answer is only that the player has seen it.
+  look(ns, { source, who, owner }) {
+    const [top] = ns[owner].lib;
+    return top ? askWhich(dlog(ns, `${source.name}: ${who} looks at the top card of ${owner}'s library.`, "effect"), 'look', who, source, `the top card of ${owner === who ? "your" : "your opponent's"} library`, [top]) : ns;
   },
   // Unnatural Selection. The answer brings its target and X along.
   freeCast(ns, { source, who, iid }) {
@@ -670,8 +750,10 @@ export function retargets(state, item) {
   return (item.targets ?? []).flatMap((was, i) => {
     const old = getBF(state, was);
     const isPlayer = was === "p" || was === "o";
-    const fits = c => (old && !(atAny && isCre(old)) ? kinds.some(is => is(old) && is(c)) : (isPlayer ? atAny : Boolean(old)) && isCre(c));
-    const permanents = isPlayer || old ? everyone(state).filter(c => fits(c) && canBeTarget(c, item.card, state, true)).map(c => c.iid) : [];
+    const alike = c => (old && !(atAny && isCre(old)) ? kinds.some(is => is(old) && is(c)) : (isPlayer ? atAny : Boolean(old)) && isCre(c));
+    // A card script says itself what it may be aimed at.
+    const allowed = c => item.card.effect !== 'script' || !item.card.aim || fits(state, item.card.aim, c.iid, item.card, item.caster);
+    const permanents = isPlayer || old ? everyone(state).filter(c => alike(c) && allowed(c) && canBeTarget(c, item.card, state, !item.isAbility)).map(c => c.iid) : [];
     const others = [...(isPlayer || (atAny && old) ? ["p", "o"] : []), ...permanents, ...(isPlayer || old ? [] : state.stack.filter(x => x.id !== item.id).map(x => x.id))];
     return others.filter(id => !item.targets.includes(id)).map(id => ({ id: `${i}:${id}`, label: `${name(id)}${item.targets.length > 1 ? ` instead of ${name(was)}` : ""}` }));
   });
@@ -948,6 +1030,58 @@ export const SECOND_ANSWERS = {
     return dlog({ ...ns, stack: ns.stack.map(i => (i.id === itemId ? { ...i, targets: i.targets.map((t, n) => (n === Number(place) ? target : t)) } : i)) },
       `${source.name} aims ${ns.stack.find(i => i.id === itemId).card.name} at ${getBF(ns, target)?.name ?? target}.`, "effect");
   },
+  // -- Blue cards of Tempest --
+  payForScript(ns, choice, id) {
+    const paid = paidFor(ns, choice, id);
+    const { controller: who, source, script, event } = choice;
+    if (!paid) return ns;
+    return script.aim ? askLater(paid, 'aimTrigger', { source, who, script, event }) : runScript(paid, script, { card: source, caster: who, targets: [], event });
+  },
+  exchangeWith(ns, { source, iid }, id) {
+    const [first, second] = [getBF(ns, iid), getBF(ns, id)];
+    return first && second ? checkDeath(dlog(exchange(ns, first, second), `${source.name}: ${first.name} and ${second.name} change sides.`, "effect")) : ns;
+  },
+  returnLand: (ns, { controller: who, source }, id) => dlog(zMove(ns, id, who, getBF(ns, id).owner ?? who, "hand"), `${source.name}: ${who} returns ${getBF(ns, id).name}.`, "effect"),
+  fadeAway(ns, choice, id) {
+    const { source, players, picks, left, creatures, controller: who } = choice;
+    if (left !== null) return askLater(ns, 'fadeAway', { source, players, picks: [...picks, id], left: left - 1 });
+    const paid = Number(id) ? paidFor(ns, choice, id) : ns;
+    return askLater(paid && paid !== ns ? dlog(paid, `${who} pays {${id}} for ${source.name}.`, "mana") : ns, 'fadeAway', { source, players, picks, left: paid ? creatures - Number(id) : creatures });
+  },
+  cache(ns, { controller: who, source, where, picks }, id) {
+    if (!where) return askLater(ns, 'cache', { source, who, where: id });
+    const all = [...picks, id];
+    if (all.length < 2 && ns[who].hand.length > 1) return askLater(ns, 'cache', { source, who, where, picks: all });
+    const cards = all.map(iid => ns[who].hand.find(c => c.iid === iid));
+    const { lib, hand } = ns[who];
+    return dlog({ ...ns, [who]: { ...ns[who], hand: hand.filter(c => !cards.includes(c)), lib: where === "TOP" ? [...cards, ...lib] : [...lib, ...cards] } },
+      `${source.name}: ${who} puts ${cards.length} card(s) on ${where === "TOP" ? "top" : "the bottom"} of their library.`, "effect");
+  },
+  intuition: (ns, { controller: who, source, left, picks }, id) => askLater(ns, 'intuition', { source, who, left: left - 1, picks: [...picks, id] }),
+  intuitionGive(ns, { source, owner, options }, id) {
+    const name = ns[owner].lib.find(c => c.iid === id).name;
+    const moved = options.reduce((s, o) => zMove(s, o.id, owner, owner, o.id === id ? "hand" : "gy"), dlog(ns, `${source.name}: ${name} goes to ${owner}'s hand, and the rest to the graveyard.`, "effect"));
+    return { ...moved, [owner]: { ...moved[owner], lib: shuffle(moved[owner].lib) } };
+  },
+  exileLands(ns, { controller: who, source, taken }, id) {
+    const gone = id === "NONE" ? [] : ns[who].lib.filter(c => isLand(c) && (id === "ALL" || c.iid === id));
+    const ns2 = gone.reduce((s, c) => zMove(s, c.iid, who, who, "exile"), ns);
+    const n = taken + gone.length;
+    if (id !== "NONE" && id !== "ALL") return askLater(ns2, 'exileLands', { source, who, taken: n });
+    return dlog({ ...ns2, [who]: { ...ns2[who], lib: shuffle(ns2[who].lib) } }, `${source.name}: ${who} exiles ${n} land card(s) and shuffles.`, "effect");
+  },
+  ransack(ns, { controller: who, source, owner, left, under, top, sorting }, id) {
+    const next = { source, who, owner, left: left.filter(iid => iid !== id), under, top };
+    if (sorting) return askLater(ns, 'ransack', { ...next, top: [...top, id], sorting });
+    return askLater(ns, 'ransack', id === "NONE" ? { ...next, sorting: true } : { ...next, under: [...under, id] });
+  },
+  foretell(ns, { controller: who, source }, id) {
+    const foe = foeOf(who);
+    const [top, ...rest] = ns[foe].lib;
+    const text = `${source.name}: ${who} looks at the top card of ${foe}'s library and ${id === "BOTTOM" ? "puts it on the bottom" : "leaves it there"}.`;
+    return dlog(id === "BOTTOM" ? { ...ns, [foe]: { ...ns[foe], lib: [...rest, top] } } : ns, text, "effect");
+  },
+  look: ns => ns,
   freeCast(ns, { controller: who, source, iid }, id, { tgt, tgt2, xVal = 0 }) {
     const card = ns[who].lib.find(c => c.iid === iid);
     if (!card || id !== "PLAY") return ns;

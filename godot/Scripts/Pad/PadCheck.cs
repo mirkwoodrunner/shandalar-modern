@@ -204,7 +204,7 @@ public partial class PadCheck : MouseCheck
             GD.Print($"Missed {Where(target)}: {string.Join(" > ", way.Select(Where))}");
         }
         for (var i = 0; i < 60 && Input.Spot != target; i++) await Press(this, JoyButton.RightShoulder);
-        if (Input.Spot != target) throw new InvalidOperationException($"The gamepad can't reach {target}. It is at {Input.Spot}, of {string.Join(" ", Input.Spots())}");
+        if (Input.Spot != target) throw new InvalidOperationException($"The gamepad can't reach {Where(target)}. It is at {Where(Input.Spot!)}, of {string.Join(", ", Input.Spots().Select(Where))}");
         await Picture(Input.Aiming && Board.Find(target) is not null ? "aimed at it" : target);
         await Press(this, JoyButton.A);
         await Frames(6);

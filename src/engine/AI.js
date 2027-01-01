@@ -19,7 +19,7 @@ import KEYWORDS from '../data/keywords.js';
 import { selfPumpOf } from '../data/cardScripts.js';
 import {
   isLand, isLandOf, isCre, isInst, isSort, isArt, isEnch, isPerm,
-  hasColor, getBF, getPow, getTou, canBlockDuel, isMad, mostBlocks, getEffectiveBlockers, isBlocked,
+  hasColor, getBF, getPow, getTou, canBlockDuel, isHushed, isMad, attackPriceOf, paidAttackers, mostBlocks, getEffectiveBlockers, isBlocked,
   parseMana, reflectedColor, burnsOf, canPayToAttack, heldByDefender, landBan, landDrops, xLimitsOf, xSymbols, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
   applyCostTax, xToPay, spellTaxes, castableNow, isBottled, isOneTooMany, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
   dolphinHelp, halfPairs, makesHalf, moonGift, isTraitor, lentCards, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, tapPain, invertedColors, explosionOf, numberOn, withBuyback,
@@ -219,7 +219,7 @@ export function selectLandToDestroy(state) {
 // --- MANA SIMULATION HELPERS --------------------------------------------------
 // The mana abilities TAP_ART_MANA can pay out.
 const MANA_EFFECTS = new Set(['addMana', 'addManaAny', 'addMana3Any', 'addManaReflected']);
-const isManaSource = (c, state) => !isLand(c) && !c.tapped && !c.abilitiesLost && !isMad(c) && !(isCre(c) && c.summoningSick) && MANA_EFFECTS.has(c.activated?.effect) && isTimeFor(c.activated, state, 'o');
+const isManaSource = (c, state) => !isLand(c) && !c.tapped && !c.abilitiesLost && !isMad(c) && !isHushed(c) && !(isCre(c) && c.summoningSick) && MANA_EFFECTS.has(c.activated?.effect) && isTimeFor(c.activated, state, 'o');
 
 // What tapping this source gives. `color` is the one asked for, where there is a choice.
 function manaFrom(card, state, color = 'C') {
@@ -680,6 +680,9 @@ export function selectPlayableCards(state, phase, wanted = null) {
     const paid = withX(card, state, totalManaCeiling);
     if (paid && paid.effectiveCmc <= totalManaCeiling && (!wanted || wanted(card, paid.xVal))) candidates.push({ card, ...paid });
   }
+
+  // Hesitation counters the next spell, so it gets the cheapest one.
+  if (wanted && candidates.length > 1 && [...state.o.bf, ...state.p.bf].some(c => c.id === 'hesitation')) return [candidates.reduce((a, b) => (b.effectiveCmc < a.effectiveCmc ? b : a))];
 
   // With the player about to break through, what helps on the table goes before what helps later.
   const urgent = wanted && isPressed(state) ? candidates.filter(c => helpsNow(c.card, state)) : [];
@@ -1937,7 +1940,8 @@ function planAttack(state, profile) {
   const strongestFirst = (a, b) => getPow(b, state) - getPow(a, state);
   let able = candidates.filter(c => getPow(c, state) > 0 || c.unblockedAttackGainLife || canPumpPower(c, state));
   // Caverns of Despair: no more than two on either side.
-  const most = fightersAllowed(state);
+  // Propaganda: as many as it can pay for.
+  const most = Math.min(fightersAllowed(state), able.some(c => attackPriceOf(state, c)) ? paidAttackers(state, [...able].sort(strongestFirst)).length : Infinity);
   if (able.length > most) able = [...able].sort(strongestFirst).slice(0, most);
 
   // Each blocker stops one attacker. If what is left still kills, everyone goes.

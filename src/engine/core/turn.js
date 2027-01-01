@@ -5,7 +5,7 @@
 import { everyone, hasColor, hasKw, homeLand, homeMissing, isArt, isCre, isInst, isLand, isLandOf, isLegendary, isSort } from './cardTypes.js';
 import { numberOn, rewritten } from './numbers.js';
 import { burnMana, canBlockDuel, changeControl, checkDeath, checkLegendRule, checkWinConditions, destroyPermanent, discardCard, dlog, drawD, endBorrowing, getBF, getPow, getTou, hurt, isProtectedFromSource, manaSurge, performDraws, recomputeTypeEffects, shackle, tapPermanent, zMove } from './state.js';
-import { COLOR_WORDS, altered, askLater, attackBan, duelReducer, flipCoin, foeOf, heldByDefender, ordersNow, pickRandom, randomColor, reduceAction, whenBlocksAreFinal, whenCombatEnds, whenImprisonedActs } from '../DuelCore.js';
+import { COLOR_WORDS, altered, askLater, attackBan, attackPriceOf, duelReducer, flipCoin, foeOf, heldByDefender, ordersNow, pickRandom, randomColor, reduceAction, whenBlocksAreFinal, whenCombatEnds, whenImprisonedActs } from '../DuelCore.js';
 import { basicTypeOf, isMad } from './lands.js';
 import { createPendingChoice, delayedSource, emitEvent, processTriggerQueue, tawnosCoffinReturn, trigger, triggerDamage } from './triggers.js';
 import { PHASE, PHASE_SEQUENCE } from '../phases.js';
@@ -235,7 +235,7 @@ const turnChange = next === PHASE.UNTAP;
 // Time Vault: ask before the turn begins. The turn waits for the answer.
 if (turnChange && !s.timeVaultAnswer) {
   const comingUp = ["p","o"].find(w => s[w].extraTurns > 0) ?? (s.active === "p" ? "o" : "p");
-  const vault = comingUp === "p" && tappedVaultOf(s, "p");
+  const vault = comingUp === "p" && !s.p.skipTurns && tappedVaultOf(s, "p");
   if (vault) {
     return createPendingChoice(s, {
       kind: 'timeVaultSkip', controller: 'p', sourceCardId: vault.iid,
@@ -279,12 +279,12 @@ if (next === PHASE.COMBAT_ATTACKERS) {
   const activeWho = ns.active;
   // Snapshot eligibility before auto-declaring so we can distinguish "couldn't attack" from "chose not to" post-combat.
   const eligibleIids = ns[activeWho].bf
-    .filter(c => c.keywords?.includes(KEYWORDS.MUST_ATTACK.id) && !c.tapped && !c.summoningSick && !attackBan(ns, c))
+    .filter(c => c.keywords?.includes(KEYWORDS.MUST_ATTACK.id) && !c.tapped && !c.summoningSick && !attackBan(ns, c) && !attackPriceOf(ns, c))
     .map(c => c.iid);
   ns = { ...ns, turnState: { ...ns.turnState, mustAttackEligible: eligibleIids } };
   ns[activeWho].bf.forEach(c => {
     const mustAttack = c.keywords?.includes(KEYWORDS.MUST_ATTACK.id);
-    if (mustAttack && !c.tapped && !c.summoningSick && !ns.attackers.includes(c.iid) && !attackBan(ns, c)) {
+    if (mustAttack && !c.tapped && !c.summoningSick && !ns.attackers.includes(c.iid) && !attackBan(ns, c) && !attackPriceOf(ns, c)) {
       ns = {
         ...ns,
         attackers: [...ns.attackers, c.iid],
@@ -312,7 +312,7 @@ if (next === PHASE.COMBAT_ATTACKERS) {
   // The victims of Nettling Imp and Siren's Call attack if they are able to, which an ordinary declaration
   // judges. Nobody has to pay a cost for it.
   for (const c of ns[activeWho].bf) {
-    if (!c.mustAttack || ns.attackers.includes(c.iid) || c.attackCostSacLands || c.attackPrice || c.enchantments?.some(e => e.mod?.cantAttackUnlessPay)) continue;
+    if (!c.mustAttack || ns.attackers.includes(c.iid) || c.attackCostSacLands || attackPriceOf(ns, c) || c.enchantments?.some(e => e.mod?.cantAttackUnlessPay)) continue;
     ns = duelReducer(ns, { type: "DECLARE_ATTACKER", iid: c.iid });
   }
 }
@@ -398,9 +398,9 @@ if (next === PHASE.COMBAT_END) {
     }
   }
   ns = { ...ns, turnState: { ...ns.turnState, endOfCombatDestroy: [] } };
-  // Wall of Tears
+  // Wall of Tears, Contempt
   for (const c of (ns.turnState.endOfCombatBounce ?? []).map(iid => getBF(ns, iid)).filter(Boolean)) {
-    ns = trigger(ns, { card: c, controller: c.controller, run: 'returnToHand', text: "It returns to its owner's hand at end of combat, because of the creature that blocked it." }, { iid: c.iid });
+    ns = trigger(ns, { card: c, controller: c.controller, run: 'returnToHand', text: "It returns to its owner's hand at end of combat." }, { iid: c.iid });
   }
   ns = { ...ns, turnState: { ...ns.turnState, endOfCombatBounce: [] } };
   ns = whenCombatEnds(ns);
@@ -552,7 +552,12 @@ ns = { ...ns, active: nx };
 ns = dlog(ns, `-- Turn ${ns.turn + 1} — ${nx} --`, "phase");
 }
 ns = { ...ns, turn: ns.turn + 1, landsPlayed: 0, attackers: [], blockers: {}, ...(ns.alsoBlocks && { alsoBlocks: {} }), spellsThisTurn: 0,
-  turnState: { ...ns.turnState, muted: undefined, voids: undefined, noEvasion: undefined, traitors: undefined, stayBlocked: undefined, waltzed: undefined, lifeDoubled: undefined, sorceries: undefined, martyrs: undefined, drewInDrawStep: undefined, creatureHits: undefined, shrieks: undefined, killers: undefined, fights: undefined, lastBlocks: undefined, glyphsOfLife: undefined, glyphsOfDoom: undefined, authority: undefined, didSomething: undefined, noAttacks: undefined, tabernacleSettled: undefined, damageTakers: undefined, instantsCast: undefined, rods: undefined, manaExplosions: undefined, tappedBasics: undefined, lastAttackers: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], combatDamageShares: {}, bandOf: {} } };
+  turnState: { ...ns.turnState, muted: undefined, voids: undefined, noEvasion: undefined, traitors: undefined, stayBlocked: undefined, waltzed: undefined, lifeDoubled: undefined, sorceries: undefined, martyrs: undefined, drewInDrawStep: undefined, creatureHits: undefined, shrieks: undefined, killers: undefined, fights: undefined, lastBlocks: undefined, glyphsOfLife: undefined, glyphsOfDoom: undefined, authority: undefined, didSomething: undefined, noAttacks: undefined, tabernacleSettled: undefined, damageTakers: undefined, instantsCast: undefined, spellsCast: undefined, rods: undefined, manaExplosions: undefined, tappedBasics: undefined, lastAttackers: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], combatDamageShares: {}, bandOf: {} } };
+// Meditate: "You skip your next turn."
+while (ns[ns.active].skipTurns > 0) {
+  const who = ns.active;
+  ns = dlog({ ...ns, active: foeOf(who), turn: ns.turn + 1, [who]: { ...ns[who], skipTurns: ns[who].skipTurns - 1 } }, `${who} skips their turn.`, "effect");
+}
 // Time Vault: "If you would begin your turn while this artifact is tapped,
 // you may skip that turn instead. If you do, untap this artifact."
 // The player was asked at the top of advPhase. The AI always skips.
@@ -601,6 +606,7 @@ const dampingFieldOut = allBF_s.some(x => x.id === "damping_field");
 const magneticMountainOut = allBF_s.some(x => x.id === "magnetic_mountain");
 // Arena of the Ancients: "Legendary creatures don't untap during their controllers' untap steps."
 const arenaOut = allBF_s.some(x => x.id === "arena_of_the_ancients");
+const alarmOut = allBF_s.some(x => x.creaturesSleep && !x.abilitiesLost); // Intruder Alarm
 // Stasis: "Players skip their untap steps." Gates the entire per-active-player
 // untap bf.map below -- untapping, summoning-sickness-clear, and damage-clear
 // are conflated into a single step in this engine (existing untap-step
@@ -662,6 +668,9 @@ if (c.untapStepsSkipRemaining > 0) return { ...base, untapStepsSkipRemaining: c.
 if (meekstoneOut && getPow(c, ns) >= 3) return base;
 if (magneticMountainOut && hasColor(c, "U")) return base;
 if (arenaOut && isLegendary(c)) return base;
+if (alarmOut) return base;
+// Walking Dream: "doesn't untap during your untap step if an opponent controls two or more creatures."
+if (c.sleepsAgainst && !c.abilitiesLost && ns[foeOf(c.controller)].bf.filter(isCre).length >= c.sleepsAgainst) return base;
 // Paralyze: doesn't untap here, only when its controller pays {4} in the upkeep (auraUpkeep)
 if (c.paralyzed || c.counters?.PARALYSIS > 0 || c.enchantments?.some(e => e.mod?.paralyzed || e.mod?.staysTapped)) return base; // staysTapped: Shackles
 // Weakstone, Lucky Number, Python and its prey
@@ -947,6 +956,9 @@ ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => c.damage || c.eotBuffs?.len
 }
 if (changedBack) ns = recomputeTypeEffects(ns); // Mishra's Factory
 ns = endBorrowing(ns);
+// Cunning goes once damage has worn off. Interdict and what was paid for Volrath's Curse last until end of turn.
+for (const c of everyone(ns).filter(x => x.goesAtCleanup)) ns = zMove(dlog(ns, `${c.controller} sacrifices ${c.name}.`, "effect"), c.iid, c.controller, c.owner ?? c.controller, "gy");
+for (const c of everyone(ns).filter(x => x.hushed || x.ignoredCurses)) ns = altered(ns, c.iid, () => ({ hushed: undefined, ignoredCurses: undefined }));
 for (const w of ["p","o"]) if (ns[w].northStar) ns = { ...ns, [w]: { ...ns[w], northStar: undefined } };
 // Emblems: endOfTurn-duration emblems expire at cleanup (Titania's Song's
 // "until end of turn" tail). permanent-duration emblems (Cyclopean Tomb) are

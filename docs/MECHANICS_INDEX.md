@@ -7987,3 +7987,20 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 - **Serra Angel** (the model): the end of the head came out at the throat as she looked up, and her hair sank into her back. The
   shape `HairHangs` keeps it behind her.
 - **Tests:** `tempest.test.js`, `duelFlow.test.js`, `cardSets.test.js`, and the gamepad tour for the list.
+
+---
+
+## Tempest, step 3: blue -- 2026-12-31 (TEMPEST-BLUE-1)
+
+| What | Where |
+|---|---|
+| The 36 cards | `src/data/cardsTempest.js` |
+| New steps and aims | `src/data/cardScripts.js`, `src/engine/core/scripts.js` (`docs/SYSTEMS.md` S36.2) |
+| The questions they ask: Intuition, Dream Cache, Ransack, Fade Away, Mana Severance, Legerdemain, Mana Breach, Equilibrium, Precognition | `src/engine/core/questions.js` |
+| Propaganda, Volrath's Curse, Interdict, Meditate, Intruder Alarm, Escaped Shapeshifter and the other lasting rules | `DuelCore.js`, `core/lands.js`, `core/turn.js`, `core/state.js`, `layers.js` (`docs/SYSTEMS.md` S36.7) |
+| What the AI does with them, and how many attackers it can pay for | `src/engine/aiCards.js` (`blueSpell`, `blueAbility`, `AURAS`, `ANSWERS`), `AI.js` (`planAttack`) |
+| What the player is offered and asked | `src/session/cardSupport.js`, `duelFlow.js`, `mana.js`. The attack prompt names the price (`PlayerInput.cs`) |
+| Clone and its like no longer count as targeting what they copy | `DuelCore.js` (`targeted`) |
+| Prompts name what is sacrificed: "choose a creature to sacrifice" instead of "choose one to sacrifice" | `duelFlow.js` (`aKind`) |
+| The gamepad's "Next target" no longer skips creatures, because the one under the cursor stands a little higher | `PlayerInput.Pad.cs` (`AtRest`) |
+| Tests | `tests/scenarios/tempest.test.js`, `src/session/__tests__/missingCards.test.js`, card tests `tempest-blue`, `tempest-blue-combat`, `tempest-ai-blue` |

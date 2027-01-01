@@ -99,11 +99,14 @@ public partial class PlayerInput
         return ahead.Where(s => s.Along <= next + row).MinBy(s => s.Aside).Spot;
     }
 
+    /// <summary>Where this spot is while nobody points at it. A card rises under the cursor, which would change its place in the order.</summary>
+    private Vector2 AtRest(string spot) => Board.Find(spot) is { Zone: Zone.Battlefield } card ? Board.Camera.UnprojectPosition(card.GetParentNode3D().ToGlobal(card.Home.Origin)) : WhereIs(spot);
+
     /// <summary>On to the next card that can be used, the hand first and then the table from left to right.</summary>
     private void NextUseful(int by)
     {
         var useful = Spots().Where(Useful).OrderBy(s => Board.Find(s) is { Zone: Zone.Hand } ? 0 : 1)
-            .ThenByDescending(s => Mathf.Round(WhereIs(s).Y / 60)).ThenBy(s => WhereIs(s).X).ToList();
+            .ThenByDescending(s => Mathf.Round(AtRest(s).Y / 60)).ThenBy(s => AtRest(s).X).ToList();
         if (useful.Count == 0) return;
         var at = _spot is null ? -1 : useful.IndexOf(_spot);
         _spot = useful[at < 0 ? (by > 0 ? 0 : useful.Count - 1) : (at + by + useful.Count) % useful.Count];

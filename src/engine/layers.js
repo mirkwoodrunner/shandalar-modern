@@ -623,6 +623,16 @@ function collectEffects(card, state) {
     if (artifacts) effects.push({ layer: '7c', power: artifacts, toughness: artifacts, enterTs: 0 });
   }
 
+  // Escaped Shapeshifter: "As long as an opponent controls a creature with flying not named Escaped Shapeshifter, this
+  // creature has flying. The same is true for first strike, trample, and protection from any color."
+  if (card.mirrorsFoes && !card.abilitiesLost) {
+    const seen = allBf.filter(c => c.controller !== card.controller && isCre(c) && c.name !== card.name).map(c => computeCharacteristics(c, state));
+    const addKeywords = ['FLYING', 'FIRST_STRIKE', 'TRAMPLE'].filter(kw => seen.some(c => c.keywords.includes(kw)));
+    const addProtection = [...new Set(seen.flatMap(c => c.protection))].filter(p => p !== 'artifact' && p !== 'colorless');
+    if (addKeywords.length) effects.push({ layer: 6, addKeywords, enterTs: card.enterTs ?? 0 });
+    if (addProtection.length) effects.push({ layer: 6, addProtection, enterTs: card.enterTs ?? 0 });
+  }
+
   // 15b. Jihad: "White creatures get +2/+1 as long as the chosen player
   //      controls a nontoken permanent of the chosen color."
   //      Adapted from Card-Forge/forge (j/jihad.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.

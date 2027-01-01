@@ -3,10 +3,10 @@
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
 import { everyone, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLegendary, isOfType, isSort } from './cardTypes.js';
-import { altered, askLater, buffed, burn, canBeTarget, changedForGood, createToken, destroyIfAble, fizzles, foeOf, gainsLife, outOfCombat, pickRandom } from '../DuelCore.js';
+import { COLOR_WORDS, altered, applyPermanentCopy, askLater, buffed, burn, canBeTarget, changedForGood, counterSpell, createToken, destroyIfAble, fizzles, foeOf, gainsLife, outOfCombat, pickRandom, printedOf } from '../DuelCore.js';
 import { blocksOf, isBlocked } from './combat.js';
 import { without } from './effects.js';
-import { addCounters, changeControl, checkControlGrants, checkDeath, discardCard, dlog, drawD, getBF, getPow, getTou, hurtCreatures, isProtectedFromSource, loseLife, performDraws, tapPermanent, zMove } from './state.js';
+import { UNTIL_END_OF_TURN, addCounters, changeControl, checkControlGrants, checkDeath, checkLegendRule, discardCard, dlog, drawD, getBF, getPow, getTou, hurtCreatures, isProtectedFromSource, loseLife, performDraws, recomputeTypeEffects, tapPermanent, zMove } from './state.js';
 
 const isPlayer = id => id === 'p' || id === 'o';
 const KINDS = {
@@ -35,6 +35,10 @@ const KINDS = {
   reflection: c => isOfType(c, 'Reflection'), // Spirit Mirror
   // "target enchantment that player controls"
   foesEnchantment: (c, _, card) => isEnch(c) && c.controller !== card.controller,
+  artifactOrCreature: c => isArt(c) || isCre(c), // Legerdemain
+  nontokenCreature: c => isCre(c) && !c.isToken, // Mask of the Mimic
+  // "power less than or equal to the number of treasure counters on this enchantment"
+  allured: (c, state, card) => isCre(c) && getPow(c, state) <= (card.counters?.TREASURE ?? 0),
 };
 /** The player of the event that set off a trigger: who cast, discarded, played a land or took damage, or whose turn it is. */
 const playerOfEvent = event => event?.who ?? event?.casterId ?? event?.activePlayer;
@@ -55,14 +59,18 @@ const BURIED = {
   ownBuriedCreature: { is: isCre, own: true }, ownBuriedArtifact: { is: isArt, own: true }, ownBuriedLand: { is: isLand, own: true },
   ownBuriedInstant: { is: isInst, own: true }, ownBuriedSorcery: { is: isSort, own: true },
 };
-/** Spells on the stack that an aim allows. The target is the stack item's id. */
-const STACKED = { quickSpell: i => !i.isAbility && (isInst(i.card) || isSort(i.card)) };
+/** What an aim allows on the stack. The target is the stack item's id, and `card` the source. */
+const STACKED = {
+  quickSpell: i => !i.isAbility && (isInst(i.card) || isSort(i.card)),
+  playerSpell: i => !i.isAbility && i.targets?.length === 1 && isPlayer(i.targets[0]), // Rebound
+  atSelf: (i, card) => i.targets?.length === 1 && i.targets[0] === card.iid, // Silver Wyvern
+};
 const inGraveyard = (state, iid) => ['p', 'o'].flatMap(w => state[w].gy.filter(c => c.iid === iid).map(c => ({ card: c, owner: w })))[0] ?? null;
 
 /** Is this still something the aim allows? */
-function fits(state, aim, id, card, caster) {
+export function fits(state, aim, id, card, caster) {
   if (isPlayer(id)) return aim === 'any' || aim === 'player' || (aim === 'opponent' && id !== caster);
-  if (STACKED[aim]) return state.stack.some(i => i.id === id && STACKED[aim](i));
+  if (STACKED[aim]) return state.stack.some(i => i.id === id && STACKED[aim](i, card));
   if (BURIED[aim]) {
     const found = inGraveyard(state, id);
     return Boolean(found) && BURIED[aim].is(found.card) && (!BURIED[aim].own || found.owner === caster);
@@ -92,6 +100,12 @@ function countOf(state, amount, { card, caster, tgt, xVal, paid, event }) {
 const FINDS = { white: c => hasColor(c, 'W'), land: isLand, basicLand: c => isLand(c) && Boolean(c.subtype?.startsWith('Basic')) };
 
 const untap = (state, c) => checkControlGrants(altered(state, c.iid, () => ({ tapped: false })));
+
+/** What a permanent is until end of turn: another color, or another land type. */
+function becomes(state, iid, layerDef) {
+  const enterTs = (state.layerClock ?? 0) + 1;
+  return recomputeTypeEffects(buffed({ ...state, layerClock: enterTs }, iid, { enterTs, layerDef }));
+}
 
 const OPS = {
   damage(state, { to, amount: printed }, { card, caster, tgt, amount, event }) {
@@ -151,8 +165,14 @@ const OPS = {
   sacrifice: (state, { who = 'target' }, { card, caster, tgt, amount }) => askLater(state, 'edict', { source: card, who: { caster, opponent: foeOf(caster), target: tgt }[who], left: amount }),
   /** Basic lands of the caster's choice go from the library onto the battlefield. */
   searchLand: (state, { tapped = false, may = false, land }, { card, caster, amount }) => askLater(state, 'searchLand', { source: card, who: caster, to: 'bf', left: amount, may, tapped, ...(land && { land }) }),
-  /** Wall of Tears: the creature that it blocks goes back to its owner's hand at end of combat, even if the Wall is gone by then. */
-  bounceLater: (state, _, { event }) => ({ ...state, turnState: { ...state.turnState, endOfCombatBounce: [...new Set([...(state.turnState.endOfCombatBounce ?? []), event.attackerId])] } }),
+  /**
+   * Wall of Tears: the creature that it blocks goes back to its owner's hand at end of combat, even if the Wall is gone by then.
+   * Contempt (`to: 'host'`): the enchanted creature and the Aura. The Aura is last in the list, so it leaves first, before its creature takes it along.
+   */
+  bounceLater(state, { to = 'attacker' }, { card, event }) {
+    const leaving = [permanentOf(state, to, { card, event })?.iid, to === 'host' && card.iid].filter(Boolean);
+    return { ...state, turnState: { ...state.turnState, endOfCombatBounce: [...new Set([...(state.turnState.endOfCombatBounce ?? []), ...leaving])] } };
+  },
   cantBlock: (state, _, { card, tgt }) => (getBF(state, tgt) ? dlog(altered(state, tgt, () => ({ cantBlockThisTurn: true })), `${card.name}: ${getBF(state, tgt).name} can't block this turn.`, 'effect') : state),
   cantAttack: (state, _, { card, tgt }) => (getBF(state, tgt) ? dlog(altered(state, tgt, () => ({ cantAttackTurn: state.turn })), `${card.name}: ${getBF(state, tgt).name} can't attack this turn.`, 'effect') : state),
   mustAttack: (state, _, { card, tgt }) => (getBF(state, tgt) ? dlog(altered(state, tgt, () => ({ mustAttack: true })), `${card.name}: ${getBF(state, tgt).name} attacks this turn if able.`, 'effect') : state),
@@ -206,8 +226,12 @@ const OPS = {
     const c = getBF(state, card.iid);
     return c ? dlog(zMove(state, c.iid, c.controller, c.owner ?? c.controller, 'gy'), `${caster} sacrifices ${card.name}.`, 'effect') : state;
   },
-  /** For as long as it stays on the battlefield. */
-  gainControl: (state, _, { card, caster, tgt }) => (getBF(state, tgt) ? checkDeath(dlog(changeControl(state, tgt, caster), `${card.name}: ${caster} takes control of ${getBF(state, tgt).name}.`, 'effect')) : state),
+  /** For as long as it stays on the battlefield, or (`while: 'enchanted'`, Rootwater Matriarch) as long as there is an Aura on it. */
+  gainControl(state, { while: lasts }, { card, caster, tgt }) {
+    const c = getBF(state, tgt);
+    if (!c || (lasts && !c.enchantments?.length)) return c ? dlog(state, `${card.name}: ${c.name} isn't enchanted.`, 'effect') : state;
+    return checkDeath(dlog(changeControl(state, tgt, caster, lasts ? { grantorIid: card.iid, condition: 'whileEnchanted' } : null), `${card.name}: ${caster} takes control of ${c.name}.`, 'effect'));
+  },
   /** Taps a creature and keeps it tapped for as long as the source stays tapped (Thalakos Dreamsower). */
   hold(state, _, { card, tgt }) {
     const c = getBF(state, tgt);
@@ -243,8 +267,64 @@ const OPS = {
     const ns = others.reduce((s, c) => zMove(s, c.iid, caster, caster, rest), dlog(state, `${card.name}: ${caster} reveals ${at < 0 ? lib.length : at + 1} card(s)${at < 0 ? '' : `, the last one ${lib[at].name}`}.`, 'effect'));
     return at < 0 ? ns : zMove(ns, lib[at].iid, caster, caster, to);
   },
-  /** Welkin Hawk: "search your library for a card named Welkin Hawk, reveal that card, put it into your hand, then shuffle." */
-  fetchSame: (state, { to = 'hand' }, { card, caster }) => askLater(state, 'searchLand', { source: card, who: caster, to, left: 1, named: card.name }),
+  /** Welkin Hawk: "search your library for a card named Welkin Hawk, reveal that card, put it into your hand, then shuffle." Mask of the Mimic looks for the name of its target. */
+  fetchSame: (state, { to = 'hand', of }, { card, caster, tgt }) => askLater(state, 'searchLand', { source: card, who: caster, to, left: 1, named: (of ? getBF(state, tgt) : card).name }),
+  untap(state, { to }, ctx) {
+    const all = (to.each ? groupOf(state, to, ctx) : [permanentOf(state, to, ctx)]).filter(c => c?.tapped);
+    return all.length ? checkControlGrants(all.reduce((s, c) => altered(s, c.iid, () => ({ tapped: false })), dlog(state, `${ctx.card.name} untaps ${all.length > 1 ? `${all.length} permanents` : all[0].name}.`, 'effect'))) : state;
+  },
+  /** "Target creature becomes blue until end of turn." */
+  recolor: (state, { color }, { card, tgt }) => (getBF(state, tgt) ? dlog(becomes(state, tgt, { layer: 5, setColor: color }), `${card.name}: ${getBF(state, tgt).name} becomes ${COLOR_WORDS[color]} until end of turn.`, 'effect') : state),
+  /** "Target land becomes an Island until end of turn." */
+  becomeLandType: (state, { land }, { card, tgt }) => (getBF(state, tgt) ? dlog(becomes(state, tgt, { layer: 4, setSubtypes: [land] }), `${card.name}: ${getBF(state, tgt).name} becomes an ${land} until end of turn.`, 'effect') : state),
+  /** Unstable Shapeshifter: "becomes a copy of that creature, except it has this ability." */
+  becomeCopy(state, _, { card, event }) {
+    const [self, model] = [getBF(state, card.iid), getBF(state, event.cardId)];
+    if (!self || !model) return state;
+    const ownAbilities = card.triggeredAbilities.filter(a => a.effect.steps?.some(s => s.op === 'becomeCopy'));
+    const turned = applyPermanentCopy(state, self.iid, model, { ownAbilities }).state;
+    const noted = self.isToken ? turned : altered(turned, self.iid, () => ({ ownCard: self.ownCard ?? { ...printedOf(self), iid: self.iid } }));
+    return checkLegendRule(checkDeath(recomputeTypeEffects(dlog(noted, `${self.name} becomes a copy of ${model.name}.`, 'effect'))));
+  },
+  /** Legerdemain. SIMPLIFICATION: the other permanent is chosen as this resolves, not as it is cast. */
+  exchangeWith: (state, _, { card, caster, tgt }) => askLater(state, 'exchangeWith', { source: card, who: caster, iid: tgt }),
+  /** Reins of Power */
+  swapSides(state, _, { card }) {
+    const all = everyone(state).filter(isCre);
+    const swapped = all.reduce((s, c) => buffed(changeControl(altered(s, c.iid, () => ({ tapped: false })), c.iid, foeOf(c.controller), { grantorIid: card.iid, condition: UNTIL_END_OF_TURN }), c.iid, { keywords: ['HASTE'] }), state);
+    return checkDeath(dlog(swapped, `${card.name}: all creatures untap and change sides until end of turn.`, 'effect'));
+  },
+  skipTurn: (state, _, { card, caster }) => dlog({ ...state, [caster]: { ...state[caster], skipTurns: (state[caster].skipTurns ?? 0) + 1 } }, `${card.name}: ${caster} will skip their next turn.`, 'effect'),
+  /** Cunning: "sacrifice this Aura at the beginning of the next cleanup step" */
+  sacrificeAtCleanup: (state, _, { card }) => altered(state, card.iid, () => ({ goesAtCleanup: true })),
+  /** Hesitation: the spell that set it off. */
+  counterIt(state, _, { card, event }) {
+    const spell = state.stack.find(i => !i.isAbility && i.card.iid === event.cardIid);
+    return spell ? dlog(counterSpell(state, spell), `${card.name} counters ${spell.card.name}.`, 'effect') : state;
+  },
+  /** Rebound: "The new target must be a player." Nothing changes if the spell can't target the other one. */
+  turnAround(state, _, { card, tgt }) {
+    const item = state.stack.find(i => i.id === tgt);
+    const to = foeOf(item.targets[0]);
+    if (item.card.aim === 'opponent' || /target opponent/i.test(item.card.text ?? '')) return dlog(state, `${card.name}: ${item.card.name} can't target the other player.`, 'effect');
+    return dlog({ ...state, stack: state.stack.map(i => (i === item ? { ...i, targets: [to] } : i)) }, `${card.name}: ${item.card.name} targets ${to} now.`, 'effect');
+  },
+  /** Silver Wyvern: "The new target must be a creature." */
+  turnAway: (state, _, { card, caster, tgt }) => askLater(state, 'pipe', { source: card, who: caster, itemId: tgt, onlyCreatures: true }),
+  /** Mana Breach: "that player returns a land they control to its owner's hand." */
+  returnLand: (state, { who = 'caster' }, { card, caster, tgt, event }) => askLater(state, 'returnLand', { source: card, who: playerOf(who, { caster, tgt, event }) }),
+  /** Fade Away: "For each creature, its controller sacrifices a permanent of their choice unless they pay {1}." */
+  payOrSacrifice: (state, _, { card }) => askLater(state, 'fadeAway', { source: card, players: [state.active, foeOf(state.active)], picks: [] }),
+  /** Dream Cache: draws, and then two cards go back from the hand. */
+  cache: (state, _, { card, caster, amount }) => performDraws(state, caster, amount, [{ id: 'cacheCards', source: card }]),
+  intuition: (state, _, { card, caster, amount }) => askLater(state, 'intuition', { source: card, who: caster, left: amount }),
+  /** Mana Severance: "Search your library for any number of land cards, exile them, then shuffle." */
+  exileLands: (state, _, { card, caster }) => askLater(state, 'exileLands', { source: card, who: caster }),
+  ransack: (state, _, { card, caster, tgt, amount }) => askLater(state, 'ransack', { source: card, who: caster, owner: tgt, left: state[tgt].lib.slice(0, amount).map(c => c.iid) }),
+  /** Precognition. SIMPLIFICATION: looking is always worth it, so nobody is asked about that. */
+  foretell: (state, _, { card, caster }) => askLater(state, 'foretell', { source: card, who: caster }),
+  /** Rootwater Mystic: "Look at the top card of target player's library." */
+  look: (state, { who = 'target' }, { card, caster, tgt }) => askLater(state, 'look', { source: card, who: caster, owner: playerOf(who, { caster, tgt }) }),
   /** Sacred Ground: the land of the event comes back from its owner's graveyard. */
   returnLost(state, _, { card, event }) {
     const found = inGraveyard(state, event.cardIid);

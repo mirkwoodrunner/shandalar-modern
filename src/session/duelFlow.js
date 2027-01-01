@@ -19,7 +19,7 @@ import AI, {
 } from '../engine/AI.js';
 import { canSpare, chooseOption, commandPlan, freeCastPlan, transmutePlan } from '../engine/aiCards.js';
 import {
-  auraNumber, numberOn, lentCards, abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, heldByDefender, landBan, bandGroups, canBlockDuel, mostBlocks, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, isQuick, mirrorCost, pitVictims, burnsOf, buybackMana, canPayToAttack, landDrops, withBuyback, xLimitsOf, xSymbols, xToPay,
+  auraNumber, numberOn, lentCards, abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, heldByDefender, landBan, bandGroups, canBlockDuel, mostBlocks, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, attackPriceOf, castsLikeInstant, mirrorCost, paidAttackers, pitVictims, burnsOf, buybackMana, canPayToAttack, landDrops, withBuyback, xLimitsOf, xSymbols, xToPay,
 } from '../engine/DuelCore.js';
 import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { ALL_CARDS } from '../data/cards.js';
@@ -432,9 +432,9 @@ export function createDuelFlow(host) {
     for (const card of [...s.p.hand, ...lentCards(s, 'p').map(c => ({ ...c, controller: 'p' }))]) {
       if (isLand(card)) {
         if (sorcerySpeed && landsAllowed && !isBottled(card, s) && !isOneTooMany(card, s, 'p')) found.push({ iid: card.iid, kind: 'land', uses: [] });
-      } else if (!locked && (sorcerySpeed || isQuick(card))) found.push(spellOption(card, s));
+      } else if (!locked && (sorcerySpeed || castsLikeInstant(card, s, 'p'))) found.push(spellOption(card, s));
     }
-    for (const card of [...s.p.bf, ...s.o.bf.filter(c => c.activated?.anyPlayer || c.activatedAbilities?.some(ab => ab.anyPlayer))]) found.push(abilityOption(card, s, sorcerySpeed));
+    for (const card of [...s.p.bf, ...s.o.bf.filter(c => c.activated?.anyPlayer || c.activatedAbilities?.some(ab => ab.anyPlayer || ab.hostControllerOnly))]) found.push(abilityOption(card, s, sorcerySpeed));
     // Mana Beetle
     for (const card of s.p.gy.filter(c => c.graveMana)) found.push({ iid: card.iid, kind: 'mana', targets: null, uses: [{ card, effect: 'graveMana', cost: '', self: false, mana: true, moments: '' }] });
     return found.filter(Boolean);
@@ -458,6 +458,14 @@ export function createDuelFlow(host) {
 
   /** Caverns of Despair: how many creatures may attack or block, if there is a limit. */
   const most = () => (fightersAllowed(state()) < Infinity ? { most: fightersAllowed(state()) } : {});
+  /** The same for attackers. Propaganda: no more than the player can pay for. `price` is what each one costs, if anything. */
+  function mostAttackers() {
+    const s = state();
+    const able = attackers().map(iid => getBF(s, iid));
+    const prices = able.map(c => attackPriceOf(s, c));
+    if (!prices.some(Boolean)) return most();
+    return { most: Math.min(fightersAllowed(s), paidAttackers(s, [...able].sort((a, b) => attackPriceOf(s, a).length - attackPriceOf(s, b).length)).length), ...(prices.every(p => p === prices[0]) && { price: prices[0] }) };
+  }
 
   const attackers = () => state().p.bf.filter(canAttack).map(c => c.iid);
 
@@ -608,7 +616,7 @@ export function createDuelFlow(host) {
       return apply({ type: 'RESOLVE_CHOICE', ...answer });
     }
     // The AI weighs these itself, and the engine takes the price from the pool.
-    if (choice.kind === 'toll' || choice.kind === 'ransom') {
+    if (['toll', 'ransom', 'fadeAway', 'payForScript'].includes(choice.kind)) {
       const optionId = chooseOption(choice, s);
       const price = priceOf(choice.options.find(o => o.id === optionId));
       if (price) buildTapActions(s, price).tapActions.forEach(apply);
@@ -823,16 +831,17 @@ export function createDuelFlow(host) {
       if (kind === 'freeCast') return freeCast(s, options);
       if (kind === 'pipe') return newTarget(s, options);
       // A land that is searched for is shown, even if there is only one kind left.
-      if (options.length === 1 && kind !== 'searchLand') return { answer: () => settle(options[0].id) };
+      if (options.length === 1 && kind !== 'searchLand' && kind !== 'look') return { answer: () => settle(options[0].id) };
       // Whoever searches their library sees all of it.
-      const searches = kind === 'searchLand';
-      const shown = searches ? [...inOrder(s.p.lib.filter(c => options.some(o => o.id === c.iid))).map(c => options.find(o => o.id === c.iid)), ...options.filter(o => o.id === 'NONE')] : options;
+      const searches = ['searchLand', 'intuition', 'exileLands'].includes(kind);
+      const shown = searches ? [...inOrder(s.p.lib.filter(c => options.some(o => o.id === c.iid))).map(c => options.find(o => o.id === c.iid)), ...options.filter(o => o.id === 'ALL' || o.id === 'NONE')] : options;
       const cards = new Map([...s.p.bf, ...s.o.bf, ...s.p.hand, ...s.o.hand, ...s.p.gy, ...s.o.gy, ...s.p.lib, ...s.o.lib].map(c => [c.iid, c]));
       if (s.pendingChoice.handlerKey === 'mindBombDiscard') return mindBomb(options);
       return {
         title: prompt ?? choiceTitle(s.pendingChoice),
         options: shown.map(o => option(o.id, (o.label ?? '').replace(/[{}]/g, ''), cards.get(o.id))),
-        ...(searches && { others: inOrder(s.p.lib.filter(c => !options.some(o => o.id === c.iid))) }),
+        ...(searches && { others: inOrder(s.p.lib.filter(c => !options.some(o => o.id === c.iid) && !s.pendingChoice.picks?.includes(c.iid))) }),
+        ...(kind === 'foretell' && { others: s.o.lib.slice(0, 1) }),
         answer: settle,
       };
     }
@@ -995,7 +1004,7 @@ export function createDuelFlow(host) {
 
   function leavePhase() {
     const s = state();
-    const aiMayReply = s.o.hand.some(isQuick) || s.o.bf.some(c => c.activated || c.activatedAbilities);
+    const aiMayReply = s.o.hand.some(c => castsLikeInstant(c, s, 'o')) || s.o.bf.some(c => c.activated || c.activatedAbilities);
     if (((REPLY_PHASES.has(s.phase) || s.turnState.betweenStrikes) && aiMayReply) || worthReply() || angelAsks()) openWindow();
     else apply({ type: 'ADVANCE_PHASE' });
   }
@@ -1080,7 +1089,7 @@ export function createDuelFlow(host) {
         return { kind: 'main', playable: playable(), ...tapping(), canAttack: s.phase === PHASE.MAIN_1 && (attackers().length > 0 || couldJoin()) };
       }
       if (s.phase === PHASE.COMBAT_ATTACKERS && !endingTurn() && attackers().length) {
-        return { kind: 'attack', attackers: attackers(), ...most() };
+        return { kind: 'attack', attackers: attackers(), ...mostAttackers() };
       }
       if (s.phase === PHASE.COMBAT_BLOCKERS) aiActs();
       leavePhase();
@@ -1128,9 +1137,9 @@ export function createDuelFlow(host) {
   }
 
   /** Hosts name what is on the stack by its card. DuelCore wants the stack item, unless it is the permanent that is meant. */
-  function aimedAt(target, use, ability) {
+  function aimedAt(target, use, ability, thing) {
     const s = state();
-    if (getBF(s, target) && !aimsAtStack(use, ability)) return target;
+    if (getBF(s, target) && !aimsAtStack(use, ability, thing)) return target;
     return s.stack.findLast(i => i.card.iid === target)?.id ?? target;
   }
 
@@ -1142,8 +1151,8 @@ export function createDuelFlow(host) {
     const priced = iid => applyCostTax(use.costWith[iid], card, state(), true);
     const lost = sacrificesFor(card, state(), target, use)?.filter(c => !use.costWith || affords(priced(c.iid), 0, card.iid));
     const giveUp = /^(card|creatureCard|landCard)/.test(use.price) ? 'discard' : /^untapped/.test(use.price) ? 'tap' : use.price === 'creatureCounter' ? 'remove a +1/+1 counter from' : /^(exile|graveyard)/.test(use.price) ? 'exile' : 'sacrifice';
-    if (lost && !known.sacIid) return pick(use.price === 'cardOnTop' ? `${card.name}: choose a card to put on top of your library` : `${card.name}: choose ${giveUp === 'discard' ? 'a card' : 'one'} to ${giveUp}`, lost.map(cardOption), sacIid => ({ sacIid }));
-    if (use.price === 'twoCreatures' && !known.sacIid2) return pick(`${card.name}: now choose another one`, lost.filter(c => c.iid !== known.sacIid).map(cardOption), sacIid2 => ({ sacIid2 }));
+    if (lost && !known.sacIid) return pick(use.price === 'cardOnTop' ? `${card.name}: choose a card to put on top of your library` : `${card.name}: choose ${['discard', 'exile'].includes(giveUp) ? 'a card' : aKind(lost)} to ${giveUp}`, lost.map(cardOption), sacIid => ({ sacIid }));
+    if (['twoCreatures', 'untappedCreatures'].includes(use.price) && !known.sacIid2) return pick(`${card.name}: now choose another one`, lost.filter(c => c.iid !== known.sacIid).map(cardOption), sacIid2 => ({ sacIid2 }));
     if (use.costWith) cost = priced(known.sacIid);
     const act = abilityId === 'second' ? card.secondAbility : card.activated;
     if (effect === 'paidMana' && act.mana === 'any' && !known.chosenColor) {
@@ -1192,7 +1201,7 @@ export function createDuelFlow(host) {
       const used = effect === 'addMana'
         ? apply({ type: 'TAP_ART_MANA', who: 'p', iid: card.iid })
         : apply({
-          type: 'ACTIVATE_ABILITY', who: 'p', iid: card.iid, tgt: self ? card.iid : aimedAt(target, effect, true),
+          type: 'ACTIVATE_ABILITY', who: 'p', iid: card.iid, tgt: self ? card.iid : aimedAt(target, effect, true, use),
           ...(abilityId && { abilityId }), ...((x || effect === 'reflectSpell') && { xVal: x }), ...paid,
         });
       if (!used && !state().over) throw new Error(`The rules engine refused ${card.name}.`);
@@ -1200,6 +1209,9 @@ export function createDuelFlow(host) {
     if (use.mana) { pay(...withX(cost, x, xMana), card.iid); go(); }
     else payThen(card.name, ...withX(cost, x, xMana), card.iid, go);
   }
+
+  /** What these permanents all are, for a prompt. */
+  const aKind = cards => (cards.every(isCre) ? 'a creature' : cards.every(isLand) ? 'a land' : cards.every(isArt) ? 'an artifact' : 'a permanent');
 
   /** Asks whatever else this spell needs to know, one question at a time, and then casts it. */
   function prepareSpell(card, target, x, known = {}) {
@@ -1210,9 +1222,13 @@ export function createDuelFlow(host) {
     if (X_IS_MANA_VALUE.has(card.id)) x = manaValue(target);
     x = fixedXOf(card, state(), 'p') ?? x;
 
-    if (card.additionalCost && !['discardRandom', 'payLifeX'].includes(card.additionalCost.type) && !known.additionalCostIid) {
+    if (card.additionalCost?.type === 'discardCreaturesX') {
+      const { discards = [] } = known;
+      const left = EXTRA_COSTS.discardCreaturesX(state()).filter(c => !discards.includes(c.iid));
+      if (discards.length < x) return pick(`${card.name}: choose a creature card to discard${x > 1 ? ` (${x - discards.length} to go)` : ''}`, left.map(cardOption), iid => ({ discards: [...discards, iid] }));
+    } else if (card.additionalCost && !['discardRandom', 'payLifeX'].includes(card.additionalCost.type) && !known.additionalCostIid) {
       const fits = EXTRA_COSTS[card.additionalCost.type](state());
-      return pick(card.additionalCost.type === 'exileCreature' ? `${card.name}: choose a creature card to exile from your graveyard` : `${card.name}: choose one to sacrifice`, fits.map(cardOption), additionalCostIid => ({ additionalCostIid }));
+      return pick(card.additionalCost.type === 'exileCreature' ? `${card.name}: choose a creature card to exile from your graveyard` : `${card.name}: choose a ${card.additionalCost.type === 'sacrificeLand' ? 'land' : 'creature'} to sacrifice`, fits.map(cardOption), additionalCostIid => ({ additionalCostIid }));
     }
     if (card.buyback && known.buyback === undefined) {
       const { life = 0, random = 0, land = 0, cards = 0 } = card.buyback;
@@ -1310,7 +1326,7 @@ export function createDuelFlow(host) {
   }
 
   function cast(card, target, x, cost, { enough: _, place: __, ...extra }) {
-    const tgt = aimedAt(target, card.effect, false);
+    const tgt = aimedAt(target, card.effect, false, card);
     const [full, rest] = spellWithX(card, cost, xToPay(card, state(), x));
     payThen(card.name, full, rest, card.effect === 'semaphore' ? [target, extra.tgt2] : null, () => {
       apply({ type: 'CAST_SPELL', who: 'p', iid: card.iid, tgt, ...((hasX(card) || card.additionalCost?.type === 'payLifeX') && { xVal: x }), ...extra });
@@ -1378,6 +1394,7 @@ export function createDuelFlow(host) {
       const able = attackers();
       if (iids.some(iid => !able.includes(iid))) throw new Error("That creature can't attack.");
       if (iids.length > fightersAllowed(state())) throw new Error('No more than two creatures can attack.');
+      if (paidAttackers(state(), iids.map(iid => getBF(state(), iid))).length < iids.length) throw new Error("You can't pay for that many attackers.");
       sendOut(iids, {});
     },
     /** One band at a time. An empty list means the player wants no more of them. */

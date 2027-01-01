@@ -99,6 +99,8 @@ public sealed record Waiting
     public int Count { get; init; }
     /// <summary>For attackers and blockers: how many there can be. Caverns of Despair allows two.</summary>
     public int Most { get; init; } = int.MaxValue;
+    /// <summary>For attackers: the mana to pay for each of them, such as with Propaganda.</summary>
+    public string Price { get; init; } = "";
     /// <summary>For a choice: the question and what can be picked. For a discard: the card that causes it, if one does.</summary>
     public string Title { get; init; } = "";
     public ChoiceOption[] Options { get; init; } = [];
