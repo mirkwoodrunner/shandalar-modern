@@ -56,6 +56,9 @@ const KINDS = {
   whiteCreature: c => isCre(c) && hasColor(c, 'W'),
   artifactOrEnchantment: c => isArt(c) || isEnch(c),
   landOrNonblack: c => isLand(c) || (isCre(c) && !hasColor(c, 'B')), // Befoul
+  nonartifactNonblack: c => isCre(c) && !isArt(c) && !hasColor(c, 'B'), // Expunge, Bone Shredder
+  bigCreature: (c, state) => isCre(c) && getPow(c, state) >= 4, // Radiant's Judgment
+  smallCreature: (c, state) => isCre(c) && getPow(c, state) <= 2, // Swat
 };
 /** The permanent that an Aura is on, for an Aura that is kept with what it enchants. */
 const wearerOf = (state, iid) => everyone(state).find(c => c.enchantments?.some(e => e.iid === iid));
@@ -81,6 +84,7 @@ const BURIED = {
   ownBuriedCreature: { is: isCre, own: true }, ownBuriedArtifact: { is: isArt, own: true }, ownBuriedLand: { is: isLand, own: true },
   ownBuriedInstant: { is: isInst, own: true }, ownBuriedSorcery: { is: isSort, own: true },
   ownBuriedEnchantment: { is: isEnch, own: true },
+  cheapBuriedCreature: { is: c => isCre(c) && (c.cmc ?? 0) <= 3, own: true }, // Unearth
 };
 /** What an aim allows on the stack. The target is the stack item's id, and `card` the source. */
 const STACKED = {
@@ -605,6 +609,26 @@ const OPS = {
     const put = state[caster].hand.filter(isLand).reduce((s, c) => zMove(s, c.iid, caster, caster, 'bf'), state);
     return put[caster].hand.reduce((s, c) => discardCard(s, caster, c.iid, { cause: 'effect', sourceName: card.name }), dlog(put, `${card.name}: ${caster} puts their lands onto the battlefield and discards their hand.`, 'effect'));
   },
+  /** Cloud of Faeries: "untap up to two lands." Only the caster's own, and the player picks them. */
+  untapLands: (state, _, { card, caster, amount }) => askLater(state, 'untapLands', { source: card, who: caster, left: amount }),
+  /** Brand: "Gain control of all permanents you own." */
+  brand: (state, _, { card, caster }) => everyone(state).filter(c => c.owner === caster && c.controller !== caster)
+    .reduce((s, c) => dlog(changeControl(s, c.iid, caster, null), `${card.name}: ${caster} takes back ${c.name}.`, 'effect'), state),
+  /** Rapid Decay: "Exile up to three target cards from a single graveyard." */
+  decay: (state, _, { card, caster, tgt, amount }) => askLater(state, 'decay', { source: card, who: caster, from: tgt, left: amount }),
+  /** Repopulate: "Shuffle all creature cards from target player's graveyard into that player's library." */
+  repopulate(state, _, { card, tgt }) {
+    const cards = state[tgt].gy.filter(isCre);
+    const moved = cards.reduce((s, c) => zMove(s, c.iid, tgt, tgt, 'lib'), state);
+    return dlog({ ...moved, [tgt]: { ...moved[tgt], lib: shuffle(moved[tgt].lib) } }, `${card.name}: ${cards.length} creature card(s) go back into ${tgt}'s library.`, 'effect');
+  },
+  /** Raven Familiar: "look at the top three cards of your library. Put one of them into your hand and the rest on the bottom." */
+  impulse: (state, _, { card, caster, amount }) => (state[caster].lib.length ? askLater(state, 'impulse', { source: card, who: caster, amount }) : state),
+  /** Power Taint: "that player loses 2 life unless they pay {2}." */
+  payOrLose: (state, { mana }, { card, amount, event }) => askLater(state, 'payOrLose', { source: card, who: event.activePlayer, mana, amount }),
+  /** Thran Weaponry: "All creatures get +2/+2 for as long as this artifact remains tapped." */
+  rally: (state, { power, toughness }, { card }) => (getBF(state, card.iid)?.tapped
+    ? dlog(altered(state, card.iid, () => ({ whileTappedPump: { all: true, power, toughness } })), `${card.name}: all creatures get +${power}/+${toughness}.`, 'effect') : state),
   /** Mirri's Guile: "look at the top three cards of your library, then put them back in any order." The AI leaves them as they are. */
   lookTop: (state, _, { card, caster, amount }) => (caster === 'p' && state[caster].lib.length ? askLibraryOrder(state, { cardName: card.name, sourceCardId: card.iid, who: caster, looked: amount, placed: [], noShuffle: true }) : state),
   /** Mulch: "Reveal the top four cards of your library. Put all land cards revealed this way into your hand and the rest into your graveyard." */

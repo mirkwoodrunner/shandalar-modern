@@ -191,6 +191,8 @@ export const TOKEN_DB = [
   { tokenId: "sliver", name: "Sliver", type: "Creature", subtype: "Sliver", power: 1, toughness: 1, color: "", keywords: [] },
   { tokenId: "spike", name: "Spike", type: "Creature", subtype: "Spike", power: 1, toughness: 1, color: "G", keywords: [] },
   { tokenId: "thopter", name: "Thopter", type: "Artifact Creature", subtype: "Thopter", power: 1, toughness: 1, color: "", keywords: [KEYWORDS.FLYING.id] },
+  // Deranged Hermit
+  { tokenId: "squirrel", name: "Squirrel", type: "Creature", subtype: "Squirrel", power: 1, toughness: 1, color: "G", keywords: [] },
   // Not a token: what a creature card looks like that Illusionary Mask hides. See castMasked in DuelCore.
   {
     tokenId: "face_down",

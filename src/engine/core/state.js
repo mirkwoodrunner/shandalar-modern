@@ -1179,7 +1179,7 @@ export const FORGOTTEN_ON_LEAVING = [
   "abilitiesLost", "attackedLastTurn", "bandId", "beganTurnUntapped", "berserked", "bleached", "blocksAllAttackers", "canAttackDespiteDefender", "cantAttackTurn", "cantBlockThisTurn", "cantPreventOrRedirectDamage",
   "cantRegenerateThisTurn", "damageSeen", "damageShield", "destroyAtNextEnd", "destroyIfIdleAtEnd", "exileAtNextEnd", "wordsBefore", "ebonyHorsed", "exileOnDeathThisTurn", "forestWhile",
   "hasDamagedPlayers", "holdsIids", "shieldsIid", "equipsIid", "hexesIid", "preyOf", "backInUpkeepOf", "lockedByIid", "raisedBy", "mustAttack", "mustBlock", "signals", "quieted", "standsInFor", "fusedWith", "secondAbility", "paralyzed", "parched", "preventAllDamageByThisTurn", "preventAllDamageToThisTurn", "preventCombatDamageDealt",
-  "hushed", "ignoredCurses", "goesAtCleanup", "animatedFrom", "isNow", "ophionMark", "regenerating", "returnToHandNextEnd", "skipNextUntap", "swampFor", "untapStepsSkipRemaining", "vaultIids",
+  "echoSeenBy", "whileTappedPump", "hushed", "ignoredCurses", "goesAtCleanup", "animatedFrom", "isNow","ophionMark", "regenerating", "returnToHandNextEnd", "skipNextUntap", "swampFor", "untapStepsSkipRemaining", "vaultIids",
 ];
 
 /** Fusion is gone, or its creature is about to leave: they are two again. SIMPLIFICATION: Auras, damage and later counters stay on the first. */

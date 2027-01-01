@@ -2,7 +2,7 @@
 // Upkeep: what happens then, what it costs, and what the player is asked.
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
-import { applyOvergrowthTap, askLater, attachKudzu, duelReducer, foeOf, gainsLife, kudzuHosts, shuffle, worstLandToLose } from '../DuelCore.js';
+import { altered, applyOvergrowthTap, askLater,attachKudzu, duelReducer, foeOf, gainsLife, kudzuHosts, shuffle, worstLandToLose } from '../DuelCore.js';
 import { makesNoMana } from './lands.js';
 import { auraNumber, numberOn } from './numbers.js';
 import { recolorAtRandom, sleepsBy } from './turn.js';
@@ -255,6 +255,15 @@ return ns;
 }
 
 export function ownUpkeep(ns, w, c) {
+// Echo (CR 702.30): pay it at the first upkeep after the permanent came under this player's control, or sacrifice it.
+if (w === ns.active && c.echo && c.echoSeenBy !== w && getBF(ns, c.iid) && !c.abilitiesLost) {
+  ns = altered(ns, c.iid, () => ({ echoSeenBy: w }));
+  const echoing = getBF(ns, c.iid);
+  ns = w === "o"
+    ? settleUpkeepCost(ns, w, echoing, c.echo, true)
+    : queueUpkeepChoice(ns, { cardName: c.name, handlerKey: "sacrificeUnlessPaid", iid: c.iid, upkeepCost: c.echo, echo: true });
+  if (!getBF(ns, c.iid)) return ns;
+}
 // Spitting Cobra: "{4}: Untap this creature. Activate this ability only during your upkeep and only once per turn."
 if (w === ns.active && c.tapped && c.counters?.PARALYSIS > 0) ns = askLater(ns, 'wake', { source: { ...c, sleepers: undefined }, waiting: [c.iid] });
 // Glyph of Delusion: "At the beginning of your upkeep, remove a glyph counter from this creature."

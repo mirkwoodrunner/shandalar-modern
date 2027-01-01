@@ -18,7 +18,7 @@
 //   commandPlan(choice, state, aims)   which of the player's cards Word of Command plays, and at what
 
 import KEYWORDS from '../data/keywords.js';
-import {
+import { cyclingCost,
   isLand, isLandOf, isCre, isArt, isEnch, isInst, hasColor, getBF, getPow, getTou, hasKw, canBlockDuel, applyCostTax,
   ABILITY_PRICES, heldByDefender, isProtectedFromSource, isUsedUp, mostBlocks, colorWordsOf, landColors, isLegendary, isChaotic, isColorless, chaosHarm, foesOf, payersFor, CAN_COUNTER, counterColorOf, blockedByWall, willRegenerate,
   blocksOf, canReflect, castableNow, hallsCards,payMana, numberOn, disguised, duelReducer,hasBandsWithOther, playCommanded, eurekaFits, isRevealed, mirrorCost, mostToEnter, newHostsFor, partnersFor, swapsFor, topIsRevealed,
@@ -264,6 +264,9 @@ function goblinHill(card, state) {
 }
 
 const OTHER_AURAS = {
+  power_taint: (card, state) => first(hosts(card, state, 'p', isEnch)[0]),
+  // A land of theirs that makes something else than Islands.
+  lingering_mirage: (card, state) => theirLand(card, state, c => !(c.subtype ?? '').includes('Island')),
   // Confiscate takes the best thing that isn't a land.
   confiscate: (card, state) => first(bestBy(state.p.bf.filter(c => !isLand(c) && worthOf(c, state) >= 60 && canTarget(c, card, state)), c => worthOf(c, state))),
   // Parasitic Bond hurts the controller of what it is on.
@@ -457,6 +460,17 @@ const sharedTypes = (state, who) => creatures(state, who).reduce((sum, c) => sum
 
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
+  veiled_serpent: true, ring_of_gix: true, urzas_blueprints: true,
+  // Echo creatures that destroy something as they enter wait for a target of the player's.
+  bone_shredder: state => creatures(state, 'p').some(c => !isArt(c) && !hasColor(c, 'B')),
+  avalanche_riders: state => state.p.bf.some(isLand),
+  keldon_vandals: state => state.p.bf.some(isArt) || !state.o.bf.some(isArt),
+  crater_hellion: state => sweepGain(state, 4, () => true) >= 0,
+  ...Object.fromEntries([['white', 'W'], ['blue', 'U'], ['black', 'B'], ['red', 'R'], ['green', 'G']].map(([name, color]) => [`rune_of_protection_${name}`, state => facing(state, color)])),
+  rune_of_protection_artifacts: state => state.p.bf.some(isArt),
+  rune_of_protection_lands: state => state.p.bf.some(c => isLand(c) && isCre(c)),
+  thran_weaponry: state => creatures(state, 'o').length >= 2,
+  fluctuator: state => state.o.hand.concat(state.o.lib).some(c => c.cycling),
   // Urza's block
   glorious_anthem: state => creatures(state, 'o').length >= 2, knighthood: state => creatures(state, 'o').length >= 2, levitation: state => creatures(state, 'o').length >= 2,
   absolute_law: state => creatures(state, 'p').some(c => hasColor(c, 'R')),
@@ -910,11 +924,13 @@ const SCRIPT_AIMS = { permanent: () => true, land: isLand, creature: isCre, arti
   artifactOrEnchantment: c => isArt(c) || isEnch(c), landOrNonblack: c => isLand(c) || (isCre(c) && !hasColor(c, 'B')),
   shadowAttacker: (c, _, state) => hasKw(c, KEYWORDS.SHADOW.id, state) && combats(state).some(f => f.att.iid === c.iid),
   firstStriker: (c, _, state) => isCre(c) && hasKw(c, KEYWORDS.FIRST_STRIKE.id, state), trampler: (c, _, state) => isCre(c) && hasKw(c, KEYWORDS.TRAMPLE.id, state),
+  nonartifactNonblack: c => isCre(c) && !isArt(c) && !hasColor(c, 'B'), bigCreature: (c, _, state) => isCre(c) && getPow(c, state) >= 4,
+  smallCreature: (c, _, state) => isCre(c) && getPow(c, state) <= 2,
   ownCreature: c => isCre(c) && c.controller === 'o', ownAttacker: c => isCre(c) && c.attacking && c.controller === 'o', reflection: c => isOfType(c, 'Reflection'), foesEnchantment: c => isEnch(c) && c.controller === 'p',
   artifactOrCreature: c => isArt(c) || isCre(c), nontokenCreature: c => isCre(c) && !c.isToken, allured: (c, card, state) => isCre(c) && getPow(c, state) <= (card.counters?.TREASURE ?? 0),
   bountied: c => isCre(c) && c.counters?.BOUNTY > 0, accompanied: (c, _, state) => isCre(c) && creatures(state, c.controller).length > 1,
   fighter: (c, _, state) => combats(state).some(f => f.att.iid === c.iid || f.blockers.some(b => b.iid === c.iid)), foesCreature: c => isCre(c) && c.controller === 'p' };
-const OWN_BURIED = { ownBuriedCard: () => true, ownBuriedCreature: isCre, ownBuriedArtifact: isArt, ownBuriedLand: isLand, ownBuriedInstant: isInst, ownBuriedSorcery: isSort };
+const OWN_BURIED = { cheapBuriedCreature: c => isCre(c) && c.cmc <= 3, ownBuriedCard: () => true, ownBuriedCreature: isCre, ownBuriedArtifact: isArt, ownBuriedLand: isLand, ownBuriedInstant: isInst, ownBuriedSorcery: isSort };
 const stepOf = (thing, op) => thing.steps.find(s => s.op === op);
 
 // --- URZA'S BLOCK ---
@@ -929,7 +945,19 @@ const shrinkFor = (card, state, n) => (n > 0 ? first(bestOf(creatures(state, 'p'
 const growFor = (card, state, n) => (n > 0 ? trickTarget(card, state, () => ({ power: n, toughness: n })) : null);
 const purges = aim => (card, state) => (ownMain(state) || state.stack.length || spareMana(state) ? destroys(SCRIPT_AIMS[aim])(card, state)?.targets ?? null : null);
 const SPENDS_FOR_MANA = new Set(['blood_vassal', 'skirge_familiar', 'phyrexian_tower']);
+const theirsMinusOwn = (state, is) => count(state, 'p', is) - count(state, 'o', is);
 const URZA_SPELLS = {
+  brand: (card, state) => (state.o.bf.concat(state.p.bf).some(c => c.owner === 'o' && c.controller === 'p') ? [] : null),
+  clear: purges('enchantment'), scrap: purges('artifact'), lay_waste: (card, state) => (ownMain(state) ? theirLand(card, state) : null),
+  expunge: purges('nonartifactNonblack'), swat: purges('smallCreature'), radiants_judgment: purges('bigCreature'),
+  rescind: purges('creature'),
+  hush: (card, state) => (ownMain(state) && theirsMinusOwn(state, isEnch) >= 1 ? [] : null),
+  rebuild: (card, state) => (theirsMinusOwn(state, isArt) >= 2 ? [] : null),
+  flame_jet: (card, state) => (ownMain(state) && (state.p.life <= 3 || spareMana(state) || state.o.hand.length >= 5) ? ['p'] : null),
+  rejuvenate: (card, state) => (ownMain(state) && state.o.life <= 14 ? [] : null),
+  rapid_decay: (card, state) => (state.p.gy.filter(isCre).length >= 2 && spareMana(state) ? ['p'] : null),
+  repopulate: (card, state) => (state.o.gy.filter(isCre).length >= 4 && (spareMana(state) || state.o.lib.length <= 8) ? ['o'] : null),
+  miscalculation: (card, state) => cantPay(state, 2),
   heat_ray: (card, state, x) => burnFor(card, state, x ?? 0),
   about_face: (card, state) => first(bestOf(creatures(state, 'p').filter(c => canTarget(c, card, state) && getPow(c, state) <= (c.damage ?? 0)), state)),
   acidic_soil: (card, state) => {
@@ -974,6 +1002,12 @@ const withFuel = (targets, fuel) => (targets && fuel ? { targets, extra: { sacIi
 const comesAlive = (state, power, toughness) => beforeAttack(state) && !creatures(state, 'p').some(b => !b.tapped && getPow(b, state) >= toughness && getTou(b, state) > power);
 const manLand = (power, toughness) => (card, state, ability) => (ability.id?.endsWith('_rise') ? (!isCre(card) && !card.tapped && comesAlive(state, power, toughness) ? {} : null) : undefined);
 const URZA_ABILITIES = {
+  extruder: (card, state, ability) => {
+    const fuel = payersFor(card, ability, state, 'o').find(c => c.iid !== card.iid && isDoomed(c, state));
+    const best = fuel && bestOf(creatures(state, 'o').filter(c => c.iid !== fuel.iid), state);
+    return best ? withFuel([best.iid], fuel) : null;
+  },
+  thran_weaponry: (card, state) => (ownMain(state) && creatures(state, 'o').length >= creatures(state, 'p').length + 2 ? {} : null),
   faerie_conclave: manLand(2, 1), forbidding_watchtower: manLand(1, 5), ghitu_encampment: manLand(2, 1), treetop_village: manLand(3, 3), spawning_pool: manLand(1, 1),
   chimeric_staff: (card, state) => {
     const x = untappedLands(state, 'o');
@@ -3828,6 +3862,29 @@ export function planAbility(state) {
   return null;
 }
 
+/**
+ * Cycling, in the AI's own main phase when it has nothing else to do. A land goes when there are plenty, a creature or
+ * other permanent when it costs far more than the lands there are, and a spell when there is nothing to aim it at.
+ * Early on, without a land in hand, anything that can't be cast goes to look for one.
+ */
+export function planCycle(state) {
+  if (!ownMain(state)) return null;
+  const lands = count(state, 'o', isLand);
+  const needsLand = lands < 4 && !state.o.hand.some(isLand);
+  const useless = card => {
+    if (isLand(card)) return lands >= 5 || state.o.hand.filter(isLand).length >= 3;
+    if (state.phase !== PHASE.MAIN_2 && !needsLand) return false;
+    if (needsLand && card.cmc > lands) return true;
+    if (card.cmc > lands + 2) return true;
+    return (isInst(card) || isSort(card)) && card.steps && card.aim !== 'anySpell' && spellTargets(card, state) === null && card.aim !== undefined;
+  };
+  for (const card of state.o.hand.filter(c => c.cycling && useless(c))) {
+    const { affordable, tapActions } = buildTapActions(state, cyclingCost(card, 'o', state));
+    if (affordable) return { type: 'CYCLE', sourceId: card.iid, _tapActions: tapActions };
+  }
+  return null;
+}
+
 /** A creature from the hand by way of Illusionary Mask, or null. */
 export function planMask(state) {
   const mask = state.o.bf.find(c => c.activated?.effect === 'maskCreature' && isUsable(c, c.activated, state));
@@ -4085,6 +4142,15 @@ const inPlayOf = (state, ids) => [...state.o.bf, ...state.p.bf].filter(c => ids.
 
 /** Answers to the questions of single cards, by the kind of the choice. */
 const ANSWERS = {
+  untapLands: (choice, state, ids) => ids[0],
+  // The best creature card of theirs, and then no more.
+  decay: (choice, state, ids) => bestBy(state[choice.from].gy.filter(c => ids.includes(c.iid) && isCre(c)), c => c.cmc ?? 0)?.iid ?? 'NONE',
+  impulse: (choice, state, ids) => {
+    const cards = state.o.lib.filter(c => ids.includes(c.iid));
+    const short = count(state, 'o', isLand) < 4 && !state.o.hand.some(isLand);
+    return bestBy(cards, c => (isLand(c) ? (short ? 20 : -1) : c.cmc ?? 0)).iid;
+  },
+  payOrLose: (choice, state) => (buildTapActions(state, choice.options[0].price).affordable ? 'PAY' : 'NO'),
   // Urza's block. Everything that can be revealed is.
   revealCount: (choice, state, ids) => ids.at(-1),
   // Landslide and Last-Ditch Effort are cast to win, so all goes. Reprocess keeps five lands.

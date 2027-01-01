@@ -132,3 +132,90 @@ describe('Urza block cards', () => {
     expect(['o-grizzly_bears', 'o-serra_angel'].map(b => canBlockDuel(find(s, b), find(s, 'p-treetop_rangers'), s))).toEqual([false, true]);
   });
 });
+
+describe('Urza block: cycling and echo', () => {
+  // The mana pool empties between steps, so it is filled again here.
+  const pay = s => resolve(go({ ...s, p: { ...s.p, mana: { W: 0, U: 0, B: 0, R: 0, G: 3, C: 0 } } }, { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'PAY' }));
+  const upkeep = s => advanceTo({ ...s, phase: 'END', active: 'o' }, 'UPKEEP');
+  const bf = (s, who = 'p') => ids(s[who].bf);
+
+  it('cycles a card: pay, discard, draw', () => {
+    let s = at({ hand: ['swat'], mana: 1 });
+    s = go(s, { type: 'CYCLE', who: 'p', iid: 'p-swat' });
+    expect([ids(s.p.gy), s.stack.length, s.p.hand.length]).toEqual([['p-swat'], 1, 0]);
+    expect([resolve(s).p.hand.length, s.p.mana]).toEqual([1, expect.objectContaining({ C: 0 })]);
+    // Fluctuator takes {2} off, which leaves nothing to pay.
+    const free = go(at({ hand: ['swat'], p: [mine('fluctuator')], mana: 0 }), { type: 'CYCLE', who: 'p', iid: 'p-swat' });
+    expect(ids(free.p.gy)).toEqual(['p-swat']);
+  });
+
+  it('asks for the echo cost at the next upkeep only, and sacrifices what is not paid for', () => {
+    const s = upkeep(at({ p: [mine('cradle_guard')], o: [theirs('pouncing_jaguar')] }));
+    expect(s.pendingUpkeepChoice).toMatchObject({ echo: true, upkeepCost: '1GG' });
+    const paid = pay(s);
+    expect(bf(paid)).toEqual(['p-cradle_guard']);
+    expect(upkeep(paid).pendingUpkeepChoice).toBeFalsy();
+    expect(bf(resolve(go(s, { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'DECLINE' })))).toEqual([]);
+  });
+
+  it.each([
+    ['rebuild', ['sol_ring', 'o-sol_ring'], null, s => [bf(s), bf(s, 'o'), s.o.hand.length], [[], [], 1]],
+    ['hush', ['crusade', 'o-bad_moon'], null, s => [bf(s), bf(s, 'o')], [[], []]],
+    ['swat', ['o-grizzly_bears', 'o-craw_wurm'], 'o-grizzly_bears', s => bf(s, 'o'), ['o-craw_wurm']],
+    ['rejuvenate', [], null, s => s.p.life, 26],
+    ['flame_jet', [], 'o', s => s.o.life, 17],
+    ['sicken', ['o-craw_wurm'], 'o-craw_wurm', s => size(s, 'o-craw_wurm'), [5, 3]],
+    ['lingering_mirage', ['o-forest'], 'o-forest', s => find(s, 'o-forest').subtypeEff ?? find(s, 'o-forest').landTypeOverride, expect.stringContaining('Island')],
+  ])('resolves %s', (id, board, tgt, read, want) => {
+    const s = casts(table(board, { hand: [id] }), `p-${id}`, tgt);
+    expect(read(s)).toEqual(want);
+  });
+
+  it('brings back what was stolen, and what is buried', () => {
+    let s = table(['o-craw_wurm'], { hand: ['brand'] });
+    s.o.bf[0].owner = 'p';
+    expect(bf(casts(s, 'p-brand'))).toEqual(['o-craw_wurm']);
+    s = table([], { hand: ['repopulate'], oGy: [theirs('craw_wurm'), theirs('shock')] });
+    s = casts(s, 'p-repopulate', 'o');
+    expect([ids(s.o.gy), s.o.lib.length]).toEqual([['o-shock'], 21]);
+    s = casts(table([], { hand: ['rapid_decay'], oGy: [theirs('craw_wurm'), theirs('shock')] }), 'p-rapid_decay', 'o');
+    s = answer(answer(s, 'o-craw_wurm'), 'NONE');
+    expect(ids(s.o.gy)).toEqual(['o-shock']);
+  });
+
+  it.each([
+    ['avalanche_riders', 'o-forest', s => bf(s, 'o'), ['o-grizzly_bears']],
+    ['bone_shredder', 'o-grizzly_bears', s => bf(s, 'o'), ['o-forest']],
+    ['crater_hellion', null, s => [bf(s), bf(s, 'o')], [['p-crater_hellion'], ['o-forest']]],
+    ['deranged_hermit', null, s => s.p.bf.filter(c => c.isToken).map(c => [getPow(c, s), getTou(c, s)]), Array(4).fill([2, 2])],
+    ['goblin_marshal', null, s => s.p.bf.filter(c => c.isToken).length, 2],
+    ['radiants_dragoons', null, s => s.p.life, 25],
+  ])('does what %s does as it enters', (id, tgt, read, want) => {
+    let s = casts(table(['o-grizzly_bears', 'o-forest'], { hand: [id] }), `p-${id}`);
+    if (tgt && s.pendingChoice) s = answer(s, tgt);
+    expect(read(s)).toEqual(want);
+  });
+
+  it('untaps two lands, and puts one of three cards in hand', () => {
+    let s = table(['forest', 'mountain', 'island'], { hand: ['cloud_of_faeries'] });
+    for (const land of s.p.bf) land.tapped = true;
+    s = casts(s, 'p-cloud_of_faeries');
+    s = answer(answer(s, 'p-forest'), 'p-mountain');
+    expect(s.p.bf.filter(c => c.tapped).map(c => c.iid)).toEqual(['p-island']);
+    s = casts(table([], { hand: ['raven_familiar'] }), 'p-raven_familiar');
+    s = answer(s, 'p-lib-1');
+    expect([ids(s.p.hand), s.p.lib.length, ids(s.p.lib.slice(-2))]).toEqual([['p-lib-1'], 19, ['p-lib-0', 'p-lib-2']]);
+  });
+
+  it('wakes a sleeping serpent when the opponent casts a spell', () => {
+    let s = table(['veiled_serpent'], { oHand: ['shock'], active: 'o' });
+    s = resolve(go(s, { type: 'CAST_SPELL', who: 'o', iid: 'o-shock', tgt: 'p' }));
+    expect(size(s, 'p-veiled_serpent')).toEqual([4, 4]);
+  });
+
+  it('takes 2 life at the upkeep from whoever does not pay for Power Taint', () => {
+    let s = casts(table(['o-crusade'], { hand: ['power_taint'], mana: 9 }), 'p-power_taint', 'o-crusade');
+    s = advanceTo({ ...s, phase: 'END', active: 'p' }, 'UPKEEP');
+    expect([s.o.life, s.o.mana.C + s.o.mana.W < 12]).toEqual([20, true]);
+  });
+});

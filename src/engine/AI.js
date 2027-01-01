@@ -1364,6 +1364,9 @@ function planMain(state, profile, phase) {
   for (const a of activated) actions.push(a);
   const ability = planTapper(chosenVirtual) ?? planTakeOff(chosenVirtual, phase) ?? cards.planAbility(chosenVirtual) ?? planPaidAbility(chosenVirtual, phase);
   if (ability) actions.push(ability);
+  // With nothing else to do, a card that is of no use now is cycled.
+  const cycle = !actions.length && cards.planCycle(chosenVirtual);
+  if (cycle) actions.push(cycle);
 
   actions.push({ type: 'PASS_PRIORITY' });
   return { phase, actions };
@@ -2592,6 +2595,11 @@ export function aiDecide(table) {
       case 'FORM_BAND': {
         // Already a raw DuelCore action (see getBandFormationAction) -- pass through.
         dcActions.push({ type: 'FORM_BAND', iids: action.iids });
+        break;
+      }
+
+      case 'CYCLE': {
+        dcActions.push(...(action._tapActions ?? []), { type: 'CYCLE', who: 'o', iid: action.sourceId });
         break;
       }
 

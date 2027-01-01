@@ -1,7 +1,7 @@
 # Urza's block: the second Premodern block (proposal)
 
 Status: proposed and agreed on 2027-01-01, with the proposals of section 4 as written. Step 1 is built: its 218 cards are in
-`src/data/cardsUrza.js` (`docs/SYSTEMS.md` S36.13).
+`src/data/cardsUrza.js` (`docs/SYSTEMS.md` S36.13). Step 2, the 82 cards with cycling or echo, is built too (S36.14).
 
 The block is Urza's Saga, Urza's Legacy and Urza's Destiny. As with Tempest, the cards are added to the Premodern set for
 single duels and the sandbox. Enemy decks, starting decks, themes, prizes and quests wait until every Premodern card is

@@ -8069,6 +8069,15 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | The search box for card names | `godot/Scripts/Duel/Hud.cs` (`Search`), `PlayerInput.cs`, `godot/Core/Duel/DuelGame.cs` (`Waiting.Search`) |
 | Tests | `tests/scenarios/tempest.test.js`, card tests `tempest-keepers`, `tempest-licids`, `tempest-ai-licids`, `tempest-decided`, `tempest-names`, `tempest-ai-decided` |
 
+## Urza's block, step 2
+
+| What | Where |
+|---|---|
+| Cycling | `CYCLE` and `cyclingCost` in `DuelCore.js`, `withCycling` and `playOrCycle` in `duelFlow.js`, `planCycle` in `aiCards.js` |
+| Echo | `ownUpkeep` in `core/upkeep.js`, shown by `duelView.js` |
+| New steps and their questions | `core/scripts.js`, `core/questions.js` (`docs/SYSTEMS.md` S36.14) |
+| Tests | `tests/scenarios/urza.test.js`, `duelFlow.test.js`, card tests `urza-cycling`, `urza-echo`, `urza-ai-echo` |
+
 ## Urza's block, step 1
 
 | What | Where |

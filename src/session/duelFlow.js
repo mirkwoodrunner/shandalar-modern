@@ -19,7 +19,7 @@ import AI, {
 } from '../engine/AI.js';
 import { canSpare, chooseOption, commandPlan, freeCastPlan, hallsPlan, invasionBlocks,transmutePlan } from '../engine/aiCards.js';
 import {
-  DISCARDS_FOR_X, hallsCards, underInvasion,loneOf, auraNumber, numberOn, lentCards, abyssTargets, applyCostTax, hackChoices, hackPlaces, attackBan, heldByDefender, landBan, bandGroups, canBlockDuel, mostBlocks, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, attackPriceOf, castsLikeInstant, mirrorCost, paidAttackers, pitVictims, burnsOf, buybackMana, canPayToAttack, landDrops, withBuyback, xLimitsOf, xSymbols, xToPay,
+  DISCARDS_FOR_X, hallsCards, underInvasion,loneOf, auraNumber, numberOn, lentCards, abyssTargets, applyCostTax, cyclingCost, hackChoices, hackPlaces, attackBan, heldByDefender, landBan, bandGroups, canBlockDuel, mostBlocks, canPay, castableNow, colorWordsOf, disguised, fixedXOf, erhnamTargets, getPow, fightersAllowed, getBF, hasColor, hasKw, kudzuHosts, isArt, isBottled, isCre, isLand, isLandOf, isOneTooMany, attackPriceOf, castsLikeInstant, mirrorCost, paidAttackers, pitVictims, burnsOf, buybackMana, canPayToAttack, landDrops, withBuyback, xLimitsOf, xSymbols, xToPay,
 } from '../engine/DuelCore.js';
 import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { ALL_CARDS } from '../data/cards.js';
@@ -104,8 +104,8 @@ const UPKEEP = {
   cosmicHorrorUpkeep: () => ({
     title: 'Cosmic Horror: you may pay its upkeep cost', cost: '3BBB', options: [['PAY'], ['DECLINE', 'Let it be destroyed and take 7 damage']],
   }),
-  sacrificeUnlessPaid: ({ cardName, upkeepCost }) => ({
-    title: `${cardName}: you may pay the upkeep cost`, cost: upkeepCost, options: [['PAY'], ['DECLINE', 'Sacrifice it']],
+  sacrificeUnlessPaid: ({ cardName, upkeepCost, echo }) => ({
+    title: `${cardName}: you may pay ${echo ? 'its echo cost' : 'the upkeep cost'}`, cost: upkeepCost, options: [['PAY'], ['DECLINE', 'Sacrifice it']],
   }),
   demonicHordesUpkeep: () => ({
     title: 'Demonic Hordes: you may pay their upkeep cost', cost: 'BBB', options: [['PAY'], ['DECLINE', 'Tap them and sacrifice a land of your opponent\'s choice']],
@@ -392,6 +392,15 @@ export function createDuelFlow(host) {
     return { iid: card.iid, kind: 'spell', targets, maxX, ...(card.asks && { ask: card.asks[0].replace(/^c/, 'C') }), ...paysFor(card, cost, maxX, fixedX), uses: [{ card, effect: card.effect, moments: spellMoments(card), targets }] };
   }
 
+  /** A card in hand that can be cycled now, whether or not it can also be played. */
+  function withCycling(card, played, s) {
+    const cost = card.cycling && cyclingCost(card, 'p', s);
+    const plan = cost === undefined || cost === '' ? null : planPayment(s, cost, 0, null);
+    if (!plan) return played;
+    return { iid: card.iid, kind: 'cycle', targets: null, uses: played?.uses ?? [], cycle: { card, cost, played },
+      pays: played?.pays ?? [plan.flatMap(p => p.iids?.map(c => c.iid) ?? p.iid)] };
+  }
+
   /** What Semaphore could choose together with this permanent. */
   const signalsWith = (iid, targets, cost) => targets.filter(id => id !== iid && affords(cost, 0, [iid, id]));
 
@@ -433,11 +442,12 @@ export function createDuelFlow(host) {
     // Xylos allows the player one spell each turn.
     const locked = s.castleMod?.name === 'Tidal Lock' && s.spellsThisTurn >= 1;
     const found = [];
-    for (const card of [...s.p.hand, ...lentCards(s, 'p').map(c => ({ ...c, controller: 'p' }))]) {
-      if (isLand(card)) {
-        if (sorcerySpeed && landsAllowed && !isBottled(card, s) && !isOneTooMany(card, s, 'p')) found.push({ iid: card.iid, kind: 'land', uses: [] });
-      } else if (!locked && (sorcerySpeed || castsLikeInstant(card, s, 'p'))) found.push(spellOption(card, s));
-    }
+    const played = card => {
+      if (!isLand(card)) return !locked && (sorcerySpeed || castsLikeInstant(card, s, 'p')) ? spellOption(card, s) : null;
+      return sorcerySpeed && landsAllowed && !isBottled(card, s) && !isOneTooMany(card, s, 'p') ? { iid: card.iid, kind: 'land', uses: [] } : null;
+    };
+    for (const card of s.p.hand) found.push(withCycling(card, played(card), s));
+    for (const card of lentCards(s, 'p')) found.push(played({ ...card, controller: 'p' }));
     for (const card of [...s.p.bf, ...s.o.bf.filter(c => c.activated?.anyPlayer || c.activatedAbilities?.some(ab => ab.anyPlayer || ab.hostControllerOnly))]) found.push(abilityOption(card, s, sorcerySpeed));
     // Mana Beetle
     for (const card of s.p.gy.filter(c => c.graveMana)) found.push({ iid: card.iid, kind: 'mana', targets: null, uses: [{ card, effect: 'graveMana', cost: '', self: false, mana: true, moments: '' }] });
@@ -447,7 +457,7 @@ export function createDuelFlow(host) {
   }
 
   /** The same, as the host sees it. */
-  const playable = () => options().map(({ uses: _, ...option }) => option);
+  const playable = () => options().map(({ uses: _, cycle: __, ...option }) => option);
 
   /** Would the engine let this creature attack? */
   function canAttack(c) {
@@ -1391,6 +1401,23 @@ export function createDuelFlow(host) {
     });
   }
 
+  /** A card with cycling: the player picks what to do with it, and then what it is aimed at. */
+  function playOrCycle({ card, cost, played }) {
+    const cycle = () => payThen(card.name, cost, 0, null, () => { apply({ type: 'CYCLE', who: 'p', iid: card.iid }); });
+    const choose = (id, target) => {
+      if (id === 'cycle') cycle();
+      else if (id !== 'play') return;
+      else if (played.kind === 'land') apply({ type: 'PLAY_LAND', who: 'p', iid: card.iid });
+      else if (played.targets && target === undefined) {
+        ask(`${card.name}: choose a target`, [...played.targets.map(targetOption), CANCEL], t => { if (t !== 'cancel') choose('play', t); });
+      } else prepareSpell(played.uses[0].card, target ?? null, 0);
+    };
+    ask(`${card.name}: choose one`, [
+      ...(played ? [option('play', played.kind === 'land' ? 'Play the land' : 'Cast it')] : []),
+      option('cycle', `Cycle {${cost}}: draw a card`), CANCEL,
+    ], id => choose(id));
+  }
+
   const ACTIONS = {
     keep() { mulliganOpen = false; },
     mulligan() {
@@ -1406,6 +1433,7 @@ export function createDuelFlow(host) {
         if (!apply({ type: 'PLAY_LAND', who: 'p', iid })) throw new Error('The rules engine refused the land.');
         return;
       }
+      if (chosen.cycle) { playOrCycle(chosen.cycle); return; }
       if (chosen.targets && !chosen.targets.includes(target)) throw new Error('That target is not legal.');
       if (chosen.maxX != null && !(x >= 1 && x <= chosen.maxX)) throw new Error(`X must be from 1 to ${chosen.maxX}.`);
       const uses = chosen.uses.filter(use => !use.targets || use.targets.includes(target));

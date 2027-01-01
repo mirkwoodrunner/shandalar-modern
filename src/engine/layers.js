@@ -734,7 +734,8 @@ function collectEffects(card, state) {
   //     no separate expiry tracking needed.
   for (const src of allBf) {
     const wtp = src.whileTappedPump;
-    if (!wtp || wtp.targetIid !== card.iid || !src.tapped) continue;
+    // `all`: Thran Weaponry, every creature.
+    if (!wtp || !(wtp.all ? allBf.some(x => x.iid === card.iid) && (card.type ?? '').includes('Creature') : wtp.targetIid === card.iid) || !src.tapped) continue;
     effects.push({ layer: '7c', power: wtp.power || 0, toughness: wtp.toughness || 0, enterTs: src.enterTs ?? 0 });
   }
 

@@ -4651,4 +4651,19 @@ printed, both in the text and in play, so a text never says what the game won't 
   block (Bedlam).
 - Also: `counterUnless`, `takeBack`, `switchSize`, and control of any permanent (`controlPermanent`, Confiscate).
 
+## 36.14 Cycling and echo (step 2 of Urza's block)
+
+- **Cycling** (`cycling`, action `CYCLE`): the cost is paid and the card discarded, and the draw is an ability on the
+  stack. It can be done whenever the player could cast an instant. Fluctuator takes {2} off (`cheapensCycling`,
+  `cyclingCost`). In the duel a card in hand that can be cycled asks "choose one" (`playOrCycle` in `duelFlow.js`), with
+  the cast or the land drop as the other choice.
+- **Echo** (`echo`): at the first upkeep of a controller after the permanent came under their control, they pay the cost
+  or sacrifice it (`echoSeenBy`). A permanent that leaves and comes back owes it again. SIMPLIFICATION: control that is
+  lost and returned before that player's next upkeep doesn't make it owed again.
+- **Runes of Protection** work as the Circles of Protection do, with {W}.
+- SIMPLIFICATIONS: Cloud of Faeries untaps only its controller's lands; Raven Familiar puts the other cards on the bottom
+  in the order they were in.
+- Also: `impulse`, `payOrLose` (Power Taint), `rally` (Thran Weaponry), `decay`, `repopulate`, `brand`, and the trigger
+  condition `asleep` (Veiled Serpent).
+
 # End of SYSTEMS v1.12

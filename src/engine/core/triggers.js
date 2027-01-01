@@ -19,6 +19,8 @@ import { getCardById } from '../../data/cards.js';
 // All helpers are pure functions: (GameState, ...) ? GameState.
 
 export function evaluateCondition(state, card, condition, payload) {
+  // "... if this permanent is an enchantment": Veiled Serpent and its like only wake once.
+  if (condition.asleep && isCre(getBF(state, card.iid))) return false;
   // ON_PERMANENT_ENTERS: Ankh of Mishra and Electric Eel.
   if (condition.type === 'landEnters') return isLand(getBF(state, payload.cardId));
   if (condition.type === 'selfEnters') return payload.cardId === card.iid;

@@ -3,7 +3,7 @@
 // everything else only reads it.
 
 /** What a spell or ability with a script may be aimed at: its `aim`. */
-export const AIMS = ['wall', 'inCombat', 'groundedAttacker', 'greenCreature', 'whiteCreature', 'artifactOrEnchantment', 'landOrNonblack', 'creatureAura', 'ownBuriedEnchantment', 'foesNonblack', 'any', 'player', 'opponent', 'permanent', 'creature', 'land', 'artifact', 'enchantment', 'flyer', 'legend',
+export const AIMS = ['nonartifactNonblack', 'bigCreature', 'smallCreature', 'cheapBuriedCreature', 'wall', 'inCombat', 'groundedAttacker', 'greenCreature', 'whiteCreature', 'artifactOrEnchantment', 'landOrNonblack', 'creatureAura', 'ownBuriedEnchantment', 'foesNonblack', 'any', 'player', 'opponent', 'permanent', 'creature', 'land', 'artifact', 'enchantment', 'flyer', 'legend',
   'grounded', 'nonblack', 'tappedCreature', 'blocker', 'blockedCreature', 'thing', 'ownThing', 'attacker', 'itsBlocker', 'hurtCreature', 'nonbasicLand',
   'shadowed', 'shadowAttacker', 'firstStriker', 'trampler', 'ownCreature', 'foesEnchantment', 'ownAttacker', 'reflection', 'quickSpell', 'anySpell',
   'artifactOrCreature', 'nontokenCreature', 'allured', 'playerSpell', 'atSelf', 'bountied', 'accompanied', 'fighter', 'foesCreature',
@@ -11,6 +11,13 @@ export const AIMS = ['wall', 'inCombat', 'groundedAttacker', 'greenCreature', 'w
 
 /** Each op, with the fields it needs and the ones it may have. */
 export const OPS = {
+  untapLands: { needs: ['amount'] },
+  brand: { needs: [] },
+  decay: { needs: ['amount'] },
+  repopulate: { needs: [] },
+  impulse: { needs: ['amount'] },
+  payOrLose: { needs: ['mana', 'amount'] },
+  rally: { needs: ['power', 'toughness'] },
   damage: { needs: ['to', 'amount'], may: ['from', 'holding'] },
   draw: { needs: ['amount'], may: ['who'] },
   gainLife: { needs: ['amount'], may: ['who'] },

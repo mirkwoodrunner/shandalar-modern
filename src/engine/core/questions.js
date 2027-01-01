@@ -478,6 +478,22 @@ export const QUESTIONS = {
     const seen = only ? dlog(ns, `${source.name} shows ${from}'s hand: ${ns[from].hand.map(c => c.name).join(", ")}.`, "effect") : ns;
     return cards.length ? askWhich(seen, 'takeCard', who, source, `choose a card to discard${left > 1 ? ` (${Math.min(left, cards.length)} to go)` : ""}`, cards, { from, left, only }) : seen;
   },
+  // Cloud of Faeries: "untap up to two lands". With no more tapped lands than that, there is nothing to pick.
+  untapLands(ns, { source, who, left }) {
+    const tapped = ns[who].bf.filter(c => isLand(c) && c.tapped);
+    if (!left || !tapped.length) return ns;
+    if (tapped.length <= left) return tapped.reduce((s, c) => altered(s, c.iid, () => ({ tapped: false })), dlog(ns, `${source.name} untaps ${tapped.length} land(s).`, "effect"));
+    return askWhich(ns, 'untapLands', who, source, `choose a land to untap (${left} to go)`, tapped, { left }, "Done");
+  },
+  // Rapid Decay: "up to three" cards of the graveyard that was targeted.
+  decay(ns, { source, who, from, left }) {
+    const cards = ns[from].gy;
+    return left && cards.length ? askWhich(ns, 'decay', who, source, `choose a card to exile (${left} to go)`, cards, { from, left }, "Done") : ns;
+  },
+  // Raven Familiar: the top cards, and one of them for the hand.
+  impulse: (ns, { source, who, amount }) => askWhich(ns, 'impulse', who, source, "choose a card to put into your hand", ns[who].lib.slice(0, amount), { amount }),
+  // Power Taint
+  payOrLose: (ns, { source, who, mana, amount }) => askToPay(ns, 'payOrLose', who, source, mana, `you may pay {${mana}}. If you don't, you lose ${amount} life`, `Pay {${mana}}`, `Lose ${amount} life`, { amount }),
   // Urza's block. "Reveal any number": how many, with the slider.
   revealCount(ns, { source, who, of, steps, aimed }) {
     const most = revealable(ns, who, of).length;
@@ -1128,7 +1144,22 @@ export const SECOND_ANSWERS = {
   },
   takeCard: (ns, { controller: who, source, from, left }, id) => askLater(dlog(discardCard(ns, from, id, { cause: 'effect', sourceName: source.name }), `${source.name}: ${from} discards ${ns[from].hand.find(c => c.iid === id).name}.`, "effect"),
     'takeCard', { source, who, from, left: left - 1 }),
-  giveUpLand: (ns, { controller: who, source }, id) => dlog(zMove(ns, id, who, who, "gy"), `${source.name}: ${who} sacrifices ${getBF(ns, id).name}.`, "effect"),
+  untapLands: (ns, { controller: who, source, left }, id) => (id === "NONE" ? ns
+    : askLater(dlog(altered(ns, id, () => ({ tapped: false })), `${source.name} untaps ${getBF(ns, id).name}.`, "effect"), 'untapLands', { source, who, left: left - 1 })),
+  decay: (ns, { controller: who, source, from, left }, id) => (id === "NONE" ? ns
+    : askLater(dlog(zMove(ns, id, from, from, "exile"), `${source.name} exiles ${ns[from].gy.find(c => c.iid === id).name}.`, "effect"), 'decay', { source, who, from, left: left - 1 })),
+  // SIMPLIFICATION: the rest goes to the bottom in the order it was in.
+  impulse(ns, { controller: who, source, amount }, id) {
+    const rest = ns[who].lib.slice(0, amount).filter(c => c.iid !== id);
+    const moved = zMove(ns, id, who, who, "hand");
+    return dlog({ ...moved, [who]: { ...moved[who], lib: [...moved[who].lib.slice(rest.length), ...rest] } }, `${source.name}: ${who} puts one card into their hand and the rest on the bottom.`, "effect");
+  },
+  payOrLose(ns, choice, id) {
+    const { controller: who, source, amount } = choice;
+    const paid = paidFor(ns, choice, id);
+    return paid ? dlog(paid, `${who} pays for ${source.name}.`, "mana") : loseLife(ns, who, amount, source.name);
+  },
+  giveUpLand:(ns, { controller: who, source }, id) => dlog(zMove(ns, id, who, who, "gy"), `${source.name}: ${who} sacrifices ${getBF(ns, id).name}.`, "effect"),
   willow(ns, choice, id) {
     const paid = paidFor(ns, choice, id);
     const kind = choice.counter ?? "P1P1";

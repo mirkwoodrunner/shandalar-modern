@@ -171,6 +171,10 @@ const TARGETS = {
   wallThatBlocked: (s, card) => creatures(s, card, (c, now) => isWall(c) && Boolean(now.turnState.fights?.some(f => f.blId === c.iid && getBF(now, f.attId)))),
   untappedWall: (s, card) => creatures(s, card, c => isWall(c) && !c.tapped),
   ownCreature: (s, card) => creatures(s, card, isMine),
+  nonartifactNonblack: (s, card) => creatures(s, card, c => !isArt(c) && !hasColor(c, 'B')),
+  bigCreature: (s, card) => creatures(s, card, (c, now) => getPow(c, now) >= 4),
+  smallCreature: (s, card) => creatures(s, card, (c, now) => getPow(c, now) <= 2),
+  cheapBuriedCreature: s => iids(s.p.gy.filter(c => isCre(c) && (c.cmc ?? 0) <= 3)),
   ownAttacker: inFight((c, s) => isMine(c) && attacks(c, s)),
   reflection: (s, card) => permanents(s, card, c => isOfType(c, 'Reflection')),
   anySpell: onStack(i => !i.isAbility),
@@ -470,6 +474,7 @@ const SPELLS = {
   energyTap: 'ownUntappedCreature',
 
   ...each(['fog', 'globalDebuffPower1EOT', 'globalDebuffPower2EOT', 'pumpBlockersToughness3EOT'], 'none b'),
+  preventCombatDamageDealtTarget: 'creature bn', // Fend Off
   ...each(['pumpAttackersEOT', 'pumpAttackersPower2EOT'], 'none n'),
   pumpOwnToughness2EOT: 'none bn',
   chooseDamageShieldSource: 'none bs',
@@ -771,6 +776,7 @@ const HOST_ABILITIES = new Set(['pumpHost', 'pumpHostPP', 'pumpHostPower', 'pump
 export const shieldsAgainst = (card, source, state) => (card.damageShieldKeyword ? isCre(source) && hasKw(source, card.damageShieldKeyword, state) : !card.damageShieldColors && !card.damageShieldTypes)
   || Boolean(card.damageShieldColors?.some(color => hasColor(source, color)))
   || Boolean(card.damageShieldTypes?.includes('artifact') && isArt(source))
+  || Boolean(card.damageShieldTypes?.includes('land') && isLand(source))
   || Boolean(card.damageShieldTypes?.includes('colorless') && isColorless(source));
 const sources = (card, s) => [...s.o.bf, ...s.stack.filter(i => i.caster === 'o').map(i => i.card)].filter(c => shieldsAgainst(card, c, s));
 

@@ -868,6 +868,7 @@ export const ABILITY_PRICES = {
   otherOrcOrGoblin: { from: "bf", to: "gy", fits: (c, card) => c.iid !== card.iid && isCre(c) && (isOfType(c, "Orc") || isOfType(c, "Goblin")) },
   exileCreature: { from: "bf", to: "exile", fits: isCre },
   creature: { from: "bf", to: "gy", fits: isCre }, // Vile Incantation
+  artifact: { from: "bf", to: "gy", fits: c => isArt(c) }, // Extruder
   livingCreature: { from: "bf", to: "gy", fits: c => isCre(c) && !hasColor(c, "B") && !isArt(c) }, // Soul Sucker
   graveyardCreature: { from: "gy", to: "exile", fits: isCre },
   enchantment: { from: "bf", to: "gy", fits: isEnch }, // Auratog
@@ -5477,6 +5478,10 @@ pendingTransmutePay: null,
 
 // Phases where mana tapping and non-mana ability activation are illegal.
 // Players declare attackers/blockers only; no priority is held.
+/** What it costs `who` to cycle this card now: Fluctuator takes {2} off each. */
+export const cyclingCost = (card, who, state) => String(Math.max(0, Number(card.cycling)
+  - state[who].bf.reduce((sum, c) => sum + (c.abilitiesLost ? 0 : c.cheapensCycling ?? 0), 0)));
+
 const DECLARE_ONLY_PHASES = new Set([
   PHASE.COMBAT_ATTACKERS,
   PHASE.COMBAT_BLOCKERS,
@@ -6532,6 +6537,19 @@ case "MULLIGAN": {
 case "MULLIGAN_KEEP": {
   if (s.o.mulliganDecided) return s;
   return { ...s, o: { ...s.o, mulliganDecided: true } };
+}
+
+// Cycling (CR 702.29): pay, discard the card from hand, and draw a card. The draw is an ability on the stack.
+case "CYCLE": {
+  if (DECLARE_ONLY_PHASES.has(s.phase)) return dlog(s, "Cannot cycle during declare phase.", "rule");
+  const w = action.who || 'p';
+  const card = s[w].hand.find(c => c.iid === action.iid);
+  if (!card?.cycling) return s;
+  const cost = cyclingCost(card, w, s);
+  if (!canPay(s[w].mana, cost)) return dlog(s, `Not enough mana to cycle ${card.name}.`, "info");
+  const paid = discardCard({ ...s, manaTapSnapshot: null, [w]: { ...s[w], mana: payMana(s[w].mana, cost) } }, w, card.iid, { cause: 'cost', sourceName: card.name });
+  const drawing = { id: makeId(), card: { ...card, effect: 'script', aim: undefined, steps: [{ op: 'draw', amount: 1 }] }, caster: w, targets: [], xVal: 1, isAbility: true };
+  return dlog({ ...paid, stack: [...paid.stack, drawing], priorityWindow: true, priorityPasser: null }, `${w} cycles ${card.name}.`, "effect");
 }
 
 case "ACTIVATE_ABILITY": {

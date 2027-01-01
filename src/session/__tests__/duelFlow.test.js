@@ -787,3 +787,18 @@ describe('@engine Duel flow', () => {
     });
   });
 });
+
+describe('cycling', () => {
+  it('offers to cast the card or to cycle it', () => {
+    untilAsked();
+    position({ phase: 'MAIN_1', active: 'p', p: { bf: mountains(3), hand: [{ ...getCardById('flame_jet'), iid: 'jet', controller: 'p' }] } });
+    const { waiting } = untilAsked();
+    expect(waiting.playable).toMatchObject([{ iid: 'jet', kind: 'cycle', targets: null }]);
+    act({ type: 'play', iid: 'jet' });
+    const asked = untilAsked().waiting;
+    expect(asked.options.map(o => o.label)).toEqual(['Cast it', 'Cycle {2}: draw a card', 'Cancel']);
+    act({ type: 'choose', id: 'cycle' });
+    untilAsked();
+    expect(host.current().p.gy.map(c => c.iid)).toEqual(['jet']);
+  });
+});

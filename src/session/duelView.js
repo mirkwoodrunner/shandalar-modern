@@ -27,6 +27,8 @@ const MAKES_TOKEN = {
   ophion: 'ophion_zombie',
 };
 
+const zoneIsTable = (card, state) => Boolean(getBF(state, card.iid));
+
 /** What the printed text can't say about a permanent: how its luck turned out, and which counters it has. */
 function notesOn(card, state) {
   const color = c => COLOR_NAMES[c] ?? 'colorless';
@@ -34,6 +36,7 @@ function notesOn(card, state) {
   // Counters that change strength show there already.
   const counters = Object.entries(card.counters ?? {}).filter(([kind, n]) => n > 0 && !/\d/.test(kind));
   return [
+    card.echo && card.echoSeenBy !== card.controller && `(Echo ${card.echo.replace(/\d+|[WUBRG]/g, '{$&}')}: still to be paid.)`,
     card.randomMana && !card.landTypeOverride && `(Next: ${color(card.produces?.[0])} mana.)`,
     card.randomProtection && card.protection && `(Protection from ${color(card.protection[0])}.)`,
     ...(isCre(card) ? homesGained(card, state).map(kind => `(${kind}home instead of ${kind.toLowerCase()}walk.)`) : []),
@@ -190,7 +193,7 @@ function cardView(card, state, onBattlefield = false, sides = true) {
     attachedTo: hostOf(card, state)?.iid ?? card.equipsIid ?? null,
     keywords: creature ? KEYWORD_IDS.filter(id => hasKw(card, id, state)) : [],
     auras: (card.enchantments ?? []).map(e => e.name).filter(Boolean),
-    counters: countersOn(card).map(([kind, n]) => `${counterName(kind)}${n > 1 ? ` x${n}` : ''}`).join(', '),
+    counters: [...countersOn(card).map(([kind, n]) => `${counterName(kind)}${n > 1 ? ` x${n}` : ''}`), ...(card.echo && card.echoSeenBy !== card.controller && zoneIsTable(card, state) ? ['echo'] : [])].join(', '),
     gained: gainedForGood(card),
     mods: modsOf(card, state),
   };

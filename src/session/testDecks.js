@@ -543,4 +543,33 @@ export const TEST_DECKS = [
       'Parasitic Bond damages you in your upkeep if it is on your creature.',
     ],
   },
+  {
+    id: 'urza-cycling', name: 'Urza: cycling', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'mox_jet', 'mox_jet', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'polluted_mire', 'drifting_meadow', 'swat', 'clear', 'unearth', 'rescind', 'rune_of_protection_red', 'fluctuator', 'veiled_serpent', 'darkwatch_elves', 'grizzly_bears'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'gray_ogre', 'hill_giant', 'lightning_bolt'],
+    check: [
+      'A card with cycling asks whether you cast it or cycle it. It is marked when you can do either.',
+      'Cycling discards the card and draws one, at any time you could cast an instant.',
+      'Fluctuator makes cycling free.',
+    ],
+  },
+  {
+    id: 'urza-echo', name: 'Urza: echo', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'pouncing_jaguar', 'cradle_guard', 'bone_shredder', 'avalanche_riders', 'deranged_hermit', 'goblin_marshal', 'raven_familiar', 'ticking_gnomes', 'ghitu_slinger'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mountain', 'gray_ogre', 'hill_giant'],
+    check: [
+      'A creature with echo shows that it still has to be paid for.',
+      'At your next upkeep you pay its echo cost, or it is sacrificed.',
+      'Its "enters" ability happens whether you pay or not.',
+    ],
+  },
+  {
+    id: 'urza-ai-echo', name: 'Urza: the opponent cycles and pays echo', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'grizzly_bears', 'craw_wurm', 'hill_giant', 'giant_growth'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'mox_jet', 'smoldering_crater', 'polluted_mire', 'swamp', 'mountain', 'mountain', 'lightning_dragon', 'bone_shredder', 'viashino_outrider', 'lay_waste', 'mox_sapphire', 'mox_sapphire', 'power_taint'],
+    check: [
+      'Your opponent pays echo when it can, and its creature goes when it can\'t.',
+      'It cycles cards that are no use to it.',
+    ],
+  },
 ];

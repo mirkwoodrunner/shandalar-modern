@@ -2,6 +2,10 @@
 
 ## Focus (priority order)
 
+## Completed (2027-01-01)
+- **Urza's block, step 2** (`URZA_PLAN.md`) -- the 82 cards with cycling or echo. The AI cycles and pays echo. Up next:
+  step 3, auras that come back, growing and sleeping enchantments and free spells (48 cards).
+
 ## Completed (2026-12-31)
 - **Urza's block, step 1** (`URZA_PLAN.md`) -- the 150 data-only and 68 small cards are built, in `cardsUrza.js`, and
   the AI knows them. Up next: the owner plays the five card tests, then step 2, cycling and echo (82 cards).

@@ -42,6 +42,8 @@ public static class Autoplayer
         }
 
         var play = ask.Playable.FirstOrDefault(o => o.Kind == "land")
+            // A card with cycling asks which to do; the first answer casts it where that can be done.
+            ?? ask.Playable.FirstOrDefault(o => o.Kind == "cycle")
             // Or no creature would be left for it.
             ?? ask.Playable.FirstOrDefault(o => o.Kind == "ability" && IdOf(o, view) == "illusionary_mask")
             ?? ask.Playable.Where(o => o.Kind == "spell" && Worthwhile(o, view)).MaxBy(o => InHand(o, view).Cost.Length)
