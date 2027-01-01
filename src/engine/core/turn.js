@@ -21,9 +21,9 @@ export const changesType = state => [...state.p.bf, ...state.o.bf].some(c => c.e
 
 export const tappedVaultOf = (state, who) => state[who].bf.find(x => x.id === "time_vault" && x.tapped);
 
-// Old Man of the Sea has a reason to stay tapped only while he holds a creature.
-export const holdsNobody = (state, c) => ["oldManSteal", "stealLegend", "preach"].includes(c.activated?.effect)
-  && ![...state.p.bf, ...state.o.bf].some(x => x.controlGrant?.grantorIid === c.iid);
+// Old Man of the Sea has a reason to stay tapped only while he holds a creature. So does Thalakos Dreamsower.
+export const holdsNobody = (state, c) => (["oldManSteal", "stealLegend", "preach"].includes(c.activated?.effect) || c.id === "thalakos_dreamsower")
+  && ![...state.p.bf, ...state.o.bf].some(x => x.controlGrant?.grantorIid === c.iid || x.lockedByIid === c.iid);
 
 /** Does this Weakstone or Lucky Number keep the creature from untapping? "unless they have power and/or toughness equal to X" */
 export const sleepsBy = (state, src, c) => isCre(c) && (src.sleepers === "all" || (getPow(c, state) !== (src.chosenNumber ?? 0) && getTou(c, state) !== (src.chosenNumber ?? 0)));
@@ -348,6 +348,8 @@ if (s.phase === PHASE.COMBAT_BLOCKERS) {
       ns = trigger(ns, { card: bl, controller: bl.controller, run: 'banAttack' }, { iid: attId, name: bl.name });
     }
   }
+  // Dauthi Mindripper: "Whenever this creature attacks and isn't blocked"
+  for (const attId of (s.attackers || [])) if (getBF(ns, attId) && !isBlocked(ns, attId)) ns = emitEvent(ns, { type: 'ON_UNBLOCKED', payload: { attackerId: attId } });
   ns = whenBlocksAreFinal(processTriggerQueue(ns));
   for (const attId of (s.attackers || [])) {
     const att = getBF(ns, attId);
@@ -634,12 +636,14 @@ const base = { ...c, summoningSick:false };
 // Drought holds an Island until something else untaps it.
 if (c.parched) return { ...base, parched: c.tapped || undefined };
 if (choked.some(type => isLandOf(c, type))) return base;
+if (c.skipNextUntap && !isCre(c)) return { ...base, skipNextUntap: false }; // Cinder Marsh
 if (c.counters?.GLYPH > 0 || (c.attackedLastTurn && c.enchantments?.some(e => e.mod?.tangled))) return base;
 if (c.doesNotUntapNormally || (c.counters?.SLEEP || 0) > 0 || c.enchantments?.some(e => e.name === "Cocoon" && (e.counters?.PUPA || 0) > 0)) return base;
 if (c.holdsIids?.some(iid => getBF(ns, iid)?.controller === c.controller) && !c.abilitiesLost) return base; // Thief of Baghdad
 if (isCre(c)) {
 // Barl's Cage: skip this creature's untap once, then clear the flag.
 if (c.skipNextUntap) return { ...base, skipNextUntap: false };
+if (c.lockedByIid && getBF(ns, c.lockedByIid)?.tapped) return base; // Thalakos Dreamsower
 // Telekinesis: doesn't untap during its controller's next two untap steps.
 if (c.untapStepsSkipRemaining > 0) return { ...base, untapStepsSkipRemaining: c.untapStepsSkipRemaining - 1 };
 if (meekstoneOut && getPow(c, ns) >= 3) return base;

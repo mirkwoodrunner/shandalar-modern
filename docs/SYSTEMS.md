@@ -704,14 +704,16 @@ rulesets may modify:
 ## 8.4 Card sets
 
 - A journey (Sections 34 and 35) starts with a card set, and it brings its ruleset. Both stay the same until the journey ends.
-  `src/data/cardSets.js`. There are two, both by the Classic ruleset: Classic, the 901 cards of the original game and its
+  `src/data/cardSets.js`. A journey has two to choose from, both by the Classic ruleset: Classic, the 901 cards of the original game and its
   expansions, and Spectral Chaos (Section 8.5). The start asks which.
 - A single duel and the sandbox ask for a card set too. Both players use decks of that set, by its ruleset.
 - Shops, rewards, starting decks, the themes of the Ascent, the sandbox and the enemies' decks have only cards of the set.
 - `CARD_DB` has 7 cards that belong to no set yet. Journeys from before card sets keep those they own, and the ruleset
   the player had chosen. What a town had in stock stays there too.
-- A set can be `hidden` while it isn't finished. Nobody gets to choose it for a journey then. Single duels
-  and the sandbox still offer it in a game that has card art of its own (`CardArt.HasShipped`). No set is hidden now.
+- A set can be `hidden` while it isn't finished. Nobody gets to choose it for a journey then, but single duels and the
+  sandbox still offer it. **Premodern** is hidden now: the cards from Fourth Edition to Scourge that are built, without the
+  banned ones. Those of Classic are in `premodernLegal.js`. Its decks (`decksPremodern.js`) are the drafts of `TEMPEST_PLAN.md`
+  that can be built so far.
 
 ## 8.5 Spectral Chaos
 
@@ -1579,6 +1581,8 @@ triggers resolve at once as described above.
 - Triggers wait in the queue until the action that caused them is done. They then go on the stack, the active player's
   first, so the other player's resolve first. Each is a stack item with `isAbility: true` and `trigger: <instance>`.
 - Both players can reply. `RESOLVE_STACK` runs the effect, and only then asks for a choice or a payment.
+- A permanent is on the battlefield before anything that triggers as it enters, and the player gets a round of priority with it
+  there (`round` in `duelFlow.js`). Several triggers in a row don't stop the duel each time.
 - Tapping for mana, declaring attackers or blockers and forming a band give nobody priority, so a trigger they cause
   waits for the next action. A trigger from paying for a spell goes on the stack above that spell.
 - An upkeep ability that would change nothing doesn't go on the stack.
@@ -4387,7 +4391,7 @@ A trigger with an `aim` asks its controller for the target as it resolves (`aimT
 
 ## 36.2 Aim and steps
 
-`aim` is one of `any` (a creature or a player), `player`, `creature`, `land`, `artifact`, `enchantment`, `flyer`, `legend` (a legendary creature), `grounded` (a creature without flying), `nonblack`, `tappedCreature`, `blocker`, `blockedCreature`, `thing` (an artifact, creature or land), `ownThing` (one of those that the controller of the source controls), `attacker`, `itsBlocker` (a creature that blocks the source), `hurtCreature` (a creature with damage on it), `nonbasicLand`, `buriedCreature` (a creature card in any graveyard), `ownBuriedCard`, `ownBuriedCreature`, `ownBuriedArtifact`, `ownBuriedLand`, `ownBuriedInstant`, `ownBuriedSorcery`. If the target
+`aim` is one of `any` (a creature or a player), `player`, `creature`, `land`, `artifact`, `enchantment`, `flyer`, `legend` (a legendary creature), `grounded` (a creature without flying), `nonblack`, `tappedCreature`, `blocker`, `blockedCreature`, `thing` (an artifact, creature or land), `ownThing` (one of those that the controller of the source controls), `attacker`, `itsBlocker` (a creature that blocks the source), `hurtCreature` (a creature with damage on it), `nonbasicLand`, `buriedCreature` (a creature card in any graveyard), `ownBuriedCard`, `ownBuriedCreature`, `ownBuriedArtifact`, `ownBuriedLand`, `ownBuriedInstant`, `ownBuriedSorcery`, `shadowed`, `shadowAttacker`, `firstStriker`, `trampler`, `ownCreature`, `foesEnchantment`. If the target
 no longer fits it, or is protected from the source, the whole script does nothing.
 
 | Op | Fields |
@@ -4416,6 +4420,16 @@ no longer fits it, or is protected from the source, the whole script does nothin
 | `addCounters` | `to`; `counter`; `amount` |
 | `addMana` | `mana` |
 | `createToken` | `token`; `amount` |
+| `loseKeyword` | `to`; `keyword`, until end of turn |
+| `hold` | `to: "target"`: tapped, and it doesn't untap for as long as the source stays tapped |
+| `gainControl` | `to: "target"`: a permanent effect |
+| `outOfTheFight` | `to: "target"`: untap it, and it neither deals nor is dealt combat damage this turn |
+| `strikeInstead` | `to: "target"`: the source, if unblocked, deals its combat damage to that creature instead of the player |
+| `passDamage` | `to: "target"`: the next 1 damage to the source is dealt to that creature instead |
+| `preventCombat` | all combat damage this turn |
+| `gatherCounters` | all +1/+1 counters go to the source |
+| `sacrificeSelf` | the steps after it only happen if the source was still there |
+| `thenAim` | `aim`, `steps`, `ask`: steps for a second target, which is chosen as the ability resolves |
 
 An `amount` is a number, or `"x"` for the X that was paid. The set of ops is closed: adding one changes this table and
 `src/data/cardScripts.js`. A card that needs something the ops can't say stays in code.
@@ -4432,6 +4446,20 @@ of life. The player picks what to give up, except for `randomCard` and `wholeHan
 | Running it | `src/engine/core/scripts.js` |
 | The AI | `src/engine/aiCards.js`, `AI.js` |
 | What the Godot duel offers, and when it stops for it | `src/session/cardSupport.js` |
+
+## 36.4 Shadow, Slivers, Spikes, en-Kor and the two-color lands
+
+- **Shadow** (`KEYWORDS.SHADOW`): blocks and is blocked only by creatures with shadow (`canBlockDuel`). `blocksShadow` is for those that
+  can block it anyway, such as Heartwood Dryad.
+- **Slivers** are lords that include themselves (`lordItself`). `lordSideAbility` gives an activated ability to every Sliver, and a
+  creature can have several of them, each marked `fromLord`.
+- **Spikes** pay with +1/+1 counters: `removes: "P1P1"`, `removeCount` for more than one. Spike Rogue's `price: "creatureCounter"`
+  takes the counter from any creature of its controller. Whoever has no toughness left dies at once.
+- **En-Kor** have `passDamage`. The engine applies these before other damage shields.
+- **Two-color lands**: `restsAfterMana` (Thalakos Lowlands) doesn't untap in the next untap step after colored mana, `tapPain` (Caldera Lake and
+  the lands that enter tapped) deals 1 damage for colored mana. Automatic payment takes their colorless mana first.
+- **Simplifications:** the second target of Phyrexian Splicer is chosen on resolution. Shadow that a lord gives doesn't count for Dauthi
+  Warlord. Shaman en-Kor's second ability only helps creatures of its controller.
 
 # 37. Numbers in texts
 

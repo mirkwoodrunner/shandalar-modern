@@ -11,7 +11,12 @@
 - **Tempest, step 1, activated abilities** -- 47 more of the 134: sacrifices, discards and life as a cost, and Auras and creatures
   that return to the hand.
 - **Tempest, step 1, triggers and lasting effects** -- the last 53 of the 134, so all 238 cards of step 1 are built. Triggers can
-  have a target. The Medallions, Chill, Choke, Hatred and Culling the Weak are in too. Up next: step 2 of the plan.
+  have a target. The Medallions, Chill, Choke, Hatred and Culling the Weak are in too.
+- **Tempest, step 2** -- shadow, Slivers, Spikes, en-Kor and the two-color lands: 83 cards, so 321 of 589 are built. The AI uses them
+  all. Premodern is a card pool for single duels and the sandbox, with the 14 draft decks that can be built so far. They have played each
+  other. Up next: step 3, Buyback and the cards with code of their own.
+- **The owner's notes on the card tests** (`MECHANICS_INDEX.md`, TEMPEST-NOTES-1) -- texts for Auras, priority after a creature enters,
+  the AI and Pacifism, a list that scrolls, and Serra Angel's hair.
 - **The owner's first Spectral Ascent** -- acts have eight steps instead of five, with a camp on the way. Basic lands can be added
   and taken out one by one. Lighter decks for Sylvara, Mortis, Karag and Delenia, and a third less
   life for Mortis and Karag. A creature shows abilities that it has

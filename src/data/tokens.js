@@ -170,6 +170,10 @@ export const TOKEN_DB = [
   { tokenId: "spirit", name: "Spirit", type: "Creature", subtype: "Spirit", power: 1, toughness: 1, color: "W", keywords: [KEYWORDS.FLYING.id] },
   // Verdant Force
   { tokenId: "saproling", name: "Saproling", type: "Creature", subtype: "Saproling", power: 1, toughness: 1, color: "G", keywords: [] },
+  // Sliver Queen, Spike Breeder, Thopter Squadron
+  { tokenId: "sliver", name: "Sliver", type: "Creature", subtype: "Sliver", power: 1, toughness: 1, color: "", keywords: [] },
+  { tokenId: "spike", name: "Spike", type: "Creature", subtype: "Spike", power: 1, toughness: 1, color: "G", keywords: [] },
+  { tokenId: "thopter", name: "Thopter", type: "Artifact Creature", subtype: "Thopter", power: 1, toughness: 1, color: "", keywords: [KEYWORDS.FLYING.id] },
   // Not a token: what a creature card looks like that Illusionary Mask hides. See castMasked in DuelCore.
   {
     tokenId: "face_down",

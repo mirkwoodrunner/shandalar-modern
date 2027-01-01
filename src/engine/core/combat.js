@@ -94,6 +94,15 @@ export function strike(state, from, to, amount) {
   return { state: emitEvent(ns, { type: 'ON_DAMAGE_DEALT', payload: { sourceId: from.iid, targetId: to.iid, amount: dealt, combat: true } }), dealt };
 }
 
+/** An unblocked attacker deals its damage to the player, or to a creature instead (Soltari Guerrillas, once for each time it was asked to). */
+function hitUnblocked(ns, att, who, amount) {
+  const plan = att.eotBuffs?.find(b => b.strikesInstead);
+  const prey = plan && getBF(ns, plan.strikesInstead);
+  if (!prey) return hurt(ns, who, amount, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true, unblocked: true });
+  const spent = altered(dlog(ns, `${att.name} strikes ${prey.name} instead of ${who}.`, 'combat'), att.iid, c => ({ eotBuffs: c.eotBuffs.filter(b => b !== plan) }));
+  return isProtectedFromSource(prey, att, ns) ? spent : strike(spent, att, prey, amount).state;
+}
+
 export function getEffectiveBlockers(ns, attId) {
   return [...ns.p.bf, ...ns.o.bf].filter(c => getBlockerRecipients(ns, c).includes(attId));
 }
@@ -315,7 +324,7 @@ const attFS = hasKw(att, KEYWORDS.FIRST_STRIKE.id, ns);
 
 if (!isBlocked(ns, attId)) {
   if (!dealsNone(att) && attFS) {
-    ns = hurt(ns, defW, ap, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true, unblocked: true });
+    ns = hitUnblocked(ns, att, defW, ap);
     if (hasLifelink) ns = hurt(ns, actrl, -(ap + boostOf(ns, att.iid)), att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
     // Merchant Ship: "Whenever this creature attacks and isn't blocked, you gain 2 life."
     // Adapted from Card-Forge/forge (m/merchant_ship.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
@@ -383,7 +392,7 @@ const attFS = struckFirst.includes(att.iid);
 
 if (!isBlocked(ns, attId)) {
   if (!dealsNone(att) && !attFS) {
-    ns = hurt(ns, defW, ap, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true, unblocked: true });
+    ns = hitUnblocked(ns, att, defW, ap);
     if (hasLifelink) ns = hurt(ns, actrl, -(ap + boostOf(ns, att.iid)), att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
     // Merchant Ship: "Whenever this creature attacks and isn't blocked, you gain 2 life."
     // Adapted from Card-Forge/forge (m/merchant_ship.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.

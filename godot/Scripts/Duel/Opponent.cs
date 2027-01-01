@@ -61,7 +61,7 @@ public partial class Opponent : Node3D
     {
         foe = foe?.Replace("'s Garrison", "'s Guard").Replace("'s minion", "'s Guard");
         if (foe is not null) foe = Figure.Alike(foe);
-        return foe is not null && Known.Contains(foe) ? foe : Players.GetValueOrDefault(deck.Replace("SC_", ""), "High Priest");
+        return foe is not null && Known.Contains(foe) ? foe : Players.GetValueOrDefault(deck.Replace("SC_", "").Replace("PM_", ""), "High Priest");
     }
 
     public override void _Ready()

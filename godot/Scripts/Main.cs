@@ -182,7 +182,7 @@ public partial class Main : Node
     private sealed record Difficulty(string Id, string Name, string Description, int Life);
     private sealed record Relic(string Id, string Name);
     private sealed record CardSet(string Id, string Name, string Effect);
-    private sealed record DuelSet(string Id, string Name, string Effect, string Ruleset, bool Hidden, string[] Decks);
+    private sealed record DuelSet(string Id, string Name, string Effect, string Ruleset, string[] Decks);
     private sealed record StartData(Difficulty[] Difficulties, Relic[] Relics, CardSet[] CardSets, DuelSet[] DuelSets, string[] Levels, string[] Opponents);
     private static readonly StartData Start = JsonSerializer.Deserialize<StartData>(EngineFiles.Read("start.json"), JsonSerializerOptions.Web)!;
     private static Difficulty[] Difficulties => Start.Difficulties;
@@ -330,15 +330,15 @@ public partial class Main : Node
         Held.Close();
     }
 
-    /// <summary>The card sets for a single duel. A set that isn't finished is only there with its own art.</summary>
-    private static DuelSet[] DuelSets => [.. Start.DuelSets.Where(s => !s.Hidden || CardArt.HasShipped)];
+    /// <summary>The card pools for a single duel, with those that aren't finished.</summary>
+    private static DuelSet[] DuelSets => Start.DuelSets;
 
     /// <summary>A duel outside a campaign. Asks which cards there should be, if there is more than one set.</summary>
     private void AskDuel()
     {
         _cards = DuelSets[0].Id;
         if (DuelSets.Length == 1) AskTable();
-        else _title.Ask("Which cards?", "Both of you play with them, by the rules that come with them.",
+        else _title.Ask("Select Card Pool", "Both of you play with them, by the rules that come with them.",
             [.. DuelSets.Select(s => new TitleChoice(s.Id, s.Name, s.Effect))], id => { _cards = id; AskTable(); }, Menu);
     }
 

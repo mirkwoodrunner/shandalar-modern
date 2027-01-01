@@ -63,6 +63,8 @@ public partial class Effects
     private (Action<float> Pose, float Length) Angel(Func<string, Node3D> part, Action<float, float, float, float> grow)
     {
         var (head, arm, sword, right, left) = (part("Head"), part("Arm_R"), part("Sword"), part("Wing_R"), part("Wing_L"));
+        var hair = (MeshInstance3D)head;
+        var hangs = hair.FindBlendShapeByName("HairHangs");
         var glint = false;
         return (time =>
         {
@@ -73,6 +75,8 @@ public partial class Effects
             var raised = Between(time, 0.85f, 1.35f);
             arm.Rotation = new(2.1f * (1 - raised), 0, 0); // The model holds it up.
             head.Rotation = new(-0.3f * raised + 0.15f * (1 - raised), 0, 0);
+            // Her long hair stays behind her back while she looks up.
+            hair.SetBlendShapeValue(hangs, Mathf.Max(0, -head.Rotation.X / 0.3f));
             if (glint || time < 1.35f) return;
             glint = true;
             Flash(sword.GlobalPosition + arm.GlobalBasis.Y * 0.75f, new("fff2c8"), 1.5f, 0.45f);

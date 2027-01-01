@@ -33,6 +33,9 @@ export function evaluateCondition(state, card, condition, payload) {
   if (condition.type === 'attacksYou') return payload.attackingPlayer !== card.controller; // Orim's Prayer
   if (condition.type === 'selfBlocks') return payload.blockerId === card.iid && (condition.each || payload.first);
   if (condition.type === 'selfBlockedBy') return payload.attackerId === card.iid;
+  if (condition.type === 'selfUnblocked') return payload.attackerId === card.iid; // Dauthi Mindripper
+  if (condition.type === 'kindBlocked') return isOfType(getBF(state, payload.attackerId) ?? {}, condition.kind); // Spined Sliver
+  if (condition.type === 'shadowDied') return payload.hadShadow; // Dauthi Ghoul
   if (condition.type === 'selfDamaged') return payload.cardId === card.iid && (!condition.combat || payload.combat);
   if (condition.type === 'ownNontokenDied') return payload.owner === card.controller && !payload.wasToken; // Field of Souls
   // Curiosity: "Whenever enchanted creature deals damage to an opponent"

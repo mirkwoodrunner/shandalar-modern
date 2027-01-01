@@ -74,6 +74,18 @@ describe('@engine Duel flow', () => {
       expect([untilAsked().waiting.kind, life()]).toEqual(['main', 11]);
     });
 
+    it('puts a creature on the battlefield before Soul Warden triggers, and lets the player answer with it there', () => {
+      const known = (id, iid) => ({ ...getCardById(id), iid, controller: 'p', tapped: false, damage: 0, counters: {}, enchantments: [], eotBuffs: [] });
+      position({ phase: 'MAIN_1', active: 'p', stack: [], p: { bf: [...mountains(3), known('soul_warden', 'w')], hand: [known('mogg_fanatic', 'f'), bolts[0]], life: 20 }, o: { bf: [], hand: [], life: 20 } });
+      untilAsked();
+      const played = act({ type: 'play', iid: 'f' });
+      const { events, waiting, view } = untilAsked();
+      expect([...played.events, ...events].filter(e => ['cast', 'resolve'].includes(e.type)).map(e => [e.type, e.item.card.name])).toEqual([['cast', 'Mogg Fanatic'], ['resolve', 'Mogg Fanatic'], ['cast', 'Soul Warden']]);
+      expect([waiting, waiting.playable.map(c => c.iid).sort(), view.you.life]).toEqual([reply({ round: true }), ['a', 'f'], 20]);
+      act({ type: 'pass' });
+      expect([untilAsked().waiting.kind, host.current().p.life]).toEqual(['main', 21]);
+    });
+
     it('resolves the next one when the player adds nothing', () => {
       begin(3);
       act({ type: 'pass' });

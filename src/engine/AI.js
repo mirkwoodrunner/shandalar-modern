@@ -67,6 +67,7 @@ export function evaluateCreatureValue(c, state) {
   // but not horsemanship/intimidate/skulk.
   if (hasKw(c, KEYWORDS.FLYING.id, state)) value += power * 10;
   if (hasKw(c, KEYWORDS.FEAR.id, state)) value += power * 6;
+  if (hasKw(c, KEYWORDS.SHADOW.id, state)) value += power * 8; // It gets through, but it can't guard either.
   if (hasKw(c, KEYWORDS.MENACE.id, state)) value += power * 4;
 
   if (power > 0) {
@@ -100,7 +101,8 @@ export function evaluateCreatureValue(c, state) {
 
   if (!c.tapped) value += 1;
 
-  return value;
+  // Pacifism: it is out of the fight, so there is little to win by helping or killing it.
+  return cards.isIdle(c) ? value * 0.3 : value;
 }
 
 function sumCreaturePower(creatures, state) {
@@ -176,7 +178,8 @@ export function scoreThreat(creature, state) {
   // Summoning sick creatures threaten next turn, not this turn.
   if (creature.summoningSick && !creature.keywords?.includes(KEYWORDS.HASTE.id)) score -= 1;
 
-  return score;
+  // One with Pacifism threatens nobody.
+  return cards.isIdle(creature) ? score * 0.3 : score;
 }
 
 // Pick the opposing land most worth destroying. Priority:
@@ -313,7 +316,7 @@ function planTaps(state, cost, skip = new Set()) {
   // Tap artifact mana sources first. Black Lotus waits until nothing else can pay.
   const sources = state.o.bf.filter(x => isManaSource(x, state) && x.activated.effect !== 'addMana3Any' && !skip.has(x.iid));
   // Ancient Tomb hurts, so it comes last.
-  const lands = state.o.bf.filter(x => isLand(x) && !x.tapped && landMana(x, state)).sort((a, b) => (a.tapDamage ?? 0) - (b.tapDamage ?? 0));
+  const lands = state.o.bf.filter(x => isLand(x) && !x.tapped && landMana(x, state)).sort((a, b) => (a.tapDamage ?? (a.restsAfterMana ? 0.5 : 0)) - (b.tapDamage ?? (b.restsAfterMana ? 0.5 : 0)));
   // A source of any color (Birds of Paradise) makes the missing color that the
   // fewest other untapped permanents could make.
   const colorForAny = () => {
@@ -362,7 +365,7 @@ function planTaps(state, cost, skip = new Set()) {
 
   const total = pool => Object.values(pool).reduce((a, v) => a + v, 0);
   // A payment that would kill its payer is no payment.
-  const pain = tapPain(state, 'o', tapActions.map(a => a.iid));
+  const pain = tapPain(state, 'o', tapActions.map(a => a.iid), Object.fromEntries(tapActions.map(a => [a.iid, a.mana])));
   return { tapActions, affordable: vCanPay() && (!pain || pain < state.o.life), spare: total(vPool) - total(req) };
 }
 
@@ -439,7 +442,8 @@ function permanentTargets(card, state) {
       const { power = 0, toughness = 0, ...rest } = card.mod || {};
       if (Object.keys(rest).length || power < 0 || toughness < 0 || power + toughness === 0) return cards.permanentTargets(card, state);
       // A plain boost.
-      const best = bestBy(mine.filter(c => !c.cantBeTargetOfAuraSpells && canTarget(c, card, state)),
+      // Not for one that can't fight, such as with Pacifism.
+      const best = bestBy(mine.filter(c => !c.cantBeTargetOfAuraSpells && canTarget(c, card, state) && !cards.isIdle(c)),
         c => evaluateCreatureValue(c, state));
       return best && [best.iid];
     }
@@ -999,7 +1003,7 @@ function evaluateAndCast(playable, spellTargets, virtualState, profile) {
   }
 
   // What the taps will cost in life counts against the next spell of this plan.
-  const pain = tapPain(virtualState, 'o', tapActions.map(a => a.iid));
+  const pain = tapPain(virtualState, 'o', tapActions.map(a => a.iid), Object.fromEntries(tapActions.map(a => [a.iid, a.mana])));
   if (pain) nextVirtual = { ...nextVirtual, o: { ...nextVirtual.o, life: nextVirtual.o.life - pain } };
 
   // Deduct the spell's cost from the virtual pool so subsequent spells in
@@ -1674,10 +1678,12 @@ function planPump(state) {
   const lethal = totalPower(unblocked, state) >= state.p.life;
 
   // El Timtor's Charm, Felice of Many Colors and Viscous Blob have several, each with its own numbers.
-  const pumps = state.o.bf.flatMap(source => [source.activated, ...(source.activatedAbilities ?? []).filter(a => a.by || a.boost)].filter(Boolean).map(ability => ({ source, ability })));
+  const pumps = state.o.bf.flatMap(source => [source.activated, ...(source.activatedAbilities ?? []).filter(a => a.by || a.boost || (selfPumpOf(a) && !a.price && !a.life && !a.cost && !a.sorceryOnly))].filter(Boolean).map(ability => ({ source, ability })));
   for (const { source, ability } of pumps) {
-    const own = ability.by ?? ability.boost;
-    const pump = own ?? selfPumpOf(ability) ?? PUMPS[ability.effect];
+    const own = ability !== source.activated;
+    let pump = ability.by ?? ability.boost ?? selfPumpOf(ability) ?? PUMPS[ability.effect];
+    // Spike Soldier: a +1/+1 counter for +2/+2.
+    if (ability.removes === 'P1P1' && pump) pump = { power: (pump.power ?? 0) - 1, toughness: (pump.toughness ?? 0) - 1 };
     const cost = own ? ability.mana ?? '' : ability.cost;
     if (!pump || /[T,X]|sac|counter/.test(cost) || isUsedUp(source, ability, state)) continue;
     const host = /Host/.test(ability.effect) ? state.o.bf.find(c => c.enchantments?.some(e => e.iid === source.iid)) : source;
@@ -1700,7 +1706,9 @@ function planPump(state) {
     const fight = fights.find(f => f.c.iid === host.iid);
     const pays = fight
       ? combatOutcome(times(most), fight.foes, fight.allies, state) > combatOutcome(host, fight.foes, fight.allies, state)
-      : pump.power > 0 && !lethal && unblocked.some(c => c.iid === host.iid);
+      : pump.power > 0 && !lethal && unblocked.some(c => c.iid === host.iid)
+        // A counter is only spent on the last damage.
+        && (ability.removes !== 'P1P1' || totalPower(unblocked, state) + pump.power * most >= state.p.life);
     if (pays && own) return { type: 'ACTIVATE_ABILITY', sourceId: source.iid, abilityId: ability.id, targets: [], _tapActions: buildTapActions(state, cost).tapActions };
     if (pays) return activation(source, [], state);
   }

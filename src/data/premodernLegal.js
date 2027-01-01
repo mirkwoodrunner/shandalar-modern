@@ -1,0 +1,58 @@
+// src/data/premodernLegal.js
+// The cards of CARD_DB that are legal in Premodern: printed from Fourth Edition to Scourge, and not banned. The newer cards
+// have set: 'PREMODERN' instead. Taken from cardsPremodern.js, which is too big for the game to load. cardSets.test.js compares them.
+
+export const PREMODERN_LEGAL = new Set(`
+  abomination active_volcano air_elemental akron_legionnaire alabaster_potion aladdin ali_baba amrou_kithkin amulet_of_kroog
+  angelic_voices angry_mob animate_artifact animate_dead animate_wall ankh_of_mishra anti_magic_aura apprentice_wizard
+  arcades_sabboth arena_of_the_ancients argothian_pixies armageddon armageddon_clock ashes_to_ashes ashnods_altar aspect_of_wolf
+  atog axelrod_gunnarson ayesha_tanaka azure_drake backfire bad_moon ball_lightning banshee battering_ram beasts_of_bogardan
+  benalish_hero bird_maiden birds_of_paradise black_knight black_mana_battery black_vise black_ward blessing blight blood_lust
+  blood_moon blood_of_the_martyr blue_elemental_blast blue_mana_battery blue_ward bog_imp bog_rats bog_wraith book_of_rass
+  boomerang bottle_of_suleiman brainwash brass_man bronze_horse brothers_of_fire burrowing carnivorous_plant carrion_ants castle
+  cat_warriors cave_people celestial_prism chaoslace chromium circle_of_protection_artifacts circle_of_protection_black
+  circle_of_protection_blue circle_of_protection_green circle_of_protection_red circle_of_protection_white city_of_brass
+  clay_statue clockwork_avian clockwork_beast clone cockatrice cocoon colossus_of_sardia concordant_crossroads conservator
+  control_magic conversion coral_helm cosmic_horror counterspell craw_giant craw_wurm creature_bond crimson_manticore crumble
+  crusade crystal_rod cuombajj_witches cursed_land cursed_rack cyclone cyclopean_mummy dakkon_blackblade dance_of_many
+  dancing_scimitar dandan dark_banishing dark_ritual davenant_archer death_ward deathgrip deathlace desert_twister detonate
+  diabolic_machine dingus_egg disenchant disintegrate disrupting_scepter divine_offering divine_transformation dragon_engine
+  dragon_whelp drain_life drain_power drudge_skeletons durkwood_boars dust_to_dust dwarven_warriors earth_elemental earthquake
+  ebony_horse el_hajjaj elder_land_wurm elven_riders elvish_archers emerald_dragonfly enchantment_alteration energy_flux
+  energy_tap erg_raiders erhnam_djinn erosion eternal_warrior evil_eye_of_orms_by_gore evil_presence eye_for_an_eye fallen_angel
+  fear feedback fellwar_stone fire_drake fire_elemental fireball firebreathing fishliver_oil fissure flash_flood flashfires
+  flight flood flying_carpet fog force_of_nature force_spike forest fortified_area fountain_of_youth frozen_shade fungusaur
+  fyndhorn_elves gabriel_angelfire gaseous_form gauntlets_of_chaos ghazban_ogre ghost_ship giant_growth giant_slug giant_spider
+  giant_strength giant_tortoise glacial_wall glasses_of_urza gloom goblin_artisans goblin_balloon_brigade goblin_digging_team
+  goblin_hero goblin_king goblin_rock_sled goblin_shrine goblins_of_the_flarg grapeshot_catapult gray_ogre
+  greater_realm_of_preservation greed green_mana_battery green_ward grizzly_bears hasran_ogress healing_salve hells_caretaker
+  helm_of_chatzuk hill_giant holy_armor holy_day holy_strength horn_of_deafening howl_from_beyond howling_mine hurkyls_recall
+  hurloon_minotaur hurr_jackal hurricane hypnotic_specter icy_manipulator immolation indestructible_aura inferno instill_energy
+  iron_star ironclaw_orcs ironroot_treefolk island island_fish_jasconius island_sanctuary ivory_cup ivory_guardians ivory_tower
+  jade_monolith jalum_tome jayemdae_tome johan jump junun_efreet juxtapose karma keepers_of_the_faith kei_takahashi
+  keldon_warlord killer_bees kismet kormus_bell land_leeches lands_edge lava_axe leviathan ley_druid library_of_leng lifeforce
+  lifelace lifetap lightning_bolt living_armor living_artifact living_lands llanowar_elves lord_of_atlantis lord_of_the_pit
+  lost_soul lure magical_hack magnetic_mountain mahamoti_djinn mana_clash mana_flare mana_short manabarbs marhault_elsdragon
+  marsh_gas marsh_viper meekstone merfolk_of_the_pearl_trident mesa_pegasus metamorphosis millstone mind_bomb
+  monss_goblin_raiders morale mountain mountain_yeti murk_dwellers nafs_asp nebuchadnezzar nether_shadow nicol_bolas nightmare
+  northern_paladin oasis obelisk_of_undoing obsianus_golem onulet orcish_artillery orcish_oriflamme ornithopter osai_vultures
+  palladia_mors paralyze pearled_unicorn personal_incarnation pestilence petra_sphinx phantasmal_forces phantasmal_terrain
+  phantom_monster phantom_warrior piety pikemen pirate_ship pit_scorpion plague_rats plains power_leak power_sink power_surge
+  pradesh_gypsies presence_of_the_master primal_clay primordial_ooze prodigal_sorcerer psionic_entity psychic_venom puppet_master
+  purelace pyrotechnics rabid_wombat radjan_spirit rag_man raise_dead rakalite recall red_elemental_blast red_mana_battery
+  red_ward regeneration relic_bind remove_soul repentant_blacksmith revelation reverse_damage righteousness rod_of_ruin
+  royal_assassin rubinia_soulsinger runesword safe_haven samite_healer sandstorm savannah_lions scathe_zombies scavenger_folk
+  scavenging_ghoul scryb_sprites sea_serpent seeker segovian_leviathan sengir_vampire sentinel serpent_generator serra_angel
+  shanodin_dryads shapeshifter shatter shatterstorm shield_wall shimian_night_stalker shivan_dragon simulacrum sindbad
+  sisters_of_the_flame sivitri_scarzam sleight_of_mind smoke solkanar_the_swamp_king sorceress_queen soul_net spell_blast
+  spirit_link spirit_shackle stangg stasis steal_artifact stone_giant stone_rain storm_seeker stream_of_life stromgald_cabal
+  sunglasses_of_urza sunken_city swamp swords_to_plowshares sylvan_library syphon_soul takklemaggot teleport terror tetravus
+  the_brute the_fallen the_hive the_rack the_wretched thicket_basilisk thoughtlace throne_of_bone timber_wolves time_elemental
+  tobias_andrion tor_wauki tormods_crypt tranquility transmutation triassic_egg triskelion tsunami tundra_wolves tunnel twiddle
+  uncle_istvan unholy_strength unstable_mutation unsummon untamed_wilds uthden_troll vaevictis_asmadi vampire_bats venom
+  verduran_enchantress visions volcanic_eruption voodoo_doll wall_of_air wall_of_bone wall_of_brambles wall_of_dust wall_of_fire
+  wall_of_heat wall_of_ice wall_of_opposition wall_of_shadows wall_of_spears wall_of_stone wall_of_swords wall_of_vapor
+  wall_of_water wall_of_wonder wall_of_wood wanderlust war_elephant war_mammoth warp_artifact water_elemental weakness web
+  whirling_dervish white_knight white_mana_battery white_ward wild_growth will_o_the_wisp winds_of_change winter_blast winter_orb
+  witch_hunter wolverine_pack wooden_sphere word_of_binding wrath_of_god wyluli_wolf xenic_poltergeist xira_arien yawgmoth_demon
+  yotian_soldier zephyr_falcon zombie_master`.trim().split(/\s+/));

@@ -7903,3 +7903,29 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 
 - **Simplifications:** a trigger's target is chosen as it resolves. Hatred takes at least 1 life and leaves at least 1.
 - **Tests:** `tests/scenarios/tempest.test.js`, `src/session/__tests__/missingCards.test.js`.
+
+## Tempest, step 2: shadow, Slivers, Spikes, en-Kor, two-color lands -- 2026-12-31 (TEMPEST-SHADOW-1)
+
+| What | Where |
+|---|---|
+| Shadow | `canBlockDuel` in `core/state.js`; `damageShieldKeyword` (Circle of Protection: Shadow) |
+| Abilities from Slivers | `lordSideAbility`, `moreAbilities` in `layers.js`; `giveAbility` in `core/state.js` |
+| Counters as a cost | `removes`, `removeCount`, `creatureCounter` in `DuelCore.js` |
+| En-Kor; Soltari Guerrillas | `passedOn` in `core/state.js`; `hitUnblocked` in `core/combat.js` |
+| Attackers that aren't blocked | `ON_UNBLOCKED`, `selfUnblocked` in `core/turn.js` and `core/triggers.js` |
+| Two-color lands | `restsAfterMana`, `tapPain` in `core/mana.js`; `session/mana.js` |
+| The AI | `shadowAbility`, `counterAbility` in `aiCards.js`; `planPump` in `AI.js` |
+
+- **Tests:** `tests/scenarios/tempest.test.js`.
+
+## The owner's notes on the card tests -- 2026-12-31 (TEMPEST-NOTES-1)
+
+- **What an Aura does** is shown beside its creature, from the Aura's text: "Pacifism: Can't attack or block" (`auraDoes` in `duelView.js`).
+- **Soul Warden:** the event of a trigger comes after the events that set it off (`duelEvents`), and there is a round of priority.
+- **The AI and Pacifism:** a creature that can neither attack nor block (`isIdle`) counts for a third. The AI doesn't enchant it, and
+  removes another one first.
+- **The list of card tests scrolls** once it is too long for the screen, with Back below it (`Lengthen` in `WindowPanel.cs`).
+- **Premodern** is a card pool for single duels and the sandbox (`docs/SYSTEMS.md`, Section 8.4).
+- **Serra Angel** (the model): the end of the head came out at the throat as she looked up, and her hair sank into her back. The
+  shape `HairHangs` keeps it behind her.
+- **Tests:** `tempest.test.js`, `duelFlow.test.js`, `cardSets.test.js`, and the gamepad tour for the list.

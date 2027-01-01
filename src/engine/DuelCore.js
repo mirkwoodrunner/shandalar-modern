@@ -222,10 +222,13 @@ const halved = makesHalf(c);
 for (const color of halved ? "" : mix ?? m.repeat(amount)) pool[color] = (pool[color] || 0) + 1;
 ns = { ...ns, [who]: { ...ns[who], mana: pool } };
 ns = halved ? withHalf(ns, who, m, c) : dlog(ns, `${who} taps ${c.name} → +${mix ?? `${amount}${m}`}${amount > 1 && !c.mixes ? " (Overgrowth)" : ""}.`, "mana");
-if (c.tapDamage && !c.landTypeOverride) {
+// Caldera Lake and Cinder Marsh: the colorless mana costs nothing more.
+const forFree = c.freeMana === m;
+if (c.tapDamage && !c.landTypeOverride && !forFree) {
   // Ancient Tomb: "This land deals 2 damage to you." It is part of the mana ability, so it can't be undone.
   ns = { ...hurt(ns, who, c.tapDamage, c.name, { sourceIid: iid, sourceType: inferSourceType(c) }), ...(who === "p" && { manaTapSnapshot: null }) };
 }
+if (c.restsAfterMana && !c.landTypeOverride && !forFree) ns = { ...altered(ns, iid, () => ({ skipNextUntap: true })), ...(who === "p" && { manaTapSnapshot: null }) };
 if (c.tides && !c.landTypeOverride) {
   // Orcish Canal: "Put a tide counter on" it. That can't be undone.
   ns = { ...addCounters(ns, iid, "TIDE", 1), ...(who === "p" && { manaTapSnapshot: null }) };
@@ -564,6 +567,7 @@ const SIDE_ABILITIES = new Set([
   "wardGoblin", "creatureFromHand", "hatchFromGraveyard", "vaultOpen", "overTheEdge",
   "damage1", "damage2Any", // Ronnam Longbowman, Heavy Crossbowman, and Forbidden Knowledge
   "counterNoncreature", // Null Brooch
+  "takeTheBlow", // Shaman en-Kor
   "pumpHostBy", "forkSpell", "hardenAtACost", "recolorSelf", // Green cards of Spectral Chaos
   "hardenSelf", // Mist
   "flySelf", "regenerateSelf", "vileIncantation", // Black cards of Spectral Chaos
@@ -794,6 +798,8 @@ export const ABILITY_PRICES = {
   // Keldon Walker: "Tap a basic land you control". It isn't tapped for mana.
   untappedBasic: { from: "bf", to: "tapped", fits: c => isLand(c) && !c.tapped && /\bBasic\b/.test(`${c.type} ${c.subtype}`) },
   untappedCreature: { from: "bf", to: "tapped", fits: (c, card) => isCre(c) && !c.tapped && c.iid !== card.iid }, // Gymnasium
+  creatureCounter: { from: "bf", to: "counter", fits: c => isCre(c) && c.counters?.P1P1 > 0 }, // Spike Rogue
+  otherThopter: { from: "bf", to: "gy", fits: (c, card) => isOfType(c, "Thopter") && c.iid !== card.iid }, // Thopter Squadron
 };
 export const payersFor = (card, ab, state, who) => {
   const { from, fits } = ABILITY_PRICES[ab.price];
@@ -5384,11 +5390,17 @@ const withoutSpent = state => ['reflections', 'boosts'].reduce((ns, kind) => (ns
 
 export function duelReducer(before, action) {
   const state = withColorBlindness(before);
-  const ns = withColorBlindness(afterSubgame(unmasked(state, outOfLife(dryAcidRain(raiseShadows(buryShrunken(eveningFalls(signaled(staffed(askWaiting(whenUntapped(state, cured(withoutSpent(moonlit(state, reduceAction(state, action), action))), action))))), action)))))));
+  const ns = withColorBlindness(afterSubgame(unmasked(state, outOfLife(dryAcidRain(raiseShadows(buryShrunken(eveningFalls(signaled(staffed(askWaiting(whenUntapped(state, unlocked(cured(withoutSpent(moonlit(state, reduceAction(state, action), action)))), action))))), action)))))));
   if (!stacksTriggers(ns) || NO_PRIORITY_AFTER.has(action.type)) return ns;
   // An ability that resolved without the stack was for mana.
   if (action.type === 'ACTIVATE_ABILITY' && ns.stack.length <= state.stack.length) return ns;
   return stackTriggers(ns);
+}
+
+/** Thalakos Dreamsower: "for as long as this creature remains tapped". Once it untaps or leaves, what it held is free. */
+function unlocked(state) {
+  const free = everyone(state).filter(c => c.lockedByIid && !getBF(state, c.lockedByIid)?.tapped);
+  return free.reduce((s, c) => altered(s, c.iid, () => ({ lockedByIid: undefined })), state);
 }
 
 /** Moonstone: gives back what the ability that was just activated cost too little. What was refused changes nothing. */
@@ -5591,7 +5603,7 @@ case "PLAY_LAND": {
   // sickness restriction). Now that a land can be animated into a creature
   // (Living Lands, Kormus Bell) it must track sickness like any other permanent --
   // see docs/SYSTEMS.md S18.9.
-  const lArr = { ...c, controller: w, tapped: kismetTaps(s, c, w), summoningSick: !hasKw(c, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, counters: {},
+  const lArr = { ...c, controller: w, tapped: Boolean(c.entersTapped) || kismetTaps(s, c, w), summoningSick: !hasKw(c, KEYWORDS.HASTE.id), attacking: false, blocking: null, damage: 0, counters: {},
     ...randomTraits(c, s, w) };
   s = { ...s, [w]: { ...s[w], hand: s[w].hand.filter(x => x.iid !== action.iid), bf: [...s[w].bf, lArr] }, landsPlayed: s.landsPlayed + 1 };
   if (prevLandsPlayed >= 1) for (const fastbondCard of fastbonds) {
@@ -6549,7 +6561,7 @@ case "ACTIVATE_ABILITY": {
       const has = ab.removes ? (card.counters?.[ab.removes] ?? 0) : 0;
       const isMana = SIDE_MANA.has(ab.effect);
       if (!isTimeFor(ab, s, w)) return dlog(s, `${card.name}: not now.`, "info");
-      const spent = ab.effect === "batteryMana" ? Math.min(has, Math.max(0, (action.xVal ?? 1) - 1)) : ab.removes ? 1 : 0;
+      const spent = ab.effect === "batteryMana" ? Math.min(has, Math.max(0, (action.xVal ?? 1) - 1)) : ab.removes ? ab.removeCount ?? 1 : 0;
       if (ab.cost?.tap && card.tapped) return dlog(s, `${card.name} is already tapped.`, "info");
       // Discovered Country
       if (ab.cost?.untap && !card.tapped) return dlog(s, `${card.name} is already untapped.`, "info");
@@ -6568,12 +6580,14 @@ case "ACTIVATE_ABILITY": {
       let ns = { ...s, manaTapSnapshot: null, [w]: { ...s[w], mana: payMana(s[w].mana, mana) } };
       ns = ab.cost?.tap ? tapPermanent(ns, w, iid) : ab.cost?.untap ? altered(ns, iid, () => ({ tapped: false }))
         : processTriggerQueue(emitEvent(ns, { type: 'ON_ABILITY_ACTIVATED_NO_TAP', payload: { cardId: iid, controller: w } }));
-      if (spent) ns = addCounters(ns, iid, ab.removes, -spent);
+      // A Spike without counters is a 0/0, and dies.
+      if (spent) ns = ab.removes === "P1P1" ? checkDeath(addCounters(ns, iid, ab.removes, -spent)) : addCounters(ns, iid, ab.removes, -spent);
       const noteSacrifice = id => { ns = { ...ns, turnState: { ...ns.turnState, sacrificedIids: [...(ns.turnState.sacrificedIids || []), id] } }; };
       for (const paid of all ? payers : [payer, second].filter(Boolean)) {
         const { to } = ABILITY_PRICES[ab.price];
         if (to === "gy") noteSacrifice(paid.iid);
         if (to === "tapped") ns = dlog(tapPermanent(ns, w, paid.iid), `${w} taps ${paid.name} for ${card.name}.`, "info");
+        else if (to === "counter") ns = checkDeath(dlog(addCounters(ns, paid.iid, "P1P1", -1), `${w} removes a +1/+1 counter from ${paid.name} for ${card.name}.`, "info"));
         else if (to === "discard") ns = dlog(discardCard(ns, w, paid.iid, { cause: 'cost', sourceName: card.name }), `${card.name}: ${w} discards ${paid.name}.`, "info");
         else ns = dlog(zMove(ns, paid.iid, w, w, to),`${w} ${to === "gy" ? "sacrifices" : "exiles"} ${paid.name} for ${card.name}.`, "info");
       }

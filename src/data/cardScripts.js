@@ -5,6 +5,7 @@
 /** What a spell or ability with a script may be aimed at: its `aim`. */
 export const AIMS = ['any', 'player', 'creature', 'land', 'artifact', 'enchantment', 'flyer', 'legend',
   'grounded', 'nonblack', 'tappedCreature', 'blocker', 'blockedCreature', 'thing', 'ownThing', 'attacker', 'itsBlocker', 'hurtCreature', 'nonbasicLand',
+  'shadowed', 'shadowAttacker', 'firstStriker', 'trampler', 'ownCreature', 'foesEnchantment',
   'buriedCreature', 'ownBuriedCard', 'ownBuriedCreature', 'ownBuriedArtifact', 'ownBuriedLand', 'ownBuriedInstant', 'ownBuriedSorcery'];
 
 /** Each op, with the fields it needs and the ones it may have. */
@@ -35,6 +36,18 @@ export const OPS = {
   prevent: { needs: ['to', 'amount'] },
   tap: { needs: ['to'] },
   tapOrUntap: { needs: ['to'] },
+  hold: { needs: ['to'] },
+  gainControl: { needs: ['to'] },
+  loseKeyword: { needs: ['to', 'keyword'] },
+  outOfTheFight: { needs: ['to'] },
+  strikeInstead: { needs: ['to'] },
+  passDamage: { needs: ['to'] },
+  preventCombat: { needs: [] },
+  gatherCounters: { needs: [] },
+  // The steps after it are for "If you do".
+  sacrificeSelf: { needs: [] },
+  // Steps for a second target.
+  thenAim: { needs: ['aim', 'steps'], may: ['ask'] },
 };
 
 const WHO = ['caster', 'opponent', 'target', 'eventPlayer'];
@@ -50,6 +63,7 @@ export function scriptsOf(card) {
     ...(card.triggeredAbilities ?? []).map(t => t.effect?.type === 'script' && { where: 'trigger', steps: t.effect.steps, aim: t.effect.aim }),
     // "You may ...": the yes of the question has the steps.
     ...(card.triggeredAbilities ?? []).flatMap(t => (t.effect?.options ?? []).map(o => o.effect?.type === 'script' && { where: 'trigger', steps: o.effect.steps })),
+    card.lordSideAbility?.effect === 'script' && { where: 'ability', steps: card.lordSideAbility.steps, aim: card.lordSideAbility.aim },
     card.mod?.whenHostDies && { where: 'trigger', steps: card.mod.whenHostDies },
   ].filter(Boolean);
 }

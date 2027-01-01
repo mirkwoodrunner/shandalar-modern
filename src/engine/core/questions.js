@@ -405,7 +405,7 @@ export const QUESTIONS = {
   },
   // The target of a trigger with a script. SIMPLIFICATION: it is chosen as the trigger resolves, not as it goes on the stack.
   aimTrigger(ns, { source, who, script, event }) {
-    const able = aimsOf(ns, script.aim, source, who);
+    const able = aimsOf(ns, script.aim, source, who).filter(c => c.iid !== script.not);
     if (!able.length) return dlog(ns, `${source.name}: there is no target.`, "effect");
     if (able.length === 1 && !script.may) return runScript(ns, script, { card: source, caster: who, targets: [able[0].iid], event });
     return askWhich(ns, 'aimTrigger', who, source, script.ask ?? "which target?", able, { script, event }, script.may ? "None" : null);

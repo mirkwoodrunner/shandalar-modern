@@ -1,6 +1,6 @@
 # Tempest: the first Premodern block (proposal)
 
-Status: proposed on 2026-12-31, answered in part the same day (section 8). Built so far: step 1, which is all 238 cards of "Data only" and "Small additions". It is step 4 of `docs/CARD_SETS_PLAN.md`, "Order", and Phase 3 of
+Status: proposed on 2026-12-31, answered in part the same day (section 8). Built so far: steps 1 and 2, which are 321 cards. It is step 4 of `docs/CARD_SETS_PLAN.md`, "Order", and Phase 3 of
 `docs/CARD_SCRIPT_LAYER_PROPOSAL.md`.
 
 The block is Tempest, Stronghold and Exodus. The world stays the one of today: the same map, towns, dungeons, mages, figures and
@@ -179,7 +179,7 @@ their cards don't exist yet. They will change in test duels, as those of Spectra
 
 Then the next block. The enemy decks, starting decks, themes, prizes and quests come once the whole card pool is there, chosen from all of it.
 
-The set stays hidden from players until then. The sandbox and card tests can use its cards, together with cards from other sets. Each step ends with a card test in the sandbox for the owner to play. Steps 1 to 4 need changes in protected
+Campaigns and Ascents don't offer the set until then. Single duels and the sandbox do, as Premodern (owner, 2026-12-31). Card tests can use its cards together with cards from other sets. Each step ends with a card test in the sandbox for the owner to play. Steps 1 to 4 need changes in protected
 engine files, which the owner approves as they come up. A card that the AI can't play gets taught to it, not left out of the decks.
 
 ## 8. Decisions for the owner

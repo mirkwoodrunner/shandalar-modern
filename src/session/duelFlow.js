@@ -233,8 +233,14 @@ export function createDuelFlow(host) {
     const moved = Object.keys(after).some(key => key !== 'log' && after[key] !== before[key]);
     if (!moved) return false;
     if (!action.type.startsWith('TAP_')) untappable = false;
-    // Triggers alone are no reason to stop: several of them often wait together.
-    if (action.type === 'RESOLVE_STACK') { round = after.stack.some(i => !i.trigger); passed = false; }
+    // Triggers alone are no reason to stop, because several of them often wait together. But the first of them after a
+    // permanent has entered is: the player can answer it with that permanent on the battlefield.
+    if (action.type === 'RESOLVE_STACK') {
+      const top = before.stack[before.stack.length - 1];
+      const entered = top && !top.isAbility && getBF(after, top.card.iid);
+      round = entered ? after.stack.length > 0 : after.stack.some(i => !i.trigger);
+      passed = false;
+    }
     else if (after.stack.length > before.stack.length) round = passed = false;
     if (after.outerGame !== before.outerGame) { changeGame(before, after); return true; }
     const searched = before.pendingTutor && !after.pendingTutor;
@@ -1120,7 +1126,7 @@ export function createDuelFlow(host) {
     const pick = (title, choices, answer) => ask(title, [...choices, CANCEL], id => { if (id !== 'cancel') activate(use, target, x, { ...known, ...answer(id) }); });
     const priced = iid => applyCostTax(use.costWith[iid], card, state(), true);
     const lost = sacrificesFor(card, state(), target, use)?.filter(c => !use.costWith || affords(priced(c.iid), 0, card.iid));
-    const giveUp = /^(card|creatureCard|landCard)/.test(use.price) ? 'discard' : /^untapped/.test(use.price) ? 'tap' : /^(exile|graveyard)/.test(use.price) ? 'exile' : 'sacrifice';
+    const giveUp = /^(card|creatureCard|landCard)/.test(use.price) ? 'discard' : /^untapped/.test(use.price) ? 'tap' : use.price === 'creatureCounter' ? 'remove a +1/+1 counter from' : /^(exile|graveyard)/.test(use.price) ? 'exile' : 'sacrifice';
     if (lost && !known.sacIid) return pick(`${card.name}: ${giveUp} which one?`, lost.map(cardOption), sacIid => ({ sacIid }));
     if (use.price === 'twoCreatures' && !known.sacIid2) return pick(`${card.name}: and which other one?`, lost.filter(c => c.iid !== known.sacIid).map(cardOption), sacIid2 => ({ sacIid2 }));
     if (use.costWith) cost = priced(known.sacIid);

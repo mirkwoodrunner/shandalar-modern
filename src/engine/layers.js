@@ -15,7 +15,7 @@
 //     By the time computeCharacteristics runs, the permanent is already under its current controller.
 //   - Layer 3 (text substitution): implemented -- textSwap field on permanents, applied below.
 
-import { hasColor, isLand, isCre, isArt } from './core/cardTypes.js';
+import { hasColor, hasKw, isLand, isCre, isArt } from './core/cardTypes.js';
 import { landColors, makesNoMana } from './core/lands.js';
 import { numberOn, pairOn } from './core/numbers.js';
 import KEYWORDS from '../data/keywords.js';
@@ -62,6 +62,8 @@ export const CDA_EVALUATORS = {
   swampCount:     (card, state) => state[card.controller]?.bf.filter(x => isLand(x) && subOf(x).includes('Swamp')).length ?? 0,
   forestCount:    (card, state) => state[card.controller]?.bf.filter(x => isLand(x) && subOf(x).includes('Forest')).length ?? 0,
   mountainCount:  (card, state) => state[card.controller]?.bf.filter(x => isLand(x) && subOf(x).includes('Mountain')).length ?? 0, // Recurring Nightmare
+  // Dauthi Warlord. SIMPLIFICATION: shadow that a lord gives doesn't count. No card in the game does that.
+  shadowCount:    (card, state) => [...state.p.bf, ...state.o.bf].filter(x => isCre(x) && hasKw(x, 'SHADOW')).length,
   creatureCount:  (card, state) => [...state.p.bf, ...state.o.bf].filter(x => isCre(x) && x.controller === card.controller).length,
   forestBonus:    (card, state) => 1 + (state[card.controller]?.bf.some(x => isLand(x) && subOf(x).includes('Forest')) ? 1 : 0),
   forestBonusTou: (card, state) => 1 + (state[card.controller]?.bf.some(x => isLand(x) && subOf(x).includes('Forest')) ? 2 : 0),
@@ -183,6 +185,8 @@ function collectEffects(card, state) {
   if (card.bandsWithPlains && !card.abilitiesLost && CDA_EVALUATORS.ownPlains(card, state) >= card.bandsWithPlains) {
     effects.push({ layer: 6, addKeywords: [KEYWORDS.BANDING.id], enterTs: card.enterTs ?? 0 });
   }
+  // Soltari Lancer: "This creature has first strike as long as it's attacking."
+  if (card.attackKeywords && card.attacking && !card.abilitiesLost) effects.push({ layer: 6, addKeywords: card.attackKeywords, enterTs: card.enterTs ?? 0 });
 
   // 2. Static abilities from other battlefield permanents (lords, globalPumps)
   const allBf = [...(state.p?.bf ?? []), ...(state.o?.bf ?? [])];
@@ -229,6 +233,8 @@ function collectEffects(card, state) {
       if (src.lordAbility) {
         effects.push({ layer: 6, addAbility: src.lordAbility, enterTs: src.enterTs ?? 0 });
       }
+      // Slivers: "All Slivers have '{2}, Sacrifice this permanent: Draw a card.'"
+      if (src.lordSideAbility) effects.push({ layer: 6, addSideAbility: src.lordSideAbility, enterTs: src.enterTs ?? 0 });
     }
 
     // Guardian Beast: while untapped, grants INDESTRUCTIBLE to noncreature artifacts
@@ -773,6 +779,7 @@ export function computeCharacteristics(card, state) {
   // Layer 6: Ability-adding / ability-removing
   const l6 = effects.filter(e => e.layer === 6).sort((a, b) => getTs(a) - getTs(b));
   let givenAbility = null; // By a lord. recomputeTypeEffects in DuelCore.js puts it on the permanent.
+  let moreAbilities = []; // By Slivers, as many as there are.
   let abilitiesLost = false; // So is this, for the activated and triggered abilities, which aren't computed here.
   let landhomes = card.landhome && !card.abilitiesLost ? [card.landhome] : [];
   let homesick = false; // Has lost the landwalks that are no keywords.
@@ -789,6 +796,7 @@ export function computeCharacteristics(card, state) {
       homesick = true;
     }
     if (eff.addAbility) givenAbility = (subtypes.includes('Plains') && eff.onPlains) || eff.addAbility;
+    if (eff.addSideAbility) moreAbilities = [...moreAbilities, eff.addSideAbility];
     // Titania's Song: "loses all abilities." Wipes keywords/protection
     // accumulated so far in this sorted timestamp pass; any Layer 6 effect
     // with a LATER timestamp still applies afterward (correct CR 613
@@ -797,6 +805,7 @@ export function computeCharacteristics(card, state) {
       keywords = [];
       protection = [];
       givenAbility = null;
+      moreAbilities = [];
       abilitiesLost = true;
       landhomes = [];
     }
@@ -853,5 +862,5 @@ export function computeCharacteristics(card, state) {
   // Power floor: minimum 0. Toughness is NOT floored — SBE handles toughness <= 0.
   power = Math.max(0, power);
 
-  return { power, toughness, color, types, subtypes, keywords, protection, landTypeOverride, givenAbility, abilitiesLost, landhomes, homesick };
+  return { power, toughness, color, types, subtypes, keywords, protection, landTypeOverride, givenAbility, moreAbilities, abilitiesLost, landhomes, homesick };
 }

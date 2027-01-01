@@ -11,6 +11,7 @@ import KEYWORDS from './keywords.js';
 import { CARD_DB_SPECTRAL_CHAOS } from './cardsSpectralChaos.js';
 import { CARD_DB_SCRIPTED } from './cardsScripted.js';
 import { DECKS_ORIGINAL } from './decksOriginal.js';
+import { DECKS_PREMODERN } from './decksPremodern.js';
 import { DECKS_SPECTRAL_CHAOS } from './decksSpectralChaos.js';
 
 // What the five mana batteries do. Which color comes out is the card's own `batteryColor`.
@@ -1407,6 +1408,7 @@ SUMMONER: { name: "Forces of Nature", color: "G", strategy: "midrange", profileI
   lifelace: 4, channel: 1, hurricane: 4, circle_of_protection_green: 3, forest: 20, plains: 4 }) },
 ...DECKS_ORIGINAL,
 ...DECKS_SPECTRAL_CHAOS,
+...DECKS_PREMODERN,
 };
 
 /** A deck from the number of copies of each card. */

@@ -13,7 +13,7 @@ import { CARD_DB_TEMPEST } from '../../src/data/cardsTempest.js';
 import { PHASE } from '../../src/engine/phases.js';
 import { unsupportedCards } from '../../src/session/cardSupport.js';
 import { planPayment } from '../../src/session/mana.js';
-import { advanceTo, answer, at, cast, casts, find, go, ids, many, mine, resolve, theirs, use } from './_table.js';
+import { advanceTo, answer, at, cast, casts, find, go, ids, many, mine, put, resolve, theirs, use } from './_table.js';
 
 const size = (s, iid) => [getPow(find(s, iid), s), getTou(find(s, iid), s)];
 const words = (s, iid) => computeCharacteristics(find(s, iid), s).keywords;
@@ -498,5 +498,194 @@ describe('Tempest permanents that change the rules', () => {
     const asks = (id, more) => { const c = casts(at({ active: 'o', oHand: [id], ...more }), `o-${id}`, null, {}, 'o'); return c.pendingChoice && chooseOption(c.pendingChoice, c); };
     expect(asks('gravedigger', { o: many(theirs('swamp'), 5), oGy: [theirs('grizzly_bears'), theirs('air_elemental')] })).toBe('o-air_elemental');
     expect(asks('cloudchaser_eagle', { p: [mine('warmth')], o: [theirs('field_of_souls')] })).toBe('p-warmth');
+  });
+});
+
+describe('Shadow, Slivers, Spikes and en-Kor', () => {
+  const activate = (s, id, tgt = null, k = null, more = {}) => use(s, `p-${id}`, tgt, { ...(k && { abilityId: `${id}_${k}` }), ...more });
+  const blocks = (bl, atk) => { const s = table([bl, `o-${atk}`]); return canBlockDuel(find(s, `p-${bl}`), find(s, `o-${atk}`), s.p.bf, s); };
+  /** The player attacks with their creatures, and nobody has blocked yet. */
+  const raid = (own, more = {}) => at({ phase: PHASE.COMBAT_BLOCKERS, p: own.map(id => mine(id)), fights: [[`p-${own[0]}`, null]], ...more });
+  const to = (s, phase) => resolve(advanceTo(s, phase));
+
+  it('lets creatures with shadow block only each other', () => {
+    expect([['dauthi_marauder', 'soltari_monk'], ['dauthi_marauder', 'hill_giant'], ['hill_giant', 'dauthi_marauder'], ['heartwood_dryad', 'dauthi_marauder'],
+      ['wall_of_diffusion', 'hill_giant'], ['soltari_foot_soldier', 'dauthi_horror'], ['thalakos_sentry', 'dauthi_horror']].map(pair => blocks(...pair)))
+      .toEqual([false, false, false, true, true, false, true]);
+  });
+
+  it.each([
+    ['dauthi_embrace', ['hill_giant'], 'p-hill_giant', null, s => words(s, 'p-hill_giant'), ['SHADOW']],
+    ['dauthi_cutthroat', ['o-soltari_priest'], 'o-soltari_priest', null, s => s.o.bf.length, 0],
+    ['dauthi_cutthroat', ['o-hill_giant'], 'o-hill_giant', null, s => s.o.bf.length, 1],
+    ['soltari_emissary', [], null, null, s => words(s, 'p-soltari_emissary'), ['SHADOW']],
+    ['thalakos_mistfolk', [], null, null, s => s.p.lib[0].iid, 'p-thalakos_mistfolk'],
+    ['sliver_queen', [], null, null, s => s.p.bf.map(c => c.name), ['Sliver Queen', 'Sliver']],
+  ])('uses %s with %j', (id, cards, tgt, k, seen, expected) => expect(seen(activate(table([id, ...cards]), id, tgt, k))).toEqual(expected));
+
+  it('gives and takes shadow, and counts it', () => {
+    const cast = (id, cards, tgt) => casts(table(cards, { hand: [id] }), `p-${id}`, tgt);
+    const anchored = cast('reality_anchor', ['o-dauthi_slayer'], 'o-dauthi_slayer');
+    expect([words(anchored, 'o-dauthi_slayer'), anchored.p.hand.length]).toEqual([['MUST_ATTACK'], 1]);
+    expect(ids(cast('shadowstorm', ['hill_giant', 'o-soltari_priest', 'o-dauthi_marauder']).o.bf)).toEqual(['o-soltari_priest']);
+    const s = table(['dauthi_warlord', 'dauthi_ghoul', 'o-dauthi_marauder', 'hill_giant'], { hand: ['shock'] });
+    expect(size(s, 'p-dauthi_warlord')).toEqual([3, 1]);
+    const after = casts(s, 'p-shock', 'o-dauthi_marauder');
+    expect(['p-dauthi_warlord', 'p-dauthi_ghoul'].map(id => size(after, id))).toEqual([[2, 1], [2, 2]]);
+    const asked = activate(table(['phyrexian_splicer', 'hill_giant', 'grizzly_bears', 'o-air_elemental']), 'phyrexian_splicer', 'o-air_elemental', 'flying');
+    expect(asked.pendingChoice.options.map(o => o.id)).not.toContain('o-air_elemental');
+    const spliced = answer(asked, 'p-hill_giant');
+    expect([words(spliced, 'o-air_elemental'), words(spliced, 'p-hill_giant')]).toEqual([[], ['FLYING']]);
+  });
+
+  it('discards for shadow, and draws as Thalakos Seer leaves', () => {
+    const paid = activate(table(['thalakos_drifters'], { hand: ['forest'] }), 'thalakos_drifters', null, 'shadow', { sacIid: 'p-forest' });
+    expect([words(paid, 'p-thalakos_drifters'), paid.p.hand]).toEqual([['SHADOW'], []]);
+    expect(casts(table(['thalakos_seer'], { hand: ['unsummon'] }), 'p-unsummon', 'p-thalakos_seer').p.hand).toHaveLength(2);
+  });
+
+  it('triggers when an attacker isn\'t blocked', () => {
+    const ripped = to(raid(['dauthi_mindripper'], { oHand: ['shock', 'forest', 'swamp', 'island'] }), PHASE.COMBAT_AFTER_BLOCKERS);
+    const cut = answer(ripped, 'yes');
+    expect([cut.p.bf.length, cut.o.hand.length || cut.pendingChoice]).toMatchObject([0, expect.anything()]);
+    expect(answer(ripped, 'no').p.bf).toHaveLength(1);
+    const fooled = answer(to(raid(['thalakos_deceiver'], { o: [theirs('hill_giant')] }), PHASE.COMBAT_AFTER_BLOCKERS), 'o-hill_giant');
+    expect([ids(fooled.p.bf), fooled.o.bf]).toEqual([['o-hill_giant'], []]);
+    const stopped = raid(['dauthi_mindripper'], { o: [theirs('dauthi_marauder')], fights: [['p-dauthi_mindripper', 'o-dauthi_marauder']] });
+    expect(to(stopped, PHASE.COMBAT_AFTER_BLOCKERS).pendingChoice ?? null).toBeNull();
+  });
+
+  it('leads, strikes first, and strikes a creature instead of the player', () => {
+    const led = to(raid(['soltari_champion', 'hill_giant'], { phase: PHASE.COMBAT_ATTACKERS }), PHASE.COMBAT_AFTER_ATTACKERS);
+    expect(['p-soltari_champion', 'p-hill_giant'].map(id => size(led, id))).toEqual([[2, 2], [4, 4]]);
+    const lancer = raid(['soltari_lancer']);
+    expect([words(lancer, 'p-soltari_lancer'), words(table(['soltari_lancer']), 'p-soltari_lancer')]).toEqual([['SHADOW', 'FIRST_STRIKE'], ['SHADOW']]);
+    const war = raid(['soltari_guerrillas'], { phase: PHASE.COMBAT_AFTER_BLOCKERS, o: [theirs('hill_giant')] });
+    const struck = to(activate(war, 'soltari_guerrillas', 'o-hill_giant'), PHASE.COMBAT_END);
+    expect([struck.o.life, struck.o.bf.length]).toEqual([20, 0]);
+    expect(to(war, PHASE.COMBAT_END).o.life).toBe(17);
+  });
+
+  it('holds a creature for as long as Thalakos Dreamsower stays tapped', () => {
+    const held = advanceTo(answer(to(raid(['thalakos_dreamsower'], { phase: PHASE.COMBAT_AFTER_BLOCKERS, o: [theirs('hill_giant')] }), PHASE.COMBAT_DAMAGE), 'o-hill_giant'), PHASE.COMBAT_END);
+    expect(find(held, 'o-hill_giant')).toMatchObject({ tapped: true, lockedByIid: 'p-thalakos_dreamsower' });
+    const theirTurn = advanceTo(held, PHASE.UPKEEP);
+    expect([theirTurn.active, find(theirTurn, 'o-hill_giant').tapped]).toEqual(['o', true]);
+    const freed = casts({ ...theirTurn, p: { ...theirTurn.p, hand: [mine('twiddle')], mana: { ...theirTurn.p.mana, U: 1 } } }, 'p-twiddle', 'p-thalakos_dreamsower');
+    expect(find(freed, 'o-hill_giant').lockedByIid).toBeUndefined();
+  });
+
+  it('takes an attacker with shadow out of the fight', () => {
+    const s = raid(['maze_of_shadows'], { active: 'o', phase: PHASE.COMBAT_AFTER_ATTACKERS, o: [theirs('dauthi_marauder')], fights: [['o-dauthi_marauder', null]] });
+    const lost = activate(s, 'maze_of_shadows', 'o-dauthi_marauder', 'maze');
+    expect([find(lost, 'o-dauthi_marauder').tapped, to(lost, PHASE.COMBAT_END).p.life, to(s, PHASE.COMBAT_END).p.life]).toEqual([false, 20, 17]);
+  });
+
+  it('shields from a creature with shadow', () => {
+    const s = raid(['circle_of_protection_shadow'], { active: 'o', phase: PHASE.COMBAT_AFTER_BLOCKERS, o: [theirs('dauthi_marauder'), theirs('hill_giant')], fights: [['o-dauthi_marauder', null], ['o-hill_giant', null]] });
+    const asked = activate(s, 'circle_of_protection_shadow');
+    expect(ids(asked.pendingDamageShieldChoice.pool)).toEqual(['o-dauthi_marauder']);
+    expect(to(go(asked, { type: 'RESOLVE_DAMAGE_SHIELD_CHOICE', iid: 'o-dauthi_marauder' }), PHASE.COMBAT_END).p.life).toBe(17);
+  });
+
+  it('gives every Sliver what each of them has', () => {
+    const joined = (id, cards) => casts(table(cards, { hand: [id] }), `p-${id}`);
+    const pair = joined('acidic_sliver', ['muscle_sliver', 'o-metallic_sliver', 'hill_giant']);
+    expect(['p-muscle_sliver', 'p-acidic_sliver', 'o-metallic_sliver', 'p-hill_giant'].map(id => [size(pair, id)[0], (find(pair, id).activatedAbilities ?? []).map(a => a.id)]))
+      .toEqual([[2, ['acidic_sliver_burn']], [3, ['acidic_sliver_burn']], [2, ['acidic_sliver_burn']], [3, []]]);
+    const burnt = use(pair, 'p-muscle_sliver', 'o', { abilityId: 'acidic_sliver_burn' });
+    expect([burnt.o.life, ids(burnt.p.gy)]).toEqual([18, ['p-muscle_sliver']]);
+    const gone = use(pair, 'p-acidic_sliver', 'o', { abilityId: 'acidic_sliver_burn' });
+    expect([find(gone, 'p-muscle_sliver').activatedAbilities, gone.p.gy[0].activatedAbilities]).toEqual([undefined, undefined]);
+    const home = use(joined('hibernation_sliver', ['metallic_sliver']), 'p-metallic_sliver', null, { abilityId: 'hibernation_sliver_return' });
+    expect([home.p.life, ids(home.p.hand)]).toEqual([18, ['p-metallic_sliver']]);
+    const swarmed = raid(['muscle_sliver', 'spined_sliver'], { o: [theirs('hill_giant')], fights: [['p-muscle_sliver', 'o-hill_giant']] });
+    expect(size(to(swarmed, PHASE.COMBAT_AFTER_BLOCKERS), 'p-muscle_sliver')).toEqual([3, 3]);
+  });
+
+  it('moves +1/+1 counters around', () => {
+    const spike = (id, n) => mine(id, { counters: { P1P1: n } });
+    const entered = casts(table(['grizzly_bears'], { hand: ['spike_feeder'] }), 'p-spike_feeder');
+    expect(size(entered, 'p-spike_feeder')).toEqual([2, 2]);
+    const given = activate(entered, 'spike_feeder', 'p-grizzly_bears', 'give');
+    expect([size(given, 'p-spike_feeder'), size(given, 'p-grizzly_bears')]).toEqual([[1, 1], [3, 3]]);
+    const eaten = activate(given, 'spike_feeder', null, 'life');
+    expect([eaten.p.life, ids(eaten.p.gy)]).toEqual([22, ['p-spike_feeder']]);
+    const all = casts(at({ p: [spike('spike_colony', 4), spike('spike_soldier', 3)], hand: ['spike_cannibal'] }), 'p-spike_cannibal');
+    expect([ids(all.p.bf), size(all, 'p-spike_cannibal')]).toEqual([['p-spike_cannibal'], [8, 8]]);
+    const rogue = activate(at({ p: [spike('spike_rogue', 2), spike('spike_drone', 1)] }), 'spike_rogue', null, 'take', { sacIid: 'p-spike_drone' });
+    expect([ids(rogue.p.bf), size(rogue, 'p-spike_rogue')]).toEqual([['p-spike_rogue'], [3, 3]]);
+    const thought = activate(at({ p: [spike('mindless_automaton', 3)] }), 'mindless_automaton', null, 'draw');
+    expect([size(thought, 'p-mindless_automaton'), thought.p.hand.length]).toEqual([[1, 1], 1]);
+    expect(activate(thought, 'mindless_automaton', null, 'draw').p.hand).toHaveLength(1);
+    const horse = activate(at({ p: [spike('workhorse', 4)], mana: 0 }), 'workhorse', null, 'mana');
+    expect([horse.p.mana.C, size(horse, 'p-workhorse')]).toEqual([1, [3, 3]]);
+    const wings = activate(at({ p: [spike('thopter_squadron', 3)] }), 'thopter_squadron', null, 'token');
+    const [, thopter] = wings.p.bf;
+    expect([thopter.name, words(wings, thopter.iid)]).toEqual(['Thopter', ['FLYING']]);
+    expect(size(activate(wings, 'thopter_squadron', null, 'grow', { sacIid: thopter.iid }), 'p-thopter_squadron')).toEqual([3, 3]);
+    const war = raid(['spike_weaver'], { active: 'o', phase: PHASE.COMBAT_AFTER_BLOCKERS, p: [spike('spike_weaver', 3)], o: [theirs('hill_giant')], fights: [['o-hill_giant', null]] });
+    expect(to(activate(war, 'spike_weaver', null, 'fog'), PHASE.COMBAT_END).p.life).toBe(20);
+  });
+
+  it('passes damage on with en-Kor, also in a fight', () => {
+    const s = table(['nomads_en_kor', 'hill_giant'], { hand: ['shock'] });
+    const twice = [1, 2].reduce(t => activate(t, 'nomads_en_kor', 'p-hill_giant'), s);
+    const shocked = casts(twice, 'p-shock', 'p-nomads_en_kor');
+    expect(['p-nomads_en_kor', 'p-hill_giant'].map(id => find(shocked, id).damage)).toEqual([0, 2]);
+    expect(ids(casts(activate(s, 'nomads_en_kor', 'p-hill_giant'), 'p-shock', 'p-nomads_en_kor').p.gy)).toContain('p-nomads_en_kor');
+    const war = raid(['warrior_en_kor', 'craw_wurm'], { phase: PHASE.COMBAT_AFTER_BLOCKERS, o: [theirs('grizzly_bears')], fights: [['p-warrior_en_kor', 'o-grizzly_bears']] });
+    const won = to(activate(war, 'warrior_en_kor', 'p-craw_wurm'), PHASE.COMBAT_END);
+    expect([ids(won.p.bf), ids(won.o.bf), find(won, 'p-craw_wurm').damage]).toEqual([['p-warrior_en_kor', 'p-craw_wurm'], [], 1]);
+  });
+
+  it('pays with the two-color lands', () => {
+    const lake = resolve(go(table([], { hand: ['caldera_lake'] }), { type: 'PLAY_LAND', who: 'p', iid: 'p-caldera_lake' }));
+    expect(find(lake, 'p-caldera_lake').tapped).toBe(true);
+    const tap = (id, mana) => go(table([id], { mana: 0 }), { type: 'TAP_LAND', who: 'p', iid: `p-${id}`, mana });
+    expect(['C', 'U', 'R'].map(m => { const s = tap('caldera_lake', m); return [s.p.life, s.p.mana[m]]; })).toEqual([[20, 1], [19, 1], [19, 1]]);
+    expect(['C', 'B'].map(m => Boolean(find(tap('cinder_marsh', m), 'p-cinder_marsh').skipNextUntap))).toEqual([false, true]);
+    const rested = s => advanceTo({ ...s, active: 'o', phase: PHASE.END }, PHASE.MAIN_1);
+    expect(['C', 'B'].map(m => find(rested(tap('cinder_marsh', m)), 'p-cinder_marsh').tapped)).toEqual([false, true]);
+    const plan = (cards, cost) => planPayment(table(cards, { mana: 0 }), cost).map(t => [t.iid, t.mana]);
+    expect(plan(['caldera_lake', 'mountain'], '1R')).toEqual([['p-mountain', 'R'], ['p-caldera_lake', 'C']]);
+    expect(plan(['caldera_lake', 'mountain'], '1U')).toEqual([['p-caldera_lake', 'U'], ['p-mountain', 'R']]);
+  });
+
+  describe('the AI', () => {
+    const spike = (id, n) => theirs(id, { counters: { P1P1: n } });
+    /** What it does with its creatures: in its main phase, or in the player's attack once the blocks are made. */
+    const plan = s => { const a = planAbility(s); return a && [a.sourceId, a.abilityId ?? null, a.targets?.[0] ?? null]; };
+    const main = (o, p = [], more = {}) => at({ active: 'o', o, p: p.map(id => mine(id)), ...more });
+    const hit = (o, p, blocks = {}, more = {}) => at({ phase: PHASE.COMBAT_AFTER_BLOCKERS, o, p: p.map(id => mine(id)), fights: p.map(id => [`p-${id}`, blocks[id] ?? null]), ...more });
+
+    it.each([
+      ['passes damage on to a bigger creature', () => hit([theirs('warrior_en_kor'), theirs('craw_wurm')], ['hill_giant'], { hill_giant: 'o-warrior_en_kor' }), ['o-warrior_en_kor', null, 'o-craw_wurm']],
+      ['keeps it if nobody can take it', () => hit([theirs('warrior_en_kor'), theirs('goblin_hero')], ['craw_wurm'], { craw_wurm: 'o-warrior_en_kor' }), null],
+      ['strikes a creature with Soltari Guerrillas', () => main([theirs('soltari_guerrillas')], ['hill_giant'], { phase: PHASE.COMBAT_AFTER_BLOCKERS, fights: [['o-soltari_guerrillas', null]] }), ['o-soltari_guerrillas', null, 'p-hill_giant']],
+      ['takes an attacker with shadow out of the fight', () => hit([theirs('maze_of_shadows')], ['dauthi_marauder']), ['o-maze_of_shadows', 'maze_of_shadows_maze', 'p-dauthi_marauder']],
+      ['prevents deadly combat damage', () => hit([spike('spike_weaver', 2)], ['craw_wurm'], {}, { oLife: 5 }), ['o-spike_weaver', 'spike_weaver_fog', null]],
+      ['gives a creature shadow to get past a blocker', () => main([theirs('dauthi_embrace'), theirs('hill_giant')], ['craw_wurm']), ['o-dauthi_embrace', null, 'o-hill_giant']],
+      ['leaves the counters of a dying Spike to another creature', () => hit([spike('spike_worker', 1), theirs('serra_angel')], ['hill_giant'], { hill_giant: 'o-spike_worker' }), ['o-spike_worker', 'spike_worker_give', 'o-serra_angel']],
+      ['gains life with a dying Spike Feeder', () => hit([spike('spike_feeder', 1)], ['hill_giant'], { hill_giant: 'o-spike_feeder' }), ['o-spike_feeder', 'spike_feeder_life', null]],
+      ['keeps the counters of a Spike that is safe', () => main([spike('spike_feeder', 2), theirs('serra_angel')]), null],
+      ['burns with Spitting Hydra', () => main([spike('spitting_hydra', 4)], ['llanowar_elves']), ['o-spitting_hydra', 'spitting_hydra_burn', 'p-llanowar_elves']],
+    ])('%s', (_, board, expected) => expect(plan(board())).toEqual(expected));
+
+    it('has a creature held, gives shadow away, and rips the player\'s hand', () => {
+      const reality = at({ phase: PHASE.END, o: [theirs('hill_giant')], p: [mine('dauthi_slayer')], oHand: ['reality_anchor'] });
+      expect(spellTargets(theirs('reality_anchor'), reality)).toEqual(['p-dauthi_slayer']);
+      const ripped = hand => to(at({ active: 'o', phase: PHASE.COMBAT_BLOCKERS, o: [theirs('dauthi_mindripper')], fights: [['o-dauthi_mindripper', null]], hand }), PHASE.COMBAT_AFTER_BLOCKERS);
+      const asks = s => chooseOption(s.pendingChoice, s);
+      expect([asks(ripped(['shock', 'forest', 'swamp'])), asks(ripped(['shock']))]).toEqual(['yes', 'no']);
+    });
+
+    it('never helps or attacks a creature that can neither attack nor block', () => {
+      const calm = (who, id) => ({ ...put(who)(id), enchantments: [{ iid: 'x', name: 'Pacifism', mod: { cantAttack: true, cantBlock: true }, controller: 'p' }] });
+      const casts = (id, o, p = []) => aiDecide(at({ active: 'o', o, p, oHand: [id] })).find(a => a.type === 'CAST_SPELL')?.tgt ?? null;
+      expect([casts('divine_transformation', [calm('o', 'dragon_whelp')]), casts('divine_transformation', [calm('o', 'shivan_dragon'), theirs('dragon_whelp')])]).toEqual([null, 'o-dragon_whelp']);
+      const angels = [calm('p', 'serra_angel'), mine('hill_giant')];
+      expect(['pacifism', 'terror'].map(id => casts(id, [], angels))).toEqual(['p-hill_giant', 'p-hill_giant']);
+    });
   });
 });

@@ -74,6 +74,9 @@ if (state && isTraitor(state, at.iid) && bl.controller !== at.controller) return
 if (state?.turnState?.noEvasion) return !(bl.cantBlockColor && hasColor(at, bl.cantBlockColor)) && !bl.enchantments?.some(e => e.mod?.cantBlock)
   && !bl.counters?.BRICK && !ruinsOver(state, bl) && !(bl.staticEffect === 'ironclawOrcs' && getPow(at, state) >= 2);
 if (hasKw(at, KEYWORDS.FLYING.id, state) && !hasKw(bl, KEYWORDS.FLYING.id, state) && !hasKw(bl, KEYWORDS.REACH.id, state)) return false;
+// Shadow: only such creatures block each other. Heartwood Dryad and Wall of Diffusion block them as well.
+const lurks = hasKw(bl, KEYWORDS.SHADOW.id, state);
+if (hasKw(at, KEYWORDS.SHADOW.id, state) ? !lurks && !(bl.blocksShadow && !bl.abilitiesLost) : lurks) return false;
 // Support both string ("B") and array (["black"]) protection formats (S17.6)
 const PROT_MAP = { black:'B', white:'W', blue:'U', red:'R', green:'G', colorless:'C' };
 // Read protection through computeCharacteristics when state is available so that
@@ -201,7 +204,8 @@ export function getDamageRedirectTarget(s, who, meta) {
 // damageShieldColors` (e.g. ['B']) matches by colorEff-or-color; `card.
 // damageShieldTypes` (e.g. ['artifact']) matches by inferSourceType. Neither set
 // (Eye for an Eye) matches any source. See docs/SYSTEMS.md -- Damage Shields.
-export function damageShieldMatches(card, candidate) {
+export function damageShieldMatches(card, candidate, state) {
+  if (card.damageShieldKeyword) return isCre(candidate) && hasKw(candidate, card.damageShieldKeyword, state); // Circle of Protection: Shadow
   if (card.damageShieldMode === 'burst') return !isCre(candidate); // Starburst: "a non-creature source of your choice"
   const colors = card.damageShieldColors;
   const types = card.damageShieldTypes;
@@ -219,10 +223,10 @@ export function damageShieldMatches(card, candidate) {
 // be attributed correctly if it goes on to deal damage (Eye for an Eye's
 // redirect needs "that source's controller").
 export function buildDamageShieldPool(state, card) {
-  const perms = [...state.p.bf, ...state.o.bf].filter(c => damageShieldMatches(card, c));
+  const perms = [...state.p.bf, ...state.o.bf].filter(c => damageShieldMatches(card, c, state));
   const spells = state.stack
     .map(item => ({ ...item.card, controller: item.caster }))
-    .filter(c => damageShieldMatches(card, c));
+    .filter(c => damageShieldMatches(card, c, state));
   return [...perms, ...spells];
 }
 
@@ -388,7 +392,23 @@ export function isUntargetable(target, state, bySpell) {
 /** Ion Storm: "Whenever a creature or player would be dealt damage, prevent 1 of that damage." Each one does it, for each source. */
 export const softened = (state, amt) => (amt > 0 ? Math.max(0, amt - everyone(state).filter(c => c.softensDamage && !c.abilitiesLost).reduce((sum, c) => sum + numberOn(c, 0, 1), 0)) : amt);
 
-export function consumeCreatureDamageShields(state, targetIid, amt, srcMeta) {
+/** En-Kor: "The next 1 damage that would be dealt to this creature this turn is dealt to target creature you control instead." Once for each time it was asked to. */
+function passedOn(hit, targetIid, srcMeta) {
+  const { state, remainingAmt } = hit;
+  const c = getBF(state, targetIid);
+  const helpers = (c?.eotBuffs ?? []).filter(b => b.passTo && getBF(state, b.passTo)).slice(0, remainingAmt);
+  if (!helpers.length || remainingAmt <= 0 || c.cantPreventOrRedirectDamage || takesNoDamage(c)) return hit;
+  const spent = altered(state, targetIid, x => ({ eotBuffs: x.eotBuffs.filter(b => !helpers.includes(b)) }));
+  return {
+    remainingAmt: remainingAmt - helpers.length,
+    // The damage of a combat is all dealt before anybody dies.
+    state: helpers.reduce((s, { passTo }) => (getBF(s, passTo) ? hurtCreature(dlog(s, `${c.name} passes 1 damage on to ${getBF(s, passTo).name}.`, "effect"), passTo, 1, c.name, srcMeta, { settle: !srcMeta?.combat }) : s), spent),
+  };
+}
+
+export const consumeCreatureDamageShields = (state, targetIid, amt, srcMeta) => passedOn(damageAfterShields(state, targetIid, amt, srcMeta), targetIid, srcMeta);
+
+function damageAfterShields(state, targetIid, amt, srcMeta) {
   if (!getBF(state, targetIid)?.cantPreventOrRedirectDamage) amt = Math.max(0, softened(state, amt) - ruinsOver(state, getBF(state, targetIid)));
   const shielded = applyCreatureDamageShields(state, targetIid, amt, srcMeta);
   // Rock Hydra: "For each 1 damage that would be dealt to this creature, if it has a +1/+1 counter on it, remove a
@@ -1305,6 +1325,7 @@ if (fromZone === 'bf' && tz !== 'bf' && !opts.suppressLeaveEvent) {
       previousController: fw,
       owner: card.owner ?? fw,
       wasToken: Boolean(card.isToken),
+      hadShadow: hasKw(card, 'SHADOW', s), // Dauthi Ghoul
       blockingId: card.blocking || null,
       ...(card.blocking && s.alsoBlocks?.[iid] && { alsoBlockingIds: s.alsoBlocks[iid] }),
       blockedByIds: [...moved.p.bf, ...moved.o.bf].filter(x => x.blocking && (x.blocking === iid || s.alsoBlocks?.[x.iid]?.includes(iid))).map(x => x.iid),
@@ -1408,7 +1429,12 @@ export const ownAbility = c => (c.activated?.fromLord ? undefined : c.activated)
 // `lordAbilityGiven`. A second copy of the same ability would add nothing. Changes `c`.
 export const LORD_ABILITY_ID = "fromLord";
 
-export function giveAbility(c, given) {
+export function giveAbility(c, given, more = []) {
+  // Slivers give each other any number of abilities. These go with the side abilities, once for each id.
+  if (more.length || c.activatedAbilities?.some(a => a.fromLord)) {
+    const all = [...(c.activatedAbilities ?? []).filter(a => !a.fromLord), ...more.filter((a, i) => more.findIndex(b => b.id === a.id) === i).map(a => ({ ...a, fromLord: true }))];
+    if (all.length) c.activatedAbilities = all; else delete c.activatedAbilities;
+  }
   if (c.activated?.fromLord) delete c.activated;
   delete c.lordAbilityGiven;
   if (!given) return;
@@ -1440,7 +1466,7 @@ export function recomputeTypeEffects(state) {
       next.colorEff = ch.color !== (c.color ?? "") ? ch.color : undefined;
       next.landTypeOverride = ch.landTypeOverride || undefined;
       if (ch.abilitiesLost || c.abilitiesLost) next.abilitiesLost = ch.abilitiesLost || undefined; // Titania's Song
-      giveAbility(next, ch.givenAbility);
+      giveAbility(next, ch.givenAbility, ch.moreAbilities);
       // CR 506.4-adjacent: a permanent that stops being a creature is removed from
       // combat. Follows the same pattern as the ebonyHorse case (clear attacking/
       // blocking, splice from state.attackers) for a creature leaving combat alive --

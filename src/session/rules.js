@@ -21,6 +21,6 @@ const choiceOf = ({ id, name, about, ruleset }) => ({ id, name, effect: `${about
 export const SET_CHOICES = Object.values(CARD_SETS).filter(s => !s.hidden).map(choiceOf);
 
 /** The two decks a single duel starts with until the player picks others: theirs, and their opponent's. */
-export const usualDecks = cards => ['RED_BURN', 'WHITE_WEENIE'].map(key => deckIn(cards, key));
-/** The same for a single duel, with the usual decks. hidden: the host says whether the player may have it. */
-export const DUEL_SETS = Object.values(CARD_SETS).map(s => ({ ...choiceOf(s), ruleset: s.ruleset, hidden: Boolean(s.hidden), decks: usualDecks(s.id) }));
+export const usualDecks = cards => (cards === 'PREMODERN' ? ['PM_GOBLIN_RAIDER', 'PM_KNIGHT_OF_THE_KEEP'] : ['RED_BURN', 'WHITE_WEENIE'].map(key => deckIn(cards, key)));
+/** The same for a single duel, with the usual decks. These have the unfinished sets too. */
+export const DUEL_SETS = Object.values(CARD_SETS).map(s => ({ ...choiceOf(s), ruleset: s.ruleset, decks: usualDecks(s.id) }));

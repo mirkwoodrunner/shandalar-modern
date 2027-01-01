@@ -5,12 +5,12 @@
 import { everyone, hasColor, isArt, isChaotic, isCre, isEnch, isInst, isLand } from './cardTypes.js';
 import { auraNumber, numberOn } from './numbers.js';
 
-/** The damage `who` takes for tapping these lands for mana: Manabarbs, City of Brass and Psychic Venom. */
-export function tapPain(state, who, iids) {
+/** The damage `who` takes for tapping these lands for mana: Manabarbs, City of Brass and Psychic Venom. `made` says which mana, for lands with one kind for free. */
+export function tapPain(state, who, iids, made = {}) {
   const barbs = [...state.p.bf, ...state.o.bf].filter(c => c.id === 'manabarbs').reduce((sum, c) => sum + numberOn(c, 0, 1), 0);
   return state[who].bf.filter(c => iids.includes(c.iid) && isLand(c)).reduce((sum, land) => sum + barbs
     + (land.id === 'city_of_brass' && state.ruleset?.triggersOnStack ? 1 : 0)
-    + (land.tapDamage && !land.landTypeOverride ? land.tapDamage : 0) // Ancient Tomb
+    + (land.tapDamage && !land.landTypeOverride && !(land.freeMana && made[land.iid] === land.freeMana) ? land.tapDamage : 0) // Ancient Tomb, Caldera Lake
     + (land.enchantments?.some(e => e.name === 'Psychic Venom') ? auraNumber(land, 'Psychic Venom', 0, 2) : 0), 0);
 }
 

@@ -138,4 +138,65 @@ export const TEST_DECKS = [
       'Spellshock comes only while the opponent has more life than you.',
     ],
   },
+  {
+    id: 'tempest-shadow', name: 'Tempest: shadow', deck: 'WHITE_WEENIE', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_pearl', 'mox_pearl', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_sapphire', 'mox_sapphire', 'soltari_monk', 'soltari_guerrillas', 'dauthi_horror', 'dauthi_embrace', 'dauthi_cutthroat', 'thalakos_dreamsower', 'dauthi_mindripper', 'mox_ruby'],
+    foeHand: ['mox_ruby', 'raging_goblin', 'hill_giant'],
+    check: [
+      'A creature with shadow can only be blocked by creatures with shadow, and can only block those.',
+      "Dauthi Embrace gives a creature shadow. Use it on one of the opponent's too: it can't block your others then.",
+      'Soltari Guerrillas, unblocked: {0}, and it deals its damage to a creature instead of the player.',
+      'Dauthi Mindripper, unblocked: sacrifice it, and the opponent discards three cards.',
+      'Thalakos Dreamsower, once it has dealt damage: tap a creature. It stays tapped for as long as Dreamsower does.',
+    ],
+  },
+  {
+    id: 'tempest-slivers', name: 'Tempest: Slivers', deck: 'WHITE_WEENIE', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'mox_emerald', 'mox_jet', 'mox_ruby', 'metallic_sliver', 'muscle_sliver', 'winged_sliver', 'talon_sliver', 'clot_sliver', 'barbed_sliver', 'mnemonic_sliver', 'crystalline_sliver'],
+    check: [
+      "Each Sliver gives its ability to all Slivers, the opponent's too.",
+      'Look at one of them closely: beside the card it says which Sliver gives what.',
+      'Clot Sliver, Barbed Sliver and Mnemonic Sliver give an ability to activate. Each Sliver offers them all.',
+      'With Crystalline Sliver nothing can target a Sliver.',
+    ],
+  },
+  {
+    id: 'tempest-spikes', name: 'Tempest: Spikes', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_ruby', 'spike_feeder', 'spike_weaver', 'spike_soldier', 'spike_rogue', 'spitting_hydra', 'thopter_squadron', 'grizzly_bears'],
+    check: [
+      '{2} and a +1/+1 counter from a Spike: a counter on any creature. A Spike without counters dies.',
+      'Spike Feeder: a counter for 2 life. Spike Weaver: {1} and a counter, and nobody deals combat damage this turn.',
+      'Spike Rogue asks which creature gives its counter.',
+      'Thopter Squadron turns counters into 1/1 Thopters with flying, and back, only when you could cast a sorcery.',
+    ],
+  },
+  {
+    id: 'tempest-en-kor', name: 'Tempest: en-Kor and the two-color lands', deck: 'WHITE_WEENIE', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_pearl', 'mox_pearl', 'mox_pearl', 'thalakos_lowlands', 'vec_townships', 'nomads_en_kor', 'warrior_en_kor', 'lancers_en_kor', 'shaman_en_kor', 'wall_of_swords'],
+    check: [
+      '{0}: the next 1 damage to the en-Kor goes to another creature of yours. Activate it several times for more.',
+      'Thalakos Lowlands makes {C}, or {W} or {U}. After colored mana it stays tapped for your next untap step.',
+      'When mana is paid for you, these lands give colorless mana first.',
+    ],
+  },
+  {
+    id: 'tempest-ai-shadow', name: 'Tempest: the opponent has shadow', deck: 'WHITE_WEENIE', opponent: 'PM_SHADOW_SPECTER',
+    hand: ['mox_pearl', 'mox_pearl', 'mox_pearl', 'soltari_monk', 'serra_angel', 'pacifism', 'wall_of_swords'],
+    foeHand: ['mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'dauthi_horror', 'dauthi_slayer', 'dauthi_embrace', 'dauthi_trapper', 'dauthi_mindripper'],
+    check: [
+      'The opponent attacks with creatures that you cannot block, and blocks yours with shadow.',
+      'Dauthi Embrace and Dauthi Trapper help a creature past your blockers.',
+      'Cast Pacifism on one of their creatures: the opponent no longer enchants or helps it.',
+    ],
+  },
+  {
+    id: 'tempest-ai-hive', name: 'Tempest: the opponent has Spikes, Slivers and en-Kor', deck: 'WHITE_WEENIE', opponent: 'PM_SLIVERS_GW',
+    hand: ['mox_pearl', 'mox_pearl', 'mox_pearl', 'serra_angel', 'savannah_lions', 'swords_to_plowshares', 'crusade', 'wall_of_swords'],
+    foeHand: ['mox_pearl', 'mox_pearl', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'muscle_sliver', 'talon_sliver', 'warrior_en_kor', 'spike_feeder', 'spike_weaver', 'spike_colony'],
+    check: [
+      'A Spike that is about to die leaves its counters to another creature, or gains life.',
+      'An en-Kor passes damage on to a creature that can take it.',
+      'Spike Weaver prevents the damage of an attack that would be too much.',
+    ],
+  },
 ];

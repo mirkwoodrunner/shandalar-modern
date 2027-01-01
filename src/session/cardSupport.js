@@ -141,6 +141,9 @@ const TARGETS = {
   ownThing: (s, card) => permanents(s, card, c => isMine(c) && (isArt(c) || isCre(c) || isLand(c))),
   itsBlocker: (s, card) => (fighting(s) ? creatures(s, card, c => blocks(c, s) && allBlocks(s).some(([blId, attId]) => blId === c.iid && attId === card.iid)) : []),
   hurtCreature: (s, card) => creatures(s, card, c => c.damage > 0),
+  shadowed: (s, card) => creatures(s, card, (c, now) => hasKw(c, KEYWORDS.SHADOW.id, now)),
+  shadowAttacker: inFight((c, s) => attacks(c, s) && hasKw(c, KEYWORDS.SHADOW.id, s)),
+  trampler: (s, card) => creatures(s, card, (c, now) => hasKw(c, KEYWORDS.TRAMPLE.id, now)),
   nonbasicLand: (s, card) => permanents(s, card, c => isLand(c) && !c.subtype?.includes('Basic')),
   walker: (s, card) => creatures(s, card, (c, now) => !c.tapped && !flies(c, now)),
   weakCreature: (s, card) => creatures(s, card, (c, now) => getPow(c, now) <= 2),
@@ -736,11 +739,11 @@ const HOST_ABILITIES = new Set(['pumpHost', 'pumpHostPP', 'pumpHostPower', 'pump
 // -- When it does something ------------------------------------------------------
 
 /** Could this source's damage be what this shield is for? */
-export const shieldsAgainst = (card, source) => (!card.damageShieldColors && !card.damageShieldTypes)
+export const shieldsAgainst = (card, source, state) => (card.damageShieldKeyword ? isCre(source) && hasKw(source, card.damageShieldKeyword, state) : !card.damageShieldColors && !card.damageShieldTypes)
   || Boolean(card.damageShieldColors?.some(color => hasColor(source, color)))
   || Boolean(card.damageShieldTypes?.includes('artifact') && isArt(source))
   || Boolean(card.damageShieldTypes?.includes('colorless') && isColorless(source));
-const sources = (card, s) => [...s.o.bf, ...s.stack.filter(i => i.caster === 'o').map(i => i.card)].filter(c => shieldsAgainst(card, c));
+const sources = (card, s) => [...s.o.bf, ...s.stack.filter(i => i.caster === 'o').map(i => i.card)].filter(c => shieldsAgainst(card, c, s));
 
 const theyAttack = s => s.active === 'o' && fighting(s);
 const beforeTheyAttack = s => s.active === 'o'
@@ -905,7 +908,7 @@ export function worthStopping({ card, effect, moments }, s) {
   if (top?.trigger && (now === 'o' || !(threatens(top, s) || costsACard(top)))) return false;
   if (now === 's' && PROTECTS.has(effect) && !threatens(top, s)) return false;
   if (effect === 'chooseDamageShieldSource' || effect === 'novaPentacleRedirect') {
-    return now === 's' ? shieldsAgainst(card, top.card) : attackingMe(s, c => shieldsAgainst(card, c));
+    return now === 's' ? shieldsAgainst(card, top.card, s) : attackingMe(s, c => shieldsAgainst(card, c, s));
   }
   // With the damage of a spell on its way.
   if (effect === 'energyBoost' && now === 'o') return !top.isAbility && hasColor(top.card, 'R') && (isInst(top.card) || isSort(top.card));
@@ -1125,7 +1128,7 @@ function sideAbility(card, ab, state, sorcerySpeed) {
   if (!isTimely(card, ab, state)) return null;
   // A mana battery gives one mana even when it is empty.
   if (ab.makes?.perCounter && !(card.counters?.[ab.makes.perCounter] > 0)) return null;
-  if (ab.removes && ab.effect !== 'batteryMana' && !(card.counters?.[ab.removes] > 0)) return null;
+  if (ab.removes && ab.effect !== 'batteryMana' && !(card.counters?.[ab.removes] >= (ab.removeCount ?? 1))) return null;
   if (ONLY_IF[ab.effect] && !ONLY_IF[ab.effect](card, state)) return null;
   return ability;
 }

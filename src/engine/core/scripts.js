@@ -5,7 +5,8 @@
 import { everyone, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLegendary, isSort } from './cardTypes.js';
 import { altered, askLater, buffed, burn, canBeTarget, createToken, destroyIfAble, fizzles, foeOf, gainsLife, pickRandom } from '../DuelCore.js';
 import { blocksOf, isBlocked } from './combat.js';
-import { addCounters, checkControlGrants, checkDeath, discardCard, dlog, drawD, getBF, getPow, hurtCreatures, isProtectedFromSource, loseLife, performDraws, tapPermanent, zMove } from './state.js';
+import { without } from './effects.js';
+import { addCounters, changeControl, checkControlGrants, checkDeath, discardCard, dlog, drawD, getBF, getPow, hurtCreatures, isProtectedFromSource, loseLife, performDraws, tapPermanent, zMove } from './state.js';
 
 const isPlayer = id => id === 'p' || id === 'o';
 const KINDS = {
@@ -25,13 +26,21 @@ const KINDS = {
   // SIMPLIFICATION: damage that a regeneration has removed doesn't count.
   hurtCreature: c => isCre(c) && c.damage > 0,
   nonbasicLand: c => isLand(c) && !c.subtype?.includes('Basic'),
+  shadowed: (c, state) => isCre(c) && hasKw(c, 'SHADOW', state),
+  shadowAttacker: (c, state) => isCre(c) && c.attacking && hasKw(c, 'SHADOW', state),
+  firstStriker: (c, state) => isCre(c) && hasKw(c, 'FIRST_STRIKE', state),
+  trampler: (c, state) => isCre(c) && hasKw(c, 'TRAMPLE', state),
+  ownCreature: (c, _, card) => isCre(c) && c.controller === card.controller,
+  // "target enchantment that player controls"
+  foesEnchantment: (c, _, card) => isEnch(c) && c.controller !== card.controller,
 };
 /** The player of the event that set off a trigger: who cast, discarded, played a land or took damage, or whose turn it is. */
 const playerOfEvent = event => event?.who ?? event?.casterId ?? event?.activePlayer;
 /** The player that a step means. */
 const playerOf = (who, { caster, tgt, event }) => ({ caster, opponent: caster && foeOf(caster), target: tgt, eventPlayer: playerOfEvent(event) }[who]);
-/** The permanent that a step means with `to`. `host` is what an Aura enchants. */
-const permanentOf = (state, to, { card, tgt }) => (to === 'host' ? everyone(state).find(c => c.enchantments?.some(e => e.iid === card.iid)) : getBF(state, to === 'self' ? card.iid : tgt));
+/** The permanent that a step means with `to`. `host` is what an Aura enchants, and `attacker` the one of the event. */
+const permanentOf = (state, to, { card, tgt, event }) => (to === 'host' ? everyone(state).find(c => c.enchantments?.some(e => e.iid === card.iid))
+  : getBF(state, to === 'self' ? card.iid : to === 'attacker' ? event.attackerId : tgt));
 /** All permanents that a step means with `{ each, whose?, keyword?, without?, color?, tapped?, nonbasic?, bare?, other? }`. `whose` is a player as for `who`. */
 const groupOf = (state, { each, whose, keyword, without, color, tapped, nonbasic, bare, other }, { card, caster, tgt, event } = {}) => everyone(state).filter(c => KINDS[each](c, state)
   && (!whose || c.controller === playerOf(whose, { caster, tgt, event })) && (!other || c.iid !== card.iid)
@@ -162,14 +171,47 @@ const OPS = {
     const c = getBF(state, tgt);
     return !c ? state : c.tapped ? untap(state, c) : tapPermanent(state, c.controller, tgt);
   },
-  pump(state, { to, power: printed = 0, toughness = 0 }, { card, caster, tgt, xVal }) {
+  /** "You may sacrifice it. If you do, ..." Without it, runScript leaves out the steps after this one. */
+  sacrificeSelf(state, _, { card, caster }) {
+    const c = getBF(state, card.iid);
+    return c ? dlog(zMove(state, c.iid, c.controller, c.owner ?? c.controller, 'gy'), `${caster} sacrifices ${card.name}.`, 'effect') : state;
+  },
+  /** For as long as it stays on the battlefield. */
+  gainControl: (state, _, { card, caster, tgt }) => (getBF(state, tgt) ? checkDeath(dlog(changeControl(state, tgt, caster), `${card.name}: ${caster} takes control of ${getBF(state, tgt).name}.`, 'effect')) : state),
+  /** Taps a creature and keeps it tapped for as long as the source stays tapped (Thalakos Dreamsower). */
+  hold(state, _, { card, tgt }) {
+    const c = getBF(state, tgt);
+    return c ? altered(tapPermanent(state, c.controller, tgt), tgt, () => ({ lockedByIid: card.iid })) : state;
+  },
+  /** Maze of Shadows: it untaps, and deals and takes no combat damage this turn. */
+  outOfTheFight: (state, _, { card, tgt }) => (getBF(state, tgt) ? checkControlGrants(dlog(altered(state, tgt, () => ({ tapped: false, preventCombatDamageDealt: true, preventAllDamageToThisTurn: true })), `${card.name} untaps ${getBF(state, tgt).name}. It deals and takes no combat damage this turn.`, 'effect')) : state),
+  /** Soltari Guerrillas: its next combat damage to the player this turn goes to the target. */
+  strikeInstead: (state, _, { card, tgt }) => (getBF(state, card.iid) ? dlog(buffed(state, card.iid, { strikesInstead: tgt }), `${card.name} will strike ${getBF(state, tgt).name} instead of the player.`, 'effect') : state),
+  /** En-Kor: the next 1 damage to the source this turn goes to the target. */
+  passDamage: (state, _, { card, tgt }) => (getBF(state, card.iid) && tgt !== card.iid ? dlog(buffed(state, card.iid, { passTo: tgt }), `${card.name} will pass its next 1 damage on to ${getBF(state, tgt).name}.`, 'effect') : state),
+  preventCombat: (state, _, { card }) => dlog({ ...state, fogActive: true }, `${card.name}: combat damage is prevented this turn.`, 'effect'),
+  /** Spike Cannibal: all +1/+1 counters from all creatures. */
+  gatherCounters(state, _, { card }) {
+    if (!getBF(state, card.iid)) return state;
+    const givers = everyone(state).filter(c => isCre(c) && c.iid !== card.iid && c.counters?.P1P1 > 0);
+    const bare = givers.reduce((s, c) => addCounters(s, c.iid, 'P1P1', -c.counters.P1P1), state);
+    const n = givers.reduce((sum, c) => sum + c.counters.P1P1, 0);
+    return checkDeath(dlog(addCounters(bare, card.iid, 'P1P1', n), `${card.name} takes ${n} +1/+1 counter(s).`, 'effect'));
+  },
+  /** "Another target creature". SIMPLIFICATION: it is chosen as this resolves, not with the first target. */
+  thenAim: (state, { aim, steps, ask }, { card, caster, tgt }) => askLater(state, 'aimTrigger', { source: card, who: caster, script: { aim, steps, ask, not: tgt } }),
+  loseKeyword(state, { keyword }, { card, tgt }) {
+    const c = getBF(state, tgt);
+    return c ? dlog(buffed(state, tgt, { ...without([keyword]), removeKeywords: [keyword] }),`${card.name}: ${c.name} loses ${keyword.toLowerCase().replace('_', ' ')} until end of turn.`, 'effect') : state;
+  },
+  pump(state, { to, power: printed = 0, toughness = 0 }, { card, caster, tgt, xVal, event }) {
     const signed = n => (n < 0 ? `${n}` : `+${n}`);
     const power = printed === 'x' ? xVal ?? 0 : printed; // Hatred
     if (to?.each) {
       const all = groupOf(state, to, { card, caster, tgt });
       return checkDeath(dlog(all.reduce((s, c) => buffed(s, c.iid, { power, toughness }), state), `${card.name}: ${all.length} creature(s) get ${signed(power)}/${signed(toughness)} until end of turn.`, 'effect'));
     }
-    const c = getBF(state, to === 'self' ? card.iid : tgt);
+    const c = permanentOf(state, to, { card, tgt, event });
     if (!c) return state;
     return checkDeath(dlog(buffed(state, c.iid, { power, toughness }), `${c.name} gets ${signed(power)}/${signed(toughness)} until end of turn.`, 'effect'));
   },
@@ -205,8 +247,10 @@ export function runScript(state, { steps, aim }, { card, caster, targets, xVal, 
   const [tgt] = left;
   // Everything is counted first: a creature that the first step destroys still has its mana value for the second.
   const amounts = (steps ?? []).map(step => countOf(state, step.amount, { card, caster, tgt, xVal, paid, event }));
+  const needsSource = (steps ?? []).findIndex(step => step.op === 'sacrificeSelf');
   return (steps ?? []).reduce((s, step, i) => {
     if (!OPS[step.op]) return dlog(s, `${card.name}: unknown script op ${step.op}.`, 'script-error');
+    if (needsSource >= 0 && i > needsSource && !getBF(state, card.iid)) return s; // Nothing was sacrificed.
     // A step for the target is for each of them (Tidal Surge).
     return (step.to === 'target' && left.length > 1 ? left : [tgt]).reduce((ns, id) => OPS[step.op](ns, step, { card, caster, tgt: id, amount: amounts[i], xVal, event }), s);
   }, state);

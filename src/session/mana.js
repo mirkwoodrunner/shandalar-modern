@@ -60,7 +60,7 @@ export function sourcesOf(state, exceptIid) {
     iid: cards[0].iid, iids: cards.map(c => ({ iid: c.iid, land: isLand(c) })), kind: 'half', creature: false, useful: true, yields: color ? [[color]] : ['W', 'U', 'B', 'R', 'G'].map(x => [x]) }));
   const whole = state.p.bf
     .filter(c => !makesHalf(c) && ![exceptIid].flat().includes(c.iid) && canTap(c, state) && ((isLand(c) && makesMana(c, state)) || (isManaAbility(c) && !isCostlyMana(c) && isTimeFor(c.activated, state, 'p'))))
-    .map(c => ({ iid: c.iid, mixes: isLand(c) && Boolean(c.mixes) && manaPerTap(c, state) === 2, kind: isLand(c) ? 'land' : c.activated.effect, creature: isCre(c), hurts: Boolean(c.tapDamage), useful: Boolean(c.activatedAbilities), yields: yieldsOf(c, state) }));
+    .map(c => ({ iid: c.iid, mixes: isLand(c) && Boolean(c.mixes) && manaPerTap(c, state) === 2, kind: isLand(c) ? 'land' : c.activated.effect, creature: isCre(c), hurts: Boolean(c.tapDamage || c.restsAfterMana), free: c.landTypeOverride ? null : c.freeMana, useful: Boolean(c.activatedAbilities), yields: yieldsOf(c, state) }));
   return [...whole, ...pairs]
     // Creatures have other work to do. A land that makes more than one mana, with Wild Growth say, is kept for when it
     // is needed, and so are flexible sources, a Desert or a Mishra's Factory.
@@ -142,8 +142,9 @@ export function planPayment(state, cost, xVal = 0, exceptIid = null) {
     const [small, big] = [from, [...from].sort((a, b) => a.creature - b.creature || size(b) - size(a))].map(solve);
     return big && small && made(big) < made(small) ? big : small;
   };
-  // Ancient Tomb hurts, so it is only tapped if nothing else will do.
-  const chosen = bestOf(sources.filter(s => !s.hurts)) ?? bestOf(sources);
+  // Ancient Tomb hurts, so it is only tapped if nothing else will do. Caldera Lake makes one kind of mana that doesn't.
+  const painless = sources.filter(s => !s.hurts || s.free).map(s => (s.hurts ? { ...s, yields: s.yields.filter(y => y[0] === s.free) } : s)).filter(s => s.yields.length);
+  const chosen = bestOf(painless) ?? bestOf(sources);
   if (!chosen) return null;
   chosen.sort((a, b) => (b.source.iids?.length === 1) - (a.source.iids?.length === 1));
   return chosen.map(({ source, mana }) => ({ iid: source.iid, ...(source.iids && { iids: source.iids }), kind: source.kind, mana: source.mixes ? mana.slice(0, 2).join('') : mana[0] }));

@@ -7,7 +7,7 @@
 // iid in every zone, which is what makes the comparison reliable.
 
 import { computeCharacteristics } from '../engine/layers.js';
-import { blocksOf, hasKw, homesGained, getBF, isCre, isLand, isRevealed, lentCards, numberOn, topIsRevealed } from '../engine/DuelCore.js';
+import { auraCard, blocksOf, hasKw, homesGained, getBF, isCre, isLand, isRevealed, lentCards, numberOn, topIsRevealed } from '../engine/DuelCore.js';
 import { dungeonRule } from '../engine/MapGenerator.js';
 import { ALL_CARDS, ARCHETYPES, getCardById } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
@@ -44,6 +44,7 @@ function notesOn(card, state) {
     card.signals && `(${card.signals.map(iid => getBF(state, iid)?.name).filter(Boolean).join(' and ')} are destroyed if both are tapped.)`,
     card.quieted && "(El Timtor's Tiny Staff: it gives +1/+1 and nothing else.)",
     given && `(${given.description}.)`,
+    ...(card.activatedAbilities ?? []).filter(a => a.fromLord).map(a => `(${a.description}.)`), // Slivers
     card.hexesIid && `(It hurts ${{ p: 'you', o: 'the opponent' }[card.hexesIid] ?? getBF(state, card.hexesIid)?.name}.)`,
     card.sleepers === 'number' && `(X is ${card.chosenNumber ?? 0}.)`,
     ...counters.map(([kind, n]) => `(${kind[0]}${kind.slice(1).toLowerCase()} counters: ${n}.)`),
@@ -105,6 +106,17 @@ function lasting(buff) {
 /** Abilities it has gained for as long as it stays, such as defender from Medusa. No card on the battlefield shows them. */
 const gainedForGood = card => (card.eotBuffs ?? []).filter(b => b.until === 'gone').flatMap(b => b.layerDef?.addKeywords ?? []).filter(k => KEYWORDS[k]).map(k => KEYWORDS[k].name);
 
+const capital = text => text && text[0].toUpperCase() + text.slice(1);
+
+/** What an Aura does to its permanent, from its text. `counted` leaves out the numbers and keywords that givenBy has already. */
+function auraDoes(aura, counted) {
+  const lines = (auraCard(aura).text ?? '').replace(/ ?\([^)]*\)/g, '').split('\n').filter(line => !/^(Enchant |Flash$)/.test(line));
+  const rules = lines.filter(line => !/^(\{|When |At the beginning)/.test(line)).join(' ').split(/(?<=\.)\s+/).filter(Boolean);
+  const own = rules.filter(rule => /^Enchanted \w+[^s] /.test(rule)).map(rule => rule.replace(/^Enchanted \w+ /, ''));
+  const said = own.flatMap(rule => (counted && /^(gets|has|gains) /.test(rule) ? rule.split(/ and (?=can|must|attacks|doesn)/).slice(1) : [rule]));
+  return (said.length || counted ? said : lines).map(rule => capital(rule.replace(/\.$/, '').replace(/"([^"]*?)\.?"$|"/, '$1'))).join('. ').replace(':. ', ': ');
+}
+
 /** Everything that changes this permanent from what is printed on it, in words. */
 function modsOf(card, state) {
   const counters = countersOn(card).map(([kind, n]) => `${n} ${counterName(kind)} counter${n > 1 ? 's' : ''}`);
@@ -116,9 +128,8 @@ function modsOf(card, state) {
     return does && `${lasting(b)}: ${does}`;
   });
   const others = isCre(card) ? givenBy(card, state) : [];
-  // An Aura that changes no number still has to be named.
-  const auras = (card.enchantments ?? []).map(e => e.name).filter(name => name && !others.some(line => line.includes(`${name}:`)))
-    .map(name => `Enchanted by ${name}`);
+  const auras = (card.enchantments ?? []).filter(e => e.name).map(e => [e.name, auraDoes(e, others.some(line => line.includes(`${e.name}:`)))])
+    .filter(([name, does]) => does || !others.some(line => line.includes(`${name}:`))).map(([name, does]) => (does ? `${name}: ${does}` : name));
   return [...counters, ...others, ...auras, ...buffs, card.landTypeOverride && `It is a ${card.landTypeOverride} now`].filter(Boolean);
 }
 
@@ -401,9 +412,8 @@ export function duelEvents(prev, next) {
   const tapped = flipped(true).filter(iid => !newAttackers.includes(iid));
   if (tapped.length) events.push({ type: 'tap', iids: tapped });
 
-  for (const item of next.stack.filter(i => !prev.stack.some(p => p.id === i.id))) {
-    events.push({ type: 'cast', item: stackView(item, next) });
-  }
+  const added = next.stack.filter(i => !prev.stack.some(p => p.id === i.id));
+  for (const item of added.filter(i => !i.trigger)) events.push({ type: 'cast', item: stackView(item, next) });
 
   // Only the top of the stack resolves. Anything else that left was countered,
   // as was the spell a player was just asked to pay for.
@@ -484,6 +494,8 @@ export function duelEvents(prev, next) {
     const seen = m.who === 'p' || isRevealed(m.card, next, 'o');
     events.push({ type: 'draw', who: m.who, iid: m.iid, card: seen ? show(m.iid) : null, from: m.from });
   }
+  // Triggers come after what set them off: a creature is on the battlefield before Soul Warden triggers.
+  for (const item of added.filter(i => i.trigger)) events.push({ type: 'cast', item: stackView(item, next) });
   if (next.over && !prev.over) events.push({ type: 'over', winner: next.over.winner ?? 'draw' });
   return events;
 }
