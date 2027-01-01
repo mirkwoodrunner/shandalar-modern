@@ -23,7 +23,7 @@ import { MORE_ANSWERS, QUESTIONS, SECOND_RUNS, eurekaFits, isRevealed, knownName
 import { MORE_EFFECTS, blockedByWall, colorWordsOf, counters, floats, fuelIn, hackChoices, hackPlaces, hackWord, hasKilled, hasRod, isAnt, manaMade, meldedOf, toCreature } from './core/effects.js';
 import { auraNumber, changeNumber, eveningFalls, numberOn, pairOn, rewritten } from './core/numbers.js';
 export { auraNumber, changeNumber, eveningFalls, numberOn, rewritten };
-import { DISCARD_REPLACEMENTS, UNTIL_END_OF_TURN, addCounters, addShackleCounters, allAtOnce, attachAura, auraWithoutHost, boosted, burnMana, buryShrunken, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, checkWinConditions, checkWorldRule, consumeCreatureDamageShields, cursed, dazzled, destroyAura, destroyLand, destroyPermanent, discardCard, dlog, dmgWithShield, drawD, endBorrowing, entered, getBF, getDisplayPT, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, isTraitor, isUntargetable, isUsedUp, loseLife, manaSurge, noteDestroyed, noteHit, noteKillers, notedDeed, outOfLife, outnumbered, raised, ownAbility, parted, performDraws, recomputeTypeEffects, regenerateNow, resolveDamageShieldChoice, revertControlGrant, settled, shackle, shouldPromptPlayerForResponse, spiritLinkGain, spiteOf, storeShield, survivesZero, takesNoDamage, tapPermanent, usedAs, willRegenerate, withCounter, withoutAuraCard, zMove } from './core/state.js';
+import { DISCARD_REPLACEMENTS, UNTIL_END_OF_TURN, addCounters, addShackleCounters, allAtOnce, attachAura, auraWithoutHost, boosted, burnMana, buryShrunken, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, checkWinConditions, checkWorldRule, consumeCreatureDamageShields, cursed, dazzled, destroyAura, destroyLand, destroyPermanent, discardCard, dlog, dmgWithShield, drawD, endBorrowing, entered, getBF, getDisplayPT, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, isTraitor, isUntargetable, isUsedUp, loseLife, manaSurge, noteDestroyed, noteHit, noteKillers, notedDeed, outOfLife, outnumbered, raised, ownAbility, parted, performDraws, recomputeTypeEffects, regenerateNow, resolveDamageShieldChoice, revertControlGrant, serene, settled, shackle, shouldPromptPlayerForResponse, spiritLinkGain, spiteOf, storeShield, survivesZero, takesNoDamage, tapPermanent, usedAs, willRegenerate, withCounter, withoutAuraCard, zMove } from './core/state.js';
 import { NO_PRIORITY_AFTER, applyHellsCaretakerReturn, applyRegrowthCreatureReturn, applyRegrowthReturn, askLibraryOrder, auraCard, balanceFrom, createPendingChoice, delayedSource, emitEvent, findLeftBattlefieldCard, offerCopy, processTriggerQueue, resolveTriggeredEffect, snapshotAndExileCreature, stackTriggers, stacksTriggers, takklemaggotDeathTrigger, tawnosCoffinReturn, trigger, triggerDamage, TRIGGER_RUNS } from './core/triggers.js';
 import { allBlocks, bandGroups, blocksOf, currentFights, finishCombatDamagePostSteps, getEffectiveBlockers, hasBandsWithOther, isBlocked, isDivision, mostBlocks, resolveCombat } from './core/combat.js';
 import { COMBAT_PHASES, PHASE_LBL, PHASE_SEQ, advPhase, drawForTurn, exchangeAtRandom, forcedBlocks, lemmingsJoin, loneOf, maxHandSize, offerSylvan, putOnLibrary, recolorAtRandom, skipDrawToFast, sleepsBy, sylvanReturn } from './core/turn.js';
@@ -363,6 +363,8 @@ export const chaosHarm = (state, who) => state[who].bf.filter(isChaotic).length;
 // Takes a countered spell off the stack and puts its card into its owner's graveyard.
 // A copy (Fork) has no card to put anywhere.
 export function counterSpell(state, spell) {
+  // Scragnoth: "This spell can't be countered."
+  if (spell.card.uncounterable) return dlog(state, `${spell.card.name} can't be countered.`, "rule");
   const ns = { ...state, stack: state.stack.filter(i => i.id !== spell.id) };
   if (spell.isCopy) return ns;
   return putAway(ns, spell.card, spell.caster, "gy");
@@ -570,7 +572,9 @@ export function enterEffect(state, card) {
 
 // Kismet: "Artifacts, creatures, and lands your opponents control enter tapped."
 // Adapted from Card-Forge/forge (k/kismet.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
-export const kismetTaps = (state, card, who) => (isArt(card) || isCre(card) || isLand(card)) && state[who === 'p' ? 'o' : 'p'].bf.some(x => x.name === 'Kismet');
+export const kismetTaps = (state, card, who) => ((isArt(card) || isCre(card) || isLand(card)) && state[who === 'p' ? 'o' : 'p'].bf.some(x => x.name === 'Kismet'))
+  // Root Maze: "Artifacts and lands enter tapped."
+  || ((isArt(card) || isLand(card)) && everyone(state).some(x => x.entersTappedAll && !x.abilitiesLost));
 
 // A card that may enter as a copy came onto the battlefield without being cast, so nothing was picked for it
 // yet (Animate Dead, Tawnos's Coffin). The biggest comes first, because the AI takes the first option.
@@ -896,6 +900,7 @@ export function attackBan(state, c) {
   if (c.eotBuffs?.some(b => b.staysBack)) return "he stays back to cover the others";
   if (ruinsOver(state, c)) return "it has a ruin counter (Ruin)";
   if (dazzled(state, c)) return "black creatures can't attack (Light of Day)";
+  if (serene(state, c)) return "enchanted creatures can't attack (Song of Serenity)";
   if (curseOn(c)) return `it is enchanted with ${curseOn(c)}`;
   // Mogg Conscripts, Monstrous Hound
   if (c.attacksAfterCreature && !c.abilitiesLost && !state.turnState.creaturesCast?.[c.controller]) return "its controller hasn't cast a creature spell this turn";
@@ -5495,6 +5500,16 @@ function dryAcidRain(state) {
     { iid: c.iid, message: `${c.name} is sacrificed, because there are no creatures.` }), state);
 }
 
+// Endangered Armodon: "When you control a creature with toughness 2 or less, sacrifice this creature." It triggers once.
+function frightened(state) {
+  const shy = everyone(state).filter(c => c.sacrificeIfWeak !== undefined && !c.abilitiesLost);
+  if (!shy.length || state.over) return state;
+  const waits = iid => [...(state.triggerQueue ?? []), ...state.stack.map(i => i.trigger)].some(t => t?.run === 'sacrifice' && t.args.iid === iid);
+  return shy.filter(c => !waits(c.iid) && state[c.controller].bf.some(x => isCre(x) && getTou(x, state) <= c.sacrificeIfWeak))
+    .reduce((s, c) => trigger(s, { card: c, controller: c.controller, run: 'sacrifice', text: `When you control a creature with toughness ${c.sacrificeIfWeak} or less, sacrifice ${c.name}.` },
+      { iid: c.iid, message: `${c.name} is sacrificed.` }), state);
+}
+
 // Reflection only catches damage once: what one action dealt.
 // The same goes for Energy Boost.
 const withoutSpent = state => ['reflections', 'boosts', 'voids'].reduce((ns, kind) => (ns.turnState?.[kind]?.some(r => r.used)
@@ -5502,7 +5517,7 @@ const withoutSpent = state => ['reflections', 'boosts', 'voids'].reduce((ns, kin
 
 export function duelReducer(before, action) {
   const state = withColorBlindness(before);
-  const acted = withColorBlindness(afterSubgame(unmasked(state, outOfLife(dryAcidRain(raiseShadows(buryShrunken(eveningFalls(signaled(staffed(askWaiting(whenUntapped(state, queenStirs(unlocked(cured(withoutSpent(moonlit(state, reduceAction(state, action), action))))), action))))), action)))))));
+  const acted = withColorBlindness(afterSubgame(unmasked(state, outOfLife(dryAcidRain(raiseShadows(buryShrunken(eveningFalls(signaled(staffed(askWaiting(whenUntapped(state, queenStirs(unlocked(cured(withoutSpent(frightened(moonlit(state, reduceAction(state, action), action)))))), action))))), action)))))));
   const ns = targeted(state, acted);
   if (!stacksTriggers(ns)) return ns === acted ? ns : processTriggerQueue(ns);
   if (NO_PRIORITY_AFTER.has(action.type)) return ns;
@@ -5520,7 +5535,8 @@ function targeted(before, state) {
   const known = new Map(before.stack.map(i => [i.id, i.targets ?? []]));
   // What may enter as a copy chooses a permanent without targeting it.
   return state.stack.filter(i => i.isAbility || !COPIERS[i.card.effect]).flatMap(i => [...new Set(i.targets ?? [])].filter(id => getBF(state, id) && !known.get(i.id)?.includes(id)).map(cardId => ({ i, cardId })))
-    .reduce((ns, { i, cardId }) => emitEvent(ns, { type: 'ON_TARGETED', payload: { cardId, who: i.caster, bySpell: !i.isAbility } }), state);
+    // `byAura`: Fugitive Druid
+    .reduce((ns, { i, cardId }) => emitEvent(ns, { type: 'ON_TARGETED', payload: { cardId, who: i.caster, bySpell: !i.isAbility, byAura: !i.isAbility && Boolean(i.card.subtype?.includes('Aura')) } }), state);
 }
 
 /** Thalakos Dreamsower: "for as long as this creature remains tapped". Once it untaps or leaves, what it held is free. */
@@ -5875,8 +5891,10 @@ case "CAST_SPELL": {
   // Part Water: "X target creatures".
   if (c.moreTargets === 'X') chosenX = chosenTargets.length;
   // Rolling Thunder: a target is named once for each 1 damage that it gets.
-  const shares = c.dividesX ? [action.tgt, ...(action.moreTgts ?? [])].filter(Boolean).reduce((all, t) => ({ ...all, [t]: (all[t] ?? 0) + 1 }), {}) : null;
+  // Elven Rite (`divides`) shares out a fixed number the same way.
+  const shares = c.dividesX || c.divides ? [action.tgt, ...(action.moreTgts ?? [])].filter(Boolean).reduce((all, t) => ({ ...all, [t]: (all[t] ?? 0) + 1 }), {}) : null;
   if (shares) chosenX = Object.values(shares).reduce((sum, n) => sum + n, 0);
+  if (c.divides && chosenX !== c.divides) return dlog(s, `${c.name}: not the right targets.`, 'rule');
   // Unnatural Selection: "without paying its mana cost", so X is 0 unless they pay for it.
   if (action.free) chosenX = action.xVal ?? 0;
   if (hasX) chosenX = fixedXOf(c, s, w) ?? chosenX;

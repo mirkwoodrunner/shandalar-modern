@@ -125,6 +125,7 @@ export const CDA_EVALUATORS = {
   // Segalasaurus: "power equal to the number of cards in the chosen player's hand, and base toughness equal to the number of cards in your hand."
   foesHand: (card, state) => state[card.controller === 'p' ? 'o' : 'p']?.hand.length ?? 0,
   foesTappedLands: (card, state) => state[card.controller === 'p' ? 'o' : 'p']?.bf.filter(x => isLand(x) && x.tapped).length ?? 0, // Pallimud
+  foesNonbasicLands: (card, state) => state[card.controller === 'p' ? 'o' : 'p']?.bf.filter(x => isLand(x) && !x.subtype?.includes('Basic')).length ?? 0, // Skyshroud War Beast
   ownHand: (card, state) => state[card.controller]?.hand.length ?? 0,
   ownBuriedCreatures: (card, state) => state[card.controller]?.gy.filter(isCre).length ?? 0, // Revenant
   // Nameless Race: the life paid as it entered. Wood Elemental: the Forests sacrificed.
@@ -188,6 +189,11 @@ function collectEffects(card, state) {
   // Moorish General: "As long as you control at least two plains, Moorish General has banding."
   if (card.bandsWithPlains && !card.abilitiesLost && CDA_EVALUATORS.ownPlains(card, state) >= card.bandsWithPlains) {
     effects.push({ layer: 6, addKeywords: [KEYWORDS.BANDING.id], enterTs: card.enterTs ?? 0 });
+  }
+  // Skyshroud Elite: "gets +1/+2 as long as an opponent controls a nonbasic land."
+  if (card.vsNonbasics && !card.abilitiesLost && CDA_EVALUATORS.foesNonbasicLands(card, state) > 0) {
+    const [power, toughness] = card.vsNonbasics;
+    effects.push({ layer: '7c', power, toughness, enterTs: card.enterTs ?? 0 });
   }
   // Soltari Lancer: "This creature has first strike as long as it's attacking."
   if (card.attackKeywords && card.attacking && !card.abilitiesLost) effects.push({ layer: 6, addKeywords: card.attackKeywords, enterTs: card.enterTs ?? 0 });
@@ -334,6 +340,8 @@ function collectEffects(card, state) {
       if (buff.keywords?.length) {
         effects.push({ layer: 6, addKeywords: buff.keywords, enterTs: buffTs });
       }
+      // Resuscitate: "creatures you control gain '{1}: Regenerate this creature.'"
+      if (buff.sideAbility) effects.push({ layer: 6, addSideAbility: buff.sideAbility, enterTs: buffTs });
     }
   }
 

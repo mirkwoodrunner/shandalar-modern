@@ -8034,3 +8034,15 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | Coin flips of all cards, old ones too: Mana Clash, Mana Crypt, Bottle of Suleiman, Goblin Artisans, Mijae Djinn, Ydwen Efreet, Pandora's Box | `flipFor` (`DuelCore.js`), `coinEvents` (`src/session/duelView.js`) |
 | The coin: a sun on the winning side, a cross on the other. It lands before anything that depends on it happens | `godot/Scripts/Duel/Effects.Coins.cs`, `Director.cs`, sounds `flip` and `coin` |
 | Tests | `tests/scenarios/tempest.test.js`, `src/session/__tests__/missingCards.test.js`, card tests `tempest-red`, `tempest-red-combat`, `tempest-ai-red`, `coin-flips` |
+
+## Tempest, step 3: green -- 2027-01-01 (TEMPEST-GREEN-1)
+
+| What | Where |
+|---|---|
+| The 38 cards, and the Dog of Mongrel Pack | `src/data/cardsTempest.js`, `tokens.js` |
+| New steps | `src/data/cardScripts.js`, `src/engine/core/scripts.js` |
+| The questions of Crashing Boars and Reap, and searches for a creature card | `src/engine/core/questions.js` |
+| Forced blocks, one blocker, Song of Serenity, Root Maze, Recycle, uncounterable spells | `DuelCore.js`, `core/state.js`, `core/turn.js`, `core/triggers.js`, `core/effects.js`, `layers.js` (`docs/SYSTEMS.md` S36.10) |
+| What the AI does with them | `src/engine/aiCards.js` (`greenSpell`, `greenAbility`, `WHEN`, `ANSWERS`) |
+| The counters of Elven Rite are divided like the damage of Rolling Thunder | `src/session/duelFlow.js` |
+| Tests | `tests/scenarios/tempest.test.js`, card tests `tempest-green`, `tempest-green-combat`, `tempest-ai-green` |

@@ -328,6 +328,42 @@ export const TEST_DECKS = [
     ],
   },
   {
+    id: 'tempest-green', name: 'Tempest: green choices', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['black_lotus', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'elven_rite', 'mulch', 'mirris_guile', 'burgeoning', 'survival_of_the_fittest', 'skyshroud_ranger', 'grizzly_bears', 'craw_wurm', 'forest', 'forest'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mountain', 'mountain', 'hill_giant'],
+    check: [
+      'Elven Rite: choose one or two creatures, and how many counters each one gets.',
+      'Mirri\'s Guile: in your upkeep, choose the order of the top three cards of your library.',
+      'Burgeoning: when your opponent plays a land, you may put one of yours onto the battlefield.',
+      'Survival of the Fittest: discard a creature card, then choose a creature from your library.',
+      'Skyshroud Ranger: put a second land onto the battlefield in your turn.',
+    ],
+  },
+  {
+    id: 'tempest-green-combat', name: 'Tempest: green creatures and combat', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['black_lotus', 'black_lotus', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'crazed_armodon', 'trumpeting_armodon', 'charging_rhino', 'elven_warhounds', 'mongrel_pack', 'crashing_boars', 'apes_of_rath', 'broken_fall'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'hill_giant', 'monss_goblin_raiders', 'gray_ogre', 'gray_ogre'],
+    check: [
+      'Trumpeting Armodon: when it attacks, make one of their creatures block it.',
+      'Crashing Boars: your opponent chooses which creature blocks them.',
+      'Charging Rhino: only one creature can block it.',
+      'Elven Warhounds: the creature that blocks them goes on top of its owner\'s library.',
+      'Crazed Armodon: it gets +3/+0 and trample, and is destroyed at the end step.',
+      'Apes of Rath: after they attack, they stay tapped through your next untap step.',
+    ],
+  },
+  {
+    id: 'tempest-ai-green', name: 'Tempest: the opponent has the green cards', deck: 'GOBLIN_RAIDER', opponent: 'GREEN_STOMPY',
+    hand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'gray_ogre', 'hill_giant', 'monss_goblin_raiders', 'lightning_bolt'],
+    foeHand: ['black_lotus', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'trumpeting_armodon', 'elven_rite', 'provoke', 'eladamris_vineyard', 'hermit_druid'],
+    check: [
+      'Trumpeting Armodon: your opponent makes a small creature of yours block it.',
+      'Provoke: your creature is untapped and has to block.',
+      'Eladamri\'s Vineyard gives you {G}{G} in your first main phase too.',
+      'Hermit Druid finds lands at the end of your turn.',
+    ],
+  },
+  {
     id: 'tempest-ai-black', name: 'Tempest: the opponent has the black cards', deck: 'GREEN_STOMPY', opponent: 'PM_RISEN_ZOMBIE',
     hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_ruby', 'grizzly_bears', 'craw_wurm', 'hill_giant', 'lightning_bolt', 'giant_growth'],
     foeHand: ['mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'bounty_hunter', 'plaguebearer', 'cannibalize', 'volraths_dungeon', 'sarcomancy', 'maddening_imp'],

@@ -38,8 +38,10 @@ export function maxHandSize(state, who) {
   if (state[who].bf.some(c => c.id === 'library_of_leng' || (c.noMaxHandSize && !c.abilitiesLost))) return Infinity;
   // Cursed Rack: "The chosen player's maximum hand size is four."
   const racked = state[foeOf(who)].bf.some(c => c.id === 'cursed_rack');
+  // Recycle: "Your maximum hand size is two."
+  const own = state[who].bf.find(c => c.handSizeSet !== undefined && !c.abilitiesLost);
   // Solar Flare: "Each player's maximum hand size is increased by three."
-  return Math.max(0, (racked ? 4 : state.ruleset.maxHandSize) + everyone(state).reduce((sum, c) => sum + (c.abilitiesLost || !c.moreHandSize ? 0 : numberOn(c, 2, c.moreHandSize)), 0));
+  return Math.max(0, (own ? own.handSizeSet : racked ? 4 : state.ruleset.maxHandSize) + everyone(state).reduce((sum, c) => sum + (c.abilitiesLost || !c.moreHandSize ? 0 : numberOn(c, 2, c.moreHandSize)), 0));
 }
 
 // The draw of the draw step, or Island Sanctuary's protection instead of it.
@@ -205,7 +207,8 @@ export const COMBAT_PHASES = [
 /** Defensive Maneuvers: who has to block and doesn't yet blocks the weakest attacker that it can. */
 export const forcedBlocks = state => (state.phase !== PHASE.COMBAT_BLOCKERS ? state
   : state[foeOf(state.active)].bf.filter(c => c.mustBlock && isCre(c) && !blocksOf(state, c.iid).length).reduce((s, c) => {
-    const [foe] = s.attackers.map(iid => getBF(s, iid)).filter(at => at && canBlockDuel(c, at, s[c.controller].bf, s)).sort((a, b) => getPow(a, s) - getPow(b, s));
+    // Provoke: any attacker will do. Trumpeting Armodon and Crashing Boars name theirs.
+    const [foe] = s.attackers.map(iid => getBF(s, iid)).filter(at => at && (c.mustBlock === true || at.iid === c.mustBlock) && canBlockDuel(c, at, s[c.controller].bf, s)).sort((a, b) => getPow(a, s) - getPow(b, s));
     return foe ? reduceAction(dlog(s, `${c.name} has to block ${foe.name}.`, "combat"), { type: "DECLARE_BLOCKER", blId: c.iid, attId: foe.iid }) : s;
   }, state));
 
@@ -820,7 +823,8 @@ return enterPhase(ns, next);
 
 // The rest of what happens on entering a phase. advPhase has done everything up to the upkeep abilities.
 export function enterPhase(ns, next) {
-if (next === PHASE.MAIN_1) ns = manaSurge(ns);
+// Eladamri's Vineyard: "At the beginning of each player's first main phase".
+if (next === PHASE.MAIN_1) ns = emitEvent(manaSurge(ns), { type: 'ON_FIRST_MAIN', payload: { activePlayer: ns.active } });
 if ((next === PHASE.MAIN_1 || next === PHASE.MAIN_2) && ns[ns.active].drainedMana?.length) {
   const who = ns.active;
   const { drainedMana } = ns[who];
@@ -904,7 +908,10 @@ if (!(ns.turn === 1 && !ns.ruleset.drawOnFirstTurn && ns.active === "p")) {
   // The player is asked. The AI always skips.
   // Adapted from Card-Forge/forge (i/island_sanctuary.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
   const sanctuary = ns[ns.active].bf.find(c => c.name === "Island Sanctuary");
-  if (sanctuary && ns.active === 'p') {
+  const skips = ns[ns.active].bf.find(c => c.skipsDraw && !c.abilitiesLost); // Recycle
+  if (skips) {
+    ns = dlog(ns, `${skips.name}: ${ns.active} skips the draw step.`, "effect");
+  } else if (sanctuary && ns.active === 'p') {
     ns = createPendingChoice(ns, {
       kind: 'islandSanctuaryDraw', controller: 'p', sourceCardId: sanctuary.iid,
       prompt: 'Island Sanctuary: you may skip your draw',

@@ -448,6 +448,19 @@ const cursed = state => creatures(state, 'o').filter(c => !c.owner && !c.isToken
 
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
+  // Green cards of Tempest
+  awakening: state => creatures(state, 'o').length > creatures(state, 'p').length + 1,
+  broken_fall: state => creatures(state, 'o').length > 0,
+  burgeoning: state => inHand(state, isLand) >= 2,
+  eladamris_vineyard: state => state.o.hand.length > state.p.hand.length,
+  manabond: state => inHand(state, isLand) >= 2 && inHand(state, c => !isLand(c)) <= 1,
+  mirris_guile: true,
+  natures_revolt: state => count(state, 'o', isLand) > count(state, 'p', isLand) && creatures(state, 'o').length >= creatures(state, 'p').length,
+  recycle: state => state.o.hand.length <= 3 && state.o.life > 6,
+  root_maze: state => count(state, 'p', isLand) <= 3 && count(state, 'o', isArt) <= count(state, 'p', isArt),
+  song_of_serenity: state => powerOf(state, 'p', c => c.enchantments?.length) > powerOf(state, 'o', c => c.enchantments?.length),
+  survival_of_the_fittest: state => [...state.o.hand, ...state.o.lib].filter(isCre).length >= 6,
+  volraths_gardens: state => creatures(state, 'o').length >= 2,
   // Red cards of Tempest
   furnace_of_rath: state => state.o.life > totalPower(creatures(state, 'p'), state) * 2 && totalPower(creatures(state, 'o'), state) > totalPower(creatures(state, 'p'), state),
   hand_to_hand: state => !state.o.hand.some(isInst) && creatures(state, 'o').length > 0,
@@ -847,6 +860,8 @@ const stepOf = (thing, op) => thing.steps.find(s => s.op === op);
 /** Where to cast a scripted spell, null to keep it. A creature is always worth casting. */
 function scriptSpell(card, state, x) {
   if (isCre(card)) return [];
+  const green = greenSpell(card, state);
+  if (green !== undefined) return green;
   const white = whiteSpell(card, state, x);
   if (white !== undefined) return white;
   const blue = blueSpell(card, state, x);
@@ -1501,6 +1516,73 @@ function redAbility(card, state, ability) {
   return undefined;
 }
 
+/** The green spells of Tempest that need a rule of their own. Undefined for any other, null to keep it. */
+function greenSpell(card, state) {
+  const does = op => stepOf(card, op);
+  // Elven Rite: both counters on the best creature of its own.
+  if (card.divides) {
+    const own = bestOf(creatures(state, 'o').filter(c => canTarget(c, card, state)), state);
+    return ownMain(state) && own ? Array(card.divides).fill(own.iid) : null;
+  }
+  // Mulch
+  if (does('sortTop')) return ownMain(state) && state.o.lib.length > 8 ? [] : null;
+  // Reap: for what the player's black permanents let it take back.
+  if (does('reap')) return spareMana(state) && count(state, 'p', c => hasColor(c, 'B')) && state.o.gy.some(c => !isLand(c)) ? [] : null;
+  // Respite and Resuscitate, once the player's attack is about to hurt.
+  if (does('preventCombat') && does('gainLife')) {
+    const damage = total(incoming(state));
+    return state.active === 'p' && blocksMade(state) && (damage >= state.o.life || damage >= 6 || dying(state).some(d => value(d.c, state) >= 170)) ? [] : null;
+  }
+  if (does('lend')) return blocksMade(state) && dying(state).some(d => value(d.c, state) >= 90) ? [] : null;
+  // Provoke: the player's creature has to block one that it can't survive, and otherwise it is a card for spare mana.
+  if (does('mustBlock')) {
+    const prey = creatures(state, 'p').filter(c => canTarget(c, card, state));
+    const lured = beforeAttack(state) ? prey.filter(c => attackers(state).some(a => canBlockDuel({ ...c, tapped: false }, a, state.p.bf, state) && getPow(a, state) >= toughnessLeft(c, state) && getPow(c, state) < toughnessLeft(a, state))) : [];
+    return first(bestOf(lured, state)) ?? (spareMana(state) ? first(bestOf(prey, state)) : null) ?? null;
+  }
+  return undefined;
+}
+
+/** The green abilities of Tempest that need a rule of their own. Undefined for any other, null to keep it. */
+function greenAbility(card, state, ability) {
+  const does = op => stepOf(ability, op);
+  const fuel = () => abilityFuel(card, state, ability)[0]?.[0];
+  // Crazed Armodon dies at the end of the turn, so only for the last points or for a creature that is worth more.
+  if (does('doom')) {
+    if (!blocksMade(state)) return null;
+    if (state.active === 'o' && unblocked(state).some(c => c.iid === card.iid)) return totalPower(unblocked(state), state) + 3 >= state.p.life ? {} : null;
+    const fight = ownFights(state).find(f => f.c.iid === card.iid);
+    const power = getPow(card, state);
+    const prey = fight?.foes.find(f => toughnessLeft(f, state) > power && toughnessLeft(f, state) <= power + 3);
+    return prey && value(prey, state) >= value(card, state) + WORTH_A_CREATURE ? {} : null;
+  }
+  // Hermit Druid
+  if (does('digFor')?.find === 'basicLand') return spareMana(state) && state.o.lib.length > 10 ? {} : null;
+  // Skyshroud Ranger: a land on top of the one of this turn.
+  if (does('putLand')) {
+    const lands = state.o.hand.filter(isLand).length;
+    return ownMain(state) && (lands > 1 || (lands && state.landsPlayed)) ? {} : null;
+  }
+  // Survival of the Fittest: the creature card it can best do without, for a much better one.
+  if (does('tutorCreature')) {
+    const given = fuel();
+    const best = Math.max(0, ...state.o.lib.filter(isCre).map(c => presence(c, state)));
+    return given && (ownMain(state) || spareMana(state)) && best >= presence(given, state) + 60 ? { extra: { sacIid: given.iid } } : null;
+  }
+  // Trumpeting Armodon: a creature of the player's that it kills has to step in front of it.
+  if (does('mustBlock')) {
+    if (!(state.active === 'o' && state.phase === PHASE.COMBAT_AFTER_ATTACKERS && state.attackers.includes(card.iid))) return null;
+    const prey = creatures(state, 'p').filter(c => !c.mustBlock && canTarget(c, card, state) && canBlockDuel(c, card, state.p.bf, state) && getPow(card, state) >= toughnessLeft(c, state) && getPow(c, state) < toughnessLeft(card, state));
+    return aimedAt(first(bestOf(prey, state)));
+  }
+  // Volrath's Gardens: what it taps can't block, so only with nobody to block or little life left.
+  if (ability.price === 'untappedCreature' && does('gainLife')) {
+    const spare = fuel();
+    return spare && ownMain(state) && state.phase === PHASE.MAIN_2 && (!creatures(state, 'p').length || state.o.life <= 8) ? { extra: { sacIid: spare.iid } } : null;
+  }
+  return undefined;
+}
+
 /** Spikes and others that live on their +1/+1 counters. Undefined if this is another kind of ability, null to keep it. */
 function counterAbility(card, state, ability) {
   const does = op => stepOf(ability, op);
@@ -1576,6 +1658,8 @@ function abilityPlan(card, state, ability) {
 function scriptAbility(card, state, ability) {
   const does = op => stepOf(ability, op);
   const costsItself = givesItselfUp(ability);
+  const green = greenAbility(card, state, ability); // Before white: Hermit Druid digs too.
+  if (green !== undefined) return green;
   const white = whiteAbility(card, state, ability);
   if (white !== undefined) return white;
   const blue = blueAbility(card, state, ability);
@@ -2412,6 +2496,7 @@ export function chooseX(card, state, most) {
   if (card.id === 'aether_tide') return tidePlan(card, state, most)?.targets.length ?? 0;
   if (card.additionalCost?.type === 'discardCardsX') return Math.min(most, hopeFuel(card, state).length, state.p.hand.length);
   if (card.dividesX) return thunderPlan(card, state, most)?.length ?? 0;
+  if (card.divides) return card.divides; // Elven Rite
   if (card.additionalCost?.type === 'discardLandsX') return scorchPlan(card, state, most)?.targets.length ?? 0;
   if (card.moreTargets === 'X' && card.effect === 'script') return Math.min(most, blackSpell(card, state)?.length ?? 0);
   switch (card.effect) {
@@ -2490,7 +2575,7 @@ export function castExtras(card, targets, state, x) {
     return { moreTgts: targets.slice(1), ...(way?.kick && { kicked: way.kick }) };
   }
   if (card.effect === 'alterLand') { const { from, to } = alterPlan(card, state, targets.length) ?? {}; return { moreTgts: targets.slice(1), hack: { from, to } }; }
-  if (card.moreTargets) return targets?.length > 1 ? { moreTgts: targets.slice(1) } : {};
+  if (card.moreTargets || card.divides) return targets?.length > 1 ? { moreTgts: targets.slice(1) } : {};
   const target = [...state.o.bf, ...state.p.bf].find(c => c.iid === targets?.[0]);
   if (!target) return {};
   if (['exileTwoArtifacts', 'semaphore', 'fusion'].includes(card.effect)) return { tgt2: targets[1] };
@@ -3612,6 +3697,8 @@ export function chooseOption(choice, state) {
   if (choice.sourceCardId && ids.includes('yes') && getBF(state, choice.sourceCardId)?.id === 'dauthi_mindripper') return state.p.hand.length >= 2 ? 'yes' : 'no';
   if (choice.sourceCardId && ids.includes('yes')) {
     const source = getBF(state, choice.sourceCardId);
+    // Manabond empties the hand, so only when there is nothing but lands in it.
+    if (source?.id === 'manabond') return state.o.hand.length && state.o.hand.every(isLand) ? 'yes' : 'no';
     // Chaotic Goo gambles as long as it survives a loss. Magmasaur bursts once that wins the duel or sweeps the player's side.
     if (source?.id === 'chaotic_goo') return source.counters?.P1P1 > 1 ? 'yes' : 'no';
     if (source?.id === 'magmasaur') {
@@ -3978,7 +4065,14 @@ const ANSWERS = {
   // A land gives the most colors. Of everything else it keeps the best.
   keepOnly: (choice, state, ids) => bestBy(state.o.bf.filter(c => ids.includes(c.iid)), c => (choice.kinds[choice.step] === 'land' ? 2 * landMana(c, state).length + landColors(c, state).length : worthOf(c, state))).iid,
   // The color that it has the fewest lands for.
-  searchLand: (choice, state, ids) => bestBy(state.o.lib.filter(c => ids.includes(c.iid)), c => -count(state, 'o', l => isLand(l) && landColors(l, state).some(x => c.produces?.includes(x)))).iid,
+  searchLand: (choice, state, ids) => bestBy(state.o.lib.filter(c => ids.includes(c.iid)), c => (choice.creature ? presence(c, state) : -count(state, 'o', l => isLand(l) && landColors(l, state).some(x => c.produces?.includes(x))))).iid,
+  // Green cards of Tempest
+  // Crashing Boars: one that survives the block, or the least of them.
+  lureBlock: (choice, state, ids) => {
+    const boar = getBF(state, choice.source.iid);
+    return bestBy(state.o.bf.filter(c => ids.includes(c.iid)), c => (toughnessLeft(c, state) > getPow(boar, state) ? 1000 : 0) - value(c, state)).iid;
+  },
+  reap: (choice, state, ids) => bestBy(state.o.gy.filter(c => ids.includes(c.iid)), c => (isLand(c) ? 0 : 1 + keepWorth(c, state)))?.iid ?? 'NONE',
   giveUpLand: (choice, state, ids) => bestBy(state.o.bf.filter(c => ids.includes(c.iid)), c => (c.tapped ? 1 : 0) - 2 * landMana(c, state).length - landColors(c, state).length).iid,
   // Blue cards of Tempest
   // A tapped land, which may come down again this turn.

@@ -5,7 +5,8 @@
 import { everyone, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLegendary, isOfType, isSort } from './cardTypes.js';
 import { COLOR_WORDS, altered, applyPermanentCopy, askLater, buffed, burn, canBeTarget, changedForGood, counterSpell, createToken, destroyIfAble, fizzles, flipFor, foeOf, gainsLife, outOfCombat, pickRandom, printedOf } from '../DuelCore.js';
 import { blocksOf, isBlocked } from './combat.js';
-import { without } from './effects.js';
+import { askFromHand, without } from './effects.js';
+import { askLibraryOrder } from './triggers.js';
 import { UNTIL_END_OF_TURN, addCounters, changeControl, checkControlGrants, checkDeath, checkLegendRule, discardCard, dlog, drawD, getBF, getPow, getTou, hurtCreatures, isProtectedFromSource, loseLife, performDraws, recomputeTypeEffects, tapPermanent, zMove } from './state.js';
 
 const isPlayer = id => id === 'p' || id === 'o';
@@ -152,7 +153,7 @@ const OPS = {
     .reduce((s, c) => (getBF(s, c.iid) ? dlog(zMove(s, c.iid, c.controller, c.owner ?? c.controller, 'hand'), `${card.name} returns ${c.name}.`, 'effect') : s), state),
   /** A permanent, or a card in a graveyard, goes on top of its owner's library. */
   toLibraryTop(state, { to, buried = false }, { card, tgt: aimed, event }) {
-    const tgt = to === 'self' ? card.iid : to === 'subject' ? subjectOf(event) : aimed;
+    const tgt = to === 'self' ? card.iid : to === 'subject' ? subjectOf(event) : to === 'blocker' ? event.blockerId : aimed; // `blocker`: Elven Warhounds
     // A creature that has died since then stays where it is. `buried`: Avenging Angel and Mortuary take it from the graveyard.
     if (to !== 'target' && (buried ? !inGraveyard(state, tgt) : !getBF(state, tgt))) return state;
     const c = getBF(state, tgt);
@@ -328,7 +329,7 @@ const OPS = {
   /** Hesitation: the spell that set it off. */
   counterIt(state, _, { card, event }) {
     const spell = state.stack.find(i => !i.isAbility && i.card.iid === event.cardIid);
-    return spell ? dlog(counterSpell(state, spell), `${card.name} counters ${spell.card.name}.`, 'effect') : state;
+    return spell ? dlog(counterSpell(state, spell), spell.card.uncounterable ? `${card.name} does nothing.` : `${card.name} counters ${spell.card.name}.`, 'effect') : state;
   },
   /** Rebound: "The new target must be a player." Nothing changes if the spell can't target the other one. */
   turnAround(state, _, { card, tgt }) {
@@ -391,7 +392,34 @@ const OPS = {
     return runScript(ns, { steps: won ? win : lose }, { card, caster, targets: [tgt].filter(Boolean), xVal, event });
   },
   /** "Destroy that creature at the beginning of the next end step." */
-  doom: (state, _, { tgt }) => (getBF(state, tgt) ? altered(state, tgt, () => ({ destroyAtNextEnd: true })) : state),
+  doom: (state, { to }, { card, tgt }) => (c => (c ? altered(state, c.iid, () => ({ destroyAtNextEnd: true })) : state))(permanentOf(state, to, { card, tgt })),
+  /** Apes of Rath: "it doesn't untap during its controller's next untap step." */
+  skipUntap: (state, _, { card }) => (getBF(state, card.iid) ? dlog(altered(state, card.iid, () => ({ skipNextUntap: true })), `${card.name} won't untap during its controller's next untap step.`, 'effect') : state),
+  /** "Blocks this turn if able" (Provoke), or with `me`, "blocks this creature" (Trumpeting Armodon). */
+  mustBlock: (state, { me }, { card, tgt }) => (getBF(state, tgt) ? dlog(altered(state, tgt, () => ({ mustBlock: me ? card.iid : true })), `${getBF(state, tgt).name} has to block${me ? ` ${card.name}` : ''} this turn if able.`, 'effect') : state),
+  /** Crashing Boars: "defending player chooses an untapped creature they control. That creature blocks this creature this turn if able." */
+  lureBlock: (state, _, { card, caster }) => askLater(state, 'lureBlock', { source: card, who: foeOf(caster) }),
+  /** "You may put a land card from your hand onto the battlefield." */
+  putLand: (state, _, { card, caster }) => askFromHand(state, caster, card, isLand),
+  /** Manabond: "reveal your hand and put all land cards from it onto the battlefield. If you do, discard your hand." */
+  manabond(state, _, { card, caster }) {
+    const put = state[caster].hand.filter(isLand).reduce((s, c) => zMove(s, c.iid, caster, caster, 'bf'), state);
+    return put[caster].hand.reduce((s, c) => discardCard(s, caster, c.iid, { cause: 'effect', sourceName: card.name }), dlog(put, `${card.name}: ${caster} puts their lands onto the battlefield and discards their hand.`, 'effect'));
+  },
+  /** Mirri's Guile: "look at the top three cards of your library, then put them back in any order." The AI leaves them as they are. */
+  lookTop: (state, _, { card, caster, amount }) => (caster === 'p' && state[caster].lib.length ? askLibraryOrder(state, { cardName: card.name, sourceCardId: card.iid, who: caster, looked: amount, placed: [], noShuffle: true }) : state),
+  /** Mulch: "Reveal the top four cards of your library. Put all land cards revealed this way into your hand and the rest into your graveyard." */
+  sortTop(state, _, { card, caster, amount }) {
+    const top = state[caster].lib.slice(0, amount);
+    const ns = dlog(state, `${card.name}: ${caster} reveals ${top.map(c => c.name).join(', ') || 'nothing'}.`, 'effect');
+    return top.reduce((s, c) => zMove(s, c.iid, caster, caster, isLand(c) ? 'hand' : 'gy'), ns);
+  },
+  /** Survival of the Fittest */
+  tutorCreature: (state, _, { card, caster }) => askLater(state, 'searchLand', { source: card, who: caster, to: 'hand', left: 1, creature: true }),
+  /** Reap: "up to X target cards", X being the black permanents of the opponent. SIMPLIFICATION: they are chosen as this resolves. */
+  reap: (state, _, { card, caster }) => askLater(state, 'reap', { source: card, who: caster, left: state[foeOf(caster)].bf.filter(c => hasColor(c, 'B')).length }),
+  /** Resuscitate: "Until end of turn, creatures you control gain ..." */
+  lend: (state, { to, ability }, { card, caster }) => dlog(groupOf(state, to, { card, caster }).reduce((s, c) => buffed(s, c.iid, { sideAbility: ability }), state), `${card.name}: creatures gain an ability until end of turn.`, 'effect'),
   /** Duct Crawler: "Target creature can't block this creature this turn." */
   cantBlockSource: (state, _, { card, tgt }) => (getBF(state, tgt) ? dlog(buffed(state, tgt, { cantBlockIid: card.iid }), `${getBF(state, tgt).name} can't block ${card.name} this turn.`, 'effect') : state),
   /** Fighting Chance: "For each blocking creature, flip a coin. If you win the flip, prevent all combat damage that would be dealt by that creature this turn." */
@@ -500,10 +528,11 @@ const OPS = {
     const c = permanentOf(state, to, { card, tgt });
     return c ? checkDeath(dlog(addCounters(state, c.iid, counter, amount), `${c.name} gets ${amount} ${counter} counter(s).`, 'effect')) : state;
   },
-  addMana(state, { mana }, { card, caster }) {
-    const pool = { ...state[caster].mana };
+  addMana(state, { mana, who = 'caster' }, { card, caster, event }) {
+    const w = playerOf(who, { caster, event }); // Eladamri's Vineyard: the player whose main phase it is.
+    const pool = { ...state[w].mana };
     for (const color of mana) pool[color] = (pool[color] || 0) + 1;
-    return dlog({ ...state, [caster]: { ...state[caster], mana: pool } }, `${card.name}: ${caster} gets +${mana}.`, 'mana');
+    return dlog({ ...state, [w]: { ...state[w], mana: pool } }, `${card.name}: ${w} gets +${mana}.`, 'mana');
   },
   createToken: (state, { token }, { card, caster, amount }) => createToken(state, token, amount, caster, card.iid),
 };

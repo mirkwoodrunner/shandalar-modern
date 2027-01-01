@@ -8,7 +8,7 @@ import { addCounters, addShackleCounters, changeControl, checkDeath, checkLegend
 import { counters } from './effects.js';
 import { payMana } from './mana.js';
 import { BASIC_LAND_TYPES, COPIERS, altered, applyPermanentCopy, askLater, attachKudzu, counterSpell, createToken, flipFor, kudzuHosts, makeId, pickRandom, worstLandToLose } from '../DuelCore.js';
-import { exchangeAtRandom } from './turn.js';
+import { COMBAT_PHASES, exchangeAtRandom } from './turn.js';
 import { queueUpkeepChoice, resolveUpkeep } from './upkeep.js';
 import { runScript } from './scripts.js';
 import KEYWORDS from '../../data/keywords.js';
@@ -30,6 +30,10 @@ export function evaluateCondition(state, card, condition, payload) {
       && (!condition.color || Boolean(payload.colors?.includes(condition.color))) && (!condition.creature || payload.isCreature);
   }
   if (condition.type === 'byOpponent') return payload.who !== card.controller; // Dirtcowl Wurm, Megrim
+  // Green cards of Tempest
+  if (condition.type === 'byController') return payload.who === card.controller; // Recycle
+  if (condition.type === 'duringCombat') return COMBAT_PHASES.includes(state.phase); // Mongrel Pack
+  if (condition.type === 'auraTargetsSelf') return payload.cardId === card.iid && payload.byAura; // Fugitive Druid
   if (condition.type === 'attacksYou') return payload.attackingPlayer !== card.controller; // Orim's Prayer
   if (condition.type === 'selfBlocks') return payload.blockerId === card.iid && (condition.each || payload.first);
   if (condition.type === 'selfBlockedBy') return payload.attackerId === card.iid;
@@ -1195,14 +1199,15 @@ export function offerCopy(state, item, who) {
 
 // Natural Selection: asks which of the looked-at cards goes on top, then which goes
 // next. `placed` holds the iids picked so far. See RESOLVE_CHOICE's libraryOrder.
-export function askLibraryOrder(state, { cardName, sourceCardId, who, looked, placed }) {
+export function askLibraryOrder(state, { cardName, sourceCardId, who, looked, placed, noShuffle }) {
   const left = state[who].lib.slice(0, looked).filter(c => !placed.includes(c.iid));
   return createPendingChoice(state, {
-    kind: 'libraryOrder', controller: 'p', cardName, sourceCardId, who, looked, placed,
+    kind: 'libraryOrder', controller: 'p', cardName, sourceCardId, who, looked, placed, noShuffle,
     prompt: `${cardName}: choose the ${placed.length ? 'next card' : 'card to put on top'}`,
     options: [
       ...left.map(c => ({ id: c.iid, label: c.name })),
-      ...(placed.length ? [] : [{ id: 'SHUFFLE', label: 'Shuffle the library' }]),
+      // Mirri's Guile has no shuffle.
+      ...(placed.length || noShuffle ? [] : [{ id: 'SHUFFLE', label: 'Shuffle the library' }]),
     ],
   });
 }

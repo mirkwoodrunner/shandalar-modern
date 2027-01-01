@@ -68,9 +68,20 @@ export const dazzled = (state, c) => everyone(state).some(x => x.dazzles && !x.a
 export const outnumbered = (state, c) => Boolean(c.needsMoreLands && !c.abilitiesLost)
   && state[c.controller].bf.filter(isLand).length <= state[c.controller === 'p' ? 'o' : 'p'].bf.filter(isLand).length;
 
+/** Song of Serenity: "Creatures that are enchanted can't attack or block." */
+export const serene = (state, c) => Boolean(c.enchantments?.length) && everyone(state).some(x => x.calmsEnchanted && !x.abilitiesLost);
+
 export function canBlockDuel(bl, at, defBf, state = null) {
 // MTG rule 509.1a: blocking creatures must be untapped.
 if (bl.tapped) return false;
+if (state && serene(state, bl)) return false;
+// Charging Rhino: "can't be blocked by more than one creature."
+if (at.oneBlockerOnly && !at.abilitiesLost && Object.entries(state?.blockers ?? {}).some(([iid, attId]) => attId === at.iid && iid !== bl.iid)) return false;
+// Trumpeting Armodon, Crashing Boars: one that has to block a creature blocks no other one instead, if it can block that one.
+if (typeof bl.mustBlock === 'string' && at.iid !== bl.mustBlock && state?.attackers?.includes(bl.mustBlock)) {
+  const named = everyone(state).find(c => c.iid === bl.mustBlock);
+  if (named && canBlockDuel(bl, named, defBf, state)) return false;
+}
 if (state && dazzled(state, bl)) return false;
 // Ydwen Efreet: lost the coin flip this combat -- can't block again this turn.
 if (bl.cantBlockThisTurn) return false;

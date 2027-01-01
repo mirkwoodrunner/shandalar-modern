@@ -156,10 +156,11 @@ export const QUESTIONS = {
   // Land Tax and Harrow: which basic land, one at a time. `left` is how many more may be taken, `taken`
   // how many were. `may`: they can stop before that.
   // `land`: Wood Elves look for a Forest, which doesn't have to be basic. `named`: Welkin Hawk looks for another one.
-  searchLand(ns, { source, who, to, left, may, tapped, land, named, taken = 0 }) {
-    const found = ns[who].lib.filter(c => (named ? c.name === named : isLand(c) && (land ? c.subtype?.split(" ").includes(land) : c.subtype?.startsWith("Basic"))));
-    const what = named ?? (land ? `${land} card` : "basic land card");
-    const args = { to, left, may, tapped, land, named, taken };
+  // `creature`: Survival of the Fittest looks for any creature card.
+  searchLand(ns, { source, who, to, left, may, tapped, land, named, creature, taken = 0 }) {
+    const found = ns[who].lib.filter(c => (named ? c.name === named : creature ? isCre(c) : isLand(c) && (land ? c.subtype?.split(" ").includes(land) : c.subtype?.startsWith("Basic"))));
+    const what = named ?? (creature ? "creature card" : land ? `${land} card` : "basic land card");
+    const args = { to, left, may, tapped, land, named, creature, taken };
     // Whoever finds nothing still gets to see that.
     if (!found.length && !taken && ns[who].lib.length && left) return askWhich(ns, 'searchLand', who, source, `no ${what} in your library`, [], args, "Done");
     if (!left || !found.length) {
@@ -763,6 +764,17 @@ export const QUESTIONS = {
     const choice = askWhich(ns, 'ruin', source.controller, source, "choose a permanent whose ruin counters change", own, { settled }, "Done");
     return { ...choice, pendingChoice: { ...choice.pendingChoice, options: choice.pendingChoice.options.map((o, i) => (own[i] ? { ...o, label: `${o.label}: ${own[i].counters?.RUIN ? "take it off" : "add one"}` } : o)) } };
   },
+  // Crashing Boars: the defending player chooses which of their creatures has to block it.
+  lureBlock(ns, { source, who }) {
+    const boar = getBF(ns, source.iid);
+    const able = boar ? ns[who].bf.filter(c => isCre(c) && canBlockDuel(c, boar, ns[who].bf, ns)) : [];
+    return able.length ? askWhich(ns, 'lureBlock', who, source, "choose a creature of yours to block it", able) : ns;
+  },
+  // Reap: "Return up to X target cards from your graveyard to your hand".
+  reap(ns, { source, who, left, picked = [] }) {
+    const cards = ns[who].gy.filter(c => c.iid !== source.iid);
+    return left > 0 && cards.length ? askWhich(ns, 'reap', who, source, `choose a card to return to your hand (${left} left)`, cards, { left, picked }, "Done") : ns;
+  },
   summons(ns, { source, who, pool, first = null }) {
     const cards = ns[foeOf(who)].lib.filter(c => pool.includes(c.iid) && c.iid !== first);
     return cards.length ? askWhich(ns, 'summons', who, source, first ? "choose a creature for your opponent" : "choose a creature for you", cards, { pool, first }) : ns;
@@ -1245,8 +1257,8 @@ export const sworn = (state, who, iids) => ({ ...state, turnState: { ...state.tu
 
 /** What the answer to a question from above does, by the kind of the pendingChoice. The state no longer has the question. */
 export const MORE_ANSWERS = {
-  searchLand(ns, { controller: who, source, to, left, may, tapped, land, named, taken }, id) {
-    const next = { source, who, to, may, tapped, land, named };
+  searchLand(ns, { controller: who, source, to, left, may, tapped, land, named, creature, taken }, id) {
+    const next = { source, who, to, may, tapped, land, named, creature };
     if (id === "NONE") return askLater(ns, 'searchLand', { ...next, left: 0, taken });
     const moved = zMove(ns, id, who, who, to);
     return askLater(tapped ? altered(moved, id, () => ({ tapped: true })) : moved, 'searchLand', { ...next, left: left - 1, taken: taken + 1 });
@@ -1259,6 +1271,15 @@ export const MORE_ANSWERS = {
   putFromHand(ns, { controller: who, source }, id) {
     const card = ns[who].hand.find(c => c.iid === id);
     return card ? zMove(dlog(ns, `${source.name}: ${who} puts ${card.name} onto the battlefield.`, "effect"), id, who, who, "bf") : ns;
+  },
+  lureBlock(ns, { source }, id) {
+    return dlog(altered(ns, id, () => ({ mustBlock: source.iid })), `${source.name}: ${getBF(ns, id)?.name} has to block it this turn.`, "effect");
+  },
+  reap(ns, { controller: who, source, left, picked }, id) {
+    if (id === "NONE") return ns;
+    const card = ns[who].gy.find(c => c.iid === id);
+    const back = dlog(zMove(ns, id, who, who, "hand"), `${source.name}: ${who} returns ${card?.name} to their hand.`, "effect");
+    return askLater(back, 'reap', { source, who, left: left - 1, picked: [...picked, id] });
   },
   preacher(ns, { source, taker }, id) {
     const taken = changeControl(ns, id, taker, { grantorIid: source.iid, condition: "whileGrantorTapped" });

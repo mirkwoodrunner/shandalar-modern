@@ -4432,6 +4432,15 @@ no longer fits it, or is protected from the source, the whole script does nothin
 | `sacrificeUnless` | sacrifice `amount` lands of the type `land`, or the source |
 | `newHand` | `who` discards their hand and draws as many cards |
 | `destroyAndDefect` | `to: "target"` is destroyed, and its controller gains control of the source |
+| `skipUntap` | the source doesn't untap during its controller's next untap step |
+| `mustBlock` | `to: "target"`: it blocks this turn if able. `me`: it has to block the source |
+| `lureBlock` | the defending player chooses the creature that has to block the source |
+| `putLand`, `manabond` | a land card from the hand onto the battlefield; all of them, and then the hand is discarded |
+| `lookTop` | the top `amount` cards of the library, put back in any order |
+| `sortTop` | reveal the top `amount` cards; lands to hand, the rest to the graveyard |
+| `tutorCreature` | a creature card from the library to the hand |
+| `reap` | up to one card from the graveyard to hand for each black permanent of the opponent |
+| `lend` | `to` gets the `ability` until end of turn |
 
 `to: "subject"` is the card that the event is about: what was dealt damage, or what died. `who: "victim"` is the controller of
 what was dealt damage.
@@ -4532,6 +4541,20 @@ resolves. Countered, or with all of its targets gone, it goes to the graveyard a
   defending player.
 - **Costs:** `discardCreaturesX` and `discardLandsX` discard X cards of a kind (Scorched Earth).
 - **Simplification:** with Mogg Assassin, the opponent chooses their target as the ability resolves, and not when it is activated.
+
+## 36.10 Rules that came with the green cards of Tempest
+
+- **Forced blocks** (`mustBlock`): `true` means the creature blocks an attacker if it can. An id means it has to block that
+  attacker (Trumpeting Armodon, Crashing Boars), and may not block another one if it can block the named one.
+- **One blocker** (`oneBlockerOnly`): only one creature can block Charging Rhino.
+- **Enchanted creatures** (`calmsEnchanted`): with Song of Serenity they can't attack or block.
+- **Dividing counters** (`divides`): Elven Rite names a target once for each counter that it gets.
+- **Uncounterable** (`uncounterable`): a counterspell resolves, and Scragnoth stays on the stack.
+- **Hand size and draw step:** `handSizeSet` sets the maximum hand size (Recycle), and `skipsDraw` skips the draw step.
+- **Entering tapped** (`entersTappedAll`): with Root Maze, artifacts and lands enter tapped.
+- **First main phase** (`ON_FIRST_MAIN`): Eladamri's Vineyard adds its mana then.
+- **Simplification:** the cards of Reap are chosen as it resolves, up to the number of black permanents of the opponent.
+  The AI leaves the order of Mirri's Guile as it is.
 
 # 37. Numbers in texts
 

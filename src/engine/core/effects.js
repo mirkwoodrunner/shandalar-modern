@@ -198,7 +198,7 @@ export const countered = what => (ns, { card, caster, tgt, item }) => {
   return spell && CAN_COUNTER[card.effect](spell, ns, caster) ? what(ns, spell, card, caster) : dlog(ns, `${card.name} fizzles -- no legal target on the stack.`, "effect");
 };
 
-export const counters = countered((ns, spell, card) => dlog(counterSpell(ns, spell), `${card.name} counters ${spell.card.name}.`, "effect"));
+export const counters = countered((ns, spell, card) => dlog(counterSpell(ns, spell), spell.card.uncounterable ? `${card.name} does nothing.` : `${card.name} counters ${spell.card.name}.`, "effect"));
 
 export const inGraveyard = (state, iid) => { const who = ["p", "o"].find(w => state[w].gy.some(c => c.iid === iid)); return who ? { who, card: state[who].gy.find(c => c.iid === iid) } : null; };
 

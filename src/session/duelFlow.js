@@ -1319,16 +1319,18 @@ export function createDuelFlow(host) {
       return pick(`${card.name}: choose a land type to change`, types.map(type => option(type, type)), from => ({ hack: { from } }));
     }
     // Rolling Thunder: how much damage each target gets, until all of it is divided.
-    if (card.dividesX) {
+    // Elven Rite shares out two counters the same way.
+    if (card.dividesX || card.divides) {
       const { given = [], next = target } = known;
-      const left = x - given.length;
+      const left = (card.divides ?? x) - given.length;
+      const [one, many] = card.divides ? ['counter', 'counters'] : ['damage', 'damage'];
       const others = spellTargets(card, state()).filter(id => id !== next && !given.includes(id));
       if (next && (left === 1 || !others.length)) return again({ given: [...given, ...Array(left).fill(next)], next: null });
       if (next) {
-        return pick(`${card.name}: choose how much damage is dealt to ${targetOption(next).label}`, Array.from({ length: left }, (_, i) => option(String(i + 1), `${i + 1} damage`)),
+        return pick(`${card.name}: choose how ${card.divides ? 'many counters go on' : 'much damage is dealt to'} ${targetOption(next).label}`, Array.from({ length: left }, (_, i) => option(String(i + 1), `${i + 1} ${i ? many : one}`)),
           n => ({ given: [...given, ...Array(Number(n)).fill(next)], next: null }));
       }
-      if (left) return pick(`${card.name}: choose another target (${left} damage to go)`, others.map(targetOption), id => ({ next: id }));
+      if (left) return pick(`${card.name}: choose another target (${left} ${left > 1 ? many : one} to go)`, others.map(targetOption), id => ({ next: id }));
       const { given: _, next: __, ...rest } = known;
       return cast(card, target, x, cost, { ...rest, moreTgts: given.slice(1) });
     }

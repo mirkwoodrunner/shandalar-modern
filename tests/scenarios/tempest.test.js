@@ -5,7 +5,8 @@
 // One row for each kind of ability, and for each rule that came with them. Keywords have their own tests.
 
 import { describe, expect, it, vi } from 'vitest';
-import { blocksOf, canBlockDuel, getPow, getTou } from '../../src/engine/DuelCore.js';
+import { blocksOf, canBlockDuel, getPow, getTou, maxHandSize } from '../../src/engine/DuelCore.js';
+import { forcedBlocks } from '../../src/engine/core/turn.js';
 import { computeCharacteristics } from '../../src/engine/layers.js';
 import { aiDecide } from '../../src/engine/AI.js';
 import { castExtras, chooseOption, permanentTargets, planAbility, spellTargets } from '../../src/engine/aiCards.js';
@@ -1467,6 +1468,107 @@ describe('The red cards of Tempest with rules of their own', () => {
       expect(aiDecide(alone).filter(a => a.type === 'DECLARE_ATTACKER')).toEqual([]);
       const pressed = at({ phase: PHASE.COMBAT_BLOCKERS, oLife: 3, p: [mine('hill_giant')], o: [theirs('mogg_flunkies')], fights: [['p-hill_giant', null]] });
       expect(aiDecide(pressed).filter(a => a.type === 'DECLARE_BLOCKER')).toEqual([]);
+    });
+  });
+
+  describe('green cards', () => {
+    const main = (p = [], o = [], more = {}) => at({ p: p.map(c => (typeof c === 'string' ? mine(c) : c)), o: o.map(c => (typeof c === 'string' ? theirs(c) : c)), ...more });
+    const ability = id => CARD_DB_TEMPEST.find(c => c.id === id).activatedAbilities[0].id;
+
+    it.each([
+      ['rampages with Nature\'s Revolt', () => casts(main(['forest'], [], { hand: ['natures_revolt'] }), 'p-natures_revolt'), s => size(s, 'p-forest'), [2, 2]],
+      ['gives other Elves forestwalk and shroud with Eladamri', () => main(['eladamri_lord_of_leaves', 'llanowar_elves']), s => words(s, 'p-llanowar_elves').sort(), ['FORESTWALK', 'SHROUD']],
+      ['grows Skyshroud Elite and War Beast for nonbasic lands', () => main(['skyshroud_elite', 'skyshroud_war_beast'], ['ancient_tomb', 'wasteland']), s => [size(s, 'p-skyshroud_elite'), size(s, 'p-skyshroud_war_beast')], [[2, 3], [2, 2]]],
+      ['taps artifacts and lands that enter under Root Maze', () => casts(main(['root_maze'], [], { hand: ['sol_ring'] }), 'p-sol_ring'), s => find(s, 'p-sol_ring').tapped, true],
+      ['sorts the top four cards with Mulch', () => casts(main([], [], { hand: ['mulch'] }), 'p-mulch'), s => [s.p.hand.length, s.p.lib.length], [4, 16]],
+      ['gains 1 life for each attacker with Respite', () => casts(main([], ['hill_giant', 'grizzly_bears'], { hand: ['respite'], active: 'o', phase: PHASE.COMBAT_AFTER_BLOCKERS, fights: [['o-hill_giant', null], ['o-grizzly_bears', null]] }), 'p-respite'), s => [s.p.life, s.fogActive], [22, true]],
+      ['splits two counters with Elven Rite', () => casts(main(['grizzly_bears', 'hill_giant'], [], { hand: ['elven_rite'] }), 'p-elven_rite', 'p-grizzly_bears', { moreTgts: ['p-hill_giant'] }), s => [size(s, 'p-grizzly_bears'), size(s, 'p-hill_giant')], [[3, 3], [4, 4]]],
+      ['puts both on one with Elven Rite', () => casts(main(['grizzly_bears'], [], { hand: ['elven_rite'] }), 'p-elven_rite', 'p-grizzly_bears', { moreTgts: ['p-grizzly_bears'] }), s => size(s, 'p-grizzly_bears'), [4, 4]],
+      ['sacrifices Endangered Armodon next to a small creature', () => casts(main(['endangered_armodon'], [], { hand: ['savannah_lions'] }), 'p-savannah_lions'), s => ids(s.p.gy), ['p-endangered_armodon']],
+      ['returns Jackalope Herd when its controller casts a spell', () => casts(main(['jackalope_herd'], [], { hand: ['shock'] }), 'p-shock', 'o'), s => ids(s.p.hand), ['p-jackalope_herd']],
+      ['draws for a spell and skips the draw step with Recycle', () => casts(main(['recycle'], [], { hand: ['shock'] }), 'p-shock', 'o'), s => [s.p.hand.length, maxHandSize(s, 'p')], [1, 2]],
+    ])('%s', (_, play, seen, expected) => expect(seen(play())).toEqual(expected));
+
+    it('will not counter Scragnoth', () => {
+      const spell = { id: 's', caster: 'o', card: theirs('scragnoth'), targets: [], xVal: 0 };
+      const answered = go({ ...main([], [], { hand: ['dismiss'] }), stack: [spell] }, { type: 'CAST_SPELL', who: 'p', iid: 'p-dismiss', tgt: 's' }, { type: 'RESOLVE_STACK' });
+      expect(answered.stack.map(i => i.id)).toEqual(['s']);
+    });
+
+    it('allows one blocker for Charging Rhino, and none for enchanted creatures under Song of Serenity', () => {
+      const s = main(['charging_rhino'], ['grizzly_bears', 'hill_giant'], { phase: PHASE.COMBAT_BLOCKERS, fights: [['p-charging_rhino', 'o-grizzly_bears']] });
+      expect(canBlockDuel(find(s, 'o-hill_giant'), find(s, 'p-charging_rhino'), s.o.bf, s)).toBe(false);
+      const worn = main(['song_of_serenity'], [theirs('grizzly_bears', { enchantments: [{ ...theirs('pacifism'), mod: {} }] })]);
+      expect(canBlockDuel(find(worn, 'o-grizzly_bears'), find(worn, 'p-song_of_serenity'), worn.o.bf, worn)).toBe(false);
+    });
+
+    it('makes a creature block with Trumpeting Armodon, and with Provoke', () => {
+      const s = main(['trumpeting_armodon', 'grizzly_bears'], ['hill_giant'], { phase: PHASE.COMBAT_AFTER_ATTACKERS, fights: [['p-trumpeting_armodon', null], ['p-grizzly_bears', null]] });
+      const called = use(s, 'p-trumpeting_armodon', 'o-hill_giant', { abilityId: ability('trumpeting_armodon') });
+      const blocking = { ...called, phase: PHASE.COMBAT_BLOCKERS };
+      expect([canBlockDuel(find(blocking, 'o-hill_giant'), find(blocking, 'p-grizzly_bears'), blocking.o.bf, blocking), forcedBlocks(blocking).blockers['o-hill_giant']]).toEqual([false, 'p-trumpeting_armodon']);
+      const provoked = casts(main([], [theirs('hill_giant', { tapped: true })], { hand: ['provoke'] }), 'p-provoke', 'o-hill_giant');
+      expect([find(provoked, 'o-hill_giant').tapped, find(provoked, 'o-hill_giant').mustBlock]).toEqual([false, true]);
+    });
+
+    it('lets the defending player choose the blocker of Crashing Boars', () => {
+      const s = go(main(['crashing_boars'], ['grizzly_bears', 'hill_giant'], { phase: PHASE.COMBAT_ATTACKERS }), { type: 'DECLARE_ATTACKER', iid: 'p-crashing_boars' });
+      const asked = advanceTo(s, PHASE.COMBAT_AFTER_ATTACKERS);
+      expect([asked.pendingChoice?.controller, asked.pendingChoice && chooseOption(asked.pendingChoice, asked)]).toEqual(['o', 'o-grizzly_bears']);
+    });
+
+    it('asks for the cards of Reap, Burgeoning and Survival of the Fittest', () => {
+      const reaped = casts(main([], ['scathe_zombies'], { hand: ['reap'], pGy: [mine('shock'), mine('leap')] }), 'p-reap');
+      expect(ids(answer(reaped, 'p-shock').p.hand)).toEqual(['p-shock']);
+      const found = use(main(['survival_of_the_fittest'], [], { hand: ['grizzly_bears'] }), 'p-survival_of_the_fittest', null, { abilityId: ability('survival_of_the_fittest'), sacIid: 'p-grizzly_bears' });
+      expect([found.pendingChoice?.prompt, ids(found.p.gy)]).toEqual(['Survival of the Fittest: no creature card in your library', ['p-grizzly_bears']]);
+      const sprung = resolve(go(main(['burgeoning'], [], { active: 'o', oHand: ['forest'], hand: ['island'] }), { type: 'PLAY_LAND', who: 'o', iid: 'o-forest' }));
+      expect(ids(answer(sprung, 'p-island').p.bf)).toContain('p-island');
+    });
+
+    it('gives creatures a way to regenerate with Resuscitate, and regenerates with Broken Fall', () => {
+      const lent = casts(main(['grizzly_bears'], [], { hand: ['resuscitate'] }), 'p-resuscitate');
+      expect(find(use(lent, 'p-grizzly_bears', null, { abilityId: 'resuscitate_regenerate' }), 'p-grizzly_bears').regenerating).toBe(true);
+      const fallen = use(main(['broken_fall', 'grizzly_bears']), 'p-broken_fall', 'p-grizzly_bears', { abilityId: ability('broken_fall') });
+      expect([ids(fallen.p.hand), find(fallen, 'p-grizzly_bears').regenerating]).toEqual([['p-broken_fall'], true]);
+    });
+
+    it('adds {G}{G} for whoever has their first main phase with Eladamri\'s Vineyard', () => {
+      const s = advanceTo(main(['eladamris_vineyard'], [], { mana: 0, phase: PHASE.DRAW, active: 'o' }), PHASE.MAIN_1);
+      expect([s.o.mana.G, s.p.mana.G]).toEqual([2, 0]);
+    });
+
+    it('holds Apes of Rath down after an attack, and puts the blocker of Elven Warhounds on its owner\'s library', () => {
+      const attack = cards => go(main(cards, ['hill_giant'], { phase: PHASE.COMBAT_ATTACKERS }), { type: 'DECLARE_ATTACKER', iid: `p-${cards[0]}` });
+      expect(find(advanceTo(attack(['apes_of_rath']), PHASE.COMBAT_AFTER_ATTACKERS), 'p-apes_of_rath').skipNextUntap).toBe(true);
+      const blocking = go(advanceTo(attack(['elven_warhounds']), PHASE.COMBAT_BLOCKERS), { type: 'DECLARE_BLOCKER', blId: 'o-hill_giant', attId: 'p-elven_warhounds' });
+      expect(advanceTo(blocking, PHASE.COMBAT_AFTER_BLOCKERS).o.lib[0].iid).toBe('o-hill_giant');
+    });
+
+    it('draws for an Aura on Fugitive Druid, and sacrifices Crazed Armodon at the end step', () => {
+      const druid = casts(main(['fugitive_druid'], [], { hand: ['pacifism'] }), 'p-pacifism', 'p-fugitive_druid');
+      expect(druid.p.hand).toHaveLength(1);
+      const crazed = use(main(['crazed_armodon']), 'p-crazed_armodon', null, { abilityId: ability('crazed_armodon') });
+      expect([size(crazed, 'p-crazed_armodon'), words(crazed, 'p-crazed_armodon')]).toEqual([[6, 3], ['TRAMPLE']]);
+      expect(ids(advanceTo(crazed, PHASE.END).p.gy)).toEqual(['p-crazed_armodon']);
+    });
+
+    it('leaves four Dogs after Mongrel Pack dies in combat, and empties the hand for Manabond', () => {
+      const bitten = casts(main(['mongrel_pack'], [], { hand: ['shock'], phase: PHASE.COMBAT_BEGIN }), 'p-shock', 'p-mongrel_pack');
+      expect(bitten.p.bf.filter(c => c.isToken)).toHaveLength(4);
+      const bond = advanceTo(main(['manabond'], [], { hand: ['forest', 'shock'], phase: PHASE.MAIN_2 }), PHASE.END);
+      const after = answer(bond, 'yes');
+      expect([ids(after.p.bf).includes('p-forest'), ids(after.p.gy)]).toEqual([true, ['p-shock']]);
+    });
+
+    it('lets the AI use the green cards', () => {
+      const plan = s => { const a = planAbility(s); return a && [a.sourceId, a.targets?.[0] ?? null]; };
+      expect(plan(at({ active: 'p', phase: PHASE.END, o: [theirs('hermit_druid')] }))).toEqual(['o-hermit_druid', null]);
+      const called = at({ active: 'o', phase: PHASE.COMBAT_AFTER_ATTACKERS, o: [theirs('trumpeting_armodon')], p: [mine('grizzly_bears')], fights: [['o-trumpeting_armodon', null]] });
+      expect(plan(called)).toEqual(['o-trumpeting_armodon', 'p-grizzly_bears']);
+      const targets = (id, more) => spellTargets(theirs(id), at({ active: 'o', ...more }));
+      expect(targets('elven_rite', { o: [theirs('grizzly_bears')] })).toEqual(['o-grizzly_bears', 'o-grizzly_bears']);
+      expect(targets('provoke', { o: [theirs('craw_wurm')], p: [mine('grizzly_bears')] })).toEqual(['p-grizzly_bears']);
     });
   });
 });
