@@ -8086,6 +8086,7 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | Triggered abilities choose their target as they go on the stack | `stackTriggers` in `core/triggers.js`, `aimTrigger` in `core/questions.js` |
 | Soltari Guerrillas, en-Kor and others are offered in combat | `scriptUse` in `session/cardSupport.js` |
 | Life paid as a cost shows before the spell resolves | `Director.cs` |
+| The entrance of Lord of the Pit (our own demon, black; smoke and claw swipes) | `Demon` in `Effects.Summons.cs`, `smoky` in `apparition.gdshader`, `godot/Models/lord_of_the_pit.glb` |
 | Spirit and Saproling token art from Magic Player Rewards | `CHOSEN` in `scripts/godot-art.mjs` |
 
 ## Playtest fixes (2027-01-01)

@@ -5,6 +5,7 @@ uniform vec4 tint : source_color = vec4(1.0, 0.9, 0.7, 1.0);
 uniform float gone = 0.0; // 0 is all there, 1 has faded away
 uniform float birth = 1.0; // How strongly the edge at the card glows
 uniform float ground = 0.0; // The height of the card
+uniform float smoky = 0.0; // Up to this height over the card it breaks up into rising smoke
 varying vec3 place;
 
 float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
@@ -24,6 +25,12 @@ void fragment() {
 	float left = (noise(place * 13.0) * 0.6 + noise(place * 31.0) * 0.4) * 0.45 + clamp((place.y - ground) / 2.2, 0.0, 1.0) * 0.55 - gone * 0.95;
 	if (left < 0.0) discard;
 	vec3 c = COLOR.rgb;
+	if (smoky > 0.0) {
+		float solid = clamp((place.y - ground) / smoky, 0.0, 1.0);
+		vec3 drift = vec3(0.0, TIME * 1.5, 0.0);
+		if (noise(place * 7.0 - drift) * 0.7 + noise(place * 17.0 - drift * 2.0) * 0.3 > solid * 1.2 - 0.04) discard;
+		c = mix(vec3(0.1, 0.07, 0.08), c, solid);
+	}
 	ALBEDO = mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, lessThan(c, vec3(0.04045))) * 0.82;
 	ROUGHNESS = 0.7;
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
