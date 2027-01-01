@@ -1093,3 +1093,179 @@ describe('The blue cards of Tempest with rules of their own', () => {
     });
   });
 });
+
+describe('The black cards of Tempest with rules of their own', () => {
+  const to = (s, phase) => resolve(advanceTo(s, phase));
+  const ability = (id, n = 0) => ({ abilityId: CARD_DB_TEMPEST.find(c => c.id === id).activatedAbilities[n].id });
+  const board = s => [ids(s.p.bf), ids(s.o.bf)];
+  const attack = (s, ...who) => who.reduce((t, id) => go(t, { type: 'DECLARE_ATTACKER', iid: id }), s);
+  /** The player's next upkeep, with these in play. */
+  const upkeep = (own, more = {}) => to(at({ active: 'o', phase: PHASE.END, p: own.map(c => (c.iid ? c : mine(c))), ...more }), PHASE.UPKEEP);
+
+  it('discards and takes cards with Abandon Hope, Thrull Surgeon and Mind Maggots', () => {
+    const hope = casts(at({ hand: ['abandon_hope', 'shock', 'leap', 'terror'], oHand: ['hill_giant', 'sol_ring', 'forest'] }), 'p-abandon_hope', 'o', { xVal: 2, discards: ['p-shock', 'p-leap'] });
+    expect([ids(hope.p.hand), hope.pendingChoice.prompt]).toEqual([['p-terror'], 'Abandon Hope: choose a card to discard (2 to go)']);
+    expect(ids(['o-hill_giant', 'o-forest'].reduce(answer, hope).o.hand)).toEqual(['o-sol_ring']);
+    expect(casts(at({ hand: ['abandon_hope', 'shock'], oHand: ['forest'] }), 'p-abandon_hope', 'o', { xVal: 2, discards: ['p-shock'] }).p.hand).toHaveLength(2); // Too few
+    const surgeon = use(at({ p: [mine('thrull_surgeon')], oHand: ['hill_giant', 'forest'] }), 'p-thrull_surgeon', 'o', ability('thrull_surgeon'));
+    expect([ids(answer(surgeon, 'o-hill_giant').o.hand), ids(surgeon.p.gy)]).toEqual([['o-forest'], ['p-thrull_surgeon']]);
+    const maggots = casts(at({ hand: ['mind_maggots', 'hill_giant', 'grizzly_bears', 'shock'] }), 'p-mind_maggots');
+    expect(maggots.pendingChoice.options.map(o => o.id)).toEqual(['p-hill_giant', 'p-grizzly_bears', 'NONE']);
+    expect(size(answer(answer(maggots, 'p-hill_giant'), 'NONE'), 'p-mind_maggots')).toEqual([4, 4]);
+  });
+
+  it('marks and kills with Bounty Hunter, and pays twice the mana value with Plaguebearer', () => {
+    const marked = use(table(['bounty_hunter', 'o-hill_giant']), 'p-bounty_hunter', 'o-hill_giant', ability('bounty_hunter'));
+    const ready = { ...marked, p: { ...marked.p, bf: marked.p.bf.map(c => ({ ...c, tapped: false })) } };
+    expect([marked, ready].map(s => use(s, 'p-bounty_hunter', 'o-hill_giant', ability('bounty_hunter', 1)).o.bf.length)).toEqual([1, 0]);
+    const plague = C => { const s = at({ mana: 0, p: [mine('plaguebearer')], o: [theirs('grizzly_bears')] }); s.p.mana = { ...s.p.mana, B: 1, C }; return use(s, 'p-plaguebearer', 'o-grizzly_bears', ability('plaguebearer')).o.bf.length; };
+    expect([plague(3), plague(4)]).toEqual([1, 0]);
+  });
+
+  it('exiles itself and a creature with Carrionette, unless {2} is paid, and only from the graveyard', () => {
+    const grave = more => at({ pGy: ['carrionette'].map(id => mine(id)), o: [theirs('hill_giant')], ...more });
+    const asked = use(grave(), 'p-carrionette', 'o-hill_giant', ability('carrionette'));
+    expect(asked.pendingChoice).toMatchObject({ kind: 'exileUnless', controller: 'o' });
+    const [paid, not] = ['PAY', 'NO'].map(id => answer(asked, id));
+    expect([paid, not].map(s => [s.o.bf.length, ids(s.p.gy), ids(s.p.exile)])).toEqual([[1, ['p-carrionette'], []], [0, [], ['p-carrionette']]]);
+    expect(use(table(['carrionette', 'o-hill_giant']), 'p-carrionette', 'o-hill_giant', ability('carrionette')).pendingChoice).toBeFalsy();
+  });
+
+  it('keeps what Coffin Queen raised for as long as she stays tapped', () => {
+    const raised = use(at({ p: [mine('coffin_queen')], oGy: ['hill_giant'].map(id => theirs(id)), hand: ['shock'] }), 'p-coffin_queen', 'o-hill_giant', ability('coffin_queen'));
+    expect(board(raised)).toEqual([['p-coffin_queen', 'o-hill_giant'], []]);
+    expect(ids(to(raised, PHASE.UPKEEP).p.bf)).toContain('o-hill_giant');
+    const killed = casts(raised, 'p-shock', 'p-coffin_queen');
+    expect([board(killed), ids(killed.o.exile)]).toEqual([[[], []], ['o-hill_giant']]);
+  });
+
+  it('exiles one and grows the other with Cannibalize', () => {
+    const asked = casts(table(['o-hill_giant', 'o-grizzly_bears'], { hand: ['cannibalize'] }), 'p-cannibalize', 'o-hill_giant', { moreTgts: ['o-grizzly_bears'] });
+    const done = answer(asked, 'o-hill_giant');
+    expect([ids(done.o.exile), size(done, 'o-grizzly_bears')]).toEqual([['o-hill_giant'], [4, 4]]);
+  });
+
+  it('destroys many with Dregs of Sorrow, Extinction and Living Death', () => {
+    const dregs = casts(table(['o-hill_giant', 'o-grizzly_bears'], { hand: ['dregs_of_sorrow'] }), 'p-dregs_of_sorrow', 'o-hill_giant', { xVal: 2, moreTgts: ['o-grizzly_bears'] });
+    expect([dregs.o.bf.length, dregs.p.hand.length]).toEqual([0, 2]);
+    const asked = casts(table(['scathe_zombies', 'o-scathe_zombies', 'o-hill_giant', 'o-forest'], { hand: ['extinction'] }), 'p-extinction');
+    expect(asked.pendingChoice.options).toEqual([{ id: 'Giant', label: 'Giant (1 of your opponent\'s)' }, { id: 'Zombie', label: 'Zombie (1 of yours, 1 of your opponent\'s)' }]);
+    expect(board(answer(asked, 'Zombie'))).toEqual([[], ['o-hill_giant', 'o-forest']]);
+    const swapped = casts(at({ hand: ['living_death'], p: [mine('hill_giant'), mine('forest')], pGy: ['craw_wurm', 'shock'].map(id => mine(id)), o: [theirs('grizzly_bears')], oGy: ['air_elemental'].map(id => theirs(id)) }), 'p-living_death');
+    expect([board(swapped).map(l => l.sort()), ids(swapped.p.gy).sort(), ids(swapped.o.gy)]).toEqual([[['p-craw_wurm', 'p-forest'], ['o-air_elemental']], ['p-hill_giant', 'p-living_death', 'p-shock'], ['o-grizzly_bears']]);
+  });
+
+  it('makes creatures attack or die with Maddening Imp, only before combat in the opponent\'s turn', () => {
+    const s = at({ active: 'o', phase: PHASE.UPKEEP, p: [mine('maddening_imp')], o: [theirs('hill_giant'), theirs('wall_of_stone')] });
+    const mad = use(s, 'p-maddening_imp', null, ability('maddening_imp'));
+    expect(find(mad, 'o-hill_giant').mustAttack).toBe(true);
+    const idle = { ...mad, o: { ...mad.o, bf: mad.o.bf.map(c => ({ ...c, tapped: true })) } };
+    expect(ids(to(idle, PHASE.UPKEEP).o.bf)).toEqual(['o-wall_of_stone']);
+    expect(find(use(table(['maddening_imp', 'o-hill_giant']), 'p-maddening_imp', null, ability('maddening_imp')), 'p-maddening_imp').tapped).toBe(false);
+  });
+
+  it('keeps the upkeeps of Carnophage, Crovax, Kezzerdrix, Sarcomancy and Pit Spawn', () => {
+    const phage = upkeep(['carnophage']);
+    expect(['yes', 'no'].map(id => answer(phage, id)).map(s => [s.p.life, find(s, 'p-carnophage').tapped])).toEqual([[19, false], [20, true]]);
+    const crovax = upkeep([mine('crovax_the_cursed', { counters: { P1P1: 4 } }), 'grizzly_bears']);
+    expect([['p-grizzly_bears', 5], ['NONE', 3]].map(([id, n]) => size(answer(crovax, id), 'p-crovax_the_cursed')[0] === n)).toEqual([true, true]);
+    expect([[], [theirs('grizzly_bears')]].map(o => upkeep(['kezzerdrix'], { o }).p.life)).toEqual([16, 20]);
+    expect([upkeep(['sarcomancy']).p.life, upkeep(['sarcomancy'], { o: [theirs('scathe_zombies')] }).p.life]).toEqual([19, 20]);
+    expect(casts(at({ hand: ['sarcomancy'] }), 'p-sarcomancy').p.bf.map(c => c.name)).toEqual(['Sarcomancy', 'Zombie']);
+  });
+
+  it('notices damage and deaths with Bellowing Fiend, Pit Spawn, Death Pits of Rath, Grave Pact and Mortuary', () => {
+    const fought = (own, foe, more = []) => {
+      const sent = to(attack(at({ phase: PHASE.COMBAT_ATTACKERS, p: [mine(own), ...more.map(id => mine(id))], o: [theirs(foe)] }), `p-${own}`), PHASE.COMBAT_BLOCKERS);
+      return to(go(sent, { type: 'DECLARE_BLOCKER', blId: `o-${foe}`, attId: `p-${own}` }), PHASE.COMBAT_END);
+    };
+    const fiend = fought('bellowing_fiend', 'air_elemental');
+    expect([fiend.p.life, fiend.o.life]).toEqual([17, 17]);
+    expect(ids(fought('pit_spawn', 'wall_of_stone').o.exile)).toEqual(['o-wall_of_stone']);
+    const pits = casts(table(['death_pits_of_rath', 'o-craw_wurm'], { hand: ['shock'] }), 'p-shock', 'o-craw_wurm');
+    expect(pits.o.bf).toHaveLength(0);
+    const pact = casts(table(['grave_pact', 'grizzly_bears', 'o-craw_wurm'], { hand: ['shock'] }), 'p-shock', 'p-grizzly_bears');
+    expect(pact.o.bf).toHaveLength(0);
+    const buried = casts(table(['mortuary', 'grizzly_bears'], { hand: ['shock'] }), 'p-shock', 'p-grizzly_bears');
+    expect([buried.p.lib[0].iid, ids(buried.p.gy)]).toEqual(['p-grizzly_bears', ['p-shock']]);
+  });
+
+  it('counts for Minion of the Wastes, Revenant, Entropic Specter and Endless Scream', () => {
+    const minion = casts(table([], { hand: ['minion_of_the_wastes'] }), 'p-minion_of_the_wastes');
+    const paid = answer(minion, '7');
+    expect([paid.p.life, size(paid, 'p-minion_of_the_wastes')]).toEqual([13, [7, 7]]);
+    expect(size(at({ p: [mine('revenant')], pGy: ['hill_giant', 'shock', 'craw_wurm'].map(id => mine(id)) }), 'p-revenant')).toEqual([2, 2]);
+    const scream = casts(table(['grizzly_bears'], { hand: ['endless_scream'] }), 'p-endless_scream', 'p-grizzly_bears', { xVal: 3 });
+    expect(size(scream, 'p-grizzly_bears')).toEqual([5, 2]);
+  });
+
+  it('destroys a creature with Spinal Graft once something targets it', () => {
+    const worn = casts(table(['grizzly_bears'], { hand: ['spinal_graft', 'leap'] }), 'p-spinal_graft', 'p-grizzly_bears');
+    expect(size(worn, 'p-grizzly_bears')).toEqual([5, 5]);
+    expect(casts(worn, 'p-leap', 'p-grizzly_bears').p.bf).toHaveLength(0);
+  });
+
+  it('grows Skeleton Scavengers each time they regenerate', () => {
+    const s = at({ p: [mine('skeleton_scavengers', { counters: { P1P1: 2 } })], hand: ['shock'] });
+    const shot = casts(use(s, 'p-skeleton_scavengers', null, ability('skeleton_scavengers')), 'p-shock', 'p-skeleton_scavengers');
+    expect([find(shot, 'p-skeleton_scavengers').tapped, size(shot, 'p-skeleton_scavengers')]).toEqual([true, [3, 3]]);
+  });
+
+  it('draws for life with Necrologia in the own end step, and gives cards back with Death\'s Duet', () => {
+    const s = at({ hand: ['necrologia'], phase: PHASE.END });
+    const drawn = casts(s, 'p-necrologia', null, { xVal: 4 });
+    expect([drawn.p.life, drawn.p.hand.length, casts(at({ hand: ['necrologia'] }), 'p-necrologia', null, { xVal: 4 }).p.life]).toEqual([16, 4, 20]);
+    const duet = casts(at({ hand: ['deaths_duet'], pGy: ['hill_giant', 'grizzly_bears'].map(id => mine(id)) }), 'p-deaths_duet', 'p-hill_giant', { moreTgts: ['p-grizzly_bears'] });
+    expect(ids(duet.p.hand).sort()).toEqual(['p-grizzly_bears', 'p-hill_giant']);
+  });
+
+  it('trades creatures with Recurring Nightmare, and locks a hand with Volrath\'s Dungeon', () => {
+    const s = use(at({ p: [mine('recurring_nightmare'), mine('grizzly_bears')], pGy: ['craw_wurm'].map(id => mine(id)) }), 'p-recurring_nightmare', 'p-craw_wurm', { ...ability('recurring_nightmare'), sacIid: 'p-grizzly_bears' });
+    expect([ids(s.p.bf), ids(s.p.hand), ids(s.p.gy)]).toEqual([['p-craw_wurm'], ['p-recurring_nightmare'], ['p-grizzly_bears']]);
+    const lock = use(at({ p: [mine('volraths_dungeon')], hand: ['shock'], oHand: ['hill_giant', 'forest'] }), 'p-volraths_dungeon', 'o', { ...ability('volraths_dungeon', 1), sacIid: 'p-shock' });
+    expect(answer(lock, 'o-forest').o.lib[0].iid).toBe('o-forest');
+    const freed = use(at({ active: 'o', p: [mine('volraths_dungeon')] }), 'p-volraths_dungeon', null, ability('volraths_dungeon'), 'o');
+    expect([freed.p.bf.length, freed.o.life]).toEqual([0, 15]);
+  });
+
+  describe('the AI', () => {
+    const plan = s => { const a = planAbility(s); return a && [a.sourceId, a.targets?.[0] ?? null]; };
+    const main = (o, p = [], more = {}) => at({ active: 'o', o: o.map(id => (id.iid ? id : theirs(id))), p: p.map(id => (id.iid ? id : mine(id))), ...more });
+    const targets = (id, s, x = null) => spellTargets(theirs(id), s, x);
+    const asks = s => chooseOption(s.pendingChoice, s);
+
+    it.each([
+      ['marks the best creature with Bounty Hunter', () => main(['bounty_hunter'], ['serra_angel', 'grizzly_bears']), ['o-bounty_hunter', 'p-serra_angel']],
+      ['collects the bounty', () => main(['bounty_hunter'], [mine('serra_angel', { counters: { BOUNTY: 1 } })]), ['o-bounty_hunter', 'p-serra_angel']],
+      ['uses Carrionette when the player can\'t pay', () => main([], ['serra_angel'], { oGy: ['carrionette'].map(id => theirs(id)) }), ['o-carrionette', 'p-serra_angel']],
+      ['raises the best creature with Coffin Queen', () => main(['coffin_queen'], [], { pGy: ['serra_angel', 'savannah_lions'].map(id => mine(id)) }), ['o-coffin_queen', 'p-serra_angel']],
+      ['kills what it can pay for with Plaguebearer', () => main(['plaguebearer'], ['serra_angel']), ['o-plaguebearer', 'p-serra_angel']],
+      ['trades a small creature for a big one', () => main(['recurring_nightmare', 'savannah_lions'], [], { oGy: ['serra_angel'].map(id => theirs(id)) }), ['o-recurring_nightmare', 'o-serra_angel']],
+      ['flies with Crovax past the blockers', () => main([theirs('crovax_the_cursed', { counters: { P1P1: 4 } })], ['hill_giant']), ['o-crovax_the_cursed', null]],
+      ['pays life against the player\'s Dungeon', () => main([], ['volraths_dungeon'], { oHand: ['shock'] }), ['p-volraths_dungeon', null]],
+    ])('%s', (_, state, expected) => expect(plan(state())).toEqual(expected));
+
+    it('casts the black spells where they help', () => {
+      const big = main(['savannah_lions'], ['serra_angel', 'grizzly_bears']);
+      expect(targets('cannibalize', big)).toEqual(['p-serra_angel', 'p-grizzly_bears']);
+      expect([targets('dregs_of_sorrow', big, 2), castExtras(theirs('dregs_of_sorrow'), ['p-serra_angel', 'p-grizzly_bears'], big)]).toEqual([['p-serra_angel', 'p-grizzly_bears'], { moreTgts: ['p-grizzly_bears'] }]);
+      expect([targets('extinction', big), targets('extinction', main(['serra_angel'], ['serra_angel']))]).toEqual([[], null]);
+      expect([targets('living_death', main([], ['serra_angel'], { oGy: ['craw_wurm'].map(id => theirs(id)) })), targets('living_death', main(['serra_angel'], []))]).toEqual([[], null]);
+      const hope = main([...many(theirs('swamp'), 4)], [], { oHand: ['forest', 'abandon_hope'], hand: ['serra_angel'] });
+      expect([targets('abandon_hope', hope, 1), castExtras(theirs('abandon_hope'), ['p'], hope, 1)]).toEqual([['p'], { discards: ['o-forest'] }]);
+      const duet = main([], [], { oGy: ['craw_wurm', 'savannah_lions', 'serra_angel'].map(id => theirs(id)) });
+      expect(targets('deaths_duet', duet).sort()).toEqual(['o-craw_wurm', 'o-serra_angel']);
+      const late = at({ active: 'o', phase: PHASE.END, oHand: ['necrologia'] });
+      expect(aiDecide(late).find(a => a.type === 'CAST_SPELL')).toMatchObject({ iid: 'o-necrologia', xVal: expect.any(Number) });
+    });
+
+    it('answers the questions of the black cards', () => {
+      const death = casts(main(['scathe_zombies'], ['serra_angel', 'scathe_zombies'], { oHand: ['extinction'] }), 'o-extinction', null, {}, 'o');
+      expect(asks(death)).toBe('Angel');
+      const eaten = casts(main([], ['serra_angel', 'grizzly_bears'], { oHand: ['cannibalize'] }), 'o-cannibalize', 'p-serra_angel', { moreTgts: ['p-grizzly_bears'] }, 'o');
+      expect(asks(eaten)).toBe('p-serra_angel');
+      const ransomed = use(at({ pGy: ['carrionette'].map(id => mine(id)), o: [theirs('serra_angel'), ...many(theirs('plains'), 2)] }), 'p-carrionette', 'o-serra_angel', ability('carrionette'));
+      expect(asks(ransomed)).toBe('PAY');
+    });
+  });
+});

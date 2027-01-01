@@ -130,6 +130,8 @@ const AURAS = {
   virus: { foe: (c, state) => (c.counters?.VIRUS ? 0 : value(c, state) * (toughnessLeft(c, state) <= 2 ? 0.9 : 0.5)) },
   paralyze: { foe: (c, state) => (c.paralyzed || c.counters?.PARALYSIS || c.enchantments?.some(e => e.mod?.paralyzed) ? 0 : value(c, state) * 0.7) },
   // -- Tempest --
+  endless_scream: { own: (c, state) => (isOfType(c, 'Wall') || isIdle(c) ? 0 : blockable(c, state) ? 35 : 80) },
+  spinal_graft: { own: c => (isIdle(c) ? 0 : 55) },
   flickering_ward: { own: (c, state) => (state.p.bf.some(x => isCre(x) && !isColorless(x)) ? value(c, state) * 0.3 : 0) },
   // For one that would rather stay at home.
   samite_blessing: { own: (c, state) => (c.activated || isOfType(c, 'Wall') || creatures(state, 'o').length < 2 ? 0 : 50 - 8 * getPow(c, state)) },
@@ -438,6 +440,13 @@ const cursed = state => creatures(state, 'o').filter(c => !c.owner && !c.isToken
 
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
+  // Black cards of Tempest
+  death_pits_of_rath: state => creatures(state, 'p').length > creatures(state, 'o').length,
+  grave_pact: state => creatures(state, 'o').length > 0,
+  mortuary: state => creatures(state, 'o').some(c => value(c, state) >= 130),
+  recurring_nightmare: state => state.o.gy.some(isCre) && creatures(state, 'o').length > 0,
+  sarcomancy: true,
+  volraths_dungeon: state => state.o.hand.length >= 2,
   // Blue cards of Tempest
   equilibrium: state => [...state.o.hand, ...state.o.lib].filter(isCre).length >= 5,
   hesitation: state => inHand(state, c => !isLand(c)) <= 2, // It would counter the AI's own next spell too.
@@ -815,7 +824,8 @@ const SCRIPT_AIMS = { permanent: () => true, land: isLand, creature: isCre, arti
   shadowAttacker: (c, _, state) => hasKw(c, KEYWORDS.SHADOW.id, state) && combats(state).some(f => f.att.iid === c.iid),
   firstStriker: (c, _, state) => isCre(c) && hasKw(c, KEYWORDS.FIRST_STRIKE.id, state), trampler: (c, _, state) => isCre(c) && hasKw(c, KEYWORDS.TRAMPLE.id, state),
   ownCreature: c => isCre(c) && c.controller === 'o', ownAttacker: c => isCre(c) && c.attacking && c.controller === 'o', reflection: c => isOfType(c, 'Reflection'), foesEnchantment: c => isEnch(c) && c.controller === 'p',
-  artifactOrCreature: c => isArt(c) || isCre(c), nontokenCreature: c => isCre(c) && !c.isToken, allured: (c, card, state) => isCre(c) && getPow(c, state) <= (card.counters?.TREASURE ?? 0) };
+  artifactOrCreature: c => isArt(c) || isCre(c), nontokenCreature: c => isCre(c) && !c.isToken, allured: (c, card, state) => isCre(c) && getPow(c, state) <= (card.counters?.TREASURE ?? 0),
+  bountied: c => isCre(c) && c.counters?.BOUNTY > 0, accompanied: (c, _, state) => isCre(c) && creatures(state, c.controller).length > 1 };
 const OWN_BURIED = { ownBuriedCard: () => true, ownBuriedCreature: isCre, ownBuriedArtifact: isArt, ownBuriedLand: isLand, ownBuriedInstant: isInst, ownBuriedSorcery: isSort };
 const stepOf = (thing, op) => thing.steps.find(s => s.op === op);
 
@@ -826,6 +836,8 @@ function scriptSpell(card, state, x) {
   if (white !== undefined) return white;
   const blue = blueSpell(card, state, x);
   if (blue !== undefined) return blue;
+  const black = blackSpell(card, state, x);
+  if (black !== undefined) return black;
   // Reality Anchor: on an attacker that the AI could stop without shadow. It draws a card, so it is never wasted.
   if (stepOf(card, 'loseKeyword')) return groundWalker(card, state, [stepOf(card, 'loseKeyword').keyword]) ?? (spareMana(state) ? first(bestOf(creatures(state, 'p').filter(c => canTarget(c, card, state)), state)) : null) ?? null;
   if (card.additionalCost?.type === 'payLifeX') return hatred(card, state)?.targets ?? null;
@@ -1283,6 +1295,83 @@ function blueAbility(card, state, ability) {
   return undefined;
 }
 
+/** What is destroyed of each side if every creature of this type goes: how much better that is for the AI. */
+const typeGain = (state, type) => creatures(state, 'p').filter(c => isOfType(c, type)).reduce((sum, c) => sum + value(c, state), 0)
+  - creatures(state, 'o').filter(c => isOfType(c, type)).reduce((sum, c) => sum + value(c, state), 0);
+const typesOf = cards => [...new Set(cards.flatMap(c => (c.subtypeEff ?? c.subtype ?? '').split(' ')))].filter(Boolean);
+/** Abandon Hope: the cards that the AI can best do without, lands first once it has enough of them. */
+const hopeFuel = (card, state) => state.o.hand.filter(c => c.iid !== card.iid && (isLand(c) ? count(state, 'o', isLand) >= 4 : LESSER.hand(c, state) <= 50))
+  .sort((a, b) => LESSER.hand(a, state) - LESSER.hand(b, state));
+/** Necrologia: cards up to a full hand, for the life that the AI can spare. */
+const necroDraw = state => Math.min(state.o.life - 9, 8 - state.o.hand.length, state.o.lib.length - 5);
+
+/** The black spells of Tempest that need a rule of their own. Undefined for any other, null to keep it. */
+function blackSpell(card, state) {
+  const does = op => stepOf(card, op);
+  const prey = aim => creatures(state, 'p').filter(c => canTarget(c, card, state) && SCRIPT_AIMS[aim](c, card, state)).sort((a, b) => value(b, state) - value(a, state));
+  if (card.castOnly === 'ownEndStep') return necroDraw(state) >= 3 ? [] : null;
+  if (card.additionalCost?.type === 'discardCardsX') return ownMain(state) && state.p.hand.length && hopeFuel(card, state).length ? ['p'] : null;
+  // The player's best for two counters on their least.
+  if (does('cannibalize')) {
+    const theirs = prey('creature');
+    return ownMain(state) && theirs.length > 1 && value(theirs[0], state) >= 110 ? [theirs[0].iid, theirs[theirs.length - 1].iid] : null;
+  }
+  if (card.moreTargets === 2 && does('regrow')) {
+    const best = state.o.gy.filter(isCre).sort((a, b) => presence(b, state) - presence(a, state)).slice(0, 2);
+    return ownMain(state) && best.length === 2 ? best.map(c => c.iid) : null;
+  }
+  if (card.moreTargets === 'X' && does('destroy')) {
+    const theirs = prey(card.aim);
+    return ownMain(state) && theirs.length && (theirs.length > 1 || value(theirs[0], state) >= 90) ? theirs.map(c => c.iid) : null;
+  }
+  if (does('extinguish')) return ownMain(state) && typesOf(creatures(state, 'p')).some(type => typeGain(state, type) >= MIN_SWEEP_GAIN) ? [] : null;
+  if (does('livingDeath')) {
+    const gain = who => risen(state, who) - creatures(state, who).reduce((sum, c) => sum + value(c, state), 0);
+    return ownMain(state) && gain('o') - gain('p') >= MIN_SWEEP_GAIN ? [] : null;
+  }
+  return undefined;
+}
+
+/** The black abilities of Tempest that need a rule of their own. Undefined for any other, null to keep it. */
+function blackAbility(card, state, ability) {
+  const does = op => stepOf(ability, op);
+  const prey = () => creatures(state, 'p').filter(c => canTarget(c, card, state) && SCRIPT_AIMS[ability.aim](c, card, state)).sort((a, b) => value(b, state) - value(a, state));
+  const calm = ownMain(state) || spareMana(state);
+  // Bounty Hunter: the best one first, and it collects before it marks another.
+  if (does('addCounters')?.counter === 'BOUNTY') {
+    const [best] = calm && !creatures(state, 'p').some(c => c.counters?.BOUNTY > 0) ? prey() : [];
+    return best ? { targets: [best.iid] } : null;
+  }
+  if (ability.aim === 'bountied') return calm && prey().length ? { targets: [prey()[0].iid] } : null;
+  // Carrionette: it stays where it is if they pay, so it's worth a try with mana to spare. Otherwise only if they can't.
+  if (does('ransom')) {
+    const open = state.p.bf.filter(c => isLand(c) && !c.tapped).length;
+    const [best] = spareMana(state) || (ownMain(state) && open < 2) ? prey() : [];
+    return best && value(best, state) >= 80 ? { targets: [best.iid] } : null;
+  }
+  // Plaguebearer: the best one that it has the mana for.
+  if (ability.twicePerValue) {
+    for (const c of calm || blocksMade(state) ? prey().filter(b => value(b, state) >= 60) : []) {
+      const wanted = { targets: [c.iid], price: applyCostTax(abilityManaWith(ability, null, state, { target: c }), card, state, true) };
+      if (use(card, ability, state, wanted)) return wanted;
+    }
+    return null;
+  }
+  if (does('madden')) return SPELLS.sirensCall(card, state) ? {} : null;
+  // Crovax
+  const grant = does('grantKeyword');
+  if (grant?.to === 'self' && grant.keyword === KEYWORDS.FLYING.id && !ability.price && !ability.life) {
+    return evasionTarget(card, state, { keywords: [grant.keyword] }, c => c.iid === card.iid) ? {} : null;
+  }
+  // Volrath's Dungeon: five life to be rid of the player's, and lands to spare for the AI's own.
+  if (ability.anyPlayer && does('destroy')?.to === 'self') return card.controller === 'p' && ownMain(state) && state.o.life >= 14 && state.o.hand.length ? {} : null;
+  if (does('cardToTop')) {
+    const spare = count(state, 'o', isLand) >= 4 && state.p.hand.length && state.o.hand.find(isLand);
+    return spare ? { targets: ['p'], extra: { sacIid: spare.iid } } : null;
+  }
+  return undefined;
+}
+
 /** Spikes and others that live on their +1/+1 counters. Undefined if this is another kind of ability, null to keep it. */
 function counterAbility(card, state, ability) {
   const does = op => stepOf(ability, op);
@@ -1362,6 +1451,8 @@ function scriptAbility(card, state, ability) {
   if (white !== undefined) return white;
   const blue = blueAbility(card, state, ability);
   if (blue !== undefined) return blue;
+  const black = blackAbility(card, state, ability);
+  if (black !== undefined) return black;
   const own = shadowAbility(card, state, ability) ?? (ability.removes || ability.price ? counterAbility(card, state, ability) : undefined);
   if (own !== undefined) return own || null;
   if (does('grantKeyword')?.to?.whose === 'caster') return rally({ ...card, steps: ability.steps }, state) && { targets: [] };
@@ -2188,6 +2279,8 @@ export function chooseX(card, state, most) {
     return bestBy(dying(state).filter(d => d.missing <= most && canTarget(d.c, card, state)), d => value(d.c, state))?.missing ?? 0;
   }
   if (card.id === 'aether_tide') return tidePlan(card, state, most)?.targets.length ?? 0;
+  if (card.additionalCost?.type === 'discardCardsX') return Math.min(most, hopeFuel(card, state).length, state.p.hand.length);
+  if (card.moreTargets === 'X' && card.effect === 'script') return Math.min(most, blackSpell(card, state)?.length ?? 0);
   switch (card.effect) {
     case 'luckyNumber': {
       const best = bestBy(Array.from({ length: most }, (_, i) => i + 1), x => luckOf(state, x));
@@ -2240,7 +2333,9 @@ const makesMana = card => card.additionalCost?.type === 'sacrificeCreature' && c
 const weakest = state => bestBy(creatures(state, 'o'), c => -(isDoomed(c, state) ? 0 : value(c, state)));
 
 /** What CAST_SPELL needs besides a target and X. */
-export function castExtras(card, targets, state) {
+export function castExtras(card, targets, state, x) {
+  if (card.additionalCost?.type === 'discardCardsX') return { discards: hopeFuel(card, state).slice(0, x).map(c => c.iid) };
+  if (card.castOnly === 'ownEndStep') return { xVal: necroDraw(state) };
   if (card.additionalCost?.type === 'payLifeX') return { xVal: hatred(card, state)?.xVal };
   if (makesMana(card)) return { additionalCostIid: weakest(state)?.iid };
   if (card.id === 'aether_tide') return { discards: tidePlan(card, state, targets.length)?.fuel.map(c => c.iid), ...(targets.length > 1 && { moreTgts: targets.slice(1) }) };
@@ -2261,9 +2356,9 @@ export function castExtras(card, targets, state) {
     return { moreTgts: targets.slice(1), ...(way?.kick && { kicked: way.kick }) };
   }
   if (card.effect === 'alterLand') { const { from, to } = alterPlan(card, state, targets.length) ?? {}; return { moreTgts: targets.slice(1), hack: { from, to } }; }
+  if (card.moreTargets) return targets?.length > 1 ? { moreTgts: targets.slice(1) } : {};
   const target = [...state.o.bf, ...state.p.bf].find(c => c.iid === targets?.[0]);
   if (!target) return {};
-  if (card.moreTargets) return targets.length > 1 ? { moreTgts: targets.slice(1) } : {};
   if (['exileTwoArtifacts', 'semaphore', 'fusion'].includes(card.effect)) return { tgt2: targets[1] };
   if (card.effect === 'textSwapLandtype') return { fromKw: walkOf(target), toKw: usefulWalk(state) };
   if (card.effect === 'textSwapColor') return { fromColor: colorWordsOf(target)[0], toColor: theirColor(state) };
@@ -2313,7 +2408,7 @@ const manaIn = cost => String(cost ?? '').split(',').filter(part => !/^(T|sac.*|
 
 // One use of an ability as a planned action, or null if it can't be paid. It never pays with its own source.
 function use(card, ability, state, { targets = [], xVal = null, extra = {}, urgent = false, price = null }) {
-  let cost = price ?? manaIn(ability.mana && ability.id ? ability.mana : ability.cost?.generic ?? (typeof ability.cost === 'string' ? ability.cost : ''));
+  let cost = price ?? (ability.perCounter ? abilityManaWith(ability, null, state, { card }) : null) ?? manaIn(ability.mana && ability.id ? ability.mana : ability.cost?.generic ?? (typeof ability.cost === 'string' ? ability.cost : ''));
   if (xVal && /X/.test(cost)) cost = cost.replace(/X/g, ability.xMana ? ability.xMana.repeat(xVal) : `,${xVal}`).split(',').reduce((a, b) => addCosts(a, b));
   const others = { ...state, o: { ...state.o, bf: state.o.bf.filter(c => c.iid !== card.iid) } };
   const { tapActions, affordable } = buildTapActions(others, price ?? applyCostTax(cost, card, state, true));
@@ -3178,10 +3273,13 @@ function preventSome(card, state, amount) {
 /** One use of an ability that has a rule here and is worth it now, or null. */
 export function planAbility(state) {
   if (top(state) && top(state).caster !== 'p') return null;
-  for (const card of [...state.o.bf, ...state.p.bf]) {
+  // Carrionette waits in the graveyard.
+  const buried = state.o.gy.filter(c => c.activatedAbilities?.some(a => a.zone === 'gy')).map(c => ({ ...c, controller: 'o' }));
+  for (const card of [...state.o.bf, ...state.p.bf, ...buried]) {
     // The second creature that Fusion melded has its own ability.
     for (const ability of [card.activated, card.lordAbilityGiven, card.secondAbility && { ...card.secondAbility, id: 'second' }, ...(card.activatedAbilities ?? [])]) {
       if (card.controller === 'p' && !ability?.anyPlayer && !ability?.hostControllerOnly) continue;
+      if ((ability?.zone === 'gy') !== buried.includes(card)) continue;
       const rule = ability && ABILITIES[ability.effect];
       if (!rule || !isUsable(card, ability, state)) continue;
       const wanted = rule(card, state, ability);
@@ -3698,6 +3796,20 @@ const ANSWERS = {
     if (stepOf(script, 'tap')) return tapTarget(source, state, c => ids.includes(c.iid))?.[0] ?? bestBy(creatures(state, 'p').filter(c => ids.includes(c.iid)), c => (c.tapped ? 0 : value(c, state)))?.iid;
     return bestBy(ids, id => standing(played(duelReducer(state, { type: 'RESOLVE_CHOICE', optionId: id }))));
   },
+  // Black cards of Tempest
+  exileUnless: (choice, state) => (value(getBF(state, choice.iid), state) >= 60 && buildTapActions(state, choice.options[0].price).affordable ? 'PAY' : 'NO'),
+  cannibalize: (choice, state, ids) => bestBy(inPlayOf(state, ids), c => (c.controller === 'p' ? 1 : -1) * value(c, state)).iid,
+  // Somebody small, or whoever is left before the last counter goes.
+  feed(choice, state, ids) {
+    const prey = bestBy(creatures(state, 'o').filter(c => ids.includes(c.iid) && c.iid !== choice.source.iid), c => -value(c, state));
+    return prey && value(prey, state) <= ((getBF(state, choice.source.iid).counters?.P1P1 ?? 0) > 1 ? 70 : 120) ? prey.iid : 'NONE';
+  },
+  extinguish: (choice, state, ids) => bestBy(ids, type => typeGain(state, type)),
+  shedHand(choice, state, ids) {
+    const least = bestBy(state.o.hand.filter(c => ids.includes(c.iid)), c => -presence(c, state));
+    return choice.shed < 2 && presence(least, state) <= 120 ? least.iid : 'NONE';
+  },
+  cardToTop: (choice, state, ids) => bestBy(state.o.hand.filter(c => ids.includes(c.iid)), c => -keepWorth(c, state)).iid,
   takeCard: (choice, state, ids) => bestBy(state.p.hand.filter(c => ids.includes(c.iid)), c => (isLand(c) ? 0 : 1 + (c.cmc ?? 0) + (isCre(c) ? presence(c, state) / 100 : 1))).iid,
   protectColor: (choice, state, ids) => wardAgainst(getBF(state, choice.iid), state) ?? ANSWERS.wardColor(choice, state, ids),
   guardSource(choice, state, ids) {

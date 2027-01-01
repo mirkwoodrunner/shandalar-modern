@@ -39,14 +39,18 @@ const KINDS = {
   nontokenCreature: c => isCre(c) && !c.isToken, // Mask of the Mimic
   // "power less than or equal to the number of treasure counters on this enchantment"
   allured: (c, state, card) => isCre(c) && getPow(c, state) <= (card.counters?.TREASURE ?? 0),
+  bountied: c => isCre(c) && c.counters?.BOUNTY > 0, // Bounty Hunter
+  accompanied: (c, state) => isCre(c) && state[c.controller].bf.some(x => isCre(x) && x.iid !== c.iid), // Cannibalize
 };
 /** The player of the event that set off a trigger: who cast, discarded, played a land or took damage, or whose turn it is. */
 const playerOfEvent = event => event?.who ?? event?.casterId ?? event?.activePlayer;
 /** The player that a step means. */
-const playerOf = (who, { caster, tgt, event }) => ({ caster, opponent: caster && foeOf(caster), target: tgt, eventPlayer: playerOfEvent(event) }[who]);
-/** The permanent that a step means with `to`. `host` is what an Aura enchants, and `attacker` the one of the event. */
+const playerOf = (who, { caster, tgt, event }) => ({ caster, opponent: caster && foeOf(caster), target: tgt, eventPlayer: playerOfEvent(event), victim: event?.targetController }[who]);
+/** The card that the event is about: what was dealt damage or died. */
+const subjectOf = event => event?.targetId ?? event?.cardId;
+/** The permanent that a step means with `to`. `host` is what an Aura enchants, and `attacker` and `subject` are those of the event. */
 const permanentOf = (state, to, { card, tgt, event }) => (to === 'host' ? everyone(state).find(c => c.enchantments?.some(e => e.iid === card.iid))
-  : getBF(state, to === 'self' ? card.iid : to === 'attacker' ? event.attackerId : tgt));
+  : getBF(state, to === 'self' ? card.iid : to === 'attacker' ? event.attackerId : to === 'subject' ? subjectOf(event) : tgt));
 /** All permanents that a step means with `{ each, whose?, keyword?, without?, color?, tapped?, nonbasic?, bare?, other? }`. `whose` is a player as for `who`. */
 const groupOf = (state, { each, whose, keyword, without, color, tapped, nonbasic, bare, other }, { card, caster, tgt, event } = {}) => everyone(state).filter(c => KINDS[each](c, state)
   && (!whose || c.controller === playerOf(whose, { caster, tgt, event })) && (!other || c.iid !== card.iid)
@@ -119,20 +123,26 @@ const OPS = {
   loot: (state, { discard = 1 }, { card, caster, amount }) => performDraws(state, caster, amount, [{ id: 'discardChosen', count: discard, sourceName: card.name }]),
   gainLife: (state, { who = 'caster' },{ card, caster, tgt, amount }) => gainsLife(state, { caster, opponent: foeOf(caster), target: tgt }[who], amount, card),
   loseLife: (state, { who = 'caster' }, { card, caster, tgt, amount, event }) => loseLife(state, playerOf(who, { caster, tgt, event }), amount, card.name),
-  destroy(state, { to, buried }, { card, caster, tgt }) {
+  destroy(state, { to, buried }, { card, caster, tgt, event }) {
     // "They can't be regenerated."
     const kill = (s, c) => destroyIfAble(buried ? altered(s, c.iid, () => ({ regenerating: false })) : s, buried ? { ...c, regenerating: false } : c, card);
     if (to?.each) return groupOf(state, to, { caster, tgt }).reduce(kill, state);
-    return getBF(state, tgt) ? kill(state, getBF(state, tgt)) : state;
+    const one = permanentOf(state, to, { card, tgt, event });
+    return one ? kill(state, one) : state;
+  },
+  /** Pit Spawn: a creature that has died stays in the graveyard. */
+  exile(state, { to }, { card, tgt, event }) {
+    const c = permanentOf(state, to, { card, tgt, event });
+    return c ? dlog(zMove(state, c.iid, c.controller, c.owner ?? c.controller, 'exile'), `${card.name} exiles ${c.name}.`, 'effect') : state;
   },
   /** Permanents go back to their owners' hands. */
   bounce: (state, { to }, { card, caster, tgt }) => (to?.each ? groupOf(state, to, { caster, tgt }) : [getBF(state, to === 'self' ? card.iid : tgt)].filter(Boolean))
     .reduce((s, c) => (getBF(s, c.iid) ? dlog(zMove(s, c.iid, c.controller, c.owner ?? c.controller, 'hand'), `${card.name} returns ${c.name}.`, 'effect') : s), state),
   /** A permanent, or a card in a graveyard, goes on top of its owner's library. */
-  toLibraryTop(state, { to, buried = false }, { card, tgt: aimed }) {
-    const tgt = to === 'self' ? card.iid : aimed;
-    // A creature that has died since then stays where it is. `buried`: Avenging Angel comes from the graveyard.
-    if (to === 'self' && (buried ? !inGraveyard(state, tgt) : !getBF(state, tgt))) return state;
+  toLibraryTop(state, { to, buried = false }, { card, tgt: aimed, event }) {
+    const tgt = to === 'self' ? card.iid : to === 'subject' ? subjectOf(event) : aimed;
+    // A creature that has died since then stays where it is. `buried`: Avenging Angel and Mortuary take it from the graveyard.
+    if (to !== 'target' && (buried ? !inGraveyard(state, tgt) : !getBF(state, tgt))) return state;
     const c = getBF(state, tgt);
     const found = c ? { card: c, from: c.controller, owner: c.owner ?? c.controller } : (f => f && { ...f, from: f.owner })(inGraveyard(state, tgt));
     if (!found) return state;
@@ -152,14 +162,19 @@ const OPS = {
     const milled = state[w].lib.slice(0, amount);
     return dlog(milled.reduce((s, c) => zMove(s, c.iid, w, w, 'gy'), state), `${card.name}: ${w} mills ${milled.length} card(s).`, 'effect');
   },
-  regenerate(state, { to }, { card, tgt }) {
+  /** `grows`: "When it regenerates this way, put a +1/+1 counter on it." (Skeleton Scavengers) See regenerateNow. */
+  regenerate(state, { to, grows = false }, { card, tgt }) {
     const c = getBF(state, to === 'self' ? card.iid : tgt);
-    return c ? dlog(altered(state, c.iid, () => ({ regenerating: true })), `${c.name} will regenerate.`, 'effect') : state;
+    return c ? dlog(altered(state, c.iid, () => ({ regenerating: grows ? 'grows' : true })), `${c.name} will regenerate.`, 'effect') : state;
   },
-  /** "Put target creature card from a graveyard onto the battlefield under your control." */
-  reanimate(state, _, { card, caster, tgt }) {
+  /** "Put target creature card from a graveyard onto the battlefield under your control." With `while`, it stays for as long as the source stays tapped and under that control (Coffin Queen). See queenStirs. */
+  reanimate(state, { while: lasts }, { card, caster, tgt }) {
     const found = inGraveyard(state, tgt);
-    return found ? dlog(zMove(state, tgt, found.owner, caster, 'bf'), `${card.name} returns ${found.card.name} under ${caster}'s control.`, 'effect') : state;
+    if (!found) return state;
+    const ns = dlog(zMove(state, tgt, found.owner, caster, 'bf'), `${card.name} returns ${found.card.name} under ${caster}'s control.`, 'effect');
+    // If she has untapped or left by now, that won't happen again.
+    const holder = lasts && getBF(ns, card.iid);
+    return holder?.tapped && holder.controller === caster && getBF(ns, tgt) ? altered(ns, tgt, () => ({ raisedBy: { iid: card.iid, who: caster } })) : ns;
   },
   /** A player sacrifices creatures of their own choice. */
   sacrifice: (state, { who = 'target' }, { card, caster, tgt, amount }) => askLater(state, 'edict', { source: card, who: { caster, opponent: foeOf(caster), target: tgt }[who], left: amount }),
@@ -194,8 +209,8 @@ const OPS = {
   discard(state, { who = 'opponent', picks }, { card, caster, tgt, amount, event }) {
     const victim = playerOf(who, { caster, tgt, event });
     const { hand } = state[victim];
-    // Coercion: the caster sees the hand and chooses.
-    if (picks === 'caster') return hand.length ? askLater(state, 'takeCard', { source: card, who: caster, from: victim }) : state;
+    // Coercion: the caster sees the hand and chooses. Abandon Hope takes several.
+    if (picks === 'caster') return hand.length ? askLater(state, 'takeCard', { source: card, who: caster, from: victim, left: amount }) : state;
     // Bottomless Pit: "discards a card at random."
     if (victim === 'p' && picks !== 'random' && hand.length > amount) return { ...state, pendingCleanupDiscard: { controller: 'p', count: amount, sourceName: card.name } };
     let ns = state;
@@ -216,7 +231,7 @@ const OPS = {
     const ns = isPlayer(tgt) ? { ...state, [tgt]: { ...state[tgt], ...shielded(state[tgt]) } } : altered(state, tgt, shielded);
     return dlog(ns, `${card.name}: the next ${amount} damage to ${getBF(state, tgt)?.name ?? tgt} this turn is prevented.`, 'effect');
   },
-  tap: (state, _, { tgt }) => (getBF(state, tgt) ? tapPermanent(state, getBF(state, tgt).controller, tgt) : state),
+  tap: (state, { to }, { card, tgt }) => (c => (c ? tapPermanent(state, c.controller, c.iid) : state))(permanentOf(state, to, { card, tgt })),
   tapOrUntap(state, _, { tgt }) {
     const c = getBF(state, tgt);
     return !c ? state : c.tapped ? untap(state, c) : tapPermanent(state, c.controller, tgt);
@@ -325,6 +340,37 @@ const OPS = {
   foretell: (state, _, { card, caster }) => askLater(state, 'foretell', { source: card, who: caster }),
   /** Rootwater Mystic: "Look at the top card of target player's library." */
   look: (state, { who = 'target' }, { card, caster, tgt }) => askLater(state, 'look', { source: card, who: caster, owner: playerOf(who, { caster, tgt }) }),
+  /** Carrionette: "Exile this card and target creature unless that creature's controller pays {2}." */
+  ransom: (state, { price }, { card, tgt }) => askLater(state, 'exileUnless', { source: card, iid: tgt, price }),
+  /** Cannibalize. SIMPLIFICATION: if only one of the two is left, an opponent's is exiled, and one of the caster's gets the counters. */
+  cannibalize(state, _, { card, caster, targets }) {
+    if (targets.length > 1) return askLater(state, 'cannibalize', { source: card, who: caster, iids: targets });
+    const [c] = targets.map(iid => getBF(state, iid));
+    return c.controller === caster ? addCounters(state, c.iid, 'P1P1', 2) : OPS.exile(state, { to: 'target' }, { card, tgt: c.iid });
+  },
+  /** Crovax: "you may sacrifice a creature. If you do, put a +1/+1 counter on Crovax. If you don't, remove a +1/+1 counter from Crovax." */
+  feed: (state, _, { card, caster }) => askLater(state, 'feed', { source: card, who: caster }),
+  /** "Destroy all creatures of the creature type of your choice." */
+  extinguish: (state, _, { card, caster }) => askLater(state, 'extinguish', { source: card, who: caster }),
+  /** "Each player exiles all creature cards from their graveyard, then sacrifices all creatures they control, then puts all cards they exiled this way onto the battlefield." */
+  livingDeath(state, _, { card }) {
+    const raised = [state.active, foeOf(state.active)].flatMap(w => state[w].gy.filter(isCre).map(c => ({ w, iid: c.iid })));
+    const exiled = raised.reduce((s, { w, iid }) => zMove(s, iid, w, w, 'exile'), state);
+    const lost = everyone(exiled).filter(isCre);
+    const noted = { ...exiled, turnState: { ...exiled.turnState, sacrificedIids: [...(exiled.turnState.sacrificedIids ?? []), ...lost.map(c => c.iid)] } };
+    const bare = lost.reduce((s, c) => (getBF(s, c.iid) ? zMove(s, c.iid, c.controller, c.owner ?? c.controller, 'gy') : s), noted);
+    return raised.reduce((s, { w, iid }) => (s[w].exile.some(c => c.iid === iid) ? zMove(s, iid, w, w, 'bf') : s),
+      dlog(bare, `${card.name}: ${lost.length} creature(s) are sacrificed, and ${raised.length} return.`, 'effect'));
+  },
+  /** Maddening Imp: every non-Wall creature of the player whose turn it is, also one that has just arrived and can't attack. */
+  madden(state, _, { card }) {
+    const mad = state[state.active].bf.filter(c => isCre(c) && !isOfType(c, 'Wall'));
+    return dlog(mad.reduce((s, c) => altered(s, c.iid, () => ({ mustAttack: true, destroyIfIdleAtEnd: true })), state), `${card.name}: ${mad.length} creature(s) attack this turn if able, or die at the end step.`, 'effect');
+  },
+  /** Mind Maggots: "discard any number of creature cards. For each card discarded this way, put two +1/+1 counters on this creature." */
+  shedHand: (state, _, { card, caster }) => askLater(state, 'shedHand', { source: card, who: caster }),
+  /** Volrath's Dungeon: "Target player puts a card from their hand on top of their library." */
+  cardToTop: (state, { who = 'caster' }, { card, caster, tgt }) => askLater(state, 'cardToTop', { source: card, who: playerOf(who, { caster, tgt }) }),
   /** Sacred Ground: the land of the event comes back from its owner's graveyard. */
   returnLost(state, _, { card, event }) {
     const found = inGraveyard(state, event.cardIid);
@@ -404,6 +450,6 @@ export function runScript(state, { steps, aim }, { card, caster, targets, xVal, 
     if (!OPS[step.op]) return dlog(s, `${card.name}: unknown script op ${step.op}.`, 'script-error');
     if (needsSource >= 0 && i > needsSource && !getBF(state, card.iid)) return s; // Nothing was sacrificed.
     // A step for the target is for each of them (Tidal Surge).
-    return (step.to === 'target' && left.length > 1 ? left : [tgt]).reduce((ns, id) => OPS[step.op](ns, step, { card, caster, tgt: id, amount: amounts[i], xVal, event }), s);
+    return (step.to === 'target' && left.length > 1 ? left : [tgt]).reduce((ns, id) => OPS[step.op](ns, step, { card, caster, tgt: id, targets: left, amount: amounts[i], xVal, event }), s);
   }, state);
 }

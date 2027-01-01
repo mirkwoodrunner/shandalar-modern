@@ -10,7 +10,7 @@ import { auraCard, createPendingChoice, tawnosCoffinReturn } from './triggers.js
 import { addCounters, buildDamageShieldPool, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, destroyAura, destroyPermanent, discardCard, dlog, drawD, getBF, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, loseLife, ownAbility, performDraws, recomputeTypeEffects, revertControlGrant, settled, tapPermanent, withCounter, zMove } from './state.js';
 import { MORE_EFFECTS } from './effects.js';
 import { aimsOf, fits, runScript } from './scripts.js';
-import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isEnch, isInst, isLand, isLandOf, isPerm, isSort, isWall } from './cardTypes.js';
+import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isEnch, isInst, isLand, isLandOf, isOfType, isPerm, isSort, isWall } from './cardTypes.js';
 import { numberOn } from './numbers.js';
 import { applyCostTax, canPay, parseMana, payMana, xLimitsOf, xSymbols, xToPay } from './mana.js';
 import { PHASE } from '../phases.js';
@@ -124,6 +124,7 @@ export const eurekaFits = c => isPerm(c) && !c.subtype?.includes("Aura") && !ONL
 /** The most that can be paid for a creature whose size is what was paid as it entered. */
 export function mostToEnter(state, card, who) {
   if (card.effect === "fellForests") return state[who].bf.filter(c => isLandOf(c, "Forest") && !c.tapped).length;
+  if (card.paysAnyLife) return Math.max(0, state[who].life); // Minion of the Wastes
   const foe = foeOf(who);
   return Math.min(state[who].life, [...state[foe].bf.filter(c => !c.isToken), ...state[foe].gy].filter(c => hasColor(c, "W")).length);
 }
@@ -379,7 +380,7 @@ export const QUESTIONS = {
     return createPendingChoice(ns, {
       kind: 'payToEnter', controller: who, sourceCardId: source.iid, source,
       prompt: source.effect === "fellForests" ? `${source.name}: choose how many Forests to sacrifice` : `${source.name}: choose how much life to pay`,
-      options: Array.from({ length: most + 1 }, (_, n) => ({ id: String(n), label: String(n) })),
+      options: Array.from({ length: most + 1 }, (_, n) => ({ id: String(n), label: source.effect === "fellForests" ? `Sacrifice ${n} Forest${n === 1 ? "" : "s"}` : `Pay ${n} life` })),
     });
   },
   nameAndDiscard: (ns, { source, who, x }) => createPendingChoice(ns, {
@@ -450,8 +451,9 @@ export const QUESTIONS = {
     if (able.length === 1 && !script.may) return runScript(ns, script, { card: source, caster: who, targets: [able[0].iid], event });
     return askWhich(ns, 'aimTrigger', who, source, script.ask ?? "choose a target", able, { script, event }, script.may ? "None" : null);
   },
-  // Coercion: "You choose a card from it."
-  takeCard: (ns, { source, who, from }) => (ns[from].hand.length ? askWhich(ns, 'takeCard', who, source, "choose a card to discard", ns[from].hand, { from }) : ns),
+  // Coercion: "You choose a card from it." Abandon Hope: X cards.
+  takeCard: (ns, { source, who, from, left = 1 }) => (left > 0 && ns[from].hand.length
+    ? askWhich(ns, 'takeCard', who, source, `choose a card to discard${left > 1 ? ` (${Math.min(left, ns[from].hand.length)} to go)` : ""}`, ns[from].hand, { from, left }) : ns),
   willow(ns, { iid }) {
     const self = getBF(ns, iid);
     if (!self) return ns;
@@ -635,6 +637,29 @@ export const QUESTIONS = {
     const [top] = ns[owner].lib;
     return top ? askWhich(dlog(ns, `${source.name}: ${who} looks at the top card of ${owner}'s library.`, "effect"), 'look', who, source, `the top card of ${owner === who ? "your" : "your opponent's"} library`, [top]) : ns;
   },
+  // -- Black cards of Tempest --
+  exileUnless(ns, { source, iid, price }) {
+    const c = getBF(ns, iid);
+    return c ? askToPay(ns, 'exileUnless',c.controller, source, price, `you may pay {${price}}, or ${c.name} is exiled`, `Pay {${price}}`, `Exile ${c.name}`, { iid }) : ns;
+  },
+  cannibalize: (ns, { source, who, iids }) => askWhich(ns, 'cannibalize', who, source, "choose the creature to exile. The other one gets two +1/+1 counters", iids.map(iid => getBF(ns, iid)), { iids }),
+  feed: (ns, { source, who }) => (getBF(ns, source.iid) ? askWhich(ns, 'feed', who, source, "you may choose a creature to sacrifice", ns[who].bf.filter(isCre), {}, "Remove a +1/+1 counter") : ns),
+  extinguish(ns, { source, who }) {
+    const kinds = new Map();
+    for (const c of everyone(ns).filter(isCre)) {
+      // What an animated land still is as a land is no creature type.
+      for (const type of (c.subtypeEff ?? c.subtype ?? "").split(" ").filter(t => t && t !== "Basic" && !LAND_TYPE_MANA[t])) kinds.set(type, [...(kinds.get(type) ?? []), c]);
+    }
+    const count = (all, mine) => all.filter(c => (c.controller === who) === mine).length;
+    const label = (type, all) => `${type} (${[[count(all, true), "yours"], [count(all, false), "your opponent's"]].filter(([n]) => n).map(([n, whose]) => `${n} of ${whose}`).join(", ")})`;
+    return kinds.size ? createPendingChoice(ns, { kind: 'extinguish', controller: who, sourceCardId: source.iid, source, prompt: `${source.name}: choose a creature type to destroy`,
+      options: [...kinds].sort(([a], [b]) => (a < b ? -1 : 1)).map(([type, all]) => ({ id: type, label: label(type, all) })) }) : dlog(ns, `${source.name}: there are no creatures.`, "effect");
+  },
+  shedHand(ns, { source, who, shed = 0 }) {
+    const cards = ns[who].hand.filter(isCre);
+    return cards.length ? askWhich(ns, 'shedHand', who, source, "you may choose a creature card to discard, for two +1/+1 counters", cards, { shed }, shed ? "Done" : "None") : ns;
+  },
+  cardToTop: (ns, { source, who }) => (ns[who].hand.length ? askWhich(ns, 'cardToTop', who, source, "choose a card to put on top of your library", ns[who].hand) : ns),
   // Unnatural Selection. The answer brings its target and X along.
   freeCast(ns, { source, who, iid }) {
     const card = ns[who].lib.find(c => c.iid === iid);
@@ -970,7 +995,8 @@ export const SECOND_ANSWERS = {
     const on = ns.turnState.creatureDamageShields ?? {};
     return dlog({ ...ns, turnState: { ...ns.turnState, creatureDamageShields: { ...on, [guard.iid]: [...(on[guard.iid] ?? []), entry] } } }, `${source.name}: shields against ${name}.`, "effect");
   },
-  takeCard: (ns, { source, from }, id) => dlog(discardCard(ns, from, id, { cause: 'effect', sourceName: source.name }), `${source.name}: ${from} discards ${ns[from].hand.find(c => c.iid === id).name}.`, "effect"),
+  takeCard: (ns, { controller: who, source, from, left }, id) => askLater(dlog(discardCard(ns, from, id, { cause: 'effect', sourceName: source.name }), `${source.name}: ${from} discards ${ns[from].hand.find(c => c.iid === id).name}.`, "effect"),
+    'takeCard', { source, who, from, left: left - 1 }),
   giveUpLand: (ns, { controller: who, source }, id) => dlog(zMove(ns, id, who, who, "gy"), `${source.name}: ${who} sacrifices ${getBF(ns, id).name}.`, "effect"),
   willow(ns, choice, id) {
     const paid = paidFor(ns, choice, id);
@@ -1082,6 +1108,39 @@ export const SECOND_ANSWERS = {
     return dlog(id === "BOTTOM" ? { ...ns, [foe]: { ...ns[foe], lib: [...rest, top] } } : ns, text, "effect");
   },
   look: ns => ns,
+  // -- Black cards of Tempest --
+  exileUnless(ns, choice, id) {
+    const { source, iid } = choice;
+    const paid = paidFor(ns, choice, id);
+    if (paid) return dlog(paid, `${choice.controller} pays for ${getBF(ns, iid)?.name ?? "the creature"} (${source.name}).`, "mana");
+    const c = getBF(ns, iid);
+    const gone = c ? dlog(zMove(ns, iid, c.controller, c.owner ?? c.controller, "exile"), `${source.name} exiles ${c.name} and itself.`, "effect") : ns;
+    const owner = ["p", "o"].find(w => gone[w].gy.some(x => x.iid === source.iid));
+    return owner ? zMove(gone, source.iid, owner, owner, "exile") : gone;
+  },
+  cannibalize(ns, { source, iids }, id) {
+    const c = getBF(ns, id);
+    const other = iids.find(iid => iid !== id);
+    const gone = dlog(zMove(ns, id, c.controller, c.owner ?? c.controller, "exile"), `${source.name} exiles ${c.name}.`, "effect");
+    return getBF(gone, other) ? dlog(addCounters(gone, other, "P1P1", 2), `${getBF(gone, other).name} gets two +1/+1 counters.`, "effect") : gone;
+  },
+  feed(ns, { controller: who, source }, id) {
+    const prey = getBF(ns, id);
+    const fed = prey ? dlog(zMove(ns, id, who, prey.owner ?? who, "gy"), `${source.name}: ${who} sacrifices ${prey.name}.`, "effect") : ns;
+    return getBF(fed, source.iid) ? checkDeath(dlog(addCounters(fed, source.iid, "P1P1", prey ? 1 : -1), `${source.name} ${prey ? "gets" : "loses"} a +1/+1 counter.`, "effect")) : fed;
+  },
+  extinguish: (ns, { source }, type) => everyone(ns).filter(c => isCre(c) && isOfType(c, type))
+    .reduce((s, c) => (getBF(s, c.iid) ? destroyIfAble(s, getBF(s, c.iid), source) : s), dlog(ns, `${source.name}: every ${type} is destroyed.`, "effect")),
+  shedHand(ns, { controller: who, source, shed }, id) {
+    const card = ns[who].hand.find(c => c.iid === id);
+    if (!card) return ns;
+    const lost = dlog(discardCard(ns, who, id, { cause: 'effect', sourceName: source.name }), `${source.name}: ${who} discards ${card.name}.`, "effect");
+    return askLater(getBF(lost, source.iid) ? addCounters(lost, source.iid, "P1P1", 2) : lost, 'shedHand', { source, who, shed: shed + 1 });
+  },
+  cardToTop(ns, { controller: who, source }, id) {
+    const card = ns[who].hand.find(c => c.iid === id);
+    return dlog({ ...ns, [who]: { ...ns[who], hand: ns[who].hand.filter(c => c !== card), lib: [card, ...ns[who].lib] } }, `${source.name}: ${who} puts a card on top of their library.`, "effect");
+  },
   freeCast(ns, { controller: who, source, iid }, id, { tgt, tgt2, xVal = 0 }) {
     const card = ns[who].lib.find(c => c.iid === iid);
     if (!card || id !== "PLAY") return ns;

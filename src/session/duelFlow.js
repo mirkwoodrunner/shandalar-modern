@@ -25,7 +25,7 @@ import { PHASE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
 import { ALL_CARDS } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
 import {
-  BASIC_TYPES, abilitiesOf, aimsAtStack, angelsOnCall, basicTypesOf, commandTargets, EXTRA_COSTS, TWO_TARGETS, landwalksOf, mostXOf, otherLandwalks, sacrificesFor, spellMoments, spellTargets,
+  BASIC_TYPES, usableInGraveyard, abilitiesOf, aimsAtStack, angelsOnCall, basicTypesOf, commandTargets, EXTRA_COSTS, TWO_TARGETS, landwalksOf, mostXOf, otherLandwalks, sacrificesFor, spellMoments, spellTargets,
   stakeOf, unsupportedCards, worthStopping,
 } from './cardSupport.js';
 import { duelLog, turnHeading } from './duelLog.js';
@@ -407,6 +407,7 @@ export function createDuelFlow(host) {
       if (ability.effect === 'bronzeTabletExchange' && !(ability.targets = ability.targets.filter(iid => !owned.has(iid))).length) continue;
       // Nothing is left to choose about its X.
       if (ability.effect === 'reflectSpell' && !(ability.targets = ability.targets.filter(iid => affords('X', mirrorOf(iid), card.iid))).length) continue;
+      if (ability.costAt && !(ability.targets = ability.targets.filter(iid => affords(applyCostTax(ability.costAt[iid], card, s, true), 0, card.iid))).length) continue;
       const cost = applyCostTax(ability.cost, card, s, true);
       const maxX = ability.mostX == null ? null : mostX(cost, ability.mostX, card.iid, ability.xMana);
       if (maxX !== 0 && affords(cost, 0, card.iid)) uses.push({ ...ability, card, cost, maxX });
@@ -437,6 +438,8 @@ export function createDuelFlow(host) {
     for (const card of [...s.p.bf, ...s.o.bf.filter(c => c.activated?.anyPlayer || c.activatedAbilities?.some(ab => ab.anyPlayer || ab.hostControllerOnly))]) found.push(abilityOption(card, s, sorcerySpeed));
     // Mana Beetle
     for (const card of s.p.gy.filter(c => c.graveMana)) found.push({ iid: card.iid, kind: 'mana', targets: null, uses: [{ card, effect: 'graveMana', cost: '', self: false, mana: true, moments: '' }] });
+    // Carrionette
+    for (const card of s.p.gy.filter(usableInGraveyard)) found.push(abilityOption({ ...card, controller: 'p' }, s, sorcerySpeed));
     return found.filter(Boolean);
   }
 
@@ -1154,6 +1157,7 @@ export function createDuelFlow(host) {
     if (lost && !known.sacIid) return pick(use.price === 'cardOnTop' ? `${card.name}: choose a card to put on top of your library` : `${card.name}: choose ${['discard', 'exile'].includes(giveUp) ? 'a card' : aKind(lost)} to ${giveUp}`, lost.map(cardOption), sacIid => ({ sacIid }));
     if (['twoCreatures', 'untappedCreatures'].includes(use.price) && !known.sacIid2) return pick(`${card.name}: now choose another one`, lost.filter(c => c.iid !== known.sacIid).map(cardOption), sacIid2 => ({ sacIid2 }));
     if (use.costWith) cost = priced(known.sacIid);
+    if (use.costAt) cost = applyCostTax(use.costAt[target], card, state(), true);
     const act = abilityId === 'second' ? card.secondAbility : card.activated;
     if (effect === 'paidMana' && act.mana === 'any' && !known.chosenColor) {
       const kinds = [...Object.entries(COLOR_NAMES), ...(act.orColorless ? [['C', 'Colorless']] : [])];
@@ -1226,6 +1230,10 @@ export function createDuelFlow(host) {
       const { discards = [] } = known;
       const left = EXTRA_COSTS.discardCreaturesX(state()).filter(c => !discards.includes(c.iid));
       if (discards.length < x) return pick(`${card.name}: choose a creature card to discard${x > 1 ? ` (${x - discards.length} to go)` : ''}`, left.map(cardOption), iid => ({ discards: [...discards, iid] }));
+    } else if (card.additionalCost?.type === 'discardCardsX') {
+      const { discards = [] } = known;
+      const left = state().p.hand.filter(c => c.iid !== card.iid && !discards.includes(c.iid));
+      if (discards.length < x) return pick(`${card.name}: choose a card to discard${x > 1 ? ` (${x - discards.length} to go)` : ''}`, left.map(cardOption), iid => ({ discards: [...discards, iid] }));
     } else if (card.additionalCost && !['discardRandom', 'payLifeX'].includes(card.additionalCost.type) && !known.additionalCostIid) {
       const fits = EXTRA_COSTS[card.additionalCost.type](state());
       return pick(card.additionalCost.type === 'exileCreature' ? `${card.name}: choose a creature card to exile from your graveyard` : `${card.name}: choose a ${card.additionalCost.type === 'sacrificeLand' ? 'land' : 'creature'} to sacrifice`, fits.map(cardOption), additionalCostIid => ({ additionalCostIid }));
@@ -1304,9 +1312,9 @@ export function createDuelFlow(host) {
       const aimed = [target, ...(known.moreTgts ?? [])];
       const upTo = card.moreTargets - aimed.length; // Reckless Spite has two, Tidal Surge up to three.
       const left = card.moreTargets === 'X' ? x - aimed.length : upTo >= 0 ? upTo : Infinity;
-      const others = spellTargets(card, state()).filter(id => !aimed.includes(id) && id !== known.additionalCostIid && (!known.hack || basicTypesOf(getBF(state(), id)).includes(known.hack.from)));
+      const others = spellTargets(card, state()).filter(id => !aimed.includes(id) && id !== known.additionalCostIid && (!card.samePlayer || getBF(state(), id).controller === getBF(state(), target).controller) && (!known.hack || basicTypesOf(getBF(state(), id)).includes(known.hack.from)));
       if (left > 0 && !others.length && left < Infinity) x = aimed.length; // Fewer lands of this type than of another.
-      const kind = { alterLand: 'land', destroyThenSacrifice: 'enchantment' }[card.effect] ?? 'creature';
+      const kind = { alterLand: 'land', destroyThenSacrifice: 'enchantment' }[card.effect] ?? (/^ownBuried/.test(card.aim) ? 'creature card' : 'creature');
       if (left > 0 && others.length && !known.enough) {
         const done = left === Infinity || (upTo >= 0 && !card.exactTargets) ? [option('done', 'Done')] : [];
         return pick(`${card.name}: choose another target ${kind}${left === Infinity ? '' : ` (${left} to go)`}`, [...done, ...others.map(targetOption)],

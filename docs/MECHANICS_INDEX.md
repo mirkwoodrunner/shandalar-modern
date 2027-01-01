@@ -8004,3 +8004,19 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | Prompts name what is sacrificed: "choose a creature to sacrifice" instead of "choose one to sacrifice" | `duelFlow.js` (`aKind`) |
 | The gamepad's "Next target" no longer skips creatures, because the one under the cursor stands a little higher | `PlayerInput.Pad.cs` (`AtRest`) |
 | Tests | `tests/scenarios/tempest.test.js`, `src/session/__tests__/missingCards.test.js`, card tests `tempest-blue`, `tempest-blue-combat`, `tempest-ai-blue` |
+
+---
+
+## Tempest, step 3: black -- 2026-12-31 (TEMPEST-BLACK-1)
+
+| What | Where |
+|---|---|
+| The 34 cards, and the Zombie of Sarcomancy | `src/data/cardsTempest.js`, `tokens.js` |
+| New steps and aims | `src/data/cardScripts.js`, `src/engine/core/scripts.js` (`docs/SYSTEMS.md` S36.2) |
+| The questions they ask: Abandon Hope, Carrionette, Cannibalize, Crovax, Extinction, Mind Maggots, Volrath's Dungeon, Minion of the Wastes | `src/engine/core/questions.js` |
+| Abilities in the graveyard, mana per counter or mana value, Coffin Queen, damage events | `DuelCore.js`, `core/state.js`, `core/triggers.js`, `core/turn.js`, `layers.js` (`docs/SYSTEMS.md` S36.8) |
+| What the AI does with them. It casts Necrologia in its own end step | `src/engine/aiCards.js` (`blackSpell`, `blackAbility`, `AURAS`, `ANSWERS`), `AI.js` (`planEnd`) |
+| What the player is offered and asked. Carrionette lies beside the hand while it can be used from the graveyard | `src/session/cardSupport.js`, `duelFlow.js`, `duelView.js` |
+| Amounts, such as life to pay, mana to prevent damage or kicks, are chosen with a slider instead of one button for each number. It is the picker that spells with X had, now with a slider too. Two numbers stay buttons | `Waiting.Amounts` (`DuelGame.cs`), `PickNumber` (`Hud.cs`), `PlayerInput.cs` |
+| The six card tests that the owner has finished are off the list | `src/session/testDecks.js` |
+| Tests | `tests/scenarios/tempest.test.js`, `src/session/__tests__/missingCards.test.js`, card tests `tempest-black`, `tempest-black-graveyard`, `tempest-ai-black` |

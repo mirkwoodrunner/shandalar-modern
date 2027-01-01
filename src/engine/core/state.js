@@ -650,9 +650,15 @@ export function noteHit(state, by, on, amount, name = "", combat = false) {
   // Wall of Life: "Whenever Wall of Life is dealt damage, you gain that much life."
   const hurtOne = getBF(ns, on);
   if (hurtOne?.gainsLifeWhenHurt && !hurtOne.abilitiesLost) ns = triggerDamage(ns, hurtOne, hurtOne.controller, hurtOne.controller, -amount);
-  // Jackal Pup, Mogg Maniac, Wall of Essence
-  if (hurtOne?.triggeredAbilities?.some(a => a.trigger.event === 'ON_CREATURE_DAMAGED')) {
+  // Jackal Pup, Mogg Maniac, Wall of Essence, and Death Pits of Rath for every creature
+  const heeds = event => c => c.triggeredAbilities?.some(a => a.trigger.event === event);
+  if (hurtOne && everyone(ns).some(heeds('ON_CREATURE_DAMAGED'))) {
     ns = emitEvent(ns, { type: 'ON_CREATURE_DAMAGED', payload: { cardId: on, amount, combat } });
+    if (!stacksTriggers(ns)) ns = processTriggerQueue(ns);
+  }
+  // "Whenever this creature deals damage to a creature", outside of combat. Combat damage has an event of its own (strike).
+  if (!combat && hurtOne && source?.triggeredAbilities?.some(a => a.condition?.type === 'selfHurtCreature')) {
+    ns = emitEvent(ns, { type: 'ON_DAMAGE_DEALT', payload: { sourceId: by, targetId: on, targetController: hurtOne.controller, amount, combat } });
     if (!stacksTriggers(ns)) ns = processTriggerQueue(ns);
   }
   // Voodoo Doll of Spectral Chaos: "it deals that much damage to that target."
@@ -1131,7 +1137,7 @@ export function drawD(s, who, n = 1) {
 export const FORGOTTEN_ON_LEAVING = [
   "abilitiesLost", "attackedLastTurn", "bandId", "beganTurnUntapped", "berserked", "bleached", "blocksAllAttackers", "canAttackDespiteDefender", "cantAttackTurn", "cantBlockThisTurn", "cantPreventOrRedirectDamage",
   "cantRegenerateThisTurn", "damageSeen", "damageShield", "destroyAtNextEnd", "destroyIfIdleAtEnd", "exileAtNextEnd", "wordsBefore", "ebonyHorsed", "exileOnDeathThisTurn", "forestWhile",
-  "hasDamagedPlayers", "holdsIids", "shieldsIid", "equipsIid", "hexesIid", "preyOf", "backInUpkeepOf", "lockedByIid", "mustAttack", "mustBlock", "signals", "quieted", "standsInFor", "fusedWith", "secondAbility", "paralyzed", "parched", "preventAllDamageByThisTurn", "preventAllDamageToThisTurn", "preventCombatDamageDealt",
+  "hasDamagedPlayers", "holdsIids", "shieldsIid", "equipsIid", "hexesIid", "preyOf", "backInUpkeepOf", "lockedByIid", "raisedBy", "mustAttack", "mustBlock", "signals", "quieted", "standsInFor", "fusedWith", "secondAbility", "paralyzed", "parched", "preventAllDamageByThisTurn", "preventAllDamageToThisTurn", "preventCombatDamageDealt",
   "hushed", "ignoredCurses", "goesAtCleanup", "animatedFrom", "isNow", "ophionMark", "regenerating", "returnToHandNextEnd", "skipNextUntap", "swampFor", "untapStepsSkipRemaining", "vaultIids",
 ];
 
@@ -1542,6 +1548,8 @@ export function regenerateNow(state, c) {
       turnState: { ...ns.turnState, foughtIids: [...(ns.turnState.foughtIids ?? []), c.iid] } };
   }
   ns = dlog(ns, `${c.name} regenerates.`, "effect");
+  // Skeleton Scavengers: "When it regenerates this way, put a +1/+1 counter on it."
+  if (c.regenerating === 'grows') ns = trigger(ns, { card: c, controller: w, run: 'addCounter' }, { iid: c.iid, kind: 'P1P1' });
   return c.lifeWhenGone && !c.abilitiesLost ? triggerDamage(ns, c, w, w, -c.lifeWhenGone) : ns;
 }
 

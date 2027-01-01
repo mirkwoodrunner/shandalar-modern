@@ -62,7 +62,6 @@ public partial class PlayerInput : Node
     public void Forfeit()
     {
         if (_answer is null) return;
-        Hud.CancelX();
         Hud.EndChoice();
         Hud.Damage.Close();
         Board.Held = null;
@@ -131,6 +130,13 @@ public partial class PlayerInput : Node
     private void Offer()
     {
         void Done(string id) => Answer(new("choose") { Id = id });
+        if (_ask.Amounts is { } range)
+        {
+            string Say(int n) => _ask.Options.First(o => o.Id == $"{n}").Label is var label && label == $"{n}" ? $"Choose {n}" : label;
+            _casting = null;
+            Hud.PickNumber(_ask.Title, range, range.Least == 0 ? 0 : range.Most, Say, n => Done($"{n}"), _ask.Options.Any(o => o.Id == "cancel") ? () => Done("cancel") : null);
+            return;
+        }
         var cards = _ask.Options.Where(o => o.Card is not null).Select(o => o.Id).ToHashSet();
         var rest = _ask.Options.Where(o => o.Card is null).ToList();
         var graves = Board.View!.You.Graveyard.Concat(Board.View.Opponent.Graveyard).Select(c => c.Iid);
@@ -538,6 +544,8 @@ public partial class PlayerInput : Node
 
     private void Cancel()
     {
+        // A question for a number, which may have no way back.
+        if (Hud.PickingX && _ask.Kind == "choice") { Hud.CancelX(); return; }
         // With nothing in hand to put back, it takes back the taps, or the spell that waits for them.
         if (_aiming is null && _blocker is null && Board.Held is null && !Hud.PickingX)
         {

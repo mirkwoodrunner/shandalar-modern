@@ -179,6 +179,8 @@ const TARGETS = {
   nontokenCreature: (s, card) => creatures(s, card, c => !c.isToken),
   allured: (s, card) => creatures(s, card, (c, now) => getPow(c, now) <= (card.counters?.TREASURE ?? 0)),
   playerSpell: onStack(i => !i.isAbility && i.targets?.length === 1 && ['p', 'o'].includes(i.targets[0])),
+  bountied: (s, card) => creatures(s, card, c => c.counters?.BOUNTY > 0),
+  accompanied: (s, card) => creatures(s, card, c => s[c.controller].bf.some(x => isCre(x) && x.iid !== c.iid)), // Cannibalize
   atSelf: (s, card) => onStack(i => i.targets?.length === 1 && i.targets[0] === card.iid)(s),
   ownUntappedCreature: (s, card) => creatures(s, card, c => isMine(c) && !c.tapped && c.cmc > 0),
   // Stone Giant can only throw what is lighter than it is strong.
@@ -309,7 +311,7 @@ const STACK_KINDS = new Set(['spell', 'creatureSpell', 'artifactSpell', 'sorcery
 //   a the opponent has attacked         m you have attacked
 //   b your blocks are made              n the opponent's blocks are made
 //   s the opponent cast something       o you cast something
-//   e the end of the opponent's turn
+//   e the end of the opponent's turn   t the end of your own turn
 //   c your combat begins                d the opponent's fight is over
 // Your own main phases always allow everything, so an entry with no moments is for those.
 //
@@ -730,12 +732,12 @@ const ABILITIES = {
 };
 
 /** What a card script asks for, as the tables say it: the kind of target, then the moments. */
-function scriptUse({ aim, steps = [] } = {}) {
+function scriptUse({ aim, steps = [], castOnly } = {}) {
   const has = op => steps.some(s => s.op === op);
   // Shroud answers a spell. Tapping is for the opponent's upkeep and attack, and for before your own.
   const shrouds = steps.some(s => s.op === 'grantKeyword' && s.keyword === KEYWORDS.SHROUD.id);
   // The white cards of Tempest that answer a fight or a spell.
-  const moments = has('turnAround') || has('turnAway') ? 's' : has('swapSides') ? 'a' : has('becomeLandType') ? 'u' : has('recolor') ? 'b' : ['protect', 'guard', 'mute'].some(has) || (has('thenAim') && !has('loseKeyword')) ? 'abns' : has('stopFighting') ? 'bn' : has('withdraw') ? 'bn' : has('blockMore') ? 'a' : ['damage', 'destroy', 'gainLife', 'bounce', 'toLibraryTop', 'sacrifice'].some(has) ? 'abnse' : has('prevent') || has('regenerate') ? 'bns' : has('pump') ? 'bn'
+  const moments = castOnly === 'ownEndStep' ? 't' : has('madden') ? 'u' : has('turnAround') || has('turnAway') ? 's' : has('swapSides') ? 'a' : has('becomeLandType') ? 'u' : has('recolor') ? 'b' : ['protect', 'guard', 'mute'].some(has) || (has('thenAim') && !has('loseKeyword')) ? 'abns' : has('stopFighting') ? 'bn' : has('withdraw') ? 'bn' : has('blockMore') ? 'a' : ['damage', 'destroy', 'gainLife', 'bounce', 'toLibraryTop', 'sacrifice', 'ransom'].some(has) ? 'abnse' : has('prevent') || has('regenerate') ? 'bns' : has('pump') ? 'bn'
     : has('cantAttack') || has('mustAttack') ? 'u' : shrouds ? 'abns' : has('grantKeyword') ? 'abn' : has('tap') || has('tapOrUntap') ? 'uab' : 'e';
   return `${aim ?? 'none'} ${moments}`;
 }
@@ -908,7 +910,7 @@ export function momentOf(s) {
     // Between first strike damage and the rest, what could be used after blocks still can.
     case PHASE.COMBAT_DAMAGE: return s.turnState.betweenStrikes ? (mine ? 'n' : 'b') : null;
     case PHASE.COMBAT_END: return mine ? null : 'd';
-    case PHASE.END: return mine ? null : 'e';
+    case PHASE.END: return mine ? 't' : 'e';
     default: return null;
   }
 }
@@ -959,7 +961,8 @@ export function unsupportedCards(cards, ante = false) {
 export const EXTRA_COSTS = { sacrificeCreature: s => s.p.bf.filter(isCre), sacrificeLand: s => s.p.bf.filter(isLand), exileCreature: s => s.p.gy.filter(isCre),
   discardRandom: s => s.p.hand.slice(1), // Not the spell itself.
   payLifeX: s => (s.p.life > 1 ? [s.p.life] : []),
-  discardCreaturesX: s => s.p.hand.filter(isCre) };
+  discardCreaturesX: s => s.p.hand.filter(isCre),
+  discardCardsX: s => s.p.hand.slice(1) };
 
 /** Spells that exile two things. */
 export const TWO_TARGETS = new Set(['ashesToAshes', 'exileTwoArtifacts', 'semaphore', 'fusion']);
@@ -979,6 +982,8 @@ export function spellTargets(card, state) {
   if (ONLY_IF[card.effect] && !ONLY_IF[card.effect](card, state)) return [];
   if (card.additionalCost && !EXTRA_COSTS[card.additionalCost.type](state).length) return [];
   const targets = TARGETS[kindOf(SPELLS, card.effect, card)](state, card);
+  // Cannibalize: "two target creatures controlled by the same player".
+  if (card.samePlayer) return targets.filter(iid => targets.some(id => id !== iid && getBF(state, id).controller === getBF(state, iid).controller));
   return targets?.length < fewestTargets(card) ? [] : targets;
 }
 
@@ -1007,9 +1012,14 @@ export function mostXOf(card, state) {
   // All of them have to be of one type.
   if (card.effect === 'alterLand') return Math.max(0, ...BASIC_TYPES.map(type => spellTargets(card, state).filter(iid => isLandOf(getBF(state, iid), type)).length));
   if (card.additionalCost?.type === 'discardCreaturesX') return Math.min(spellTargets(card, state).length, EXTRA_COSTS.discardCreaturesX(state).length);
+  // Abandon Hope: more than the opponent has in hand does nothing.
+  if (card.additionalCost?.type === 'discardCardsX') return Math.min(state.p.hand.length - 1, Math.max(1, state.o.hand.length));
   if (card.moreTargets === 'X') return spellTargets(card, state).length;
   return Infinity;
 }
+
+/** Carrionette: "Activate only if this card is in your graveyard." */
+export const usableInGraveyard = card => Boolean(card.activatedAbilities?.some(ab => ab.zone === 'gy'));
 
 const COUNTER_COSTS = { scavengingGhoulRegen: 'CORPSE', matrixRegen: 'MATRIX' };
 
@@ -1127,6 +1137,8 @@ function sideAbility(card, ab, state, sorcerySpeed) {
     const pins = card.counters?.PIN ?? 0;
     return pins > 0 && !card.tapped ? { ...ability, cost: String(pins * 2) } : null;
   }
+  if (ab.zone === 'gy' && getBF(state, card.iid)) return null; // Carrionette
+  if (ab.perCounter) ability.cost = abilityManaWith(ab, null, state, { card }); // Skeleton Scavengers
   if (ab.sorceryOnly && !sorcerySpeed) return null;
   if (ab.life && state.p.life <= ab.life) return null;
   if (Object.entries(ab.needs ?? {}).some(([kind, n]) => !(card.counters?.[kind] >= n))) return null;
@@ -1168,5 +1180,10 @@ export function abilitiesOf(card, state, sorcerySpeed) {
     ...(card.activatedAbilities ?? []).filter(open).map(ab => sideAbility(card, ab, state, sorcerySpeed))]
     .filter(ability => ability && ability.mostX !== 0)
     .map(ability => ({ ...ability, targets: TARGETS[kindOf(ABILITIES, ability.effect, ability)](state, card) }))
-    .filter(({ targets }) => targets?.length !== 0);
+    .filter(({ targets }) => targets?.length !== 0)
+    .map(ability => {
+      // Plaguebearer: what it costs depends on the target.
+      const ab = card.activatedAbilities?.find(a => a.id === ability.abilityId);
+      return ab?.twicePerValue ? { ...ability, costAt: Object.fromEntries(ability.targets.map(iid => [iid, abilityManaWith(ab, null, state, { target: getBF(state, iid) })])) } : ability;
+    });
 }

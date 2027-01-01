@@ -104,6 +104,19 @@ public sealed record Waiting
     /// <summary>For a choice: the question and what can be picked. For a discard: the card that causes it, if one does.</summary>
     public string Title { get; init; } = "";
     public ChoiceOption[] Options { get; init; } = [];
+    /// <summary>For a choice of an amount, such as how much life to pay: the least and the most. Null if the options are anything else.</summary>
+    public (int Least, int Most)? Amounts
+    {
+        get
+        {
+            var all = Options.Where(o => o.Id != "cancel").ToList();
+            if (all.Count < 3 || all.Any(o => o.Card is not null) || !int.TryParse(all[0].Id, out var least)) return null;
+            // The first one may say "None". The others name their number. "2/3" is a power and toughness.
+            var counted = all.Select((o, i) => o.Id == $"{least + i}" && (i == 0 || o.Label.Contains(o.Id) && !o.Label.Contains('/')));
+            return counted.All(ok => ok) ? (least, least + all.Count - 1) : null;
+        }
+    }
+
     /// <summary>For a choice: the other cards of the same place, such as the rest of a library. The player sees them, but can't pick them.</summary>
     public CardView[] Others { get; init; } = [];
     /// <summary>For a choice: every card among the options is on the battlefield, and the player points at one there. One option can be no card.</summary>

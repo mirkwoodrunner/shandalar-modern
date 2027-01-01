@@ -123,6 +123,7 @@ export const CDA_EVALUATORS = {
   // Segalasaurus: "power equal to the number of cards in the chosen player's hand, and base toughness equal to the number of cards in your hand."
   foesHand: (card, state) => state[card.controller === 'p' ? 'o' : 'p']?.hand.length ?? 0,
   ownHand: (card, state) => state[card.controller]?.hand.length ?? 0,
+  ownBuriedCreatures: (card, state) => state[card.controller]?.gy.filter(isCre).length ?? 0, // Revenant
   // Nameless Race: the life paid as it entered. Wood Elemental: the Forests sacrificed.
   paidOnEntering: (card) => card.chosenNumber ?? 0,
   // Titania's Song: affected artifacts have power and toughness each equal to
@@ -263,6 +264,11 @@ function collectEffects(card, state) {
         toughness: size.toughness ?? 0,
         enterTs: enchTs,
       });
+    }
+    // Endless Scream: "+1/+0 for each scream counter on this Aura."
+    if (aura.mod.powerPer) {
+      const n = [...state.p.bf, ...state.o.bf].find(c => c.iid === aura.iid)?.counters?.[aura.mod.powerPer] ?? 0;
+      effects.push({ layer: '7c', power: n, toughness: 0, enterTs: enchTs });
     }
     // Aspect of Wolf: half the Forests of the Aura's controller, rounded down for
     // power and up for toughness.

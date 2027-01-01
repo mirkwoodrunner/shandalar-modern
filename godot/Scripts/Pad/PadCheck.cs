@@ -222,7 +222,7 @@ public partial class PadCheck : MouseCheck
         }
         await Picture(name);
         var button = Hud.Find(name) ?? throw new InvalidOperationException($"There is no \"{name}\" button");
-        await Press(this, name == "-" ? JoyButton.DpadLeft : PadBadge.Of(button)!.Key);
+        await Press(this, name == "-" ? JoyButton.DpadLeft : name == "+" ? JoyButton.DpadRight : PadBadge.Of(button)!.Key);
         await Frames(6);
     }
 

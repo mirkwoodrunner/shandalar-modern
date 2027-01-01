@@ -48,7 +48,10 @@ export function evaluateCondition(state, card, condition, payload) {
   if (condition.type === 'handAtLeast') return state[card.controller].hand.length >= condition.amount; // Thumbscrews
   if (condition.type === 'lifeAtMost') return state[card.controller].life <= condition.amount; // Convalescence
   if (condition.type === 'selfTargeted') return payload.cardId === card.iid; // Angelic Protector
-  if (condition.type === 'noneOfType') return !everyone(state).some(c => c.isToken && isOfType(c, condition.kind)); // Spirit Mirror
+  if (condition.type === 'noneOfType') return !everyone(state).some(c => (condition.cards || c.isToken) && isOfType(c, condition.kind)); // Spirit Mirror, and Sarcomancy, which counts cards too
+  if (condition.type === 'hostTargeted') return Boolean(getBF(state, payload.cardId)?.enchantments?.some(e => e.iid === card.iid)); // Spinal Graft
+  if (condition.type === 'ownCreatureDied') return payload.previousController === card.controller; // Grave Pact
+  if (condition.type === 'foesHaveNoCreatures') return !state[card.controller === 'p' ? 'o' : 'p'].bf.some(isCre); // Kezzerdrix
   if (condition.type === 'allNonlandOfColor') return state[card.controller].bf.every(c => isLand(c) || hasColor(c, condition.color)); // Zealots en-Dal
   // Sacred Ground: "a spell or ability an opponent controls causes a land to be put into your graveyard from the battlefield"
   if (condition.type === 'foeBuriedLand') {
@@ -1237,7 +1240,7 @@ export function findEmblem(state, id) {
   return null;
 }
 
-const ASKED_AGAIN = new Set(['handAtMost', 'handAtLeast', 'lifeAtMost', 'noneOfType', 'allNonlandOfColor']);
+const ASKED_AGAIN = new Set(['handAtMost', 'handAtLeast', 'lifeAtMost', 'noneOfType', 'allNonlandOfColor', 'foesHaveNoCreatures']);
 
 export function resolveTrigger(state, inst) {
   const allBf = [...state.p.bf, ...state.o.bf];

@@ -93,7 +93,7 @@ export function strike(state, from, to, amount) {
     ...(from.name === "Sengir Vampire" && { sengirDamagedIids: [...(ns.turnState.sengirDamagedIids || []), to.iid] }),
   } };
   ns = noteHit(ns, from.iid, to.iid, dealt, "", true);
-  return { state: emitEvent(ns, { type: 'ON_DAMAGE_DEALT', payload: { sourceId: from.iid, targetId: to.iid, amount: dealt, combat: true } }), dealt };
+  return { state: emitEvent(ns, { type: 'ON_DAMAGE_DEALT', payload: { sourceId: from.iid, targetId: to.iid, targetController: w, amount: dealt, combat: true } }), dealt };
 }
 
 /** An unblocked attacker deals its damage to the player, or to a creature instead (Soltari Guerrillas, once for each time it was asked to). */

@@ -56,7 +56,7 @@ public partial class PlayerInput
         var step = Pad.Step(delta);
         if (Hud.PickingX)
         {
-            if (step != Vector2I.Zero) Hud.StepX(step.X - step.Y);
+            if (step != Vector2I.Zero) Hud.StepX(step);
             return;
         }
         var spots = Spots();

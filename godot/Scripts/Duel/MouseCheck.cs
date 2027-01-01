@@ -59,6 +59,15 @@ public partial class MouseCheck : Node
     /// <summary>Picks a card, in the other graveyard if it isn't in this one. What is there only to look at can't be picked.</summary>
     private async Task ChooseFrom(string id, string label, Task<PlayerAction> answer)
     {
+        if (Hud.PickingX)
+        {
+            if (id == "cancel") { await Press("Cancel"); return; }
+            GD.Print($"Chose the number {id}: {label}");
+            while (Hud.X > int.Parse(id)) await Press("-");
+            while (Hud.X < int.Parse(id)) await Press("+");
+            await Press(Hud.SaysX);
+            return;
+        }
         if (Hud.Seen is { } seen)
         {
             await Choose(seen);

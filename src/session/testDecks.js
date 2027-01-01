@@ -28,64 +28,6 @@ export const TEST_DECKS = [
     ],
   },
   {
-    id: 'tempest-spells', name: 'Tempest: spells and Auras', deck: 'WHITE_WEENIE', opponent: 'GOBLIN_RAIDER',
-    hand: ['mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_jet', 'savannah_lions', 'angelic_blessing', 'leap', 'dismiss', 'pacifism', 'robe_of_mirrors', 'cursed_flesh', 'time_warp'],
-    check: [
-      'Angelic Blessing: +3/+3 and flying. Leap: flying, and you draw a card.',
-      'Pacifism keeps a Goblin from attacking and blocking.',
-      'Dismiss counters a spell, and then you draw a card.',
-      'Time Warp targets a player, who takes an extra turn after this one.',
-    ],
-  },
-  {
-    id: 'tempest-abilities', name: 'Tempest: creatures with abilities', deck: 'WHITE_WEENIE', opponent: 'GOBLIN_RAIDER',
-    hand: ['ancient_tomb', 'mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'mox_ruby', 'mox_ruby', 'master_decoy', 'soul_warden', 'orim_samite_healer', 'giant_crab', 'craven_giant', 'flowstone_hellion', 'puppet_strings'],
-    check: [
-      'Ancient Tomb gives two mana and deals 2 damage to you. Paying automatically uses it last.',
-      'Soul Warden: 1 life for each other creature that enters, on both sides.',
-      'Giant Crab gains shroud. Craven Giant is never offered as a blocker.',
-      'Flowstone Hellion: {0} for +1/-1, as often as you like. The third time kills it.',
-    ],
-  },
-  {
-    id: 'tempest-dragon', name: 'Tempest: a price to attack', deck: 'WHITE_WEENIE', opponent: 'GOBLIN_RAIDER',
-    hand: ['mox_pearl', 'mox_pearl', 'mox_pearl', 'mox_emerald', 'mox_emerald', 'plains', 'plains', 'exalted_dragon', 'lowland_basilisk', 'rootwalla', 'overgrowth', 'scalding_tongs'],
-    check: [
-      'Exalted Dragon: each time it attacks, you choose a land to sacrifice.',
-      'Lowland Basilisk destroys whatever it has dealt damage to, at end of combat.',
-      'Scalding Tongs deals 1 damage in your upkeep while you have three cards or fewer.',
-    ],
-  },
-  {
-    id: 'tempest-costs', name: 'Tempest: costs, searches and several targets', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
-    hand: ['mox_emerald', 'mox_emerald', 'mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'mox_sapphire', 'mox_sapphire', 'forest', 'forest', 'grizzly_bears', 'harrow', 'rampant_growth', 'fling', 'sonic_burst', 'tidal_surge', 'reckless_spite', 'reanimate', 'sift'],
-    check: [
-      'Harrow asks for a land to sacrifice and then finds two basic lands. The one from Rampant Growth enters tapped.',
-      'Fling asks for a creature to sacrifice, and deals damage equal to its power. Sonic Burst discards at random.',
-      'Tidal Surge taps up to three creatures without flying. Reckless Spite needs exactly two that are not black.',
-      'Reanimate takes a creature from either graveyard. You lose life equal to its mana value.',
-    ],
-  },
-  {
-    id: 'tempest-sweeps', name: 'Tempest: spells for the whole table', deck: 'WHITE_WEENIE', opponent: 'GOBLIN_RAIDER',
-    hand: ['mox_pearl', 'mox_pearl', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_sapphire', 'mox_sapphire', 'mox_jet', 'mox_ruby', 'savannah_lions', 'savannah_lions', 'overrun', 'evacuation', 'winds_of_rath', 'nausea', 'diabolic_edict', 'coercion', 'mana_leak'],
-    check: [
-      'Overrun: +3/+3 and trample for your creatures only.',
-      'Winds of Rath spares creatures that are enchanted. Evacuation returns every creature.',
-      'Diabolic Edict: your opponent chooses the creature. Coercion: you look at their hand and choose the card.',
-      'Mana Leak counters unless they pay {3}.',
-    ],
-  },
-  {
-    id: 'tempest-ai-spells', name: 'Tempest: the opponent has the spells', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
-    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'grizzly_bears', 'craw_wurm', 'giant_growth'],
-    foeHand: ['mox_jet', 'mox_jet', 'mox_jet', 'mox_sapphire', 'mox_sapphire', 'mox_ruby', 'mox_ruby', 'diabolic_edict', 'coercion', 'reanimate', 'time_ebb', 'fling', 'aftershock', 'evacuation'],
-    check: [
-      'Edict and Time Ebb are for creatures that matter. Reanimate comes once a good one is in a graveyard.',
-      'Fling is kept for the last points of damage, or a creature that is lost anyway.',
-    ],
-  },
-  {
     id: 'tempest-ai', name: 'Tempest: the opponent has them', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
     hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'grizzly_bears', 'craw_wurm', 'giant_growth'],
     foeHand: ['mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_jet', 'mox_jet', 'pacifism', 'master_decoy', 'ertai_wizard_adept', 'giant_crab', 'fevered_convulsions', 'cat_burglar'],
@@ -311,6 +253,42 @@ export const TEST_DECKS = [
       'Volrath\'s Curse: you can sacrifice a permanent, and then your creature can attack and block until end of turn.',
       'Rebound sends your Lightning Bolt back at you, if you aimed it at your opponent.',
       'Fade Away: you choose how many of your creatures to pay {1} for, and what to sacrifice for the others.',
+    ],
+  },
+  {
+    id: 'tempest-black', name: 'Tempest: black choices', deck: 'BLACK_REANIMATOR', opponent: 'GOBLIN_RAIDER',
+    hand: ['black_lotus', 'black_lotus', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_ruby', 'abandon_hope', 'cannibalize', 'plaguebearer', 'minion_of_the_wastes', 'necrologia', 'extinction', 'shock'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'hill_giant', 'monss_goblin_raiders', 'monss_goblin_raiders', 'goblin_balloon_brigade'],
+    check: [
+      'Abandon Hope: discard X cards, then choose X cards from your opponent\'s hand.',
+      'Cannibalize: choose two creatures of the same player, then the one to exile. The other gets two +1/+1 counters.',
+      'Plaguebearer: you can only target creatures that you have the mana for.',
+      'Minion of the Wastes: choose how much life to pay. Look at how the long list of numbers fits on the screen.',
+      'Necrologia: the duel stops in your end step so that you can cast it.',
+      'Extinction: the list shows how many creatures of each type there are, and whose they are.',
+    ],
+  },
+  {
+    id: 'tempest-black-graveyard', name: 'Tempest: black creatures and graveyards', deck: 'BLACK_REANIMATOR', opponent: 'GOBLIN_RAIDER',
+    hand: ['black_lotus', 'black_lotus', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_ruby', 'coffin_queen', 'recurring_nightmare', 'carrionette', 'carnophage', 'crovax_the_cursed', 'living_death', 'fling'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'hill_giant', 'monss_goblin_raiders', 'shock'],
+    check: [
+      'Carrionette: once it is in your graveyard, it lies beside your hand, and you can use it from there.',
+      'Coffin Queen: what she brings back is exiled when she untaps. You can keep her tapped in your untap step.',
+      'Recurring Nightmare: sacrifice a creature to return another one. The enchantment goes back to your hand.',
+      'Carnophage and Crovax ask you in your upkeep.',
+      'Living Death swaps the creatures on the battlefield with those in the graveyards.',
+    ],
+  },
+  {
+    id: 'tempest-ai-black', name: 'Tempest: the opponent has the black cards', deck: 'GREEN_STOMPY', opponent: 'PM_RISEN_ZOMBIE',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_ruby', 'grizzly_bears', 'craw_wurm', 'hill_giant', 'lightning_bolt', 'giant_growth'],
+    foeHand: ['mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'bounty_hunter', 'plaguebearer', 'cannibalize', 'volraths_dungeon', 'sarcomancy', 'maddening_imp'],
+    check: [
+      'Bounty Hunter puts a bounty counter on your best creature, and destroys it a turn later.',
+      'Plaguebearer destroys a creature when your opponent has the mana for its mana value.',
+      'Maddening Imp: in your upkeep, your creatures have to attack or die at the end step.',
+      'Volrath\'s Dungeon: in your turn you can pay 5 life to destroy it.',
     ],
   },
 ];

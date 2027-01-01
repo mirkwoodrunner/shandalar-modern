@@ -166,6 +166,8 @@ export const TOKEN_DB = [
   { tokenId: "pegasus", name: "Pegasus", type: "Creature", subtype: "Pegasus", power: 1, toughness: 1, color: "W", keywords: [KEYWORDS.FLYING.id] },
   // Spirit Mirror
   { tokenId: "reflection", name: "Reflection", type: "Creature", subtype: "Reflection", power: 2, toughness: 2, color: "W", keywords: [] },
+  // Sarcomancy
+  { tokenId: "zombie", name: "Zombie", type: "Creature", subtype: "Zombie", power: 2, toughness: 2, color: "B", keywords: [] },
   // Lab Rats
   { tokenId: "rat", name: "Rat", type: "Creature", subtype: "Rat", power: 1, toughness: 1, color: "B", keywords: [] },
   // Tooth and Claw

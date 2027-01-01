@@ -629,6 +629,7 @@ const TIMES = {
   outsideCombat: state => !COMBAT_PHASES.includes(state.phase),
   exceptBlocks: state => state.phase !== PHASE.COMBAT_BLOCKERS && state.phase !== PHASE.COMBAT_AFTER_BLOCKERS,
   beforeAttacks: state => PHASE_SEQUENCE.indexOf(state.phase) < PHASE_SEQUENCE.indexOf(PHASE.COMBAT_ATTACKERS), // Instigator
+  foesTurnBeforeCombat: (state, who) => state.active !== who && PHASE_SEQUENCE.indexOf(state.phase) < PHASE_SEQUENCE.indexOf(PHASE.COMBAT_BEGIN), // Maddening Imp
 };
 export const isTimeFor = (ability, state, who) => !ability.only || TIMES[ability.only](state, who);
 
@@ -795,6 +796,7 @@ const CAST_ONLY = {
   ownAttack: (state, who) => state.active === who && CAST_ONLY.attackersDeclared(state),
   foesAttack: (state, who) => state.active !== who && CAST_ONLY.attackersDeclared(state),
   anotherSpell: (state, who) => state.turnState.spellsCast?.[who] > 0, // Skyshroud Condor
+  ownEndStep: (state, who) => state.active === who && state.phase === PHASE.END, // Necrologia
 };
 /** Can `who` cast this whenever they could cast an instant? Rootwater Shaman: "You may cast Aura spells with enchant creature as though they had flash." */
 export const castsLikeInstant = (card, state, who) => isQuick(card)
@@ -849,8 +851,15 @@ export const payersFor = (card, ab, state, who) => {
   const { from, fits } = ABILITY_PRICES[ab.price];
   return state[who][from].filter(c => fits(c, card));
 };
-/** The mana for one use of an ability that this permanent pays for. Vile Incantation: "{X}{B}{B}, sacrifice a creature with toughness X". */
-export const abilityManaWith = (ab, payer, state) => (ab.xIsToughness ? `${Math.max(0, getTou(payer, state)) || ""}${ab.mana}` : ab.mana ?? "");
+/**
+ * The mana for one use of an ability. Vile Incantation: "{X}{B}{B}, sacrifice a creature with toughness X".
+ * Plaguebearer: "{X}{X}{B}: Destroy target nonblack creature with mana value X."
+ * Skeleton Scavengers: "Pay {1} for each +1/+1 counter on this creature".
+ */
+export function abilityManaWith(ab, payer, state, { card, target } = {}) {
+  const extra = ab.xIsToughness && payer ? Math.max(0, getTou(payer, state)) : ab.twicePerValue ? 2 * (target?.cmc ?? 0) : ab.perCounter ? card?.counters?.[ab.perCounter] ?? 0 : 0;
+  return `${extra || ""}${ab.mana ?? ""}`;
+}
 
 /**
  * Why this creature can't be declared as an attacker right now, or null. Moat, defender and what a creature's own
@@ -5470,7 +5479,7 @@ const withoutSpent = state => ['reflections', 'boosts', 'voids'].reduce((ns, kin
 
 export function duelReducer(before, action) {
   const state = withColorBlindness(before);
-  const acted = withColorBlindness(afterSubgame(unmasked(state, outOfLife(dryAcidRain(raiseShadows(buryShrunken(eveningFalls(signaled(staffed(askWaiting(whenUntapped(state, unlocked(cured(withoutSpent(moonlit(state, reduceAction(state, action), action)))), action))))), action)))))));
+  const acted = withColorBlindness(afterSubgame(unmasked(state, outOfLife(dryAcidRain(raiseShadows(buryShrunken(eveningFalls(signaled(staffed(askWaiting(whenUntapped(state, queenStirs(unlocked(cured(withoutSpent(moonlit(state, reduceAction(state, action), action))))), action))))), action)))))));
   const ns = targeted(state, acted);
   if (!stacksTriggers(ns)) return ns === acted ? ns : processTriggerQueue(ns);
   if (NO_PRIORITY_AFTER.has(action.type)) return ns;
@@ -5495,6 +5504,14 @@ function targeted(before, state) {
 function unlocked(state) {
   const free = everyone(state).filter(c => c.lockedByIid && !getBF(state, c.lockedByIid)?.tapped);
   return free.reduce((s, c) => altered(s, c.iid, () => ({ lockedByIid: undefined })), state);
+}
+
+/** Coffin Queen: "When this creature becomes untapped or you lose control of this creature, exile the creature." */
+function queenStirs(state) {
+  const held = ({ iid, who }) => (queen => queen?.tapped && queen.controller === who)(getBF(state, iid));
+  const lost = everyone(state).filter(c => c.raisedBy && !held(c.raisedBy));
+  return lost.reduce((s, c) => trigger(altered(s, c.iid, () => ({ raisedBy: undefined })), { card: getBF(s, c.raisedBy.iid) ?? c, controller: c.raisedBy.who, run: 'exile', text: `Coffin Queen: exile ${c.name}` },
+    { iid: c.iid, message: `${c.name} is exiled (Coffin Queen).` }), state);
 }
 
 /** Moonstone: gives back what the ability that was just activated cost too little. What was refused changes nothing. */
@@ -5928,6 +5945,12 @@ case "CAST_SPELL": {
   if (c.additionalCost?.type === 'discardCreaturesX') {
     const lost = [...new Set(action.discards ?? [])].map(iid => s[w].hand.find(x => x.iid === iid && x.iid !== c.iid && isCre(x)));
     if (!lost.length || lost.length !== chosenTargets.length || !lost.every(Boolean)) return dlog(s, `${c.name}: ${w} has to discard a creature card for each target.`, "rule");
+    s = lost.reduce((ns, x) => dlog(discardCard(ns, w, x.iid, { cause: 'cost', sourceName: c.name }), `${w} discards ${x.name} for ${c.name}.`, "effect"), s);
+  }
+  // Abandon Hope: "discard X cards."
+  if (c.additionalCost?.type === 'discardCardsX') {
+    const lost = [...new Set(action.discards ?? [])].map(iid => s[w].hand.find(x => x.iid === iid && x.iid !== c.iid));
+    if (lost.length !== (action.xVal ?? 0) || !lost.every(Boolean)) return dlog(s, `${c.name}: ${w} has to discard X cards.`, "rule");
     s = lost.reduce((ns, x) => dlog(discardCard(ns, w, x.iid, { cause: 'cost', sourceName: c.name }), `${w} discards ${x.name} for ${c.name}.`, "effect"), s);
   }
   if (bought) s = buybackPaid(s, w, c, bought);
@@ -6434,8 +6457,11 @@ case "ACTIVATE_ABILITY": {
   // "Any player may activate this ability": Ifh-Biff Efreet, Armageddon Clock, Land's Edge.
   // Volrath's Curse: only the enchanted creature's controller, whoever has the Aura.
   const named = c => (abilityId ? c.activatedAbilities?.find(a => a.id === abilityId) : c.activated);
-  const card = s[w].bf.find(c => c.iid === iid) ?? s[w === 'p' ? 'o' : 'p'].bf.find(c => c.iid === iid && (named(c)?.anyPlayer || named(c)?.hostControllerOnly));
+  const card = s[w].bf.find(c => c.iid === iid) ?? s[w === 'p' ? 'o' : 'p'].bf.find(c => c.iid === iid && (named(c)?.anyPlayer || named(c)?.hostControllerOnly))
+    // Carrionette: "Activate only if this card is in your graveyard."
+    ?? s[w].gy.filter(c => c.iid === iid && named(c)?.zone === 'gy').map(c => ({ ...c, controller: w }))[0];
   if (!card) return s;
+  if (named(card)?.zone === 'gy' && getBF(s, iid)) return dlog(s, `${card.name}: only from your graveyard.`, "rule");
   if (named(card)?.hostControllerOnly && auraOn(s, iid)?.host.controller !== w) return dlog(s, `${card.name}: only the enchanted creature's controller can do that.`, "rule");
   if (isHushed(card)) return dlog(s, `${card.name}'s abilities can't be activated${curseOn(card) ? ` (${curseOn(card)})` : " this turn"}.`, "rule");
   if (isMad(card) && tapsToUse(abilityId ? card.activatedAbilities?.find(a => a.id === abilityId) : card.activated)) return dlog(s, `Madness: ${card.name} can't use an ability with {T}.`, "rule");
@@ -6646,7 +6672,7 @@ case "ACTIVATE_ABILITY": {
       if (two && !second) return dlog(s, `${card.name}: nothing chosen to pay with.`, "info");
       if (ab.life && s[w].life <= ab.life) return dlog(s, `${card.name}: not enough life to pay the cost.`, "info");
       if (ab.handSize !== undefined && s[w].hand.length !== ab.handSize) return dlog(s, `${card.name} can only be activated with ${ab.handSize} cards in hand.`, "info");
-      const mana = applyCostTax(payer ? abilityManaWith(ab, payer, s) : ab.mana ?? "", card, s, true);
+      const mana = applyCostTax(abilityManaWith(ab, payer, s, { card, target: getBF(s, tgt) }), card, s, true);
       const has = ab.removes ? (card.counters?.[ab.removes] ?? 0) : 0;
       const isMana = SIDE_MANA.has(ab.effect);
       if (!isTimeFor(ab, s, w)) return dlog(s, `${card.name}: not now.`, "info");
@@ -6686,6 +6712,8 @@ case "ACTIVATE_ABILITY": {
         noteSacrifice(iid);
         ns = dlog(zMove(ns, iid, w, w, "gy"), `${w} sacrifices ${card.name}.`, "info");
       }
+      // Recurring Nightmare
+      if (ab.toHand) ns = dlog(zMove(ns, iid, w, card.owner ?? w, "hand"), `${w} returns ${card.name} to its owner's hand.`, "info");
       if (ab.onceEachTurn) ns = { ...ns, turnState: { ...ns.turnState, activatedOnceIids: [...(ns.turnState.activatedOnceIids || []), usedAs(card, ab)] } };
       const host = ab.by && everyone(s).find(c => c.enchantments?.some(e => e.iid === iid));
       const abItem = { id: makeId(), card: { ...card, effect: ab.effect, ...Object.fromEntries(ABILITY_DATA.filter(key => ab[key]).map(key => [key, ab[key]])) }, ...(host && { hostIid: host.iid }), caster: w, targets: ab.targets || ab.aim ? [tgt] : [], xVal: ab.xIsToughness ? Math.max(0, getTou(payer, s)) : spent + 1, isAbility: true, ...(payer && { sacrificedCard: payer }), ...(action.chosenColor && { chosenColor: action.chosenColor }) };

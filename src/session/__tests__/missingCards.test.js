@@ -571,3 +571,43 @@ it('@engine asks the player what the blue cards of Tempest need to know', () => 
   act({ type: 'toCombat' });
   expect(untilAsked().waiting).toMatchObject({ kind: 'attack', most: 1, price: '2' });
 });
+
+it('@engine asks the player what the black cards of Tempest need to know', () => {
+  const title = step => step.waiting.title;
+  const hand = (...list) => list.map(id => real(id));
+  const jewels = copies('mox_jet', 6);
+  // Abandon Hope: X cards of the player's, then X of the opponent's.
+  let now = start({ hand: hand('abandon_hope', 'shock', 'leap', 'terror'), bf: jewels }, { hand: [real('hill_giant', 'o'), real('forest', 'o')] });
+  expect(offer(now, 'abandon_hope')[0]?.maxX).toBe(2);
+  const hope = [play('abandon_hope', { target: 'o', x: 2 })];
+  hope.push(choose('shock'), choose('leap'));
+  expect(hope.map(title)).toEqual(['Abandon Hope: choose a card to discard (2 to go)', 'Abandon Hope: choose a card to discard (1 to go)', 'Abandon Hope: choose a card to discard (2 to go)']);
+  choose('hill_giant');
+  expect([host.current().o.hand.length, host.current().p.hand.map(c => c.id)]).toEqual([0, ['terror']]);
+
+  // Both targets of Cannibalize have the same controller. Death's Duet takes cards.
+  now = start({ hand: hand('cannibalize', 'deaths_duet'), bf: [real('savannah_lions'), ...jewels], gy: hand('craw_wurm', 'hill_giant') }, { bf: [real('serra_angel', 'o'), real('air_elemental', 'o')] });
+  expect(offer(now, 'cannibalize')[0].targets).toEqual(['serra_angel', 'air_elemental']);
+  const eaten = play('cannibalize', { target: 'serra_angel' });
+  expect([title(eaten), ids(eaten)]).toEqual(['Cannibalize: choose another target creature (1 to go)', ['air_elemental']]);
+  expect(title(choose('air_elemental'))).toBe('Cannibalize: choose the creature to exile. The other one gets two +1/+1 counters');
+  choose('serra_angel');
+  expect(title(play('deaths_duet', { target: 'craw_wurm' }))).toBe("Death's Duet: choose another target creature card (1 to go)");
+  choose('hill_giant');
+
+  // Plaguebearer offers only what the mana is enough for. Carrionette is used from the graveyard, and lies beside the hand.
+  now = start({ bf: [real('plaguebearer'), ...copies('mox_jet', 5)], gy: hand('carrionette') }, { bf: [real('grizzly_bears', 'o'), real('hill_giant', 'o')] });
+  expect(offer(now, 'plaguebearer')[0].targets).toEqual(['grizzly_bears']);
+  expect(offer(now, 'carrionette')[0].targets).toEqual(['grizzly_bears', 'hill_giant', 'plaguebearer']);
+  play('carrionette', { target: 'hill_giant' });
+  expect([host.current().o.exile.at(-1).iid, host.current().p.exile.at(-1).iid]).toEqual(['hill_giant', 'carrionette']);
+  now = start({ bf: [real('carrionette'), ...jewels] }, { bf: [real('hill_giant', 'o')] });
+  expect(offer(now, 'carrionette')).toHaveLength(0);
+
+  // Necrologia: the duel stops in the player's own end step for it.
+  now = start({ hand: hand('necrologia'), bf: jewels });
+  expect(offer(now, 'necrologia')).toHaveLength(0);
+  act({ type: 'endTurn' });
+  now = untilAsked();
+  expect([host.current().phase, offer(now, 'necrologia').length]).toEqual(['END', 1]);
+});

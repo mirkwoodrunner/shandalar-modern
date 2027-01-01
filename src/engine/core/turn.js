@@ -21,9 +21,9 @@ export const changesType = state => [...state.p.bf, ...state.o.bf].some(c => c.e
 
 export const tappedVaultOf = (state, who) => state[who].bf.find(x => x.id === "time_vault" && x.tapped);
 
-// Old Man of the Sea has a reason to stay tapped only while he holds a creature. So does Thalakos Dreamsower.
-export const holdsNobody = (state, c) => (["oldManSteal", "stealLegend", "preach"].includes(c.activated?.effect) || c.id === "thalakos_dreamsower")
-  && ![...state.p.bf, ...state.o.bf].some(x => x.controlGrant?.grantorIid === c.iid || x.lockedByIid === c.iid);
+// Old Man of the Sea has a reason to stay tapped only while he holds a creature. So do Thalakos Dreamsower and Coffin Queen.
+export const holdsNobody = (state, c) => (["oldManSteal", "stealLegend", "preach"].includes(c.activated?.effect) || ["thalakos_dreamsower", "coffin_queen"].includes(c.id))
+  && ![...state.p.bf, ...state.o.bf].some(x => x.controlGrant?.grantorIid === c.iid || x.lockedByIid === c.iid || x.raisedBy?.iid === c.iid);
 
 /** Does this Weakstone or Lucky Number keep the creature from untapping? "unless they have power and/or toughness equal to X" */
 export const sleepsBy = (state, src, c) => isCre(c) && (src.sleepers === "all" || (getPow(c, state) !== (src.chosenNumber ?? 0) && getTou(c, state) !== (src.chosenNumber ?? 0)));

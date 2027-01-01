@@ -19,7 +19,9 @@
   it. Up next: the 207 cards with code of their own, color by color.
 - **Tempest, step 3, white** -- 27 cards with rules of their own, so 377 of 589 are built. The AI plays all of them.
 - **Tempest, step 3, blue** -- 36 cards with rules of their own, so 413 of 589 are built. The AI plays them, and pays for its attackers under
-  Propaganda. Three card tests in the sandbox. Up next: black.
+  Propaganda. Three card tests in the sandbox.
+- **Tempest, step 3, black** -- 34 cards with rules of their own, so 447 of 589 are built. The AI plays them. Amounts are chosen with a
+  slider. Three card tests in the sandbox. Up next: red.
 - **Rules, targets and libraries** (`MECHANICS_INDEX.md`, TEMPEST-NOTES-3) -- fifteen notes of the owner: Premodern plays by Modern rules,
   searches show the whole library, both graveyards are one button apart, auto-pass can be turned off, targets stand out, and Force of
   Nature has an entrance.

@@ -4338,7 +4338,7 @@ A trigger with an `aim` asks its controller for the target as it resolves (`aimT
 
 ## 36.2 Aim and steps
 
-`aim` is one of `any` (a creature or a player), `player`, `creature`, `land`, `artifact`, `enchantment`, `flyer`, `legend` (a legendary creature), `grounded` (a creature without flying), `nonblack`, `tappedCreature`, `blocker`, `blockedCreature`, `thing` (an artifact, creature or land), `permanent`, `ownThing` (one of those that the controller of the source controls), `attacker`, `itsBlocker` (a creature that blocks the source), `hurtCreature` (a creature with damage on it), `nonbasicLand`, `buriedCreature` (a creature card in any graveyard), `ownBuriedCard`, `ownBuriedCreature`, `ownBuriedArtifact`, `ownBuriedLand`, `ownBuriedInstant`, `ownBuriedSorcery`, `shadowed`, `shadowAttacker`, `firstStriker`, `trampler`, `ownCreature`, `foesEnchantment`, `artifactOrCreature`, `nontokenCreature`, `allured` (a creature with power up to the treasure counters on the source), `playerSpell` (a spell on the stack that targets only a player), `atSelf` (a spell or ability on the stack that targets only the source). If the target
+`aim` is one of `any` (a creature or a player), `player`, `creature`, `land`, `artifact`, `enchantment`, `flyer`, `legend` (a legendary creature), `grounded` (a creature without flying), `nonblack`, `tappedCreature`, `blocker`, `blockedCreature`, `thing` (an artifact, creature or land), `permanent`, `ownThing` (one of those that the controller of the source controls), `attacker`, `itsBlocker` (a creature that blocks the source), `hurtCreature` (a creature with damage on it), `nonbasicLand`, `buriedCreature` (a creature card in any graveyard), `ownBuriedCard`, `ownBuriedCreature`, `ownBuriedArtifact`, `ownBuriedLand`, `ownBuriedInstant`, `ownBuriedSorcery`, `shadowed`, `shadowAttacker`, `firstStriker`, `trampler`, `ownCreature`, `foesEnchantment`, `artifactOrCreature`, `nontokenCreature`, `allured` (a creature with power up to the treasure counters on the source), `playerSpell` (a spell on the stack that targets only a player), `atSelf` (a spell or ability on the stack that targets only the source), `bountied` (a creature with a bounty counter), `accompanied` (a creature whose controller has another one). If the target
 no longer fits it, or is protected from the source, the whole script does nothing.
 
 | Op | Fields |
@@ -4351,14 +4351,14 @@ no longer fits it, or is protected from the source, the whole script does nothin
 | `toLibraryTop` | `to`: `self` or `target`: a permanent, or a card in a graveyard |
 | `regrow` | `to: "target"`: a card from a graveyard to its owner's hand |
 | `mill` | `amount`; `who` |
-| `regenerate` | `to`: `self` or `target` |
-| `reanimate` | `to: "target"`: onto the battlefield under the caster's control |
+| `regenerate` | `to`: `self` or `target`. `grows`: it gets a +1/+1 counter when it regenerates this way |
+| `reanimate` | `to: "target"`: onto the battlefield under the caster's control. `while`: exiled once the source untaps or changes control |
 | `sacrifice` | `amount`; `who`. That player chooses the creatures |
 | `searchLand` | `amount` basic lands onto the battlefield; `tapped`; `may` stop early; `land`: any card with that land type instead |
 | `bounceLater` | the creature that the source blocks returns to its owner's hand at end of combat. `to: "host"`: the enchanted creature and the Aura |
 | `cantBlock` | `to: "target"`, this turn |
 | `loot` | draw `amount`, then discard `discard` (1) |
-| `discard` | `amount`; `who`. The player picks the cards, the AI discards at random. `picks: "caster"`: the caster sees the hand and chooses one. `picks: "random"`: at random |
+| `discard` | `amount`; `who`. The player picks the cards, the AI discards at random. `picks: "caster"`: the caster sees the hand and chooses `amount` cards. `picks: "random"`: at random |
 | `extraTurn` | `who` |
 | `prevent` | `to: "target"`; `amount`: the next damage this turn. `grows`: each 1 prevented becomes a +1/+1 counter |
 | `tap`, `tapOrUntap` | `to: "target"` |
@@ -4410,6 +4410,18 @@ no longer fits it, or is protected from the source, the whole script does nothin
 | `foretell` | look at the top card of the opponent's library, which may go to the bottom |
 | `look` | `who`: look at the top card of that player's library |
 | `dance` | the top creature card of the caster's graveyard onto the battlefield with haste, exiled at the next end step |
+| `exile` | `to`: a permanent |
+| `ransom` | `to: "target"`; `price`: its controller pays that mana, or it and the source are exiled |
+| `cannibalize` | the caster exiles one of two targets, and the other gets two +1/+1 counters |
+| `feed` | the caster may sacrifice a creature for a +1/+1 counter on the source, which otherwise loses one |
+| `extinguish` | destroys all creatures of a creature type of the caster's choice |
+| `livingDeath` | creature cards in graveyards and creatures on the battlefield trade places |
+| `madden` | non-Wall creatures of the active player attack this turn if able, or are destroyed at the end step |
+| `shedHand` | the caster discards any number of creature cards, for two +1/+1 counters on the source each |
+| `cardToTop` | `who` puts a card from their hand on top of their library |
+
+`to: "subject"` is the card that the event is about: what was dealt damage, or what died. `who: "victim"` is the controller of
+what was dealt damage.
 
 An `amount` is a number, or `"x"` for the X that was paid. The set of ops is closed: adding one changes this table and
 `src/data/cardScripts.js`. A card that needs something the ops can't say stays in code.
@@ -4478,6 +4490,22 @@ resolves. Countered, or with all of its targets gone, it goes to the graveyard a
 - **Costs:** `additionalCost: "discardCreaturesX"` (Aether Tide), `price: "untappedCreatures"` (Tradewind Rider taps two) and `price: "anyPermanent"`.
 - **Entering as a copy** chooses a permanent without targeting it, so it sets off no "becomes the target" trigger.
 - **Simplifications:** the second permanent of Legerdemain is chosen on resolution. Precognition always shows the card.
+
+## 36.8 Rules that came with the black cards of Tempest
+
+- **Abilities in the graveyard:** an ability with `zone: "gy"` (Carrionette) can be activated only while its card is in its owner's graveyard.
+- **Mana that depends on something** (`abilityManaWith`): `twicePerValue` is twice the target's mana value (Plaguebearer), and `perCounter` is
+  {1} for each counter of a kind on the source (Skeleton Scavengers).
+- **Costs:** `additionalCost: "discardCardsX"` (Abandon Hope; `action.discards` holds the cards) and `toHand` (Recurring Nightmare returns to its
+  owner's hand).
+- **Times:** `castOnly: "ownEndStep"` (Necrologia) and the ability time `foesTurnBeforeCombat` (Maddening Imp).
+- **Coffin Queen:** the creature carries `raisedBy`. Once she is untapped, gone or under another player's control, its exile goes on the stack
+  (`queenStirs`).
+- **Damage events:** `ON_CREATURE_DAMAGED` is emitted if any permanent watches for it (Death Pits of Rath). Damage outside of combat emits
+  `ON_DAMAGE_DEALT` if its source has a trigger for damage to a creature (Pit Spawn, Bellowing Fiend).
+- **`powerPer`** on an Aura: +1/+0 for each counter of that kind on the Aura (Endless Scream).
+- **`paysAnyLife`** (Minion of the Wastes): any amount of life as it enters.
+- **Simplification:** if only one target of Cannibalize is left on resolution, an opponent's creature is exiled, and the caster's own gets the counters.
 
 # 37. Numbers in texts
 

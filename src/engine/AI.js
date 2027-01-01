@@ -2209,7 +2209,11 @@ function planBlock(state, profile) {
 
 function planEnd(state, profile) {
   // If AI is over hand size, discard lowest CMC card.
-  // DuelCore handles discard-to-hand-size in CLEANUP, so this is a no-op here.
+  // DuelCore handles discard-to-hand-size in CLEANUP.
+  // Necrologia: "Cast this spell only during your end step."
+  const last = state.stack?.length ? null : state.o.hand.find(c => c.castOnly === 'ownEndStep' && castableNow(c, state, 'o') && cards.spellTargets(c, state));
+  const { affordable, tapActions } = last ? buildTapActions(state, applyCostTax(last.cost, last, state)) : {};
+  if (affordable) return { phase: PHASE.END, actions: [{ type: 'PLAY_CARD', cardId: last.iid, targets: [], _tapActions: tapActions, _xVal: null }, { type: 'PASS_PRIORITY' }] };
   return passPlan(PHASE.END);
 }
 
@@ -2549,7 +2553,7 @@ export function aiDecide(table) {
           if (xVal != null) dcActions.push({ type: 'SET_X', val: xVal });
           dcActions.push(...(bought?.tapActions ?? tapActions));
           const tgt = action.targets?.[0] || null;
-          dcActions.push({ type: 'CAST_SPELL', who: 'o', iid: card.iid, tgt, xVal: xVal ?? null, ...(bought && { buyback: bought.fuel }),...(action._kicked && { kicked: action._kicked }), ...cards.castExtras(card, action.targets, state) });
+          dcActions.push({ type: 'CAST_SPELL', who: 'o', iid: card.iid, tgt, xVal: xVal ?? null, ...(bought && { buyback: bought.fuel }),...(action._kicked && { kicked: action._kicked }), ...cards.castExtras(card, action.targets, state, xVal) });
           // Emit RESOLVE_STACK for all spells under stack-based ruleset.
           if (state.ruleset?.stackType !== 'batch') {
             dcActions.push({ type: 'RESOLVE_STACK' });

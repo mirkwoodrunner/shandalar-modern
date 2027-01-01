@@ -13,7 +13,7 @@ import { ALL_CARDS, ARCHETYPES, getCardById } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
 import { TOKEN_DB } from '../data/tokens.js';
 import { scriptsOf } from '../data/cardScripts.js';
-import { hostOf, stakeOf } from './cardSupport.js';
+import { hostOf, stakeOf, usableInGraveyard } from './cardSupport.js';
 
 const SIDES = ['p', 'o'];
 const COLOR_NAMES = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
@@ -270,7 +270,7 @@ export function duelView(state) {
       hand: state.p.hand.map(c => cardView(c, state)),
       // Mana Beetle can be used from there, so it lies beside the hand.
       // So can what Brainwash or Graveyard Waltz lets the player play from exile.
-      graveyard: [...state.p.gy.map(c => (c.graveMana ? { ...cardView(c, state), text: `${c.text}\n(It is in your graveyard.)`, besideHand: true } : cardView(c, state))),
+      graveyard: [...state.p.gy.map(c => (c.graveMana || usableInGraveyard(c) ? { ...cardView(c, state), text: `${c.text}\n(It is in your graveyard.)`, besideHand: true } : cardView(c, state))),
         ...lentCards(state, 'p').map(c => ({ ...cardView({ ...c, controller: 'p' }, state), text: `${c.text ?? ''}\n(It is in exile, and you can play it.)`, besideHand: true }))],
       top: top('p'),
     },

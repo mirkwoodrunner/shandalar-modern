@@ -147,6 +147,17 @@ public class DuelGameTests
         Assert.That(limits, Is.EqualTo(new[] { 2 }));
     }
 
+    [TestCase("0 None|1 1 life|2 2 life", 0, 2)]
+    [TestCase("1 1|2 2|3 3|cancel Cancel", 1, 3)]
+    [TestCase("0 No|1 Pay 1", null, null, Description = "Two buttons are quicker than a slider")]
+    [TestCase("0 0/2|1 1/1|2 2/0", null, null, Description = "Power and toughness")]
+    [TestCase("1 B|2 BB|3 BBB", null, null, Description = "Mana")]
+    public void A_question_for_an_amount_gets_a_slider(string options, int? least, int? most)
+    {
+        var ask = new Waiting { Kind = "choice", Options = [.. options.Split('|').Select(o => o.Split(' ', 2)).Select(o => new ChoiceOption(o[0], o[1], null))] };
+        Assert.That(ask.Amounts, Is.EqualTo(least is null ? null : ((int, int)?)(least, most!)));
+    }
+
     [Test]
     public void Only_one_member_of_a_band_may_lack_banding()
     {

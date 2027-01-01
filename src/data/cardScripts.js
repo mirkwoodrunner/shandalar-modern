@@ -6,7 +6,7 @@
 export const AIMS = ['any', 'player', 'opponent', 'permanent', 'creature', 'land', 'artifact', 'enchantment', 'flyer', 'legend',
   'grounded', 'nonblack', 'tappedCreature', 'blocker', 'blockedCreature', 'thing', 'ownThing', 'attacker', 'itsBlocker', 'hurtCreature', 'nonbasicLand',
   'shadowed', 'shadowAttacker', 'firstStriker', 'trampler', 'ownCreature', 'foesEnchantment', 'ownAttacker', 'reflection', 'quickSpell',
-  'artifactOrCreature', 'nontokenCreature', 'allured', 'playerSpell', 'atSelf',
+  'artifactOrCreature', 'nontokenCreature', 'allured', 'playerSpell', 'atSelf', 'bountied', 'accompanied',
   'buriedCreature', 'ownBuriedCard', 'ownBuriedCreature', 'ownBuriedArtifact', 'ownBuriedLand', 'ownBuriedInstant', 'ownBuriedSorcery'];
 
 /** Each op, with the fields it needs and the ones it may have. */
@@ -18,10 +18,10 @@ export const OPS = {
   destroy: { needs: ['to'], may: ['buried'] },
   bounce: { needs: ['to'] },
   toLibraryTop: { needs: ['to'], may: ['buried'] },
-  reanimate: { needs: ['to'] },
+  reanimate: { needs: ['to'], may: ['while'] },
   regrow: { needs: ['to'] },
   mill: { needs: ['amount'], may: ['who'] },
-  regenerate: { needs: ['to'] },
+  regenerate: { needs: ['to'], may: ['grows'] },
   sacrifice: { needs: ['amount'], may: ['who'] },
   searchLand: { needs: ['amount'], may: ['tapped', 'may', 'land'] },
   bounceLater: { needs: [], may: ['to'] },
@@ -80,6 +80,15 @@ export const OPS = {
   ransack: { needs: ['amount'] },
   foretell: { needs: [] },
   look: { needs: [], may: ['who'] },
+  exile: { needs: ['to'] },
+  ransom: { needs: ['to', 'price'] },
+  cannibalize: { needs: [] },
+  feed: { needs: [] },
+  extinguish: { needs: [] },
+  livingDeath: { needs: [] },
+  madden: { needs: [] },
+  shedHand: { needs: [] },
+  cardToTop: { needs: [], may: ['who'] },
   gatherCounters: { needs: [] },
   // The steps after it are for "If you do".
   sacrificeSelf: { needs: [] },

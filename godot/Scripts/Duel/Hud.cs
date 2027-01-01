@@ -70,7 +70,14 @@ public partial class Hud : CanvasLayer
     private readonly PadHints _hints = new();
     private Action<int>? _onX;
     private int _value;
+    private int _least = 1;
     private int _most;
+    private Func<int, string> _sayX = n => $"Cast for {n}";
+    /// <summary>What the number is for, if it isn't the X of a spell that the player has just picked up.</summary>
+    private readonly Label _xQuestion = Text(24, HorizontalAlignment.Center);
+    private readonly HSlider _slider = new() { Step = 1, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new(300, 34), Scrollable = false };
+    private readonly Button _noX = Action(19, new("3a3440"));
+    private Action? _onNoX;
 
     /// <summary>What the gamepad points at.</summary>
     public PadCursor Cursor { get; } = new();
@@ -200,10 +207,21 @@ public partial class Hud : CanvasLayer
         more.Pressed += () => StepX(1);
         _castX.CustomMinimumSize = new(280, 54);
         PadBadge.On(_castX, JoyButton.A);
-        _castX.Pressed += () => { _picker.Hide(); _onX?.Invoke(_value); };
+        _castX.Pressed += ConfirmX;
+        _noX.CustomMinimumSize = new(280, 46);
+        PadBadge.On(_noX, JoyButton.B);
+        _noX.Pressed += CancelX;
+        _xQuestion.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _xQuestion.CustomMinimumSize = new(460, 0);
+        _slider.ValueChanged += value => StepX((int)value - _value);
+        foreach (var (name, color) in new[] { ("slider", "3a3440"), ("grabber_area", "a4481f"), ("grabber_area_highlight", "c39447") })
+        {
+            var bar = Box(new(color), new("c39447"), 5, 0);
+            (bar.ContentMarginTop, bar.ContentMarginBottom, bar.ShadowSize) = (5, 5, 0);
+            _slider.AddThemeStyleboxOverride(name, bar);
+        }
         foreach (var c in new Control[] { less, _x, more }) row.AddChild(c);
-        column.AddChild(row);
-        column.AddChild(_castX);
+        foreach (var c in new Control[] { _xQuestion, row, _slider, _castX, _noX }) column.AddChild(c);
         _picker.AddChild(column);
         Pin(root, _picker, 0.5f, 0.5f, 0.5f, 0.5f, -165, -80, 165, 80);
         _picker.Hide();
@@ -325,19 +343,35 @@ public partial class Hud : CanvasLayer
     public void Clear() => Ask("", null);
     public void PressMain() => _onMain?.Invoke();
 
-    public void PickX(int most, Action<int> done)
+    public void PickX(int most, Action<int> done) => PickNumber("", (1, most), most, n => $"Cast for {n}", done, () => { });
+
+    /// <summary>Asks for a number, with a slider. The gamepad goes up and down five at a time where the way is long.</summary>
+    /// <param name="say">What the button says for each number.</param>
+    /// <param name="cancel">What happens when the player takes it back, or null if they have to choose. A question gets a button for it.</param>
+    public void PickNumber(string question, (int Least, int Most) range, int start, Func<int, string> say, Action<int> done, Action? cancel)
     {
-        (_most, _onX) = (most, done);
-        _value = most;
+        (_least, _most, _sayX, _onX, _onNoX, _value) = (range.Least, range.Most, say, done, cancel, start);
+        (_xQuestion.Text, _xQuestion.Visible) = (question, question != "");
+        (_noX.Text, _noX.Visible) = ("Cancel", question != "" && cancel is not null);
+        _slider.Visible = _most > _least;
+        _slider.SetBlockSignals(true); // The ends of the last one would clamp the value.
+        (_slider.MinValue, _slider.MaxValue) = (_least, _most);
+        _slider.SetBlockSignals(false);
         StepX(0);
         _picker.Show();
+        var size = _picker.GetCombinedMinimumSize() / 2;
+        (_picker.OffsetLeft, _picker.OffsetTop, _picker.OffsetRight, _picker.OffsetBottom) = (-size.X, -size.Y, size.X, size.Y);
     }
+
+    /// <summary>A direction on the gamepad.</summary>
+    public void StepX(Vector2I step) => StepX(step.X - step.Y * (_most - _least > 10 ? 5 : 1));
 
     public void StepX(int by)
     {
-        _value = Mathf.Clamp(_value + by, 1, _most);
+        _value = Mathf.Clamp(_value + by, _least, _most);
         _x.Text = _value.ToString();
-        _castX.Text = $"Cast for {_value}";
+        _castX.Text = _sayX(_value);
+        _slider.SetValueNoSignal(_value);
     }
 
     /// <summary>Asks the player to pick one thing from a list of cards or plain buttons.</summary>
@@ -416,6 +450,7 @@ public partial class Hud : CanvasLayer
     /// <summary>Takes a list away unanswered.</summary>
     public void EndChoice()
     {
+        _picker.Hide();
         _looking = false;
         _choices.Hide();
         Pointed = null;
@@ -446,7 +481,15 @@ public partial class Hud : CanvasLayer
     }
 
     public void ConfirmX() { _picker.Hide(); _onX?.Invoke(_value); }
-    public void CancelX() => _picker.Hide();
+    /// <summary>Takes the question for a number back, if it can be.</summary>
+    public void CancelX()
+    {
+        if (!PickingX || _onNoX is null) return;
+        _picker.Hide();
+        _onNoX();
+    }
+    /// <summary>For the checks: what the button under the number says.</summary>
+    public string SaysX => _castX.Text;
 
     // -- What the duel shows -----------------------------------------------------------------------------------
 

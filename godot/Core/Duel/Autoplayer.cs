@@ -66,8 +66,9 @@ public static class Autoplayer
         return ask.Recipients.ToDictionary(r => r.Iid, r => r == weakest ? ask.Damage : 0);
     }
 
-    private static CardView InHand(PlayOption option, DuelView view) => view.You.Hand.First(c => c.Iid == option.Iid);
-    private static string IdOf(PlayOption option, DuelView view) => view.You.Hand.Concat(view.Battlefield).First(c => c.Iid == option.Iid).Id;
+    // Some cards can be played from the graveyard, and Carrionette is used there.
+    private static CardView InHand(PlayOption option, DuelView view) => view.You.Hand.Concat(view.You.Graveyard).First(c => c.Iid == option.Iid);
+    private static string IdOf(PlayOption option, DuelView view) => view.You.Hand.Concat(view.Battlefield).Concat(view.You.Graveyard).First(c => c.Iid == option.Iid).Id;
 
     private static bool Worthwhile(PlayOption option, DuelView view)
     {
@@ -87,8 +88,9 @@ public static class Autoplayer
 
     private static bool WorthUsing(PlayOption option, DuelView view)
     {
-        var card = Find(view, option.Iid)!;
         if (option.Targets is not null && BestTarget(option, view) is null) return false;
+        // Carrionette is used from the graveyard.
+        if (Find(view, option.Iid) is not { } card) return true;
         if (UseOnSight.Contains(card.Id)) return true;
         if (card.Id == "nevinyrral_disk") return view.Battlefield.Count(c => c.Controller == "o" && c.Creature) >= 3;
         // Grow or shield a creature that is fighting, with its own ability or its Aura's.
@@ -114,6 +116,7 @@ public static class Autoplayer
 
     private static string Pick(Waiting ask, DuelView view)
     {
+        if (ask.Amounts is var (least, most)) return $"{Math.Min(least + 3, most)}";
         // Black Lotus: whichever color the hand asks for most.
         if (ask.Options.All(o => o.Id.Length == 1)) return ask.Options.MaxBy(o => view.You.Hand.Sum(c => c.Cost.Count(p => p == o.Id[0])))!.Id;
         return (ask.Options.Where(o => o.Card is { Land: false }).MaxBy(o => o.Card!.Cost.Length) ?? ask.Options[0]).Id;
