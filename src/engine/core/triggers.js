@@ -497,8 +497,8 @@ export function resolveTriggeredEffect(state, sourceCard, effect, payload) {
     case 'script': {
       const caster = payload.abilityController ?? sourceCard.controller;
       if (effect.price) return askLater(state, 'payForScript', { source: sourceCard, who: caster, script: effect, event: payload }); // Equilibrium
-      return effect.aim ? askLater(state, 'aimTrigger', { source: sourceCard, who: caster, script: effect, event: payload })
-        : runScript(state, effect, { card: sourceCard, caster, targets: [], event: payload });
+      if (effect.aim && !payload.aimedAt) return askLater(state, 'aimTrigger', { source: sourceCard, who: caster, script: effect, event: payload });
+      return runScript(state, effect, { card: sourceCard, caster, targets: payload.aimedAt ?? [], event: payload });
     }
     // Lowland Basilisk, through the list that Cockatrice uses.
     case 'destroyVictimAtEndOfCombat':
@@ -1330,7 +1330,8 @@ export function resolveTrigger(state, inst) {
     };
   }
 
-  return resolveTriggeredEffect(state, sourceCard, ability.effect, { ...inst.eventPayload, abilityController: inst.controller });
+  return resolveTriggeredEffect(state, sourceCard, ability.effect,
+    { ...inst.eventPayload, abilityController: inst.controller, ...(inst.aimed && { aimedAt: inst.targets }) });
 }
 
 export function processTriggerQueue(state) {
@@ -1499,8 +1500,15 @@ export function stackTriggers(state) {
     const card = { ...(source.source ? { ...getCardById(source.source), iid: source.id } : source), effect: 'trigger' };
     return [{ id: makeId(), card, caster: t.controller, targets: t.targets ?? [], xVal: 1, isAbility: true, trigger: t }];
   });
-  return {
+  const stacked = {
     ...state, triggerQueue: state.triggerQueue.filter(t => t.resolving), stack: [...state.stack, ...items],
     ...(items.length && { priorityPasser: null }),
   };
+  // A card script with a target chooses it now, so that it can be responded to (CR 603.3d).
+  return items.reduce((s, { id, card, caster, trigger: t }) => {
+    const effect = t.run ? null : card.triggeredAbilities?.find(a => a.id === t.triggerId)?.effect;
+    return effect?.type === 'script' && effect.aim && !effect.price
+      ? askLater(s, 'aimTrigger', { source: card, who: caster, script: effect, event: t.eventPayload, itemId: id })
+      : s;
+  }, stacked);
 }

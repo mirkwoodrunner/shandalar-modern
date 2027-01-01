@@ -140,6 +140,9 @@ export const askWhich = (state, kind, who, source, prompt, cards, args = {}, non
 });
 
 /** What a card that takes a card from a hand may take: Duress, Encroach. */
+// A triggered ability on the stack: it takes the target that was chosen for it, or leaves the stack without one.
+const aimStacked = (state, itemId, id) => ({ ...state, stack: state.stack.map(i => (i.id === itemId ? { ...i, targets: [id], aimed: true } : i)) });
+const unstack = (state, itemId) => ({ ...state, stack: state.stack.filter(i => i.id !== itemId) });
 const TAKEABLE = { noncreatureNonland: c => !isCre(c) && !isLand(c), nonbasicLand: c => isLand(c) && !c.subtype?.startsWith("Basic") };
 
 /** What "up to X targets" allows, for `upTo`. */
@@ -469,12 +472,15 @@ export const QUESTIONS = {
     return lands.length < left ? SECOND_ANSWERS.sacrificeUnless(ns, { controller: who, source }, "NONE")
       : askWhich(ns, 'sacrificeUnless', who, source, `you may choose a ${land} to sacrifice${left > 1 ? ` (${left} to go)` : ""}`, lands, { land, left, picks }, `Sacrifice ${source.name}`);
   },
-  // The target of a trigger with a script. SIMPLIFICATION: it is chosen as the trigger resolves, not as it goes on the stack.
-  aimTrigger(ns, { source, who, script, event }) {
+  // The target of a trigger with a script. With an itemId it is on the stack and takes its target there. Without
+  // triggersOnStack, or with a price to pay first, the target is chosen as it resolves.
+  aimTrigger(ns, { source, who, script, event, itemId }) {
     const able = aimsOf(ns, script.aim, source, who).filter(c => c.iid !== script.not);
-    if (!able.length) return dlog(ns, `${source.name}: there is no target.`, "effect");
-    if (able.length === 1 && !script.may) return runScript(ns, script, { card: source, caster: who, targets: [able[0].iid], event });
-    return askWhich(ns, 'aimTrigger', who, source, script.ask ?? "choose a target", able, { script, event }, script.may ? "None" : null);
+    if (!able.length) return dlog(itemId ? unstack(ns, itemId) : ns, `${source.name}: there is no target.`, "effect");
+    if (able.length === 1 && !script.may) {
+      return itemId ? aimStacked(ns, itemId, able[0].iid) : runScript(ns, script, { card: source, caster: who, targets: [able[0].iid], event });
+    }
+    return askWhich(ns, 'aimTrigger', who, source, script.ask ?? "choose a target", able, { script, event, itemId }, script.may ? "None" : null);
   },
   // Coercion: "You choose a card from it." Abandon Hope: X cards.
   takeCard: (ns, { source, who, from, left = 1, only, upTo }) => {
@@ -1146,7 +1152,10 @@ export const SECOND_ANSWERS = {
     if (id === "NONE") return go(ns, source.iid);
     return left > 1 ? askLater(ns, 'sacrificeUnless', { source, who, land, left: left - 1, picks: [...picks, id] }) : [...picks, id].reduce(go, ns);
   },
-  aimTrigger: (ns, { controller: who, source, script, event }, id) => (id === "NONE" ? ns : runScript(ns, script, { card: source, caster: who, targets: [id], event })),
+  aimTrigger(ns, { controller: who, source, script, event, itemId }, id) {
+    if (itemId) return id === "NONE" ? unstack(ns, itemId) : aimStacked(ns, itemId, id);
+    return id === "NONE" ? ns : runScript(ns, script, { card: source, caster: who, targets: [id], event });
+  },
   protectColor: (ns, { iid }, id) => (getBF(ns, iid) ? dlog(buffed(ns, iid, { layerDef: { layer: 6, addProtection: [id] } }), `${getBF(ns, iid).name} has protection from ${COLOR_WORDS[id]} until end of turn.`, "effect") : ns),
   study(ns, { controller: who, iid, left, followUps, chained }, id) {
     if (id === "DRAW" || !getBF(ns, iid)) return performDraws(ns, who, left, followUps, chained, true);

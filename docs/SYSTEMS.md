@@ -1581,6 +1581,8 @@ triggers resolve at once as described above.
 - Triggers wait in the queue until the action that caused them is done. They then go on the stack, the active player's
   first, so the other player's resolve first. Each is a stack item with `isAbility: true` and `trigger: <instance>`.
 - Both players can reply. `RESOLVE_STACK` runs the effect, and only then asks for a choice or a payment.
+- A card script with a target (`aim`) chooses it as it goes on the stack (CR 603.3d). If the target is gone or illegal
+  when it resolves, it does nothing. A script with a price to pay chooses its target after paying.
 - A permanent is on the battlefield before anything that triggers as it enters, and the player gets a round of priority with it
   there (`round` in `duelFlow.js`). Several triggers in a row don't stop the duel each time.
 - Tapping for mana, declaring attackers or blockers and forming a band give nobody priority, so a trigger they cause

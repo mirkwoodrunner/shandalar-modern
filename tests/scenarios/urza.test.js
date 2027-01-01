@@ -314,3 +314,18 @@ describe('Urza block: enchantments and free spells', () => {
     expect(bf(casts(table(['o-craw_wurm'], { hand: ['treachery'] }), 'p-treachery', 'o-craw_wurm'))).toContain('o-craw_wurm');
   });
 });
+
+describe('a triggered ability with a target (CR 603.3d)', () => {
+  it('chooses it as it goes on the stack, and does nothing if it is gone by then', () => {
+    const buried = [mine('grizzly_bears', { iid: 'b1' }), mine('hill_giant', { iid: 'b2' })];
+    let s = at({ hand: ['gravedigger'], pGy: buried });
+    s = go(s, { type: 'CAST_SPELL', who: 'p', iid: 'p-gravedigger' });
+    s = go(s, { type: 'RESOLVE_STACK' });
+    expect(s.pendingChoice?.kind).toBe('aimTrigger');
+    s = go(s, { type: 'RESOLVE_CHOICE', optionId: 'b2' });
+    expect(s.stack.map(i => [i.card.name, i.targets])).toEqual([['Gravedigger', ['b2']]]);
+    const gone = go({ ...s, p: { ...s.p, gy: s.p.gy.filter(c => c.iid !== 'b2') } }, { type: 'RESOLVE_STACK' });
+    expect(gone.p.hand).toEqual([]);
+    expect(go(s, { type: 'RESOLVE_STACK' }).p.hand.map(c => c.iid)).toEqual(['b2']);
+  });
+});

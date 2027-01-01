@@ -6200,7 +6200,8 @@ case "RESOLVE_STACK": {
   s = lostHost ? auraWithoutHost(s, top.card, top.caster, `${top.card.name} fizzles -- its target is gone.`)
     : hidden ? (isPerm(top.card) && !top.isAbility ? auraWithoutHost(s, top.card, top.caster, foiled) : dlog(s, foiled, 'effect'))
     : top.trigger
-    ? processTriggerQueue({ ...s, triggerQueue: [{ ...top.trigger, card: top.trigger.card ?? top.card, resolving: true }, ...s.triggerQueue] })
+    ? processTriggerQueue({ ...s, triggerQueue: [{ ...top.trigger, card: top.trigger.card ?? top.card, resolving: true,
+      ...(top.aimed && { aimed: true, targets: top.targets }) }, ...s.triggerQueue] })
     : resolveEff(s, action.copyTgt ? { ...top, copyTgt: action.copyTgt } : top);
   if (isPerm(top.card) && !isLand(top.card) && !top.isAbility) {
     // Guard: if resolveEff already placed the permanent on the bf (e.g. copyPermanentCharacteristics),

@@ -107,7 +107,13 @@ public partial class Director : Node
                     i += hits.Count - 1;
                     await Hits(hits);
                     break;
-                case "life": Life(e); break;
+                case "life":
+                    // Life paid as part of a cost (Hatred) goes before the spell resolves, and is seen to.
+                    var paid = e.Now < Players[e.Who!].Life && events.Take(i).LastOrDefault(x => x.Type is "cast" or "resolve" or "hit")?.Type == "cast";
+                    if (paid) Effects.Number(Spot(e.Who), $"-{Players[e.Who!].Life - e.Now}", new("ff6a5a"));
+                    Life(e);
+                    if (paid) await Pause(0.9f);
+                    break;
                 case "leave": await Leave(e.Left); break;
                 case "discard": await Discard(e); break;
                 case "mill": await Mill(e); break;

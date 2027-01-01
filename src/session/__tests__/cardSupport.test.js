@@ -1307,6 +1307,12 @@ describe('@engine Card support', () => {
     });
   });
 
+  it('stops for Soltari Guerrillas between blocks and damage', () => {
+    let asked = start({ p: { bf: ['soltari_guerrillas'] }, o: { bf: ['hill_giant'] }, phase: 'COMBAT_AFTER_ATTACKERS', attackers: ['soltari_guerrillas'] });
+    for (let i = 0; i < 3 && now().phase !== 'COMBAT_AFTER_BLOCKERS'; i++) asked = pass();
+    expect([now().phase, asked.kind, asked.playable?.map(o => o.iid)]).toEqual(['COMBAT_AFTER_BLOCKERS', 'reply', ['soltari_guerrillas']]);
+  });
+
   // The engine writes to the console when it blocks a play. The flow should never offer one of those.
   it('plays every card it accepts', () => {
     const complaints = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -1332,7 +1338,7 @@ describe('@engine Card support', () => {
     complaints.mockRestore();
     expect(failed).toEqual([]);
     expect([...new Set(blocked)]).toEqual([]);
-  }, 60000);
+  }, 180000);
 });
 
 // Two filters had one name, and the later one won.

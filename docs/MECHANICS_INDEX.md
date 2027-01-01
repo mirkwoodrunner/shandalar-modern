@@ -8079,6 +8079,15 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | What the AI does with them | `URZA_SPELLS`, `URZA_ABILITIES`, `WHEN`, `ANSWERS` in `aiCards.js` |
 | Tests | `tests/scenarios/urza.test.js`, card tests `urza-auras`, `urza-verses`, `urza-sleeping`, `urza-ai-verses` |
 
+## Playtest fixes (2027-01-01, second batch)
+
+| What | Where |
+|---|---|
+| Triggered abilities choose their target as they go on the stack | `stackTriggers` in `core/triggers.js`, `aimTrigger` in `core/questions.js` |
+| Soltari Guerrillas, en-Kor and others are offered in combat | `scriptUse` in `session/cardSupport.js` |
+| Life paid as a cost shows before the spell resolves | `Director.cs` |
+| Spirit and Saproling token art from Magic Player Rewards | `CHOSEN` in `scripts/godot-art.mjs` |
+
 ## Playtest fixes (2027-01-01)
 
 | Problem | Fix | Where |
