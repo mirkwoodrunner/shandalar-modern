@@ -68,7 +68,7 @@ const wearerOf = (state, iid) => everyone(state).find(c => c.enchantments?.some(
 /** The player of the event that set off a trigger: who cast, discarded, played a land or took damage, or whose turn it is. */
 const playerOfEvent = event => event?.who ?? event?.casterId ?? event?.activePlayer ?? event?.controller;
 /** The player that a step means. */
-const playerOf = (who, { caster, tgt, event }) => ({ caster, opponent: caster && foeOf(caster), target: tgt, eventPlayer: playerOfEvent(event), victim: event?.targetController, deadController: event?.previousController }[who]);
+const playerOf = (who, { caster, tgt, event }) => ({ caster, opponent: caster && foeOf(caster), target: tgt, eventPlayer: playerOfEvent(event), victim: event?.targetController, deadController: event?.previousController, eventController: event?.controller }[who]);
 /** The card that the event is about: what was dealt damage or died. */
 const subjectOf = event => event?.targetId ?? event?.cardId;
 /** The permanent that a step means with `to`. `host` is what an Aura enchants, and `attacker`, `blocker` and `subject` are those of the event. */
@@ -133,6 +133,8 @@ export const stillAimed = (state, { card, caster, targets }) => targets.some(id 
 function countOf(state, amount, { card, caster, tgt, xVal, paid, event }) {
   if (amount === 'ownCounters') return getBF(state, card.iid)?.counters?.P1P1 ?? 0; // Magmasaur
   if (amount === 'ownHand') return state[caster].hand.length; // Apocalypse
+  if (amount === 'handLead') return Math.max(0, state[caster].hand.length - state[foeOf(caster)].hand.length); // Bulwark
+  if (amount === 'discardedValue') return state.turnState.discardedValue ?? 0; // Pyromancy
   if (amount === 'share') return 0; // Rolling Thunder: each target has its own. See runScript.
   // Kindle: "2 plus the number of cards named Kindle in all graveyards."
   if (amount?.buried) return amount.plus + [...state.p.gy, ...state.o.gy].filter(c => c.name === amount.buried).length;
@@ -956,6 +958,49 @@ const OPS = {
   victimize: (state, _, { card, caster, targets }) => askLater(state, 'victimize', { source: card, who: caster, iids: targets }),
   /** Tainted Aether: the entering creature's controller sacrifices a creature or land. */
   taint: (state, _, { card, event }) => askLater(state, 'taint', { source: card, who: playerOfEvent(event) }),
+  // -- Red cards of Urza's block --
+  /** "Creatures without flying can't block this turn." */
+  falter: (state, _, { card }) => dlog({ ...state, turnState: { ...state.turnState, falter: true } }, `${card.name}: creatures without flying can't block this turn.`, 'effect'),
+  gamble: (state, _, { card, caster }) => askLater(state, 'gamble', { source: card, who: caster }),
+  /** Goblin Lackey and Sneak Attack: "You may put a creature card from your hand onto the battlefield." */
+  putFromHand: (state, { subtype, creature, sneak }, { card, caster }) => askLater(state, 'putFromHand', { source: card, who: caster, subtype, creature, sneak }),
+  /** Goblin Welder: the artifact card is chosen as this resolves. */
+  weld: (state, _, { card, caster, tgt }) => askLater(state, 'weld', { source: card, who: caster, target: tgt }),
+  /** Incendiary: its controller chooses where the damage goes. */
+  incendiary: (state, _, { card, caster }) => askLater(state, 'incendiary', { source: card, who: caster, amount: card.counters?.FUSE ?? 0 }),
+  sacrificeLand: (state, { who }, { card, caster, tgt, event }) => askLater(state, 'loseLand', { source: card, who: playerOf(who, { caster, tgt, event }), left: 1 }),
+  /** Electryte: its power in damage to each blocking creature. */
+  shockBlockers(state, _, { card }) {
+    const self = getBF(state, card.iid);
+    return self ? hurtCreatures(state, everyone(state).filter(c => c.blocking != null), getPow(self, state), self) : state;
+  },
+  returnSelf: (state, _, { card }) => {
+    const host = everyone(state).find(c => c.enchantments?.some(e => e.iid === card.iid));
+    const aura = host?.enchantments.find(e => e.iid === card.iid);
+    return aura ? dlog(zMove(state, card.iid, aura.controller ?? host.controller, aura.owner ?? aura.controller ?? host.controller, 'hand'), `${card.name} returns to hand.`, 'effect') : state;
+  },
+  meltdown: (state, _, { card, amount }) => everyone(state).filter(c => isArt(c) && (c.cmc ?? 0) <= amount)
+    .reduce((s, c) => (getBF(s, c.iid) ? destroyIfAble(s, getBF(s, c.iid), card) : s), state),
+  /** Molten Hydra. SIMPLIFICATION: the counters come off as the ability resolves. */
+  hydraBurst(state, _, { card, tgt }) {
+    const n = getBF(state, card.iid)?.counters?.P1P1 ?? 0;
+    return n > 0 ? burn(altered(state, card.iid, c => ({ counters: { ...c.counters, P1P1: 0 } })), card, tgt, n) : state;
+  },
+  /** Parch: 2 damage to any target, or 4 to a blue creature. SIMPLIFICATION: a blue creature always gets the 4. */
+  parch(state, _, { card, tgt }) {
+    const c = getBF(state, tgt);
+    return burn(state, card, tgt, c && isCre(c) && hasColor(c, 'U') ? 4 : 2);
+  },
+  /** "Assign their combat damage this turn as though they weren't blocked." */
+  outmaneuver: (state, _, { card, targets }) => targets.reduce((s, iid) => (getBF(s, iid)
+    ? dlog(buffed(s, iid, { asUnblocked: true }), `${card.name}: ${getBF(s, iid).name} will deal its damage as though it weren't blocked.`, 'effect') : s), state),
+  /** Wake of Destruction: "Destroy target land and all other lands with the same name as that land." */
+  razeNamed(state, _, { card, tgt }) {
+    const name = getBF(state, tgt)?.name;
+    return everyone(state).filter(c => isLand(c) && c.name === name).reduce((s, c) => (getBF(s, c.iid) ? destroyIfAble(s, getBF(s, c.iid), card) : s), state);
+  },
+  /** Wildfire: "Each player sacrifices four lands of their choice. Wildfire deals 4 damage to each creature." */
+  wildfire: (state, _, { card, caster }) => askLater(state, 'wildfire', { source: card, players: [caster, foeOf(caster)], left: 4 }),
   addMana(state, { mana, who = 'caster' }, { card, caster, event }) {
     const w = playerOf(who, { caster, event }); // Eladamri's Vineyard: the player whose main phase it is.
     const pool = { ...state[w].mana };

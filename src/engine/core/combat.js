@@ -333,8 +333,11 @@ if (!isBlocked(ns, attId)) {
     if (att.unblockedAttackGainLife) ns = triggerDamage(ns, att, actrl, actrl, -att.unblockedAttackGainLife);
   }
 } else {
-  let rem = ap;
-  const shares = divideDamage(ns, att, blockers);
+  // Outmaneuver: this one deals its damage to the player, and its blockers still deal theirs to it.
+  const past = Boolean(att.eotBuffs?.some(b => b.asUnblocked));
+  let rem = past ? 0 : ap;
+  const shares = past ? {} : divideDamage(ns, att, blockers);
+  if (past && !dealsNone(att) && attFS) ns = hitUnblocked(ns, att, defW, ap);
   for (const bl of blockers) {
     const bpForAtt = fsBlockerShares[bl.iid]?.[attId] ?? 0;
     const dbl = shares[bl.iid] ?? 0;
@@ -401,8 +404,10 @@ if (!isBlocked(ns, attId)) {
     if (att.unblockedAttackGainLife) ns = triggerDamage(ns, att, actrl, actrl, -att.unblockedAttackGainLife);
   }
 } else {
-  let rem = ap;
-  const shares = divideDamage(ns, att, blockers);
+  const past = Boolean(att.eotBuffs?.some(b => b.asUnblocked)); // Outmaneuver
+  let rem = past ? 0 : ap;
+  const shares = past ? {} : divideDamage(ns, att, blockers);
+  if (past && !dealsNone(att) && !attFS) ns = hitUnblocked(ns, att, defW, ap);
   for (const bl of blockers) {
     const bpForAtt = regBlockerShares[bl.iid]?.[attId] ?? 0;
     const dbl = shares[bl.iid] ?? 0;

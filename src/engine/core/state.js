@@ -100,6 +100,7 @@ if (at.unblockableAgainst && !at.abilitiesLost && defBf.some(at.unblockableAgain
 if (at.unblockableWhileEnchanted && !at.abilitiesLost && at.enchantments?.length) return false;
 if (curseOn(bl)) return false;
 if (bl.cantBlock && !bl.abilitiesLost) return false; // Craven Giant
+if (state?.turnState?.falter && !hasKw(bl, 'FLYING', state)) return false; // Falter
 if (bl.eotBuffs?.some(b => b.cantBlockIid === at.iid)) return false; // Duct Crawler
 // Monstrous Hound: "This creature can't block unless you control more lands than attacking player."
 if (state && outnumbered(state, bl)) return false;
@@ -591,8 +592,13 @@ export const spiteOf = (state, iid) => state.turnState.creatureDamageShields?.[i
 // dmgWithShield()'s flat-shield system, which remains separate and is checked
 // afterward at its own 9 call sites. See docs/ENGINE_CONTRACT_SPEC.md --
 // Creature Damage Shields.
+/** Sulfuric Vapors: "If a red spell would deal damage to a permanent or player, it deals that much damage plus 1." */
+const vaporBoost = (state, meta, amt) => (amt > 0 && meta?.sourceIid && !meta.vapored && meta.sourceIid === state.turnState.redSpellIid
+  ? amt + everyone(state).filter(c => c.boostsRedSpells && !c.abilitiesLost).length : amt);
+
 // `settle: false` leaves checkDeath to the caller -- see hurtCreatures below.
-export function hurtCreature(state, targetIid, amt, src = "", meta = null, { settle = true } = {}) {
+export function hurtCreature(state, targetIid, printed, src = "", meta = null, { settle = true } = {}) {
+  const amt = vaporBoost(state, meta, printed);
   const inP = state.p.bf.some(c => c.iid === targetIid);
   const inO = state.o.bf.some(c => c.iid === targetIid);
   if (!inP && !inO) {
@@ -616,7 +622,7 @@ export function hurtCreature(state, targetIid, amt, src = "", meta = null, { set
     return dlog(state, `${targetCard0.name}: noncombat damage prevented.`, 'effect');
   }
   const more = boosted(state, amt, meta);
-  if (more) return hurtCreature(more.state, targetIid, more.amt, src, more.meta, { settle });
+  if (more) return hurtCreature(more.state, targetIid, more.amt, src, more.meta && { ...more.meta, vapored: true }, { settle });
   const drawn = drawnToRod(state, amt, src, meta, { settle });
   if (drawn) return drawn;
   // Kry Shield: "prevent all damage that would be dealt this turn by target
@@ -696,7 +702,7 @@ export function noteHit(state, by, on, amount, name = "", combat = false) {
   // Jackal Pup, Mogg Maniac, Wall of Essence, and Death Pits of Rath for every creature
   const heeds = event => c => c.triggeredAbilities?.some(a => a.trigger.event === event);
   if (hurtOne && everyone(ns).some(heeds('ON_CREATURE_DAMAGED'))) {
-    ns = emitEvent(ns, { type: 'ON_CREATURE_DAMAGED', payload: { cardId: on, amount, combat } });
+    ns = emitEvent(ns, { type: 'ON_CREATURE_DAMAGED', payload: { cardId: on, amount, combat, controller: getBF(ns, on)?.controller ?? getBF(state, on)?.controller } });
     if (!stacksTriggers(ns)) ns = processTriggerQueue(ns);
   }
   // "Whenever this creature deals damage to a creature", outside of combat. Combat damage has an event of its own (strike).
@@ -800,6 +806,7 @@ export function filteredDamagePreventionMatches(filter, sourceCard, state) {
 }
 
 export function hurt(s, who, amt, src = "", meta = null) {
+amt = vaporBoost(s, meta, amt);
 // Kry Shield: "prevent all damage that would be dealt this turn by target
 // creature you control" (source-side, any recipient, general).
 if (amt > 0 && meta?.sourceIid) {
@@ -981,7 +988,8 @@ if (amt > 0) {
   // single hurt() choke point, so it fires exactly once per net amount
   // actually applied to a player, after all shields/redirects/floor logic.
   // Adapted from Card-Forge/forge (l/living_artifact.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
-  ns = emitEvent(ns, { type: 'ON_PLAYER_DAMAGED', payload: { who, amount: amt, sourceIid: meta?.sourceIid, sourceType: meta?.sourceType } });
+  ns = emitEvent(ns, { type: 'ON_PLAYER_DAMAGED', payload: { who, amount: amt, sourceIid: meta?.sourceIid, sourceType: meta?.sourceType, combat: !!meta?.combat } });
+  ns = { ...ns, turnState: { ...ns.turnState, hurtWho: [...(ns.turnState.hurtWho ?? []), who] } };
   // The same from the side of what dealt it. Damage to a creature comes from resolveCombat.
   if (meta?.sourceIid) ns = emitEvent(ns, { type: 'ON_DAMAGE_DEALT', payload: { sourceId: meta.sourceIid, targetId: who, amount: amt, combat: !!meta.combat } });
 }
@@ -1373,7 +1381,8 @@ if (fromZone === 'bf' && tz !== 'bf' && !opts.suppressLeaveEvent) {
     }
     // Bequeathal: "When enchanted creature dies, you draw two cards."
     for (const aura of (card.enchantments ?? []).filter(e => e.mod?.whenHostDies)) {
-      const source = { ...auraCard(aura), controller: aura.controller ?? fw };
+      // Incendiary counts the counters that the Aura had.
+      const source = { ...auraCard(aura), controller: aura.controller ?? fw, counters: getBF(s, aura.iid)?.counters ?? {} };
       moved = trigger(moved, { card: source, controller: source.controller, run: 'script' }, { source, steps: aura.mod.whenHostDies });
     }
     // Sandals of Abdallah: "When that creature dies this turn, destroy this artifact."

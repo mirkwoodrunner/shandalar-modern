@@ -297,6 +297,8 @@ for (const _ of allBF_tap.filter(x => x.id === "mana_flare")) addMana(m, "Mana F
 // Bubbling Muck: "whenever a player taps a Swamp for mana, that player adds an additional {B}."
 for (let n = isLandOf(c, "Swamp") ? ns.turnState.muck ?? 0 : 0; n > 0; n--) addMana("B", "Bubbling Muck");
 for (const barbs of allBF_tap.filter(x => x.id === "manabarbs")) ns = triggerDamage(ns, barbs, barbs.controller, who, numberOn(barbs, 0, 1));
+// Scald: "Whenever a player taps an Island for mana, this enchantment deals 1 damage to that player."
+if (isLandOf(c, "Island")) for (const scald of allBF_tap.filter(x => x.scaldsIslands && !x.abilitiesLost)) ns = triggerDamage(ns, scald, scald.controller, who, 1);
 // Wild Growth: enchanted land produces +1G when tapped
 for (const _ of (c.enchantments ?? []).filter(e => e.mod?.wildGrowth)) addMana("G", "Wild Growth");
 for (const aura of (c.enchantments ?? []).filter(e => e.mod?.extraMana)) for (const color of aura.mod.extraMana) addMana(color, aura.name); // Wildfire, Overgrowth
@@ -1495,7 +1497,12 @@ export function whenCombatEnds(state) {
 
 /** What one spell or ability does. Nobody loses before it is done, so if it leaves neither player any life, it's a draw. */
 export function resolveEff(s, item) {
-  return allAtOnce(s, effectOf(s, item));
+  // Sulfuric Vapors has to know that the damage comes from a red spell.
+  const { card } = item;
+  if (item.isAbility || !(isInst(card) || isSort(card)) || !card.color?.includes('R')) return allAtOnce(s, effectOf(s, item));
+  const during = { ...s, turnState: { ...s.turnState, redSpellIid: card.iid } };
+  const after = allAtOnce(during, effectOf(during, item));
+  return { ...after, turnState: { ...after.turnState, redSpellIid: undefined } };
 }
 
 function effectOf(s, item) {
@@ -5591,6 +5598,10 @@ function ownRules(before, state) {
     if (held.length && ns[w].gy.some(c => !before[w].gy.some(x => x.iid === c.iid))) {
       for (const c of held.filter(x => getBF(ns, x.iid))) ns = zMove(dlog(ns, `${c.name}: sacrificed.`, 'effect'), c.iid, w, c.owner ?? w, 'gy');
     }
+    // Covetous Dragon: "When you control no artifacts, sacrifice this creature."
+    for (const c of ns[w].bf.filter(x => x.needsArtifact && !x.abilitiesLost)) {
+      if (!ns[w].bf.some(isArt)) ns = zMove(dlog(ns, `${c.name}: sacrificed (no artifacts).`, 'effect'), c.iid, w, c.owner ?? w, 'gy');
+    }
     for (const c of ns[w].bf.filter(x => x.sacrificeIfNoEnchantments && !x.abilitiesLost)) {
       if (!ns[w].bf.some(isEnch)) ns = zMove(dlog(ns, `${c.name}: sacrificed (no enchantments).`, 'effect'), c.iid, w, c.owner ?? w, 'gy');
     }
@@ -7234,6 +7245,7 @@ case "ACTIVATE_ABILITY": {
     const dc = h[idx];
     s = discardCard(s, w, dc.iid, { cause: 'cost', sourceName: card.name });
     s = dlog(s, `${card.name}: ${w} discards ${dc.name} at random.`, "info");
+    s = { ...s, turnState: { ...s.turnState, discardedValue: dc.cmc ?? 0 } }; // Pyromancy
   }
 
   // 3. Mana cost

@@ -8150,6 +8150,17 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | The AI's use of them | `AURAS`, `WHEN`, `URZA_SPELLS`, `URZA_ABILITIES`, `ANSWERS` in `aiCards.js` |
 | Tests | `tests/scenarios/urza-own.test.js`; card tests `urza-black`, `urza-ai-black` |
 
+## Urza's block, step 4: the red cards -- 2027-01-01
+
+| What | Where |
+|---|---|
+| The 41 red cards with a rule of their own | `cardsUrza.js`; new ops in `core/scripts.js`, new questions in `core/questions.js`, new conditions in `core/triggers.js` |
+| Okk, Viashino Bey, Outmaneuver | `core/turn.js`, `core/combat.js` |
+| Falter, Sulfuric Vapors | `canBlockDuel`, `hurt` and `hurtCreature` in `core/state.js`; `resolveEff` in `DuelCore.js` |
+| Scald, Covetous Dragon, Pyromancy | `TAP_LAND`, `ownRules` and the ability costs in `DuelCore.js` |
+| The AI's use of them | `AURAS`, `WHEN`, `URZA_SPELLS`, `URZA_ABILITIES`, `ANSWERS` in `aiCards.js` |
+| Tests | `tests/scenarios/urza-own.test.js`; card tests `urza-red`, `urza-ai-red` |
+
 ## Playtest notes on the Tempest card tests -- 2027-01-01
 
 | What | Where |

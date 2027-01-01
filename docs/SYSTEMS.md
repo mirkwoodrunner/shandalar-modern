@@ -4724,3 +4724,15 @@ if anything else happened because it left the battlefield.
 - **Apprentice Necromancer:** the creature has haste and is sacrificed at the next end step.
 - SIMPLIFICATION: Planar Void's exile happens at once, without the stack.
 - SIMPLIFICATION: Carrion Beetles, Gilded Drake and Victimize's sacrifice choose their cards as they resolve.
+
+## 36.20 Rules of the red cards of Urza's block with code of their own
+
+- **Falter:** creatures without flying can't block this turn, including ones that arrive later.
+- **Okk:** it is taken out of the attack or the block unless a creature with greater power attacks or blocks too.
+- **Viashino Bey:** when attackers are locked in with it among them, every other creature that can attack joins.
+- **Outmaneuver:** the attacker deals its damage to the player, and its blockers still deal theirs to it.
+- **Sulfuric Vapors:** a red instant or sorcery deals 1 more damage to each permanent or player.
+- **Covetous Dragon:** it is sacrificed when its controller has no artifacts (`ownRules`).
+- SIMPLIFICATION: Parch always deals 4 damage to a blue creature.
+- SIMPLIFICATION: Molten Hydra's counters come off as the ability resolves.
+- SIMPLIFICATION: Goblin Welder's artifact card is chosen as the ability resolves.

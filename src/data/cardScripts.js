@@ -206,13 +206,28 @@ export const OPS = {
   doomAfterCombat: { needs: [] },
   victimize: { needs: [] },
   taint: { needs: [] },
+  // Urza's block, the red cards with a rule of their own.
+  falter: { needs: [] },
+  gamble: { needs: [] },
+  putFromHand: { needs: [], may: ['subtype', 'creature', 'sneak'] },
+  weld: { needs: [] },
+  incendiary: { needs: [] },
+  sacrificeLand: { needs: ['who'] },
+  shockBlockers: { needs: [] },
+  returnSelf: { needs: [] },
+  meltdown: { needs: ['amount'] },
+  hydraBurst: { needs: [] },
+  parch: { needs: [] },
+  outmaneuver: { needs: [] },
+  razeNamed: { needs: [] },
+  wildfire: { needs: [] },
   // Steps for a second target.
   thenAim: { needs: ['aim', 'steps'], may: ['ask'] },
 };
 
-const WHO = ['caster', 'opponent', 'target', 'eventPlayer', 'targetOwner', 'deadController'];
+const WHO = ['caster', 'opponent', 'target', 'eventPlayer', 'targetOwner', 'deadController', 'eventController'];
 /** Amounts that are counted as the spell or ability resolves. `{ count: group, times? }`, `{ buried: name, plus }`, `{ counters: kind }` and `{ perRemoved: n }` are others. */
-const COUNTED = ['x', 'sacrificedPower', 'sacrificedToughness', 'targetHand', 'targetValue', 'eventAmount', 'attackers', 'ownCounters', 'ownHand', 'share', 'eventToughness', 'sacrificedValue'];
+const COUNTED = ['x', 'sacrificedPower', 'sacrificedToughness', 'targetHand', 'targetValue', 'eventAmount', 'attackers', 'ownCounters', 'ownHand', 'share', 'eventToughness', 'sacrificedValue', 'handLead', 'discardedValue'];
 
 /** Every list of steps on a card: [{ where, steps, aim }]. */
 export function scriptsOf(card) {

@@ -7,7 +7,7 @@ import { numberOn } from './numbers.js';
 import { addCounters, addShackleCounters, changeControl, checkDeath, checkLegendRule, destroyLand, destroyPermanent, discardCard, dlog, drawD, getBF, getPow, hurt, hurtCreatures, hurtEveryone, isProtectedFromSource, loseLife, noteDestroyed, outdone, parted,recomputeTypeEffects, regenerateNow, willRegenerate, withoutAuraCard, zMove } from './state.js';
 import { counters } from './effects.js';
 import { payMana } from './mana.js';
-import { BASIC_LAND_TYPES, COPIERS, altered, applyPermanentCopy, askLater, attachKudzu, counterSpell, createToken, flipFor, kudzuHosts, makeId, pickRandom, worstLandToLose } from '../DuelCore.js';
+import { BASIC_LAND_TYPES, COPIERS, altered, applyPermanentCopy, askLater, attachKudzu, counterSpell, createToken, flipFor, foeOf, kudzuHosts, makeId, pickRandom, worstLandToLose } from '../DuelCore.js';
 import { COMBAT_PHASES, exchangeAtRandom } from './turn.js';
 import { queueUpkeepChoice, resolveUpkeep } from './upkeep.js';
 import { runScript } from './scripts.js';
@@ -29,6 +29,13 @@ export function evaluateCondition(state, card, condition, payload) {
     return isLand(land) && (payload.who === card.controller) === own && (!own || isCre(getBF(state, card.iid)))
       && (!condition.nonbasic || !land.subtype?.includes('Basic'));
   }
+  // The red cards of Urza's block.
+  if (condition.type === 'foeUnhurt') return !state.turnState.hurtWho?.includes(foeOf(payload.activePlayer)); // Antagonism
+  if (condition.type === 'castNothing') return !state.turnState.spellsCast?.[payload.activePlayer]; // Impatience
+  if (condition.type === 'landsAtLeast') return [...state.p.bf, ...state.o.bf].filter(isLand).length >= condition.amount; // Impending Disaster
+  if (condition.type === 'mostLands') return state[payload.activePlayer].bf.filter(isLand).length > state[foeOf(payload.activePlayer)].bf.filter(isLand).length; // Rivalry
+  // "Whenever this creature becomes blocked": once, however many creatures block it.
+  if (condition.type === 'selfBecomesBlocked') return payload.attackerId === card.iid && payload.firstBlock;
   // The black cards of Urza's block.
   if (condition.type === 'greenCreatureDied') return Boolean(payload.wasGreen); // Bereavement
   if (condition.type === 'raisedDied') return payload.cardId === card.raisedIid; // Diabolic Servitude

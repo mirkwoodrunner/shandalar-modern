@@ -263,6 +263,37 @@ export const QUESTIONS = {
     const hosts = copy ? hostsFor(ns, copy) : [];
     return hosts.length ? askWhich(ns, 'copyHost', copy.controller, copy, copy.subtype?.includes("Aura") ? "choose a permanent to enchant" : "choose a creature", hosts, { iid }) : ns;
   },
+  // -- Red cards of Urza's block --
+  // "Search your library for a card, put that card into your hand, discard a card at random, then shuffle."
+  gamble: (ns, { source, who }) => (ns[who].lib.length ? askWhich(ns, 'gamble', who, source, "choose a card", ns[who].lib) : ns),
+  putFromHand(ns, { source, who, subtype, creature, sneak }) {
+    const cards = ns[who].hand.filter(c => (creature ? isCre(c) : isPerm(c)) && (!subtype || (c.subtype ?? '').includes(subtype)));
+    return cards.length ? askWhich(ns, 'putFromHand', who, source, "you may choose a card to put onto the battlefield", cards, { sneak }, "None") : ns;
+  },
+  weld(ns, { source, who, target }) {
+    const old = getBF(ns, target);
+    const cards = old && isArt(old) ? ns[old.controller].gy.filter(isArt) : [];
+    return cards.length ? askWhich(ns, 'weld', who, source, `choose the artifact card to swap for ${old.name}`, cards, { target }) : ns;
+  },
+  incendiary(ns, { source, who, amount }) {
+    if (amount < 1) return ns;
+    const players = [foeOf(who), who].map(w => ({ iid: w, name: w === 'p' ? 'Player' : 'Opponent' }));
+    return askWhich(ns, 'incendiary', who, source, `choose where ${amount} damage goes`, [...players, ...everyone(ns).filter(isCre)], { amount });
+  },
+  loseLand(ns, { source, who, left }) {
+    const own = ns[who].bf.filter(isLand);
+    if (left < 1 || !own.length) return ns;
+    if (own.length > left) return askWhich(ns, 'loseLand', who, source, `choose a land to sacrifice${left > 1 ? ` (${left} to go)` : ""}`, own, { left });
+    return own.reduce((s, c) => (getBF(s, c.iid) ? dlog(zMove(s, c.iid, who, c.owner ?? who, "gy"), `${who} sacrifices ${c.name}.`, "effect") : s), ns);
+  },
+  // Each player's lands first, and then the damage.
+  wildfire(ns, { source, players: [who, ...rest], left }) {
+    if (!who) return hurtCreatures(ns, everyone(ns).filter(isCre), 4, source);
+    const own = ns[who].bf.filter(isLand);
+    if (left > 0 && own.length > left) return askWhich(ns, 'wildfire', who, source, `choose a land to sacrifice (${left} to go)`, own, { players: [who, ...rest], left });
+    const gone = left > 0 ? own.reduce((s, c) => (getBF(s, c.iid) ? zMove(s, c.iid, who, c.owner ?? who, "gy") : s), ns) : ns;
+    return askLater(gone, 'wildfire', { source, players: rest, left: 4 });
+  },
   // -- Black cards of Urza's block --
   plagueType: (ns, { source, who }) => createPendingChoice(ns, {
     kind: 'plagueType', controller: who, sourceCardId: source.iid, source, prompt: `${source.name}: choose a creature type`,
@@ -1268,6 +1299,27 @@ export const SECOND_ANSWERS = {
     const done = runScript(ns, { steps }, { card: source, caster: who, targets: [id] });
     return askLater(done, 'upTo', { source, who, kind, does, steps, left: left - 1 });
   },
+  gamble(ns, { controller: who, source }, id) {
+    let after = zMove(ns, id, who, who, "hand");
+    const lost = pickRandom(after[who].hand);
+    after = dlog(discardCard(after, who, lost.iid, { cause: 'effect', sourceName: source.name }), `${source.name}: ${who} discards ${lost.name} at random.`, "effect");
+    return { ...after, [who]: { ...after[who], lib: shuffle(after[who].lib) } };
+  },
+  putFromHand(ns, { controller: who, source, sneak }, id) {
+    if (id === "NONE") return ns;
+    const moved = dlog(zMove(ns, id, who, who, "bf"), `${source.name} puts a creature onto the battlefield.`, "effect");
+    return sneak ? altered(changedForGood(moved, id, { layer: 6, addKeywords: ['HASTE'] }), id, () => ({ sacrificeAtNextEnd: true })) : moved;
+  },
+  weld(ns, { controller: _, source, target }, id) {
+    const old = getBF(ns, target);
+    if (!old) return ns;
+    const who = old.controller;
+    const out = zMove(ns, old.iid, who, old.owner ?? who, "gy");
+    return dlog(zMove(out, id, who, who, "bf"), `${source.name}: ${old.name} is welded away.`, "effect");
+  },
+  incendiary: (ns, { source, amount }, id) => burn(ns, source, id, amount),
+  loseLand: (ns, { controller: who, source, left }, id) => askLater(dlog(zMove(ns, id, who, who, "gy"), `${who} sacrifices ${getBF(ns, id).name}.`, "effect"), 'loseLand', { source, who, left: left - 1 }),
+  wildfire: (ns, { controller: who, source, players, left }, id) => askLater(zMove(ns, id, who, who, "gy"), 'wildfire', { source, players, left: left - 1 }),
   plagueType: (ns, { source }, id) => checkDeath(recomputeTypeEffects(dlog(altered(ns, source.iid, () => ({ chosenType: id })), `${source.name}: ${id}.`, "effect"))),
   exhume(ns, { controller: who, source, rest }, id) {
     return askLater(dlog(zMove(ns, id, who, who, "bf"), `${source.name}: a creature returns for ${who}.`, "effect"), 'exhume', { source, players: rest });

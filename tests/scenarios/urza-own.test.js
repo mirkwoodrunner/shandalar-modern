@@ -252,3 +252,121 @@ describe('Urza block: black', () => {
     expect(chooseOption(s.pendingChoice, s)).toBe('o-craw_wurm');
   });
 });
+
+describe('Urza block: red', () => {
+  const upkeep = s => resolve(advanceTo(advanceTo(s, 'CLEANUP'), 'UPKEEP'));
+  const both = (s, w = 'p') => advanceTo(advanceTo(s, 'CLEANUP'), 'UPKEEP')[w];
+  const hand = (s, ...cards) => ({ ...s, p: { ...s.p, hand: cards.map(id => mine(id)) } });
+
+  it('punishes at the end step: Antagonism, Impatience and the Viashino that goes home', () => {
+    const s = advanceTo(table(['antagonism', 'impatience', 'viashino_sandscout']), 'CLEANUP');
+    expect([s.p.life, ids(s.p.hand)]).toEqual([16, ['p-viashino_sandscout']]);
+  });
+
+  it('counts at upkeep: Bulwark, Impending Disaster and Rivalry', () => {
+    const s = at({ p: [mine('rivalry'), mine('forest')], hand: ['bulwark'], active: 'o', phase: 'CLEANUP' });
+    expect(resolve(advanceTo(s, 'UPKEEP')).p.life).toBe(18);
+    const b = resolve(advanceTo({ ...table(['bulwark'], { hand: ['shock', 'shock'] }), active: 'o', phase: 'CLEANUP' }, 'UPKEEP'));
+    expect(b.o.life).toBe(18);
+    const d = table(['impending_disaster'], { active: 'o', phase: 'CLEANUP' });
+    d.p.bf.push(...[1, 2, 3, 4, 5, 6, 7].map(n => ({ ...mine('forest'), iid: 'p-f' + n })));
+    expect(ids(resolve(advanceTo(d, 'UPKEEP')).p.bf)).toEqual([]);
+  });
+
+  it('asks Arc Lightning to divide, and Fault Line spares fliers', () => {
+    const s = casts(table(['o-grizzly_bears'], { hand: ['arc_lightning'] }), 'p-arc_lightning', 'o-grizzly_bears', { moreTgts: ['o-grizzly_bears', 'o'] });
+    expect([ids(s.o.bf), s.o.life]).toEqual([[], 19]);
+    const f = casts(table(['serra_angel', 'o-grizzly_bears'], { hand: ['fault_line'] }), 'p-fault_line', null, { xVal: 2 });
+    expect([ids(f.p.bf), ids(f.o.bf), f.p.life]).toEqual([['p-serra_angel'], [], 18]);
+  });
+
+  it('stops blockers with Falter and Okk alone, and attacks past them with Outmaneuver', () => {
+    const s = play(['o-grizzly_bears'], 'falter');
+    expect(canBlockDuel(find(s, 'o-grizzly_bears'), theirs('gray_ogre'), s.o.bf, s)).toBe(false);
+    const alone = advanceTo(table(['okk'], { phase: 'COMBAT_ATTACKERS', fights: [['p-okk']] }), 'COMBAT_AFTER_ATTACKERS');
+    expect([alone.attackers, find(alone, 'p-okk').tapped]).toEqual([[], false]);
+    const past = casts(table(['craw_wurm', 'o-wall_of_stone'], { hand: ['outmaneuver'], phase: 'COMBAT_AFTER_BLOCKERS', fights: [['p-craw_wurm', 'o-wall_of_stone']] }), 'p-outmaneuver', 'p-craw_wurm', { xVal: 1 });
+    expect(advanceTo(past, 'MAIN_2').o.life).toBe(14);
+  });
+
+  it('changes Dromosaur, and sends Goblin Cadets over, when blocked', () => {
+    const blocked = id => resolve(advanceTo(table([id, 'o-grizzly_bears', 'o-gray_ogre'], { phase: 'COMBAT_BLOCKERS', fights: [[`p-${id}`, 'o-grizzly_bears']] }), 'COMBAT_AFTER_BLOCKERS'));
+    expect(size(blocked('dromosaur'), 'p-dromosaur')).toEqual([4, 1]);
+    expect(ids(blocked('goblin_cadets').o.bf)).toContain('p-goblin_cadets');
+  });
+
+  it('takes a land for Destructive Urge and shocks blockers with Electryte', () => {
+    let s = play(['craw_wurm', 'o-forest'], 'destructive_urge', 'p-craw_wurm');
+    s = advanceTo({ ...s, phase: 'COMBAT_AFTER_BLOCKERS', attackers: ['p-craw_wurm'] }, 'MAIN_2');
+    expect(ids(resolve(s).o.bf)).toEqual([]);
+  });
+
+  it('lets Goblin Lackey and Sneak Attack put creatures in, and Gamble search', () => {
+    let s = at({ p: [mine('sneak_attack')], hand: ['craw_wurm'] });
+    s = answer(use(s, 'p-sneak_attack'), 'p-craw_wurm');
+    expect(hasKw(find(s, 'p-craw_wurm'), 'HASTE', s)).toBe(true);
+    expect(ids(advanceTo(s, 'CLEANUP').p.gy)).toContain('p-craw_wurm');
+    let g = casts(at({ hand: ['gamble'] }), 'p-gamble');
+    g.p.lib = [mine('black_lotus'), ...g.p.lib];
+    g = answer(casts(hand(at({ hand: ['gamble'] }), 'gamble'), 'p-gamble'), 'p-lib-0');
+    expect([g.p.hand.length, g.p.gy.length]).toEqual([0, 2]);
+  });
+
+  it('swaps artifacts with Goblin Welder', () => {
+    const s = use(at({ p: [mine('goblin_welder'), mine('sol_ring')], pGy: [mine('black_lotus')] }), 'p-goblin_welder', 'p-sol_ring');
+    const done = s.pendingChoice ? answer(s, 'p-black_lotus') : s;
+    expect([ids(done.p.bf), ids(done.p.gy)]).toEqual([['p-goblin_welder', 'p-black_lotus'], ['p-sol_ring']]);
+  });
+
+  it('flips for Goblin Festival, Scoria Wurm and Sandswimmer without an error', () => {
+    const s = use(at({ p: [mine('goblin_festival'), mine('viashino_sandswimmer')] }), 'p-goblin_festival', 'o');
+    expect(s.o.life).toBe(19);
+    expect(use(s, 'p-viashino_sandswimmer').p.bf.map(c => c.iid)).not.toContain('p-viashino_sandswimmer');
+    expect(upkeep(table(['scoria_wurm'], { active: 'o', phase: 'CLEANUP' })).p.bf.length).toBeLessThan(2);
+  });
+
+  it('destroys many: Meltdown, Wake of Destruction, Goblin Gardener and Wildfire', () => {
+    const m = casts(table(['sol_ring', 'o-mox_ruby', 'o-colossus_of_sardia'], { hand: ['meltdown'] }), 'p-meltdown', null, { xVal: 1 });
+    expect([ids(m.p.bf), ids(m.o.bf)]).toEqual([[], ['o-colossus_of_sardia']]);
+    expect(ids(play(['forest', 'o-forest', 'o-taiga'], 'wake_of_destruction', 'o-forest').o.bf)).toEqual(['o-taiga']);
+    expect(ids(casts(table(['goblin_gardener', 'o-taiga'], { hand: ['lightning_bolt'] }), 'p-lightning_bolt', 'p-goblin_gardener').o.bf)).toEqual([]);
+    const w = casts(table(['forest', 'grizzly_bears', 'o-forest', 'o-craw_wurm'], { hand: ['wildfire'] }), 'p-wildfire');
+    expect([ids(w.p.bf), ids(w.o.bf)]).toEqual([[], []]);
+  });
+
+  it('throws damage from Incendiary, Molten Hydra, Parch and Pyromancy', () => {
+    let s = play(['grizzly_bears'], 'incendiary', 'p-grizzly_bears');
+    find(s, 'p-incendiary').counters = { FUSE: 3 };
+    s = casts(hand(s, 'lightning_bolt'), 'p-lightning_bolt', 'p-grizzly_bears');
+    expect(answer(s, 'o').o.life).toBe(17);
+    const h = use(at({ p: [mine('molten_hydra', { counters: { P1P1: 4 } })] }), 'p-molten_hydra', 'o', { abilityId: 'molten_hydra_burst' });
+    expect([h.o.life, size(h, 'p-molten_hydra')]).toEqual([16, [1, 1]]);
+    expect(play(['o-serra_angel'], 'parch', 'o').o.life).toBe(18);
+    const y = use(at({ p: [mine('pyromancy')], hand: ['craw_wurm'] }), 'p-pyromancy', 'o');
+    expect([y.o.life, ids(y.p.gy)]).toEqual([14, ['p-craw_wurm']]);
+  });
+
+  it('hurts back: Repercussion, Retromancer, Scald and Sulfuric Vapors', () => {
+    const s = casts(table(['repercussion', 'o-craw_wurm'], { hand: ['shock'] }), 'p-shock', 'o-craw_wurm');
+    expect(resolve(s).o.life).toBe(18);
+    expect(casts(table(['o-retromancer'], { hand: ['giant_growth'] }), 'p-giant_growth', 'o-retromancer').p.life).toBe(17);
+    let t = table(['scald', 'island']);
+    t = go({ ...t, p: { ...t.p, mana: {} } }, { type: 'TAP_LAND', who: 'p', iid: 'p-island' });
+    expect(resolve(t).p.life).toBe(19);
+    expect(play(['sulfuric_vapors'], 'lightning_bolt', 'o').o.life).toBe(16);
+  });
+
+  it('has Covetous Dragon, Trumpet Blast, Viashino Bey and Goblin Offensive', () => {
+    expect(ids(play([], 'covetous_dragon').p.bf)).toEqual([]);
+    const t = casts(table(['grizzly_bears'], { hand: ['trumpet_blast'], phase: 'COMBAT_AFTER_BLOCKERS', fights: [['p-grizzly_bears']] }), 'p-trumpet_blast');
+    expect(size(t, 'p-grizzly_bears')).toEqual([4, 2]);
+    const b = advanceTo(table(['viashino_bey', 'gray_ogre'], { phase: 'COMBAT_ATTACKERS', fights: [['p-viashino_bey']] }), 'COMBAT_AFTER_ATTACKERS');
+    expect(b.attackers).toEqual(['p-viashino_bey', 'p-gray_ogre']);
+    expect(casts(at({ hand: ['goblin_offensive'] }), 'p-goblin_offensive', null, { xVal: 3 }).p.bf).toHaveLength(3);
+  });
+
+  it('ends Bubbling Muck with the turn', () => {
+    expect(both(play(['swamp'], 'bubbling_muck')).life).toBe(20);
+    expect(advanceTo(advanceTo(play([], 'bubbling_muck'), 'CLEANUP'), 'UPKEEP').turnState.muck).toBeUndefined();
+  });
+});

@@ -633,6 +633,26 @@ export const TEST_DECKS = [
     ],
   },
   {
+    id: 'urza-red', name: 'Urza: red spells and creatures', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_emerald', 'sol_ring', 'arc_lightning', 'fault_line', 'falter', 'goblin_lackey', 'goblin_welder', 'molten_hydra', 'sneak_attack', 'shivan_dragon', 'goblin_cadets', 'outmaneuver', 'wildfire', 'gamble'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_pearl', 'mox_pearl', 'hill_giant', 'gray_ogre', 'serra_angel', 'lightning_bolt'],
+    check: [
+      'Arc Lightning divides its damage among up to three targets, and Fault Line spares fliers.',
+      'Sneak Attack puts a creature in with haste, and it is sacrificed at the end of the turn.',
+      'Goblin Cadets change sides when they block or are blocked.',
+    ],
+  },
+  {
+    id: 'urza-ai-red', name: 'Urza: the opponent has red cards', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_ruby', 'mox_ruby', 'island', 'grizzly_bears', 'craw_wurm', 'hill_giant', 'giant_growth', 'lightning_bolt'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mountain', 'mountain', 'antagonism', 'impatience', 'scald', 'sulfuric_vapors', 'viashino_sandscout', 'electryte', 'destructive_urge', 'trumpet_blast', 'wildfire', 'parch'],
+    check: [
+      'Antagonism and Impatience hurt you at your end step.',
+      'Scald hurts you when you tap an Island for mana.',
+      'Viashino Sandscout returns to its owner at the end step.',
+    ],
+  },
+  {
     id: 'urza-auras', name: 'Urza: Auras that come back, and free spells', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
     hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'grizzly_bears', 'rancor', 'launch', 'momentum', 'treachery', 'peregrine_drake', 'snap'],
     foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'hill_giant', 'gray_ogre', 'lightning_bolt', 'terror'],

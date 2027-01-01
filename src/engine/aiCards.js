@@ -119,6 +119,10 @@ const MIN_AURA_GAIN = 25;
 export const isIdle = c => Boolean(curseOn(c)) || ['cantAttack', 'cantBlock'].every(ban => c.enchantments?.some(e => e.mod?.[ban]));
 
 const AURAS = {
+  // Red Auras of Urza's block.
+  destructive_urge: { own: () => 35 },
+  mark_of_fury: { own: c => (c.summoningSick ? 30 : 0) },
+  incendiary: { own: () => 20 },
   // Black Auras of Urza's block. Damage to a Linked creature goes to its controller.
   twisted_experiment: { own: c => (c.toughness >= 2 ? 35 : 0), foe: (c, state) => (toughnessLeft(c, state) <= 1 ? value(c, state) : 0) },
   vampiric_embrace: { own: () => 55 },
@@ -490,6 +494,18 @@ const sharedTypes = (state, who) => creatures(state, who).reduce((sum, c) => sum
 
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
+  // Red cards of Urza's block
+  goblin_festival: true, pyromancy: true,
+  antagonism: state => creatures(state, 'o').length >= creatures(state, 'p').length,
+  bulwark: state => state.o.hand.length > state.p.hand.length,
+  covetous_dragon: state => state.o.bf.some(isArt),
+  impatience: state => state.o.hand.length <= state.p.hand.length,
+  impending_disaster: state => count(state, 'p', isLand) > count(state, 'o', isLand),
+  repercussion: state => creatures(state, 'p').length >= creatures(state, 'o').length,
+  rivalry: state => count(state, 'p', isLand) > count(state, 'o', isLand),
+  scald: state => state.p.bf.some(c => isLandOf(c, 'Island')),
+  sneak_attack: state => state.o.hand.some(c => isCre(c) && (c.cmc ?? 0) >= 5),
+  sulfuric_vapors: state => state.o.hand.some(c => hasColor(c, 'R') && (isInst(c) || isSort(c))),
   // Black cards of Urza's block
   phyrexian_reclamation: true, subversion: true,
   bereavement: state => state.p.bf.some(c => isCre(c) && hasColor(c, 'G')),
@@ -1019,6 +1035,30 @@ const heavyHit = state => incoming(state).some(h => h.damage >= 3) || total(inco
 // Untapped again after it has attacked, to block.
 const untapsToBlock = (card, state) => (card.tapped && state.active === 'o' && state.phase === PHASE.MAIN_2 && quiet(state) ? {} : null);
 const URZA_SPELLS = {
+  // Red cards of Urza's block
+  falter: (card, state) => (beforeAttack(state) && attackers(state).length && creatures(state, 'p').some(c => !c.tapped && !flies(c, state)) ? [] : null),
+  gamble: (card, state) => (ownMain(state) && state.o.hand.length <= 1 ? [] : null),
+  goblin_offensive: (card, state, x) => (ownMain(state) && (x ?? 0) >= 3 ? [] : null),
+  meltdown: (card, state, x) => {
+    const lost = who => state[who].bf.filter(c => isArt(c) && (c.cmc ?? 0) <= (x ?? 0)).length;
+    return ownMain(state) && lost('p') > lost('o') ? [] : null;
+  },
+  outmaneuver: (card, state, x) => {
+    if (state.active !== 'o' || !blocksMade(state)) return null;
+    const blocked = attackers(state).length ? [] : creatures(state, 'o').filter(c => c.attacking && Object.values(state.blockers ?? {}).includes(c.iid));
+    return blocked.length && blocked.length <= (x ?? 1) && blocked.reduce((sum, c) => sum + getPow(c, state), 0) >= state.p.life ? blocked.map(c => c.iid) : null;
+  },
+  parch: (card, state) => {
+    const blue = bestOf(creatures(state, 'p').filter(c => hasColor(c, 'U') && canTarget(c, card, state) && toughnessLeft(c, state) <= 4), state);
+    return blue ? [blue.iid] : burnFor(card, state, 2);
+  },
+  trumpet_blast: (card, state) => (blocksMade(state) && state.active === 'o' && creatures(state, 'o').filter(c => c.attacking).length >= 2 ? [] : null),
+  wake_of_destruction: (card, state) => (ownMain(state) && count(state, 'p', isLand) >= count(state, 'o', isLand) ? theirLand(card, state) : null),
+  wildfire: (card, state) => (ownMain(state) && (theirsMinusOwn(state, isCre) >= 1 || theirsMinusOwn(state, isLand) >= 2) ? [] : null),
+  fault_line: (card, state, x) => {
+    const dies = who => creatures(state, who).filter(c => !flies(c, state) && toughnessLeft(c, state) <= (x ?? 0)).length;
+    return ownMain(state) && (x ?? 0) > 0 && (x >= state.p.life ? state.o.life > x : state.o.life > x + 4 && dies('p') - dies('o') >= 2) ? [] : null;
+  },
   // Black cards of Urza's block
   ostracize: (card, state) => (ownMain(state) && state.p.hand.length ? ['p'] : null),
   unnerve: (card, state) => (ownMain(state) && state.p.hand.length >= 2 ? [] : null),
@@ -1150,6 +1190,18 @@ const verses = card => card.counters?.VERSE ?? 0;
 const ripe = (card, state, n) => verses(card) >= n || (verses(card) > 0 && isDoomed(card, state));
 const theirCount = (state, is) => count(state, 'p', is);
 const URZA_ABILITIES = {
+  // Red cards of Urza's block
+  goblin_festival: (card, state) => (spareMana(state) && state.p.life <= 3 ? at(['p']) : null),
+  goblin_welder: () => null,
+  molten_hydra: (card, state, ability) => {
+    const counters = card.counters?.P1P1 ?? 0;
+    if (ability.id?.endsWith('_burst')) return counters >= state.p.life || (counters && isDoomed(card, state)) ? at(burnFor(card, state, counters)) : null;
+    return spareMana(state) ? {} : null;
+  },
+  pyromancy: (card, state) => (spareMana(state) && state.o.hand.length >= 3 ? at(['p']) : null),
+  sneak_attack: (card, state) => (beforeAttack(state) && state.o.hand.some(c => isCre(c) && (c.power ?? 0) >= 4) ? {} : null),
+  // The flip can cost the creature, so it is only for one that dies anyway.
+  viashino_sandswimmer: (card, state) => (isDoomed(card, state) ? { urgent: true } : null),
   // Black cards of Urza's block
   apprentice_necromancer: (card, state) => {
     const back = bestBy(state.o.gy.filter(isCre), c => c.cmc ?? 0);
@@ -4384,6 +4436,14 @@ const inPlayOf = (state, ids) => [...state.o.bf, ...state.p.bf].filter(c => ids.
 
 /** Answers to the questions of single cards, by the kind of the choice. */
 const ANSWERS = {
+  // Red cards of Urza's block
+  gamble: (choice, state, ids) => bestBy(state.o.lib.filter(c => ids.includes(c.iid)), c => (isLand(c) ? 0 : c.cmc ?? 0)).iid,
+  putFromHand: (choice, state, ids) => bestBy(state.o.hand.filter(c => ids.includes(c.iid)), c => c.cmc ?? 0)?.iid ?? 'NONE',
+  weld: (choice, state, ids) => bestBy([...state.o.gy, ...state.p.gy].filter(c => ids.includes(c.iid)), c => c.cmc ?? 0).iid,
+  // A creature that the damage kills, or else the player.
+  incendiary: (choice, state, ids) => bestOf(creatures(state, 'p').filter(c => ids.includes(c.iid) && toughnessLeft(c, state) <= choice.amount), state)?.iid ?? 'p',
+  loseLand: (choice, state, ids) => bestBy(inPlayOf(state, ids), c => (c.tapped ? 1 : 0) - worthOf(c, state)).iid,
+  wildfire: (choice, state, ids) => bestBy(inPlayOf(state, ids), c => (c.tapped ? 1 : 0) - worthOf(c, state)).iid,
   // Black cards of Urza's block
   plagueType: (choice, state, ids) => bestBy(ids, type => {
     const of = who => creatures(state, who).filter(c => c.subtype?.split(' ').includes(type)).length;

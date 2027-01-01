@@ -313,6 +313,19 @@ if (next === PHASE.COMBAT_BEGIN) {
 // attacker committed -- the same boundary the B14 skip logic above uses to count
 // declared attackers (s.attackers, pre-transition).
 if (s.phase === PHASE.COMBAT_ATTACKERS && s.attackers && s.attackers.length > 0) {
+  // Viashino Bey: "If this creature attacks, all creatures you control attack if able."
+  if (s.attackers.some(iid => getBF(ns, iid)?.leadsCharge && !getBF(ns, iid).abilitiesLost)) {
+    for (const c of ns[s.active].bf.filter(x => isCre(x) && !ns.attackers.includes(x.iid) && !attackPriceOf(ns, x))) {
+      ns = duelReducer({ ...ns, phase: PHASE.COMBAT_ATTACKERS }, { type: "DECLARE_ATTACKER", iid: c.iid });
+    }
+  }
+  // Okk: "This creature can't attack unless a creature with greater power also attacks."
+  for (const iid of [...ns.attackers]) {
+    const small = getBF(ns, iid);
+    if (!small?.needsBigger || small.abilitiesLost || ns.attackers.some(id => id !== iid && getPow(getBF(ns, id), ns) > getPow(small, ns))) continue;
+    ns = dlog(altered({ ...ns, attackers: ns.attackers.filter(id => id !== iid) }, iid, () => ({ attacking: false, tapped: false })), `${small.name} can't attack without a creature with greater power.`, 'rule');
+  }
+  s = { ...s, attackers: ns.attackers, [s.active]: ns[s.active] };
   ns = emitEvent(ns, { type: 'ON_ATTACKS_DECLARED', payload: { attackerIids: [...s.attackers], attackingPlayer: s.active, activePlayer: s.active } });
   ns = processTriggerQueue(ns);
   for (const iid of s.attackers) {
@@ -388,12 +401,22 @@ if (s.phase === PHASE.COMBAT_BLOCKERS) {
   }
   // Giant Badger, Wall of Dust and Murk Dwellers trigger once blocks are final, before the damage.
   const blocking = new Set();
+  const becameBlocked = new Set();
+  // Okk: "This creature can't block unless a creature with greater power also blocks."
+  for (const blId of Object.keys(s.blockers ?? {})) {
+    const small = getBF(ns, blId);
+    if (!small?.needsBigger || small.abilitiesLost || Object.keys(s.blockers).some(id => id !== blId && getBF(ns, id) && getPow(getBF(ns, id), ns) > getPow(small, ns))) continue;
+    const { [blId]: _, ...rest } = ns.blockers;
+    ns = dlog(altered({ ...ns, blockers: rest }, blId, () => ({ blocking: null })), `${small.name} can't block without a creature with greater power.`, 'rule');
+    s = { ...s, blockers: rest, [small.controller]: ns[small.controller] };
+  }
   for (const [blId, attId] of allBlocks(s)) {
     const bl = getBF(ns, blId);
     const att = getBF(ns, attId);
     // `first`: "Whenever this creature blocks" triggers once, however many creatures it blocks.
-    if (bl && att) ns = emitEvent(ns, { type: 'ON_BLOCK', payload: { blockerId: blId, attackerId: attId, first: !blocking.has(blId), who: bl.controller } });
+    if (bl && att) ns = emitEvent(ns, { type: 'ON_BLOCK', payload: { blockerId: blId, attackerId: attId, first: !blocking.has(blId), firstBlock: !becameBlocked.has(attId), who: bl.controller } });
     blocking.add(blId);
+    becameBlocked.add(attId);
     if (bl?.onBlock === 'grow') {
       ns = trigger(ns, { card: bl, controller: bl.controller, run: 'grow' }, { iid: blId, buff: { power: 2, toughness: 2 }, message: `${bl.name} gets +2/+2 until end of turn.` });
     } else if (bl?.onBlock === 'banBlockedAttacker' && att) {
@@ -605,7 +628,7 @@ ns = { ...ns, active: nx };
 ns = dlog(ns, `-- Turn ${ns.turn + 1} — ${nx} --`, "phase");
 }
 ns = { ...ns, turn: ns.turn + 1, landsPlayed: 0, attackers: [], blockers: {}, ...(ns.alsoBlocks && { alsoBlocks: {} }), spellsThisTurn: 0,
-  turnState: { ...ns.turnState, muted: undefined, voids: undefined, noEvasion: undefined, traitors: undefined, stayBlocked: undefined, waltzed: undefined, lifeDoubled: undefined, sorceries: undefined, martyrs: undefined, drewInDrawStep: undefined, creatureHits: undefined, shrieks: undefined, killers: undefined, fights: undefined, lastBlocks: undefined, glyphsOfLife: undefined, glyphsOfDoom: undefined, authority: undefined, didSomething: undefined, noAttacks: undefined, tabernacleSettled: undefined, damageTakers: undefined, instantsCast: undefined, spellsCast: undefined, rods: undefined, manaExplosions: undefined, tappedBasics: undefined, lastAttackers: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], combatDamageShares: {}, bandOf: {} } };
+  turnState: { ...ns.turnState, muted: undefined, voids: undefined, noEvasion: undefined, traitors: undefined, stayBlocked: undefined, waltzed: undefined, lifeDoubled: undefined, sorceries: undefined, martyrs: undefined, drewInDrawStep: undefined, creatureHits: undefined, shrieks: undefined, killers: undefined, fights: undefined, lastBlocks: undefined, glyphsOfLife: undefined, glyphsOfDoom: undefined, authority: undefined, didSomething: undefined, noAttacks: undefined, tabernacleSettled: undefined, damageTakers: undefined, instantsCast: undefined, spellsCast: undefined, muck: undefined, fell: undefined, falter: undefined, hurtWho: undefined, discardedValue: undefined, rods: undefined, manaExplosions: undefined, tappedBasics: undefined, lastAttackers: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], combatDamageShares: {}, bandOf: {} } };
 // Meditate: "You skip your next turn."
 while (ns[ns.active].skipTurns > 0) {
   const who = ns.active;
