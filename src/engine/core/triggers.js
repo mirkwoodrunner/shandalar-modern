@@ -32,6 +32,11 @@ export function evaluateCondition(state, card, condition, payload) {
   if (condition.type === 'byOpponent') return payload.who !== card.controller; // Dirtcowl Wurm, Megrim
   // Green cards of Tempest
   if (condition.type === 'byController') return payload.who === card.controller; // Recycle
+  if (condition.type === 'anotherLandPlayed') return payload.who === card.controller && payload.cardId !== card.iid; // City of Traitors
+  // Portcullis: "Whenever a creature enters, if there are two or more other creatures on the battlefield"
+  if (condition.type === 'crowdedEnters') return isCre(getBF(state, payload.cardId) ?? {}) && everyone(state).filter(c => isCre(c) && c.iid !== payload.cardId).length >= 2;
+  // Jinxed Ring: "a nontoken permanent is put into your graveyard from the battlefield"
+  if (condition.type === 'ownNontokenToGraveyard') return payload.destination === 'gy' && payload.owner === card.controller && !payload.wasToken;
   if (condition.type === 'duringCombat') return COMBAT_PHASES.includes(state.phase); // Mongrel Pack
   if (condition.type === 'auraTargetsSelf') return payload.cardId === card.iid && payload.byAura; // Fugitive Druid
   if (condition.type === 'attacksYou') return payload.attackingPlayer !== card.controller; // Orim's Prayer

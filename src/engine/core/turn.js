@@ -205,10 +205,14 @@ export const COMBAT_PHASES = [
 ];
 
 /** Defensive Maneuvers: who has to block and doesn't yet blocks the weakest attacker that it can. */
+/** Magnetic Web: the creatures with magnet counters that are attacking. */
+const magnetAttackers = state => (everyone(state).some(c => c.id === 'magnetic_web' && !c.abilitiesLost) ? state.attackers.filter(iid => getBF(state, iid)?.counters?.MAGNET > 0) : []);
 export const forcedBlocks = state => (state.phase !== PHASE.COMBAT_BLOCKERS ? state
-  : state[foeOf(state.active)].bf.filter(c => c.mustBlock && isCre(c) && !blocksOf(state, c.iid).length).reduce((s, c) => {
-    // Provoke: any attacker will do. Trumpeting Armodon and Crashing Boars name theirs.
-    const [foe] = s.attackers.map(iid => getBF(s, iid)).filter(at => at && (c.mustBlock === true || at.iid === c.mustBlock) && canBlockDuel(c, at, s[c.controller].bf, s)).sort((a, b) => getPow(a, s) - getPow(b, s));
+  : state[foeOf(state.active)].bf.filter(c => (c.mustBlock || (c.blocksIfAble && !c.abilitiesLost) || (c.counters?.MAGNET > 0 && magnetAttackers(state).length)) && isCre(c) && !blocksOf(state, c.iid).length).reduce((s, c) => {
+    // Provoke and Watchdog: any attacker will do. Trumpeting Armodon, Crashing Boars and Magnetic Web name theirs.
+    const pulled = c.counters?.MAGNET > 0 ? magnetAttackers(s) : [];
+    const wanted = at => (pulled.length ? pulled.includes(at.iid) : typeof c.mustBlock !== 'string' || at.iid === c.mustBlock);
+    const [foe] = s.attackers.map(iid => getBF(s, iid)).filter(at => at && wanted(at) && canBlockDuel(c, at, s[c.controller].bf, s)).sort((a, b) => getPow(a, s) - getPow(b, s));
     return foe ? reduceAction(dlog(s, `${c.name} has to block ${foe.name}.`, "combat"), { type: "DECLARE_BLOCKER", blId: c.iid, attId: foe.iid }) : s;
   }, state));
 
@@ -220,7 +224,8 @@ export function lemmingsJoin(state) {
   const attacks = state.phase === PHASE.COMBAT_ATTACKERS && state.attackers.length > 0;
   const fighters = state.phase === PHASE.COMBAT_BLOCKERS ? Object.keys(state.blockers ?? {}).map(iid => getBF(state, iid)?.controller) : [];
   let ns = state;
-  for (const c of everyone(state).filter(x => x.joinsFights && !x.tapped && !x.abilitiesLost)) {
+  const magnets = attacks && magnetAttackers(state).length; // Magnetic Web: the others attack too.
+  for (const c of everyone(state).filter(x => ((x.joinsFights && !x.abilitiesLost) || (magnets && x.counters?.MAGNET > 0 && x.controller === state.active)) && !x.tapped)) {
     let joined = ns;
     if (attacks && c.controller === ns.active && !ns.attackers.includes(c.iid) && !c.enchantments?.some(e => e.mod?.cantAttackUnlessPay)) {
       joined = duelReducer(ns, { type: "DECLARE_ATTACKER", iid: c.iid });
@@ -715,8 +720,10 @@ return { ...base, tapped:false };
 // Winter Orb, Smoke and Damping Field: no more than one land, creature or artifact untaps. The player chooses which,
 // if that makes a difference. The AI takes its strongest creature, and otherwise what cost the most.
 // How many may untap: one, unless the card's number has been changed.
-const limitOf = id => Math.min(...allBF_s.filter(x => x.id === id).map(x => numberOn(x, 0, 1)));
-const untapLimits = [winterOrbOut && ["Winter Orb", isLand, 1], smokeOut && ["Smoke", isCre, limitOf("smoke")], dampingFieldOut && ["Damping Field", isArt, limitOf("damping_field")]].filter(Boolean);
+const limitOf = (id, printed = 1) => Math.min(...allBF_s.filter(x => x.id === id).map(x => numberOn(x, 0, printed)));
+// Static Orb: "As long as this artifact is untapped, players can't untap more than two permanents during their untap steps."
+const staticOrbOut = allBF_s.some(x => x.id === "static_orb" && !x.tapped && !x.abilitiesLost);
+const untapLimits = [staticOrbOut && ["Static Orb", () => true, limitOf("static_orb", 2)], winterOrbOut && ["Winter Orb", isLand, 1],smokeOut && ["Smoke", isCre, limitOf("smoke")], dampingFieldOut && ["Damping Field", isArt, limitOf("damping_field")]].filter(Boolean);
 const wasTapped = new Set(tappedBefore);
 for (const [cardName, limited, limit] of untapLimits) {
   const w = ns.active;

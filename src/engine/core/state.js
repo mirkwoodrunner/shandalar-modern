@@ -1380,6 +1380,8 @@ if (fromZone === 'bf' && tz !== 'bf' && !opts.suppressLeaveEvent) {
     wasLand: isLand(card),
     wasArtifact: isArt(card),
     wasCreature: isCre(card),
+    wasToken: Boolean(card.isToken), // Jinxed Ring
+    owner: card.owner ?? fw,
     destination: tz,
   } });
   // A creature dies, whether by damage, by a spell or as a sacrifice. blockingId and blockedByIds are for Abu Ja'far.
@@ -1618,8 +1620,8 @@ export function growFromDamage(state, before) {
 export function isDying(c, state) {
   if (!isCre(c)) return false;
   // Still a 0/0, because its controller is choosing what it enters as.
-  if (['enterAsCopy', 'primalClayChoice', 'payToEnter'].includes(state.pendingChoice?.kind) && state.pendingChoice.sourceCardId === c.iid) return false;
-  if (state.waitingQuestions?.some(q => q.kind === 'payToEnter' && q.args.source.iid === c.iid)) return false;
+  if (['enterAsCopy', 'primalClayChoice', 'payToEnter', 'devour'].includes(state.pendingChoice?.kind) && state.pendingChoice.sourceCardId === c.iid) return false;
+  if (state.waitingQuestions?.some(q => ['payToEnter', 'devour'].includes(q.kind) && q.args.source.iid === c.iid)) return false;
   const tou = getTou(c, state);
   return tou <= 0 ||                                                               // SBE S5.4: indestructible does not save it
     (c.damage >= tou && !hasKw(c, KEYWORDS.INDESTRUCTIBLE.id, state)); // SBE S5.5

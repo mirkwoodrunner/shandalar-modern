@@ -101,6 +101,9 @@ function countOf(state, amount, { card, caster, tgt, xVal, paid, event }) {
   if (amount === 'eventAmount') return event?.amount ?? 0;
   if (amount === 'attackers') return event?.attackerIids?.length ?? 0;
   if (amount === 'x') return xVal ?? 0;
+  // An ability that removes all counters gets one more than it removed as its X (Essence Bottle, Torture Chamber).
+  if (amount?.perRemoved) return Math.max(0, (xVal ?? 1) - 1) * amount.perRemoved;
+  if (amount?.counters) return getBF(state, card.iid)?.counters?.[amount.counters] ?? 0;
   if (amount === 'sacrificedPower') return paid ? Math.max(0, getPow(paid, state)) : 0;
   if (amount === 'sacrificedToughness') return paid ? Math.max(0, getTou(paid, state)) : 0;
   if (amount === 'targetHand') return state[tgt]?.hand.length ?? 0;
@@ -206,10 +209,10 @@ const OPS = {
   cantAttack: (state, _, { card, tgt }) => (getBF(state, tgt) ? dlog(altered(state, tgt, () => ({ cantAttackTurn: state.turn })), `${card.name}: ${getBF(state, tgt).name} can't attack this turn.`, 'effect') : state),
   mustAttack: (state, _, { card, tgt }) => (getBF(state, tgt) ? dlog(altered(state, tgt, () => ({ mustAttack: true })), `${card.name}: ${getBF(state, tgt).name} attacks this turn if able.`, 'effect') : state),
   /** "Target land becomes a 2/2 creature that's still a land." It can attack as soon as its controller has had it for a turn. */
-  animate(state, { power, toughness }, { card, tgt }) {
-    const c = getBF(state, tgt);
+  animate(state, { to, power, toughness, artifact, subtype }, { card, tgt }) {
+    const c = getBF(state, to === 'self' ? card.iid : tgt);
     if (!c) return state;
-    const sized = changedForGood(changedForGood(state, tgt, { layer: 4, addTypes: ['Creature'] }), tgt, { layer: '7b', setPower: power, setToughness: toughness });
+    const sized = changedForGood(changedForGood(state, c.iid, { layer: 4, addTypes: artifact ? ['Artifact', 'Creature'] : ['Creature'], ...(subtype && { addSubtypes: [subtype] }) }), c.iid, { layer: '7b', setPower: power, setToughness: toughness });
     return dlog(sized, `${card.name}: ${c.name} is a ${power}/${toughness} creature from now on.`, 'effect');
   },
   /** Corpse Dance: "Return the top creature card of your graveyard to the battlefield. That creature gains haste. Exile it at the beginning of the next end step." */
@@ -258,8 +261,63 @@ const OPS = {
   /** For as long as it stays on the battlefield, or (`while: 'enchanted'`, Rootwater Matriarch) as long as there is an Aura on it. */
   gainControl(state, { while: lasts }, { card, caster, tgt }) {
     const c = getBF(state, tgt);
-    if (!c || (lasts && !c.enchantments?.length)) return c ? dlog(state, `${card.name}: ${c.name} isn't enchanted.`, 'effect') : state;
-    return checkDeath(dlog(changeControl(state, tgt, caster, lasts ? { grantorIid: card.iid, condition: 'whileEnchanted' } : null), `${card.name}: ${caster} takes control of ${c.name}.`, 'effect'));
+    // Helm of Possession: "for as long as you control this artifact and this artifact remains tapped".
+    const held = lasts === 'tapped';
+    if (held && !(getBF(state, card.iid)?.tapped && getBF(state, card.iid).controller === caster)) return state;
+    if (!c || (lasts && !held && !c.enchantments?.length)) return c ? dlog(state, `${card.name}: ${c.name} isn't enchanted.`, 'effect') : state;
+    return checkDeath(dlog(changeControl(state, tgt, caster, lasts ? { grantorIid: card.iid, condition: held ? 'whileGrantorControlledAndTapped' : 'whileEnchanted' } : null), `${card.name}: ${caster} takes control of ${c.name}.`, 'effect'));
+  },
+  /** Jinxed Idol and Jinxed Ring: "Target opponent gains control of this artifact." */
+  defect(state, _, { card, caster }) {
+    const c = getBF(state, card.iid);
+    return c ? dlog(changeControl(state, c.iid, foeOf(caster), null), `${foeOf(caster)} gains control of ${c.name}.`, 'effect') : state;
+  },
+  /** Cold Storage and Portcullis: exiled until the source gives it back with `unstash`. `to: 'entering'`: the creature that has just entered. */
+  stash(state, { to }, { card, tgt, event }) {
+    const c = getBF(state, to === 'entering' ? event.cardId : tgt);
+    if (!c) return state;
+    const owner = c.owner ?? c.controller;
+    const moved = zMove(state, c.iid, c.controller, owner, 'exile');
+    return dlog({ ...moved, [owner]: { ...moved[owner], exile: moved[owner].exile.map(x => (x.iid === c.iid ? { ...x, heldBy: card.iid } : x)) } }, `${card.name} exiles ${c.name}.`, 'effect');
+  },
+  /** `under: 'caster'`: Cold Storage returns them under its controller's control, Portcullis under their owners'. */
+  unstash(state, { under }, { card, caster }) {
+    const held = ['p', 'o'].flatMap(w => state[w].exile.filter(c => c.heldBy === card.iid).map(c => ({ w, c })));
+    return held.reduce((s, { w, c }) => {
+      const moved = zMove(s, c.iid, w, under === 'caster' ? caster : w, 'bf');
+      return getBF(moved, c.iid) ? dlog(altered(moved, c.iid, () => ({ heldBy: undefined, owner: w })), `${c.name} returns to the battlefield.`, 'effect') : moved;
+    }, state);
+  },
+  /** Grindstone: "If two cards that share a color were milled this way, repeat this process." */
+  grind(state, _, { card, tgt }) {
+    let ns = state;
+    for (;;) {
+      const milled = ns[tgt].lib.slice(0, 2);
+      ns = dlog(milled.reduce((s, c) => zMove(s, c.iid, tgt, tgt, 'gy'), ns), `${card.name}: ${tgt} mills ${milled.map(c => c.name).join(' and ') || 'nothing'}.`, 'effect');
+      if (milled.length < 2 || ![...'WUBRG'].some(color => milled.every(c => hasColor(c, color)))) return ns;
+    }
+  },
+  /** Excavator: "Target creature gains landwalk of each of the land types of the sacrificed land until end of turn." */
+  excavate(state, _, { card, tgt, paid }) {
+    const walks = ['PLAINS', 'ISLAND', 'SWAMP', 'MOUNTAIN', 'FOREST'].filter(type => paid?.subtype?.toUpperCase().includes(type)).map(type => `${type}WALK`);
+    const c = getBF(state, tgt);
+    return c && walks.length ? dlog(buffed(state, tgt, { keywords: walks }), `${card.name}: ${c.name} gains ${walks.map(w => w.toLowerCase()).join(' and ')} until end of turn.`, 'effect') : state;
+  },
+  sculpt: (state, _, { card, caster }) => askLater(state, 'sculpt', { source: card, who: caster }),
+  /** Echo Chamber: "An opponent chooses target creature they control." */
+  echo: (state, _, { card, caster }) => askLater(state, 'echo', { source: card, who: foeOf(caster), holder: caster }),
+  lobotomy: (state, _, { card, caster, tgt }) => askLater(state, 'lobotomy', { source: card, who: caster, owner: tgt }),
+  grimoire: (state, _, { card, caster }) => askLater(state, 'grimoire', { source: card, who: foeOf(caster), owner: caster }),
+  rack: (state, _, { card, caster }) => askLater(state, 'rack', { source: card, who: caster, picked: [] }),
+  vhati: (state, _, { card, caster, tgt }) => askLater(state, 'vhati', { source: card, who: caster, iid: tgt }),
+  devour: (state, _, { card, caster }) => askLater(state, 'devour', { source: card, who: caster, power: 0, toughness: 0 }),
+  diamond: (state, _, { card, caster }) => askLater(state, 'diamond', { source: card, who: caster }),
+  guild: (state, _, { card, caster }) => askLater(state, 'guild', { source: card, who: caster }),
+  /** Volrath's Laboratory: a 2/2 token of the color and creature type that were chosen as it entered. */
+  labToken(state, { token }, { card, caster }) {
+    const source = getBF(state, card.iid) ?? card;
+    const { chosenColor: color, chosenType: subtype } = source;
+    return color ? createToken(state, token, 1, caster, card.iid, { name: subtype, color, subtype }) : state;
   },
   /** Taps a creature and keeps it tapped for as long as the source stays tapped (Thalakos Dreamsower). */
   hold(state, _, { card, tgt }) {
@@ -355,7 +413,7 @@ const OPS = {
   /** Rootwater Mystic: "Look at the top card of target player's library." */
   look: (state, { who = 'target' }, { card, caster, tgt }) => askLater(state, 'look', { source: card, who: caster, owner: playerOf(who, { caster, tgt }) }),
   /** Carrionette: "Exile this card and target creature unless that creature's controller pays {2}." */
-  ransom: (state, { price }, { card, tgt }) => askLater(state, 'exileUnless', { source: card, iid: tgt, price }),
+  ransom: (state, { price, bounce = false }, { card, tgt }) => askLater(state, 'exileUnless', { source: card, iid: tgt, price, bounce }), // `bounce`: Erratic Portal
   /** Cannibalize. SIMPLIFICATION: if only one of the two is left, an opponent's is exiled, and one of the caster's gets the counters. */
   cannibalize(state, _, { card, caster, targets }) {
     if (targets.length > 1) return askLater(state, 'cannibalize', { source: card, who: caster, iids: targets });
@@ -534,7 +592,12 @@ const OPS = {
     for (const color of mana) pool[color] = (pool[color] || 0) + 1;
     return dlog({ ...state, [w]: { ...state[w], mana: pool } }, `${card.name}: ${w} gets +${mana}.`, 'mana');
   },
-  createToken: (state, { token }, { card, caster, amount }) => createToken(state, token, amount, caster, card.iid),
+  /** `doomed`: "Destroy it at the beginning of the next end step." (Hornet Cannon) */
+  createToken(state, { token, doomed }, { card, caster, amount }) {
+    const ns = createToken(state, token, amount, caster, card.iid);
+    if (!doomed) return ns;
+    return ns[caster].bf.slice(state[caster].bf.length).reduce((s, c) => altered(s, c.iid, () => ({ destroyAtNextEnd: true })), ns);
+  },
 };
 
 /** Everything that a trigger may be aimed at as it resolves, as [{ iid, name }]. */
@@ -558,6 +621,6 @@ export function runScript(state, { steps, aim }, { card, caster, targets, xVal, 
     if (needsSource >= 0 && i > needsSource && !getBF(state, card.iid)) return s; // Nothing was sacrificed.
     // A step for the target is for each of them (Tidal Surge).
     // `aimed` are all targets as they were chosen, and `shares` how much damage each of them gets (Rolling Thunder).
-    return (step.to === 'target' && left.length > 1 ? left : [tgt]).reduce((ns, id) => OPS[step.op](ns, step, { card, caster, tgt: id, targets: left, aimed: targets, amount: step.amount === 'share' ? shares?.[id] ?? 0 : amounts[i], xVal, event }), s);
+    return (step.to === 'target' && left.length > 1 ? left : [tgt]).reduce((ns, id) => OPS[step.op](ns, step, { card, caster, tgt: id, targets: left, aimed: targets, amount: step.amount === 'share' ? shares?.[id] ?? 0 : amounts[i], xVal, paid, event }), s);
   }, state);
 }

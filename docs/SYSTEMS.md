@@ -4441,6 +4441,13 @@ no longer fits it, or is protected from the source, the whole script does nothin
 | `tutorCreature` | a creature card from the library to the hand |
 | `reap` | up to one card from the graveyard to hand for each black permanent of the opponent |
 | `lend` | `to` gets the `ability` until end of turn |
+| `stash`, `unstash` | exiled by the source, and returned by it |
+| `defect` | the opponent gains control of the source |
+| `grind` | mill two, and again while both share a color |
+| `excavate`, `sculpt`, `vhati` | Excavator, Flowstone Sculpture, Vhati il-Dal |
+| `echo`, `lobotomy`, `grimoire`, `rack` | Echo Chamber, Lobotomy, Phyrexian Grimoire, Scroll Rack |
+| `devour`, `diamond`, `guild` | the choices as Dracoplasm, Mox Diamond and Volrath's Laboratory enter |
+| `labToken` | a token of the chosen color and creature type |
 
 `to: "subject"` is the card that the event is about: what was dealt damage, or what died. `who: "victim"` is the controller of
 what was dealt damage.
@@ -4555,6 +4562,19 @@ resolves. Countered, or with all of its targets gone, it goes to the graveyard a
 - **First main phase** (`ON_FIRST_MAIN`): Eladamri's Vineyard adds its mana then.
 - **Simplification:** the cards of Reap are chosen as it resolves, up to the number of black permanents of the opponent.
   The AI leaves the order of Mirri's Guile as it is.
+
+## 36.11 Rules that came with the artifacts, lands and multicolor cards of Tempest
+
+- **Held in exile** (`heldBy`): Cold Storage and Portcullis mark what they exile, and `unstash` gives it back.
+- **Costs of abilities and spells:** `heartens` (Heartstone) takes {1} off an ability of a creature, never below one mana.
+  `raisesSpells` (Sphere of Resistance) adds {1} to every spell.
+- **Reflecting Pool** (`reflects`): it makes the colors that the other lands of its controller make.
+- **Forced attacks and blocks:** with Magnetic Web, creatures with magnet counters attack together and block each other's
+  side. `blocksIfAble` (Watchdog) blocks in every combat.
+- **Counters as a cost** (`removeAll`): the ability removes all of them, and `perRemoved` counts them.
+- **Untapping** (Static Orb): while it is untapped, each player untaps no more than two permanents.
+- **Simplification:** the creature of Echo Chamber is chosen as the ability resolves, not as a target when it is activated.
+  Reflecting Pool counts only colors and colorless that another land can make now, and not another Reflecting Pool's.
 
 # 37. Numbers in texts
 

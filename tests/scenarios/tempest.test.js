@@ -5,7 +5,8 @@
 // One row for each kind of ability, and for each rule that came with them. Keywords have their own tests.
 
 import { describe, expect, it, vi } from 'vitest';
-import { blocksOf, canBlockDuel, getPow, getTou, maxHandSize } from '../../src/engine/DuelCore.js';
+import { planPayment } from '../../src/session/mana.js';
+import { blocksOf, applyCostTax, attackBan, canBlockDuel, getPow, getTou, landColors, maxHandSize } from '../../src/engine/DuelCore.js';
 import { forcedBlocks } from '../../src/engine/core/turn.js';
 import { computeCharacteristics } from '../../src/engine/layers.js';
 import { aiDecide } from '../../src/engine/AI.js';
@@ -1569,6 +1570,72 @@ describe('The red cards of Tempest with rules of their own', () => {
       const targets = (id, more) => spellTargets(theirs(id), at({ active: 'o', ...more }));
       expect(targets('elven_rite', { o: [theirs('grizzly_bears')] })).toEqual(['o-grizzly_bears', 'o-grizzly_bears']);
       expect(targets('provoke', { o: [theirs('craw_wurm')], p: [mine('grizzly_bears')] })).toEqual(['p-grizzly_bears']);
+    });
+  });
+
+  describe('artifacts, lands and multicolor cards', () => {
+    const main = (p = [], o = [], more = {}) => at({ p: p.map(c => (typeof c === 'string' ? mine(c) : c)), o: o.map(c => (typeof c === 'string' ? theirs(c) : c)), ...more });
+    const ability = (id, n = 0) => ({ abilityId: CARD_DB_TEMPEST.find(c => c.id === id).activatedAbilities[n].id });
+
+    it.each([
+      ['grows Goblins with Coat of Arms', () => main(['coat_of_arms', 'monss_goblin_raiders', 'goblin_balloon_brigade']), s => size(s, 'p-monss_goblin_raiders'), [2, 2]],
+      ['holds attackers with Ensnaring Bridge and an empty hand', () => main(['grizzly_bears'], ['ensnaring_bridge']), s => Boolean(attackBan(s, find(s, 'p-grizzly_bears'))), true],
+      ['makes spells cost more with Sphere of Resistance', () => main(['sphere_of_resistance']), s => applyCostTax('R', theirs('shock'), s), 'R1'],
+      ['makes abilities cost less with Heartstone, never below one mana', () => main(['heartstone', 'grizzly_bears']), s => ['2', '1G', 'G'].map(cost => applyCostTax(cost, mine('grizzly_bears'), s, true)), ['1', '0G', 'G']],
+      ['gives Reflecting Pool the mana of the other lands', () => main(['reflecting_pool', 'forest', 'island']), s => landColors(find(s, 'p-reflecting_pool'), s).sort(), ['G', 'U']],
+      ['sacrifices City of Traitors for another land', () => resolve(go(main(['city_of_traitors'], [], { hand: ['forest'] }), { type: 'PLAY_LAND', who: 'p', iid: 'p-forest' })), s => ids(s.p.gy), ['p-city_of_traitors']],
+      ['shrinks attackers with Watchdog', () => main(['watchdog'], [theirs('hill_giant', { attacking: true })]), s => size(s, 'o-hill_giant'), [2, 3]],
+      ['destroys the Hornet of Hornet Cannon at the end step', () => advanceTo(use(main(['hornet_cannon']), 'p-hornet_cannon'), PHASE.END), s => s.p.bf.map(c => c.name), ['Hornet Cannon']],
+      ['returns a creature with Erratic Portal when nobody pays', () => answer(use(main(['erratic_portal'], ['grizzly_bears']), 'p-erratic_portal', 'o-grizzly_bears'), 'NO'), s => ids(s.o.hand), ['o-grizzly_bears']],
+      ['counts elixir for Essence Bottle', () => use(main([mine('essence_bottle', { counters: { ELIXIR: 3 } })]), 'p-essence_bottle', null, ability('essence_bottle', 1)), s => [s.p.life, find(s, 'p-essence_bottle').counters.ELIXIR], [26, 0]],
+      ['gives landwalk with Excavator', () => use(main(['excavator', 'forest', 'grizzly_bears']), 'p-excavator', 'p-grizzly_bears', { ...ability('excavator'), sacIid: 'p-forest' }), s => words(s, 'p-grizzly_bears'), ['FORESTWALK']],
+      ['wakes Stalking Stones', () => use(main(['stalking_stones']), 'p-stalking_stones', null, ability('stalking_stones')), s => [size(s, 'p-stalking_stones'), find(s, 'p-stalking_stones').type.includes('Land')], [[3, 3], true]],
+      ['gives a creature to the opponent with Jinxed Idol', () => use(main(['jinxed_idol', 'grizzly_bears']), 'p-jinxed_idol', null, { ...ability('jinxed_idol'), sacIid: 'p-grizzly_bears' }), s => ids(s.o.bf), ['p-jinxed_idol']],
+      ['lasts Helm of Possession\'s control while it stays tapped', () => use(main(['helm_of_possession', 'grizzly_bears'], ['hill_giant']), 'p-helm_of_possession', 'o-hill_giant', { ...ability('helm_of_possession'), sacIid: 'p-grizzly_bears' }), s => ids(s.p.bf), ['p-helm_of_possession', 'o-hill_giant']],
+      ['puts Mox Diamond away unless a land is discarded', () => answer(casts(main([], [], { hand: ['mox_diamond', 'forest'] }), 'p-mox_diamond'), 'NONE'), s => ids(s.p.gy), ['p-mox_diamond']],
+      ['sizes Dracoplasm by what it eats', () => answer(answer(casts(main(['hill_giant'], [], { hand: ['dracoplasm'] }), 'p-dracoplasm'), 'p-hill_giant'), 'NONE'), s => size(s, 'p-dracoplasm'), [3, 3]],
+      ['makes a 2/2 of the chosen color and type with Volrath\'s Laboratory', () => use(answer(answer(casts(main([], [], { hand: ['volraths_laboratory'] }), 'p-volraths_laboratory'), 'R'), 'Goblin'), 'p-volraths_laboratory', null, ability('volraths_laboratory')), s => s.p.bf.filter(c => c.isToken).map(c => [c.color, c.subtype, c.power]), [['R', 'Goblin', 2]]],
+      ['takes every copy with Lobotomy', () => answer(casts(main([], [], { hand: ['lobotomy'], oHand: ['shock'], oGy: [theirs('shock', { iid: 'o-shock-2' })] }), 'p-lobotomy', 'o'), 'o-shock'), s => ids(s.o.exile).sort(), ['o-shock', 'o-shock-2']],
+      ['trades cards with Scroll Rack', () => answer(answer(use(main(['scroll_rack'], [], { hand: ['shock'] }), 'p-scroll_rack'), 'p-shock'), 'NONE'), s => [ids(s.p.hand), s.p.lib[0].iid], [['p-lib-0'], 'p-shock']],
+      ['sets base toughness 1 with Vhati il-Dal', () => answer(use(main(['vhati_il_dal'], ['hill_giant']), 'p-vhati_il_dal', 'o-hill_giant'), 'TOUGHNESS'), s => size(s, 'o-hill_giant'), [3, 1]],
+    ])('%s', (_, play, seen, expected) => expect(seen(play())).toEqual(expected));
+
+    it('keeps what Portcullis and Cold Storage exile until they leave', () => {
+      const shut = casts(main(['portcullis', 'grizzly_bears'], ['hill_giant'], { hand: ['savannah_lions'] }), 'p-savannah_lions');
+      expect(ids(shut.p.exile)).toEqual(['p-savannah_lions']);
+      expect(ids(casts({ ...shut, p: { ...shut.p, hand: [mine('shatter')] } }, 'p-shatter', 'p-portcullis').p.bf)).toContain('p-savannah_lions');
+      const held = use(main(['cold_storage', 'grizzly_bears']), 'p-cold_storage', 'p-grizzly_bears', ability('cold_storage'));
+      expect(ids(held.p.exile)).toEqual(['p-grizzly_bears']);
+      expect(ids(use(held, 'p-cold_storage', null, ability('cold_storage', 1)).p.bf)).toEqual(['p-grizzly_bears']);
+    });
+
+    it('lets two permanents untap under Static Orb', () => {
+      const s = advanceTo(main(['static_orb'], [theirs('forest', { tapped: true }), theirs('grizzly_bears', { tapped: true }), theirs('hill_giant', { tapped: true })], { phase: PHASE.CLEANUP }), PHASE.UPKEEP);
+      expect(s.o.bf.filter(c => !c.tapped)).toHaveLength(2);
+    });
+
+    it('pulls magnet creatures into combat with Magnetic Web, and makes Watchdog block', () => {
+      const magnet = { counters: { MAGNET: 1 } };
+      const s = main(['magnetic_web', mine('grizzly_bears', magnet), mine('hill_giant', magnet)], [theirs('gray_ogre', magnet), 'watchdog'], { phase: PHASE.COMBAT_ATTACKERS });
+      const fighting = advanceTo(go(s, { type: 'DECLARE_ATTACKER', iid: 'p-grizzly_bears' }), PHASE.COMBAT_AFTER_BLOCKERS);
+      expect(fighting.attackers.sort()).toEqual(['p-grizzly_bears', 'p-hill_giant']);
+      expect(Object.keys(fighting.blockers).sort()).toEqual(['o-gray_ogre', 'o-watchdog']);
+    });
+
+    it('lets the AI use the artifacts', () => {
+      const plan = s => { const a = planAbility(s); return a && [a.sourceId, a.targets?.[0] ?? null]; };
+      expect(plan(at({ active: 'o', o: [theirs('bullwhip')], p: [mine('llanowar_elves')] }))).toEqual(['o-bullwhip', 'p-llanowar_elves']);
+      expect(plan(at({ active: 'o', o: [theirs('helm_of_possession'), theirs('monss_goblin_raiders')], p: [mine('air_elemental')] }))).toEqual(['o-helm_of_possession', 'p-air_elemental']);
+      const targets = (id, more) => spellTargets(theirs(id), at({ active: 'o', ...more }));
+      expect([targets('dracoplasm'), targets('dracoplasm', { o: [theirs('grizzly_bears')] })]).toEqual([null, []]);
+      const asks = casts(at({ active: 'o', oHand: ['dracoplasm'], o: [theirs('hill_giant')] }), 'o-dracoplasm', null, {}, 'o');
+      expect(chooseOption(asks.pendingChoice, asks)).toBe('o-hill_giant');
+    });
+
+    it('taps a Reflecting Pool on its own for nothing', () => {
+      const s = main(['reflecting_pool'], [], { mana: 0, hand: ['shock'] });
+      expect(go(s, { type: 'TAP_LAND', who: 'p', iid: 'p-reflecting_pool' })).toBe(s);
+      expect(planPayment(s, 'R')).toBeNull();
     });
   });
 });

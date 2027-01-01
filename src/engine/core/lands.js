@@ -28,6 +28,10 @@ export function landColors(land, state) {
   // Oasis: "it provides {G}{W} instead of its normal type and amount of mana." The {W} is its extraMana.
   const instead = land.enchantments?.findLast(e => e.mod?.makesInstead)?.mod.makesInstead;
   if (instead) return [instead];
+  // Reflecting Pool: "any type that a land you control could produce". Other Reflecting Pools add nothing of their own.
+  if (land.reflects && !deepWater && !land.landTypeOverride) {
+    return [...new Set(bf.filter(x => isLand(x) && !x.reflects).flatMap(x => landColors(x, state)))];
+  }
   // Spectral Growth: "Enchanted land has '{T}: Add one mana of any color.'" It keeps what it could do before.
   if (!deepWater && land.enchantments?.some(e => e.mod?.makesAny)) return [...new Set([...(land.noMana ? [] : printed), "W", "U", "B", "R", "G"])];
   const colors = land.bleached ? printed.map(m => (m === "W" ? "C" : m)) : printed;

@@ -43,6 +43,10 @@ const DECKS = {
   GOBLIN_RAIDER: { name: 'The Moggs', color: 'R', strategy: 'aggro', profileId: 'KARAG', cards: {
     mogg_fanatic: 4, raging_goblin: 4, mogg_raider: 4, goblin_hero: 3, goblin_king: 3, mogg_maniac: 2, monss_goblin_raiders: 3,
     goblin_bombardment: 2, jackal_pup: 3, craven_giant: 2, shock: 3, lightning_bolt: 3, mountain: 24 } },
+  // Mountain Ogre
+  MOUNTAIN_OGRE: { name: 'Rathi Highlands', color: 'R', strategy: 'aggro', profileId: 'KARAG', cards: {
+    lowland_giant: 3, reckless_ogre: 3, ogre_shaman: 3, flowstone_giant: 3, flowstone_salamander: 2, renegade_warlord: 3, sandstone_warrior: 3,
+    canyon_wildcat: 3, furnace_brood: 2, fireslinger: 3, stone_rain: 2, shock: 3, seething_anger: 3, mountain: 24 } },
   // Fire Giant
   FIRE_GIANT: { name: 'Flowstone', color: 'R', strategy: 'aggro', profileId: 'KARAG', cards: {
     flowstone_shambler: 4, flowstone_giant: 4, flowstone_wyvern: 3, flowstone_mauler: 3, flowstone_hellion: 3, furnace_spirit: 3,
@@ -67,10 +71,24 @@ const DECKS = {
   THOUGHT_INVOKER: { name: 'Endless Whispers', color: 'U', strategy: 'control', profileId: 'XYLOS', cards: {
     capsize: 4, whispers_of_the_muse: 3, mind_games: 3, forbid: 3, counterspell: 3, dismiss: 3, evacuation: 2, wall_of_tears: 3, horned_turtle: 3,
     rootwater_hunter: 3, mawcor: 3, air_elemental: 3, island: 24 } },
+  // Necromancer
+  NECROMANCER: { name: 'The Open Grave', color: 'B', strategy: 'midrange', profileId: 'MORTIS', cards: {
+    gravedigger: 4, foul_imp: 3, blood_pet: 3, stronghold_assassin: 3, skyshroud_vampire: 3, sengir_vampire: 2, revenant: 2,
+    commander_greven_il_vec: 1, disturbed_burial: 3, corpse_dance: 2, animate_dead: 2, diabolic_edict: 3, slaughter: 3, evincars_justice: 2,
+    swamp: 24 } },
   // War Mage
   WAR_MAGE: { name: 'Storm over Rath', color: 'R', strategy: 'aggro', profileId: 'KARAG', cards: {
     jackal_pup: 4, mogg_fanatic: 3, fireslinger: 3, sandstone_warrior: 3, lightning_elemental: 3, sabertooth_wyvern: 3, renegade_warlord: 3,
     flowstone_wyvern: 3, shivan_dragon: 2, shock: 3, lightning_blast: 2, fanning_the_flames: 2, searing_touch: 2, mountain: 24 } },
+  // Summoner
+  SUMMONER: { name: 'The Spikes', color: 'G', strategy: 'midrange', profileId: 'SYLVARA', cards: {
+    spike_feeder: 4, spike_worker: 4, spike_colony: 3, spike_breeder: 3, spike_soldier: 3, spike_weaver: 2, spike_rogue: 2, spike_drone: 2,
+    skyshroud_elf: 3, verdant_force: 2, rampant_growth: 3, elven_rite: 3, overrun: 2, forest: 24 } },
+  // Iron Sentinel, Clockwork Guardian
+  MACHINES: { name: 'Gnomes and Golems', color: '', strategy: 'midrange', profileId: 'ARZAKON', cards: {
+    bottle_gnomes: 4, energizer: 3, phyrexian_hulk: 3, coiled_tinviper: 3, patchwork_gnomes: 3, manakin: 3, telethopter: 2, metallic_sliver: 3,
+    dancing_scimitar: 2, triskelion: 2, squees_toy: 2, puppet_strings: 2, emmessi_tome: 2, disrupting_scepter: 2, ancient_tomb: 4, plains: 4,
+    island: 4, swamp: 4, mountain: 4, forest: 4 } },
   // any guard
   SLIVERS_WU: { name: 'Shimmering Hive', color: 'WU', strategy: 'aggro', profileId: 'DELENIA', cards: {
     armor_sliver: 4, talon_sliver: 4, mnemonic_sliver: 4, winged_sliver: 4, crystalline_sliver: 4, metallic_sliver: 4, pacifism: 3,
@@ -95,6 +113,10 @@ const DECKS = {
   BOSS_WHITE: { name: 'Light of Orim', color: 'W', strategy: 'aggro', profileId: 'DELENIA', cards: {
     soltari_monk: 3, soltari_priest: 3, white_knight: 2, paladin_en_vec: 2, orim_samite_healer: 1, warrior_angel: 3, serra_angel: 2,
     swords_to_plowshares: 3, pacifism: 2, crusade: 1, winds_of_rath: 1, disenchant: 1, plains: 16 } },
+  // Xylos
+  BOSS_BLUE: { name: 'Mind over Rath', color: 'U', strategy: 'control', profileId: 'XYLOS', cards: {
+    rootwater_hunter: 3, merfolk_looter: 3, mawcor: 2, air_elemental: 3, mahamoti_djinn: 2, tradewind_rider: 1, capsize: 3, counterspell: 3,
+    dismiss: 2, time_warp: 1, control_magic: 1, island: 16 } },
   // Mortis
   BOSS_BLACK: { name: 'Lord of the Dauthi', color: 'B', strategy: 'midrange', profileId: 'MORTIS', cards: {
     dauthi_horror: 3, dauthi_slayer: 3, dauthi_marauder: 2, hypnotic_specter: 3, skyshroud_vampire: 3, sengir_vampire: 2, diabolic_edict: 3,

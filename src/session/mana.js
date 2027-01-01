@@ -60,7 +60,8 @@ export function sourcesOf(state, exceptIid) {
     iid: cards[0].iid, iids: cards.map(c => ({ iid: c.iid, land: isLand(c) })), kind: 'half', creature: false, useful: true, yields: color ? [[color]] : ['W', 'U', 'B', 'R', 'G'].map(x => [x]) }));
   const whole = state.p.bf
     .filter(c => !makesHalf(c) && ![exceptIid].flat().includes(c.iid) && canTap(c, state) && ((isLand(c) && makesMana(c, state)) || (isManaAbility(c) && !isCostlyMana(c) && isTimeFor(c.activated, state, 'p'))))
-    .map(c => ({ iid: c.iid, mixes: isLand(c) && Boolean(c.mixes) && manaPerTap(c, state) === 2, kind: isLand(c) ? 'land' : c.activated.effect, creature: isCre(c), hurts: Boolean(c.tapDamage || c.restsAfterMana), free: c.landTypeOverride ? null : c.freeMana, useful: Boolean(c.activatedAbilities), yields: yieldsOf(c, state) }));
+    .map(c => ({ iid: c.iid, mixes: isLand(c) && Boolean(c.mixes) && manaPerTap(c, state) === 2, kind: isLand(c) ? 'land' : c.activated.effect, creature: isCre(c), hurts: Boolean(c.tapDamage || c.restsAfterMana), free: c.landTypeOverride ? null : c.freeMana, useful: Boolean(c.activatedAbilities), yields: yieldsOf(c, state) }))
+    .filter(source => source.yields.length && source.yields[0].length); // A Reflecting Pool on its own makes nothing.
   return [...whole, ...pairs]
     // Creatures have other work to do. A land that makes more than one mana, with Wild Growth say, is kept for when it
     // is needed, and so are flexible sources, a Desert or a Mishra's Factory.

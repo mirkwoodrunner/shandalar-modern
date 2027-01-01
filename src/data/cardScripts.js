@@ -28,14 +28,14 @@ export const OPS = {
   cantBlock: { needs: ['to'] },
   cantAttack: { needs: ['to'] },
   mustAttack: { needs: ['to'] },
-  animate: { needs: ['to', 'power', 'toughness'] },
+  animate: { needs: ['to', 'power', 'toughness'], may: ['artifact', 'subtype'] },
   dance: { needs: [] },
   loot: { needs: ['amount'], may: ['discard'] },
   pump: { needs: ['to'], may: ['power', 'toughness'] },
   grantKeyword: { needs: ['to', 'keyword'] },
   addCounters: { needs: ['to', 'counter', 'amount'] },
   addMana: { needs: ['mana'], may: ['who'] },
-  createToken: { needs: ['token', 'amount'] },
+  createToken: { needs: ['token', 'amount'], may: ['doomed'] },
   discard: { needs: ['amount'], may: ['who', 'picks'] },
   extraTurn: { needs: [], may: ['who'] },
   prevent: { needs: ['to', 'amount'], may: ['grows'] },
@@ -81,7 +81,7 @@ export const OPS = {
   foretell: { needs: [] },
   look: { needs: [], may: ['who'] },
   exile: { needs: ['to'] },
-  ransom: { needs: ['to', 'price'] },
+  ransom: { needs: ['to', 'price'], may: ['bounce'] },
   cannibalize: { needs: [] },
   feed: { needs: [] },
   extinguish: { needs: [] },
@@ -113,6 +113,21 @@ export const OPS = {
   newHand: { needs: [], may: ['who'] },
   destroyAndDefect: { needs: ['to'] },
   gatherCounters: { needs: [] },
+  defect: { needs: [] },
+  stash: { needs: ['to'] },
+  unstash: { needs: [], may: ['under'] },
+  grind: { needs: ['to'] },
+  excavate: { needs: ['to'] },
+  sculpt: { needs: [] },
+  echo: { needs: [] },
+  lobotomy: { needs: ['to'] },
+  grimoire: { needs: [] },
+  rack: { needs: [] },
+  vhati: { needs: ['to'] },
+  devour: { needs: [] },
+  diamond: { needs: [] },
+  guild: { needs: [] },
+  labToken: { needs: ['token'] },
   // The steps after it are for "If you do".
   sacrificeSelf: { needs: [] },
   // Steps for a second target.
@@ -120,7 +135,7 @@ export const OPS = {
 };
 
 const WHO = ['caster', 'opponent', 'target', 'eventPlayer'];
-/** Amounts that are counted as the spell or ability resolves. `{ count: group, times? }` and `{ buried: name, plus }` are others. */
+/** Amounts that are counted as the spell or ability resolves. `{ count: group, times? }`, `{ buried: name, plus }`, `{ counters: kind }` and `{ perRemoved: n }` are others. */
 const COUNTED = ['x', 'sacrificedPower', 'sacrificedToughness', 'targetHand', 'targetValue', 'eventAmount', 'attackers', 'ownCounters', 'ownHand', 'share'];
 
 /** Every list of steps on a card: [{ where, steps, aim }]. */
@@ -151,7 +166,7 @@ export function scriptErrors(card) {
       const known = ['op', ...op.needs, ...(op.may ?? [])];
       for (const field of Object.keys(step)) if (!known.includes(field)) bad(`${step.op} has no field ${field}`);
       for (const field of op.needs) if (step[field] === undefined) bad(`${step.op} needs ${field}`);
-      if (step.amount !== undefined && !COUNTED.includes(step.amount) && !step.amount.count && !step.amount.buried && !Number.isInteger(step.amount)) bad(`amount ${step.amount}`);
+      if (step.amount !== undefined && !COUNTED.includes(step.amount) && !step.amount.count && !step.amount.buried && !step.amount.counters && !step.amount.perRemoved && !Number.isInteger(step.amount)) bad(`amount ${step.amount}`);
       if (step.who !== undefined && !WHO.includes(step.who)) bad(`who ${step.who}`);
       const usesTarget = step.to === 'target' || step.who === 'target';
       if (usesTarget && !aim) bad(`${step.op} uses a target, but there is no aim`);

@@ -410,6 +410,17 @@ function collectEffects(card, state) {
   if (isCre(card) && card.attacking) {
     const stones = named(allBf, 'Mightstone') - allBf.filter(c => c.id === 'weakstone').length; // Spectral Chaos has another Weakstone.
     if (stones) effects.push({ layer: '7c', power: stones, enterTs: 0 });
+    // Watchdog: "As long as this creature is untapped, all creatures attacking you get -1/-0."
+    const dogs = allBf.filter(x => x.weakensAttackers && !x.tapped && !x.abilitiesLost && x.controller !== card.controller).length;
+    if (dogs) effects.push({ layer: '7c', power: -dogs, enterTs: 0 });
+  }
+  // Coat of Arms: "Each creature gets +1/+1 for each other creature on the battlefield that shares at least one creature type with it."
+  const coats = isCre(card) ? allBf.filter(x => x.coatOfArms && !x.abilitiesLost).length : 0;
+  if (coats) {
+    const typesOf = c => (c.subtypeEff ?? c.subtype ?? '').split(' ').filter(Boolean);
+    const own = new Set(typesOf(card));
+    const kin = coats * allBf.filter(x => x.iid !== card.iid && isCre(x) && typesOf(x).some(t => own.has(t))).length;
+    if (kin) effects.push({ layer: '7c', power: kin, toughness: kin, enterTs: 0 });
   }
 
   // 11. Angelic Voices: "Creatures you control get +1/+1 as long as you control

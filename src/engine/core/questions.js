@@ -2,7 +2,7 @@
 // The questions that effects put to a player, and what each answer does.
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
-import { COLOR_WORDS, COPIERS, flipFor, ENCHANTABLE, ONLY_WHEN_CAST, TRIBUTES, altered, applyPermanentCopy, askCleansing, askLater, askRecall, attackBan, auraOn, buffed, buildDuelState, burn, canBeTarget, changedForGood, creatureAuras, destroyIfAble, doubled, emptyVault, foeOf, foesOf, gainsLife, heldAway, hostsFor, inLine, infected, lentTo, mayBlockAll, newHostsFor, offered, outOfCombat, partnersFor, pickRandom, playedAnew, playedFrom, printedOf, reduceAction, regenerationFrom, sacrificePrintedIn, shuffle, summoned, swapsFor, whenBlocksAreFinal } from '../DuelCore.js';
+import { COLOR_WORDS, COPIERS, flipFor, ENCHANTABLE, ONLY_WHEN_CAST, TRIBUTES, altered, applyPermanentCopy, askCleansing, askLater, askRecall, attackBan, auraOn, buffed, buildDuelState, burn, canBeTarget, changedForGood, createToken, creatureAuras, destroyIfAble, doubled, emptyVault, foeOf, foesOf, gainsLife, heldAway, hostsFor, inLine, infected, lentTo, mayBlockAll, newHostsFor, offered, outOfCombat, partnersFor, pickRandom, playedAnew, playedFrom, printedOf, reduceAction, regenerationFrom, sacrificePrintedIn, shuffle, summoned, swapsFor, whenBlocksAreFinal } from '../DuelCore.js';
 import { LAND_TYPE_MANA, isBasicLand, landColors, makesNoMana } from './lands.js';
 import { advPhase, drawForTurn, maxHandSize, offerSylvan } from './turn.js';
 import { blocksOf, currentFights } from './combat.js';
@@ -17,6 +17,9 @@ import { PHASE } from '../phases.js';
 import KEYWORDS from '../../data/keywords.js';
 
 export const creatureTypes = c => (c.subtypeEff ?? c.subtype ?? '').split(' ').sort().join(' ');
+/** The creature types of all the cards of both players. Goblin is always there, so there is always one. */
+const creatureTypesKnown = state => [...new Set(['Goblin', ...['p', 'o'].flatMap(w => ['bf', 'hand', 'lib', 'gy'].flatMap(zone => state[w][zone] ?? []))
+  .filter(isCre).flatMap(c => (c.subtype ?? '').split(' ').filter(Boolean))])].sort();
 
 // --- SHAHRAZAD: A GAME WITHIN THE GAME ----------------------------------------
 
@@ -650,9 +653,9 @@ export const QUESTIONS = {
     return top ? askWhich(dlog(ns, `${source.name}: ${who} looks at the top card of ${owner}'s library.`, "effect"), 'look', who, source, `the top card of ${owner === who ? "your" : "your opponent's"} library`, [top]) : ns;
   },
   // -- Black cards of Tempest --
-  exileUnless(ns, { source, iid, price }) {
+  exileUnless(ns, { source, iid, price, bounce }) {
     const c = getBF(ns, iid);
-    return c ? askToPay(ns, 'exileUnless',c.controller, source, price, `you may pay {${price}}, or ${c.name} is exiled`, `Pay {${price}}`, `Exile ${c.name}`, { iid }) : ns;
+    return c ? askToPay(ns, 'exileUnless',c.controller, source, price, `you may pay {${price}}, or ${c.name} ${bounce ? "is returned to your hand" : "is exiled"}`, `Pay {${price}}`, `${bounce ? "Return" : "Exile"} ${c.name}`, { iid, bounce }) : ns;
   },
   cannibalize: (ns, { source, who, iids }) => askWhich(ns, 'cannibalize', who, source, "choose the creature to exile. The other one gets two +1/+1 counters", iids.map(iid => getBF(ns, iid)), { iids }),
   feed: (ns, { source, who }) => (getBF(ns, source.iid) ? askWhich(ns, 'feed', who, source, "you may choose a creature to sacrifice", ns[who].bf.filter(isCre), {}, "Remove a +1/+1 counter") : ns),
@@ -775,6 +778,48 @@ export const QUESTIONS = {
     const cards = ns[who].gy.filter(c => c.iid !== source.iid);
     return left > 0 && cards.length ? askWhich(ns, 'reap', who, source, `choose a card to return to your hand (${left} left)`, cards, { left, picked }, "Done") : ns;
   },
+  // -- Artifacts, lands and multicolor cards of Tempest --
+  sculpt: (ns, { source, who }) => (getBF(ns, source.iid) ? createPendingChoice(ns, {
+    kind: 'sculpt', controller: who, sourceCardId: source.iid, source, prompt: `${source.name}: choose what it gets`,
+    options: [{ id: "COUNTER", label: "A +1/+1 counter" }, { id: "FLYING", label: "Flying" }, { id: "FIRST_STRIKE", label: "First strike" }, { id: "TRAMPLE", label: "Trample" }],
+  }) : ns),
+  echo: (ns, { source, who, holder }) => {
+    const creatures = ns[who].bf.filter(c => isCre(c) && canBeTarget(c, source, ns));
+    return creatures.length ? askWhich(ns, 'echo', who, source, "choose one of your creatures to be copied", creatures, { holder }) : ns;
+  },
+  lobotomy: (ns, { source, who, owner }) => {
+    const { hand } = ns[owner];
+    const shown = dlog(ns, `${source.name}: ${owner} reveals ${hand.map(c => c.name).join(", ") || "an empty hand"}.`, "effect");
+    const named = hand.filter((c, i) => !(isLand(c) && c.subtype?.startsWith("Basic")) && hand.findIndex(x => x.name === c.name) === i);
+    return named.length ? askWhich(shown, 'lobotomy', who, source, "choose a card to exile every copy of", named, { owner }) : shown;
+  },
+  // The top of a graveyard is its last card.
+  grimoire: (ns, { source, who, owner }) => {
+    const cards = ns[owner].gy.filter(c => c.iid !== source.iid).slice(-2).reverse();
+    return cards.length ? askWhich(ns, 'grimoire', who, source, "choose the card to exile. Your opponent gets the other one", cards, { owner, pair: cards.map(c => c.iid) }) : ns;
+  },
+  rack: (ns, { source, who, picked }) => {
+    const cards = ns[who].hand.filter(c => !picked.includes(c.iid));
+    return cards.length ? askWhich(ns, 'rack', who, source, picked.length ? "choose another card to put back" : "choose a card to put back. The first one you choose ends up on top", cards, { picked }, "Done")
+      : MORE_ANSWERS.rack(ns, { controller: who, source, picked }, "NONE");
+  },
+  vhati: (ns, { source, who, iid }) => (getBF(ns, iid) ? createPendingChoice(ns, {
+    kind: 'vhati', controller: who, sourceCardId: source.iid, source, iid, prompt: `${source.name}: choose what becomes 1 for ${getBF(ns, iid).name}`,
+    options: [{ id: "TOUGHNESS", label: "Base toughness 1" }, { id: "POWER", label: "Base power 1" }],
+  }) : ns),
+  devour: (ns, { source, who, power, toughness }) => {
+    const food = ns[who].bf.filter(c => isCre(c) && c.iid !== source.iid);
+    return food.length ? askWhich(ns, 'devour', who, source, "you may choose a creature to sacrifice", food, { power, toughness }, "Done")
+      : MORE_ANSWERS.devour(ns, { controller: who, source, power, toughness }, "NONE");
+  },
+  diamond: (ns, { source, who }) => askWhich(ns, 'diamond', who, source, "you may choose a land card to discard", ns[who].hand.filter(isLand), {}, `Put ${source.name} into your graveyard`),
+  guild: (ns, { source, who, color }) => (color ? createPendingChoice(ns, {
+    kind: 'guild', controller: who, sourceCardId: source.iid, source, color, prompt: `${source.name}: choose a creature type`,
+    options: creatureTypesKnown(ns).map(type => ({ id: type, label: type })),
+  }) : createPendingChoice(ns, {
+    kind: 'guild', controller: who, sourceCardId: source.iid, source, prompt: `${source.name}: choose a color`,
+    options: Object.entries(COLOR_WORDS).map(([id, label]) => ({ id, label })),
+  })),
   summons(ns, { source, who, pool, first = null }) {
     const cards = ns[foeOf(who)].lib.filter(c => pool.includes(c.iid) && c.iid !== first);
     return cards.length ? askWhich(ns, 'summons', who, source, first ? "choose a creature for your opponent" : "choose a creature for you", cards, { pool, first }) : ns;
@@ -1148,6 +1193,7 @@ export const SECOND_ANSWERS = {
     const paid = paidFor(ns, choice, id);
     if (paid) return dlog(paid, `${choice.controller} pays for ${getBF(ns, iid)?.name ?? "the creature"} (${source.name}).`, "mana");
     const c = getBF(ns, iid);
+    if (choice.bounce) return c ? dlog(zMove(ns, iid, c.controller, c.owner ?? c.controller, "hand"), `${source.name} returns ${c.name}.`, "effect") : ns;
     const gone = c ? dlog(zMove(ns, iid, c.controller, c.owner ?? c.controller, "exile"), `${source.name} exiles ${c.name} and itself.`, "effect") : ns;
     const owner = ["p", "o"].find(w => gone[w].gy.some(x => x.iid === source.iid));
     return owner ? zMove(gone, source.iid, owner, owner, "exile") : gone;
@@ -1280,6 +1326,61 @@ export const MORE_ANSWERS = {
     const card = ns[who].gy.find(c => c.iid === id);
     const back = dlog(zMove(ns, id, who, who, "hand"), `${source.name}: ${who} returns ${card?.name} to their hand.`, "effect");
     return askLater(back, 'reap', { source, who, left: left - 1, picked: [...picked, id] });
+  },
+  // -- Artifacts, lands and multicolor cards of Tempest --
+  sculpt(ns, { source }, id) {
+    const made = id === "COUNTER" ? addCounters(ns, source.iid, "P1P1", 1) : changedForGood(ns, source.iid, { layer: 6, addKeywords: [id] });
+    return dlog(made, `${source.name} gets ${id === "COUNTER" ? "a +1/+1 counter" : id.replace("_", " ").toLowerCase()}.`, "effect");
+  },
+  echo(ns, { source, holder }, id) {
+    const original = getBF(ns, id);
+    if (!original) return ns;
+    const values = { ...printedOf(original), ...original.copyValues };
+    const made = createToken(ns, "echo", 1, holder, source.iid, { ...values, keywords: [...new Set([...(values.keywords ?? []), KEYWORDS.HASTE.id])] });
+    const copies = made[holder].bf.slice(ns[holder].bf.length);
+    return copies.reduce((s, c) => altered(s, c.iid, () => ({ exileAtNextEnd: true })), dlog(made, `${source.name}: ${holder} gets a copy of ${original.name}.`, "effect"));
+  },
+  lobotomy(ns, { source, owner }, id) {
+    const named = ns[owner].hand.find(c => c.iid === id)?.name;
+    if (!named) return ns;
+    const found = ["gy", "hand", "lib"].flatMap(zone => ns[owner][zone].filter(c => c.name === named));
+    const gone = found.reduce((s, c) => zMove(s, c.iid, owner, owner, "exile"), dlog(ns, `${source.name}: ${found.length} card(s) named ${named} are exiled.`, "effect"));
+    return { ...gone, [owner]: { ...gone[owner], lib: shuffle(gone[owner].lib) } };
+  },
+  grimoire(ns, { source, owner, pair }, id) {
+    const gone = zMove(ns, id, owner, owner, "exile");
+    const other = pair.find(iid => iid !== id);
+    const back = other ? zMove(gone, other, owner, owner, "hand") : gone;
+    return dlog(back, `${source.name}: ${ns[owner].gy.find(c => c.iid === id)?.name} is exiled${other ? `, and ${ns[owner].gy.find(c => c.iid === other)?.name} goes to ${owner}'s hand` : ""}.`, "effect");
+  },
+  rack(ns, { controller: who, source, picked }, id) {
+    if (id !== "NONE") return askLater(ns, 'rack', { source, who, picked: [...picked, id] });
+    const back = picked.map(iid => ns[who].hand.find(c => c.iid === iid)).filter(Boolean);
+    const taken = ns[who].lib.slice(0, back.length);
+    return dlog({ ...ns, [who]: { ...ns[who], hand: [...ns[who].hand.filter(c => !picked.includes(c.iid)), ...taken], lib: [...back, ...ns[who].lib.slice(back.length)] } },
+      `${source.name}: ${who} exchanges ${back.length} card(s) with the top of their library.`, "effect");
+  },
+  vhati(ns, { source, iid }, id) {
+    const set = id === "POWER" ? { setPower: 1 } : { setToughness: 1 };
+    return checkDeath(dlog(buffed(ns, iid, { layerDef: { layer: '7b', ...set } }), `${source.name}: ${getBF(ns, iid)?.name} has base ${id.toLowerCase()} 1 until end of turn.`, "effect"));
+  },
+  devour(ns, { controller: who, source, power, toughness }, id) {
+    const food = getBF(ns, id);
+    if (food) {
+      const eaten = dlog(zMove(ns, id, who, food.owner ?? who, "gy"), `${source.name}: ${who} sacrifices ${food.name}.`, "effect");
+      return askLater(eaten, 'devour', { source, who, power: power + getPow(food, ns), toughness: toughness + getTou(food, ns) });
+    }
+    if (!getBF(ns, source.iid)) return ns;
+    const sized = changedForGood(ns, source.iid, { layer: '7b', setPower: power, setToughness: toughness });
+    return checkDeath(dlog(sized, `${source.name} is ${power}/${toughness}.`, "effect"));
+  },
+  diamond(ns, { controller: who, source }, id) {
+    if (id !== "NONE") return dlog(discardCard(ns, who, id, { cause: "effect", sourceName: source.name }), `${source.name} stays.`, "effect");
+    return getBF(ns, source.iid) ? dlog(zMove(ns, source.iid, who, source.owner ?? who, "gy"), `${source.name} goes to the graveyard.`, "effect") : ns;
+  },
+  guild(ns, { controller: who, source, color }, id) {
+    if (!color) return askLater(ns, 'guild', { source, who, color: id });
+    return dlog(altered(ns, source.iid, () => ({ chosenColor: color, chosenType: id })), `${source.name}: ${COLOR_WORDS[color]} ${id}.`, "effect");
   },
   preacher(ns, { source, taker }, id) {
     const taken = changeControl(ns, id, taker, { grantorIid: source.iid, condition: "whileGrantorTapped" });

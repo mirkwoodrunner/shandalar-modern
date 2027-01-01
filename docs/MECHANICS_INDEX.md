@@ -8046,3 +8046,14 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | What the AI does with them | `src/engine/aiCards.js` (`greenSpell`, `greenAbility`, `WHEN`, `ANSWERS`) |
 | The counters of Elven Rite are divided like the damage of Rolling Thunder | `src/session/duelFlow.js` |
 | Tests | `tests/scenarios/tempest.test.js`, card tests `tempest-green`, `tempest-green-combat`, `tempest-ai-green` |
+
+## Tempest, step 3: artifacts, lands and multicolor -- 2027-01-01 (TEMPEST-ARTIFACT-1)
+
+| What | Where |
+|---|---|
+| The 37 cards, and the tokens of Hornet Cannon, Echo Chamber and Volrath's Laboratory | `src/data/cardsTempest.js`, `tokens.js` |
+| New steps and their questions | `src/data/cardScripts.js`, `src/engine/core/scripts.js`, `questions.js` |
+| Costs, Reflecting Pool, forced attacks and blocks, Static Orb, Coat of Arms, Watchdog, Ensnaring Bridge | `DuelCore.js`, `core/mana.js`, `core/lands.js`, `core/turn.js`, `core/state.js`, `core/triggers.js`, `layers.js` (`docs/SYSTEMS.md` S36.11) |
+| What the AI does with them | `src/engine/aiCards.js` (`artifactSpell`, `ARTIFACT_ABILITIES`, `WHEN`, `ANSWERS`) |
+| The Premodern decks, now 32 | `src/data/decksPremodern.js` |
+| Tests | `tests/scenarios/tempest.test.js`, card tests `tempest-artifacts`, `tempest-artifacts-board`, `tempest-lands`, `tempest-ai-artifacts` |

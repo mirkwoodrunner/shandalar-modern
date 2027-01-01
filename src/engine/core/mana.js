@@ -157,7 +157,9 @@ const dimmed = hasColor(targetCard, 'W') && (!requireEnchantment || isEnch(targe
 const orders = !requireEnchantment && isChaotic(targetCard) ? state[targetCard.controller === 'p' ? 'o' : 'p'].bf.filter(x => !x.abilitiesLost) : [];
 // Chill: "Red spells cost {2} more to cast."
 const chills = requireEnchantment ? 0 : [...state.p.bf, ...state.o.bf].filter(x => x.taxesColor && !x.abilitiesLost && hasColor(targetCard, x.taxesColor.color)).reduce((sum, x) => sum + x.taxesColor.by, 0);
-const tax = (dimmed ? 3 * glooms : 0) + chills + orders.reduce((sum, x) => sum + (x.taxesChaotic ?? 0), 0);
+// Sphere of Resistance: "Spells cost {1} more to cast."
+const spheres = requireEnchantment ? 0 : [...state.p.bf, ...state.o.bf].filter(x => x.raisesSpells && !x.abilitiesLost).length;
+const tax = spheres + (dimmed ? 3 * glooms : 0) + chills + orders.reduce((sum, x) => sum + (x.taxesChaotic ?? 0), 0);
 // Incessant Tomtoms: "White spells cost your opponents {1}{W} more to cast."
 const drums = requireEnchantment || !hasColor(targetCard, 'W') ? 0 : state[targetCard.controller === 'p' ? 'o' : 'p'].bf.filter(x => x.id === "incessant_tomtoms" && !x.abilitiesLost).length;
 costStr += "W".repeat(drums);
@@ -186,7 +188,16 @@ export const withBuyback = (card, state) => joinedCost(card.cost, buybackMana(ca
 // Power Artifact: "Enchanted artifact's activated abilities cost {2} less to activate. This effect can't reduce the mana
 // in that cost to less than one mana." The only numbers in an ability's cost besides its mana are in payLife2 and counter2.
 // Moonstone comes after it, and can make it cost nothing.
-export const cheaperAbility = (cost, card, state) => empowered(cost, card).replace(/(?<![A-Za-z])\d+/, n => String(Math.max(0, Number(n) - moonsOver(card, state))));
+export const cheaperAbility = (cost, card, state) => heartened(empowered(cost, card).replace(/(?<![A-Za-z])\d+/, n => String(Math.max(0, Number(n) - moonsOver(card, state)))), card, state);
+
+/** Heartstone: "Activated abilities of creatures cost {1} less to activate. This effect can't reduce the mana in that cost to less than one mana." */
+const heartened = (cost, card, state) => (isCre(card) ? everyone(state).filter(c => c.heartens && !c.abilitiesLost) : [])
+  .reduce(price => (manaSymbols(price) > 1 ? price.replace(/(?<![A-Za-z])\d+/, n => String(Math.max(0, Number(n) - 1))) : price), cost);
+/** How much mana a cost takes. Words such as "T" and "sac" are not mana. */
+const manaSymbols = cost => {
+  const mana = cost.replace(/discardLastDrawn|discardRandom|sacArt|sacCre|payLife\d|exile|sac|counter\d?|T|,/g, '');
+  return [...mana.matchAll(/\d+|[WUBRGC]/g)].reduce((sum, [s]) => sum + (/\d/.test(s) ? Number(s) : 1), 0);
+};
 
 export const moonsOver = (card, state) => (isArt(card) ? everyone(state).filter(c => c.id === "moonstone" && !c.abilitiesLost).length : 0);
 

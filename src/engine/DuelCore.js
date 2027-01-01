@@ -251,6 +251,8 @@ export function applyOvergrowthTap(s, who, iid, mana) {
 const c = s[who].bf.find(x => x.iid === iid);
 if (!c || c.tapped || !isLand(c) || makesNoMana(c)) return s;
 const colors = landColors({ ...c, controller: who }, s);
+// A Reflecting Pool with no other land has nothing to copy.
+if (!colors.length) return s;
 // Dale: "Add {R/G/W}{R/G/W}." The two can be different, and then `mana` names both.
 const mix = c.mixes > 1 && mana?.length === manaPerTap(c, s) && [...mana].every(color => colors.includes(color)) ? mana : null;
 const m = mix ? mix[0] : colors.includes(mana) || (mana?.length === 1 && !c.randomMana && !c.landTypeOverride && !c.bleached && !c.enchantments?.some(e => e.mod?.makesInstead) && !s[who].deepWater && !invertedColors(c, s)) ? mana : colors[0] ?? "C";
@@ -860,6 +862,7 @@ export const ABILITY_PRICES = {
   card: { from: "hand", to: "discard", fits: () => true },
   cardOnTop: { from: "hand", to: "libraryTop", fits: () => true }, // Hidden Retreat, Penance
   creatureCard: { from: "hand", to: "discard", fits: isCre },
+  basicLand: { from: "bf", to: "gy", fits: c => isLand(c) && /\bBasic\b/.test(`${c.type} ${c.subtype}`) }, // Excavator
   landCard: { from: "hand", to: "discard", fits: isLand },
   randomCard: { from: "hand", to: "discard", fits: () => true, random: true },
   wholeHand: { from: "hand", to: "discard", fits: () => true, all: true }, // Null Brooch. An empty hand is fine.
@@ -901,6 +904,9 @@ export function attackBan(state, c) {
   if (ruinsOver(state, c)) return "it has a ruin counter (Ruin)";
   if (dazzled(state, c)) return "black creatures can't attack (Light of Day)";
   if (serene(state, c)) return "enchanted creatures can't attack (Song of Serenity)";
+  // Ensnaring Bridge: "Creatures with power greater than the number of cards in your hand can't attack."
+  const bridge = all.find(x => x.bridges && !x.abilitiesLost && getPow(c, state) > state[x.controller].hand.length);
+  if (bridge) return "its power is greater than the number of cards in the hand of Ensnaring Bridge's controller";
   if (curseOn(c)) return `it is enchanted with ${curseOn(c)}`;
   // Mogg Conscripts, Monstrous Hound
   if (c.attacksAfterCreature && !c.abilitiesLost && !state.turnState.creaturesCast?.[c.controller]) return "its controller hasn't cast a creature spell this turn";
@@ -6721,7 +6727,8 @@ case "ACTIVATE_ABILITY": {
       const has = ab.removes ? (card.counters?.[ab.removes] ?? 0) : 0;
       const isMana = SIDE_MANA.has(ab.effect);
       if (!isTimeFor(ab, s, w, card)) return dlog(s, `${card.name}: not now.`, "info");
-      const spent = ab.effect === "batteryMana" ? Math.min(has, Math.max(0, (action.xVal ?? 1) - 1)) : ab.removes ? ab.removeCount ?? 1 : 0;
+      // `removeAll`: "Remove all elixir counters". With none, the ability still works, and does nothing.
+      const spent = ab.effect === "batteryMana" ? Math.min(has, Math.max(0, (action.xVal ?? 1) - 1)) : ab.removeAll ? has : ab.removes ? ab.removeCount ?? 1 : 0;
       if (ab.cost?.tap && card.tapped) return dlog(s, `${card.name} is already tapped.`, "info");
       // Discovered Country
       if (ab.cost?.untap && !card.tapped) return dlog(s, `${card.name} is already untapped.`, "info");

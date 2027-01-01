@@ -446,8 +446,35 @@ const legends = (state, who) => creatures(state, who).filter(isLegendary).length
 /** The AI's creatures that would be better off back in its hand: something of the player's is on them. */
 const cursed = state => creatures(state, 'o').filter(c => !c.owner && !c.isToken && c.enchantments?.some(e => e.controller === 'p'));
 
+/** How many pairs of creatures of one side share a type, which is what Coat of Arms adds up. */
+const sharedTypes = (state, who) => creatures(state, who).reduce((sum, c) => sum + creatures(state, who).filter(x => x !== c && (x.subtype ?? '').split(' ').some(t => t && c.subtype?.split(' ').includes(t))).length, 0);
+
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
+  // Artifacts of Tempest
+  bullwhip: true,
+  coat_of_arms: state => sharedTypes(state, 'o') > sharedTypes(state, 'p'),
+  cold_storage: true,
+  echo_chamber: state => creatures(state, 'p').length > 0,
+  ensnaring_bridge: state => totalPower(creatures(state, 'p'), state) > totalPower(creatures(state, 'o'), state),
+  erratic_portal: true,
+  essence_bottle: true,
+  excavator: state => count(state, 'o', isLand) >= 4,
+  grindstone: true,
+  heartstone: state => creatures(state, 'o').some(c => c.activated || c.activatedAbilities),
+  helm_of_possession: state => creatures(state, 'o').length > 0 && creatures(state, 'p').length > 0,
+  hornet_cannon: true,
+  jinxed_idol: state => creatures(state, 'o').length > 0 && state.o.life >= 8,
+  jinxed_ring: state => creatures(state, 'o').length > 0 && state.o.life >= 8,
+  magnetic_web: state => creatures(state, 'o').length > 0,
+  mogg_cannon: state => creatures(state, 'o').length > 0,
+  phyrexian_grimoire: state => state.o.gy.length >= 2,
+  portcullis: state => creatures(state, 'o').length >= 2 && inHand(state, isCre) === 0,
+  scroll_rack: true,
+  spellbook: state => state.o.hand.length >= 6,
+  sphere_of_resistance: state => count(state, 'o', isLand) > count(state, 'p', isLand),
+  static_orb: state => creatures(state, 'o').length > creatures(state, 'p').length,
+  torture_chamber: state => state.o.life >= 10 && creatures(state, 'p').length > 0,
   // Green cards of Tempest
   awakening: state => creatures(state, 'o').length > creatures(state, 'p').length + 1,
   broken_fall: state => creatures(state, 'o').length > 0,
@@ -859,6 +886,8 @@ const stepOf = (thing, op) => thing.steps.find(s => s.op === op);
 
 /** Where to cast a scripted spell, null to keep it. A creature is always worth casting. */
 function scriptSpell(card, state, x) {
+  const artifact = artifactSpell(card, state);
+  if (artifact !== undefined) return artifact;
   if (isCre(card)) return [];
   const green = greenSpell(card, state);
   if (green !== undefined) return green;
@@ -1583,6 +1612,89 @@ function greenAbility(card, state, ability) {
   return undefined;
 }
 
+/** The artifacts, lands and multicolor cards of Tempest that are cast by a rule of their own. Undefined for any other, null to keep it. */
+function artifactSpell(card, state) {
+  if (card.id === 'dracoplasm') return creatures(state, 'o').length ? [] : null; // With nothing to eat it dies.
+  // Mox Diamond: with a land card that it can do without.
+  if (card.id === 'mox_diamond') return state.o.hand.filter(isLand).length >= (state.landsPlayed ? 1 : 2) ? [] : null;
+  if (card.id === 'volraths_laboratory') return [];
+  if (stepOf(card, 'lobotomy')) return ownMain(state) && state.p.hand.length ? ['p'] : null;
+  return undefined;
+}
+
+/** The abilities of those cards. Undefined for the ability of any other card, null to keep it. */
+const ARTIFACT_ABILITIES = {
+  bullwhip: (card, state) => aimedAt(first(bestOf(creatures(state, 'p').filter(c => toughnessLeft(c, state) <= 1 && canTarget(c, card, state)), state))),
+  // Cold Storage: takes in a creature that is about to die, and gives them all back at the end of the player's turn.
+  cold_storage: (card, state, ability) => {
+    if (stepOf(ability, 'unstash')) return state.o.exile.some(c => c.heldBy === card.iid) && state.active === 'p' && state.phase === PHASE.END ? {} : null;
+    const saved = bestBy(dying(state).map(d => d.c).filter(c => !c.isToken && value(c, state) >= 120), c => value(c, state));
+    return saved ? { targets: [saved.iid] } : null;
+  },
+  echo_chamber: (card, state) => (ownMain(state) && state.phase === PHASE.MAIN_1 ? {} : null),
+  erratic_portal: (card, state) => (spareMana(state) ? aimedAt(first(bestOf(creatures(state, 'p').filter(c => canTarget(c, card, state)), state))) : null),
+  essence_bottle: (card, state, ability) => {
+    if (stepOf(ability, 'gainLife')) return card.counters?.ELIXIR >= 3 || (card.counters?.ELIXIR && state.o.life <= 5) ? {} : null;
+    return spareMana(state) ? {} : null;
+  },
+  // Excavator: landwalk for the last points of damage.
+  excavator: (card, state, ability) => {
+    const land = payersFor(card, ability, state, 'o').find(l => state.p.bf.some(x => isLand(x) && x.subtype?.includes(l.subtype?.split(' ').at(-1))));
+    const attacker = beforeAttack(state) && land && bestBy(attackers(state).filter(c => getPow(c, state) >= state.p.life && canTarget(c, card, state)), c => getPow(c, state));
+    return attacker ? { targets: [attacker.iid], extra: { sacIid: land.iid } } : null;
+  },
+  flowstone_sculpture: (card, state, ability) => {
+    const spare = state.o.hand.filter(isLand).length >= 2 && payersFor(card, ability, state, 'o').find(isLand);
+    return spare && spareMana(state) ? { extra: { sacIid: spare.iid } } : null;
+  },
+  ghost_town: () => null,
+  grindstone: (card, state) => (spareMana(state) ? { targets: ['p'] } : null),
+  // Helm of Possession: the weakest creature for a much better one.
+  helm_of_possession: (card, state, ability) => {
+    const fodder = bestBy(payersFor(card, ability, state, 'o'), c => -value(c, state));
+    const prize = bestOf(creatures(state, 'p').filter(c => canTarget(c, card, state)), state);
+    return ownMain(state) && fodder && prize && value(prize, state) >= value(fodder, state) + WORTH_A_CREATURE ? { targets: [prize.iid], extra: { sacIid: fodder.iid } } : null;
+  },
+  hornet_cannon: (card, state) => (beforeAttack(state) || (state.active === 'p' && state.phase === PHASE.COMBAT_AFTER_ATTACKERS) ? {} : null),
+  jinxed_idol: (card, state, ability) => givesAway(card, state, ability),
+  jinxed_ring: (card, state, ability) => givesAway(card, state, ability),
+  // Magnetic Web: magnets on its best attacker, and on a creature of the player's that would have to block it and die.
+  magnetic_web: (card, state, ability) => {
+    const free = who => creatures(state, who).filter(c => !c.counters?.MAGNET && canTarget(c, card, state));
+    const puller = creatures(state, 'o').find(c => c.counters?.MAGNET);
+    if (!puller) return ownMain(state) || spareMana(state) ? aimedAt(first(bestOf(free('o'), state))) : null;
+    return aimedAt(first(bestOf(free('p').filter(c => getPow(puller, state) >= toughnessLeft(c, state) && getPow(c, state) < toughnessLeft(puller, state)), state)));
+  },
+  mogg_cannon: (card, state) => {
+    const last = beforeAttack(state) && attackers(state).find(c => totalPower(attackers(state), state) + 1 >= state.p.life && canTarget(c, card, state));
+    return last ? { targets: [last.iid] } : null;
+  },
+  phyrexian_grimoire: (card, state) => (spareMana(state) && state.o.gy.length ? {} : null),
+  // Scroll Rack: trades away spare lands.
+  scroll_rack: (card, state) => (spareMana(state) && state.o.hand.filter(isLand).length >= 2 && count(state, 'o', isLand) >= 4 ? {} : null),
+  stalking_stones: (card, state) => (spareMana(state) && !isCre(card) && count(state, 'o', isLand) >= 7 ? {} : null),
+  telethopter: (card, state, ability) => {
+    const spare = payersFor(card, ability, state, 'o').find(c => c.iid !== card.iid && c.summoningSick);
+    return spare && beforeAttack(state) && !hasKw(card, KEYWORDS.FLYING.id, state) && attackers(state).some(c => c.iid === card.iid) ? { extra: { sacIid: spare.iid } } : null;
+  },
+  torture_chamber: (card, state) => {
+    const pain = card.counters?.PAIN ?? 0;
+    const prey = pain ? bestOf(creatures(state, 'p').filter(c => toughnessLeft(c, state) <= pain && canTarget(c, card, state)), state) : null;
+    return prey ? { targets: [prey.iid] } : null;
+  },
+  vhati_il_dal: (card, state) => {
+    const hurtOne = creatures(state, 'p').filter(c => c.damage > 0);
+    const standing = blocksMade(state) ? ownFights(state).flatMap(f => f.foes.filter(foe => getPow(f.c, state) >= 1 && getPow(f.c, state) < toughnessLeft(foe, state))) : [];
+    return aimedAt(first(bestOf([...hurtOne, ...standing].filter(c => canTarget(c, card, state)), state)));
+  },
+  volraths_laboratory: (card, state) => (spareMana(state) ? {} : null),
+};
+/** Jinxed Idol and Jinxed Ring: hands it over for a creature that isn't worth much. */
+const givesAway = (card, state, ability) => {
+  const fodder = bestBy(payersFor(card, ability, state, 'o'), c => -value(c, state));
+  return ownMain(state) && fodder && (value(fodder, state) < 120 || state.o.life <= 6) ? { extra: { sacIid: fodder.iid } } : null;
+};
+
 /** Spikes and others that live on their +1/+1 counters. Undefined if this is another kind of ability, null to keep it. */
 function counterAbility(card, state, ability) {
   const does = op => stepOf(ability, op);
@@ -1658,6 +1770,7 @@ function abilityPlan(card, state, ability) {
 function scriptAbility(card, state, ability) {
   const does = op => stepOf(ability, op);
   const costsItself = givesItselfUp(ability);
+  if (ARTIFACT_ABILITIES[card.id]) return ARTIFACT_ABILITIES[card.id](card, state, ability);
   const green = greenAbility(card, state, ability); // Before white: Hermit Druid digs too.
   if (green !== undefined) return green;
   const white = whiteAbility(card, state, ability);
@@ -4066,6 +4179,31 @@ const ANSWERS = {
   keepOnly: (choice, state, ids) => bestBy(state.o.bf.filter(c => ids.includes(c.iid)), c => (choice.kinds[choice.step] === 'land' ? 2 * landMana(c, state).length + landColors(c, state).length : worthOf(c, state))).iid,
   // The color that it has the fewest lands for.
   searchLand: (choice, state, ids) => bestBy(state.o.lib.filter(c => ids.includes(c.iid)), c => (choice.creature ? presence(c, state) : -count(state, 'o', l => isLand(l) && landColors(l, state).some(x => c.produces?.includes(x))))).iid,
+  // Artifacts, lands and multicolor cards of Tempest
+  sculpt: () => 'COUNTER',
+  // Echo Chamber: the weakest is the least to hand over.
+  echo: (choice, state, ids) => bestBy(state.o.bf.filter(c => ids.includes(c.iid)), c => -value(c, state)).iid,
+  lobotomy: (choice, state, ids) => bestBy(state.p.hand.filter(c => ids.includes(c.iid)), c => keepWorth(c, state)).iid,
+  grimoire: (choice, state, ids) => bestBy(state.p.gy.filter(c => ids.includes(c.iid)), c => keepWorth(c, state)).iid,
+  rack: (choice, state, ids) => {
+    const lands = state.o.hand.filter(c => ids.includes(c.iid) && isLand(c));
+    return lands.length && state.o.hand.filter(isLand).length - choice.picked.length > 1 ? lands[0].iid : 'NONE';
+  },
+  vhati: (choice, state) => {
+    const c = getBF(state, choice.iid);
+    return !c.damage && c.attacking && getTou(c, state) <= getPow(c, state) ? 'POWER' : 'TOUGHNESS';
+  },
+  // Dracoplasm: eats the weak ones until it is worth having.
+  devour: (choice, state, ids) => {
+    const food = bestBy(state.o.bf.filter(c => ids.includes(c.iid)), c => -value(c, state));
+    return food && (!choice.toughness || (choice.power < 4 && value(food, state) < 120)) ? food.iid : 'NONE';
+  },
+  diamond: (choice, state, ids) => bestBy(state.o.hand.filter(c => ids.includes(c.iid)), c => -landColors(c, state).length)?.iid ?? 'NONE',
+  // Volrath's Laboratory: its own first color, and the creature type that it has most of.
+  guild: (choice, state, ids) => {
+    const own = ['bf', 'hand', 'lib'].flatMap(zone => state.o[zone]);
+    return bestBy(ids, id => own.filter(c => (choice.color ? c.subtype?.split(' ').includes(id) : c.color?.includes(id))).length);
+  },
   // Green cards of Tempest
   // Crashing Boars: one that survives the block, or the least of them.
   lureBlock: (choice, state, ids) => {
