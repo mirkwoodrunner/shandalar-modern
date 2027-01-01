@@ -40,6 +40,8 @@ public partial class PlayerInput : Node
         // What the gamepad pointed at may be of no use for a different question.
         if (ask.Kind != _asked) _spot = null;
         (_ask, _asked) = (ask, ask.Kind);
+        // A spell that was cancelled while its cost or target was asked for goes back to the hand.
+        if (ask.Kind is "main" or "reply" && Board.Held is not null) PutBack();
         _picked.Clear();
         Refresh();
         return _answer.Task;

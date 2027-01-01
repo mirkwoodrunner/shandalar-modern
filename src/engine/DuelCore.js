@@ -5568,7 +5568,7 @@ function shifted(state) {
 
 export function duelReducer(before, action) {
   const state = withColorBlindness(before);
-  const acted = shifted(withColorBlindness(afterSubgame(unmasked(state, outOfLife(dryAcidRain(raiseShadows(buryShrunken(eveningFalls(signaled(staffed(askWaiting(whenUntapped(state, queenStirs(unlocked(cured(withoutSpent(frightened(moonlit(state, reduceAction(state, action), action)))))), action))))), action))))))));
+  const acted = shifted(withColorBlindness(afterSubgame(unmasked(state, outOfLife(dryAcidRain(raiseShadows(buryShrunken(eveningFalls(signaled(staffed(askWaiting(whenUntapped(state, queenStirs(unlocked(cured(withoutSpent(frightened(moonlit(state, sacrificeKept(state, reduceAction(state, action), action), action)))))), action))))), action))))))));
   const ns = targeted(state, acted);
   if (!stacksTriggers(ns)) return ns === acted ? ns : processTriggerQueue(ns);
   if (NO_PRIORITY_AFTER.has(action.type)) return ns;
@@ -5602,6 +5602,31 @@ function queenStirs(state) {
   const lost = everyone(state).filter(c => c.raisedBy && !held(c.raisedBy));
   return lost.reduce((s, c) => trigger(altered(s, c.iid, () => ({ raisedBy: undefined })), { card: getBF(s, c.raisedBy.iid) ?? c, controller: c.raisedBy.who, run: 'exile', text: `Coffin Queen: exile ${c.name}` },
     { iid: c.iid, message: `${c.name} is exiled (Coffin Queen).` }), state);
+}
+
+/** "o activates Master Decoy targeting Craw Wurm." */
+function activationLine(s, item) {
+  const name = t => (t === "p" || t === "o" ? `player ${t}`
+    : [...s.p.bf, ...s.o.bf, ...s.p.gy, ...s.o.gy].find(c => c.iid === t)?.name ?? s.stack.find(i => i.id === t)?.card?.name);
+  const targets = [...(item.targets ?? []), ...(item.targets?.length ? [] : item.tgt ? [item.tgt] : [])].map(name).filter(Boolean);
+  return `${item.caster} activates ${item.card.name}${targets.length ? ` targeting ${targets.join(" and ")}` : ""}.`;
+}
+
+/**
+ * A Black Lotus or Lotus Petal can be taken back like a tap, until the mana is used: the snapshot of the
+ * mana taps stays, and remembers the card. Not if anything else happened because it left the battlefield.
+ */
+function sacrificeKept(before, state, action) {
+  const iid = action.type === "CHOOSE_LOTUS_COLOR" ? before.pendingLotusIid : action.type === "ACTIVATE_ABILITY" ? action.iid : null;
+  const card = iid && before.p.bf.find(c => c.iid === iid);
+  if (!card || card.activated?.cost !== "T,sac" || !["addMana3Any", "paidMana"].includes(card.activated.effect)) return state;
+  const alone = state.p.gy.some(c => c.iid === iid) && !state.stack.length && !state.triggerQueue?.length && !state.pendingChoice
+    && state.p.life === before.p.life && state.o.life === before.o.life
+    && state.p.bf.length === before.p.bf.length - 1 && state.o.bf.length === before.o.bf.length;
+  if (!alone) return state;
+  const snap = before.manaTapSnapshot ?? { pBfTapped: before.p.bf.map(c => ({ iid: c.iid, tapped: c.tapped })), pMana: { ...before.p.mana } };
+  const untapped = { ...card, tapped: snap.pBfTapped.find(e => e.iid === iid)?.tapped ?? false };
+  return { ...state, manaTapSnapshot: { ...snap, pSacrificed: [...(snap.pSacrificed ?? []), untapped] } };
 }
 
 /** Moonstone: gives back what the ability that was just activated cost too little. What was refused changes nothing. */
@@ -5743,9 +5768,11 @@ case "UNDO_MANA_TAPS": {
     if (!snapEntry) return c;
     return { ...c, tapped: snapEntry.tapped };
   });
+  // What was sacrificed for mana comes back from the graveyard.
+  const back = (snap.pSacrificed ?? []).filter(c => s.p.gy.some(g => g.iid === c.iid));
   let ns = {
     ...s,
-    p: { ...s.p, bf: restoredBf, mana: { ...snap.pMana } },
+    p: { ...s.p, bf: [...restoredBf, ...back], gy: s.p.gy.filter(g => !back.some(c => c.iid === g.iid)), mana: { ...snap.pMana } },
     manaTapSnapshot: null,
   };
   return dlog(ns, "Mana taps undone.", "mana");
@@ -6838,7 +6865,7 @@ case "ACTIVATE_ABILITY": {
       // `special` uses no stack, as for "You may pay {W} to end this effect."
       if (isMana || ab.special) return resolveEff(ns, abItem);
       if (ab.cost?.tap) ns = whenImprisonedActs(ns, iid, abItem.id);
-      return dlog({ ...ns, stack: [...ns.stack, abItem], priorityWindow: true, priorityPasser: null }, `${card.name}: activated ${ab.effect}.`, "effect");
+      return dlog({ ...ns, stack: [...ns.stack, abItem], priorityWindow: true, priorityPasser: null }, activationLine(ns, abItem), "effect");
     }
 
     return s;
@@ -7171,7 +7198,7 @@ case "ACTIVATE_ABILITY": {
   if (act.effect === "sacrificeForMana" || act.effect === "paidMana") return resolveEff(s, abilityItem);
   if (act.cost.includes("T")) s = whenImprisonedActs(s, iid, abilityItem.id);
   s = { ...s, stack: [...s.stack, abilityItem], priorityWindow: true, priorityPasser: null };
-  return dlog(s, `${card.name}: activated ${act.effect}.`, "effect");
+  return dlog(s, activationLine(s, abilityItem), "effect");
 }
 
 case "ACTIVATE_TEMP_ABILITY": {

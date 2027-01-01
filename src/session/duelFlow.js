@@ -57,6 +57,8 @@ const NUMBER_TITLES = {
 const X_IS_MANA_VALUE = new Set(['spell_blast', 'detonate']);
 
 const COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
+// Buttons that choose mana show its symbols.
+const symbols = mana => [...mana].map(c => `{${c}}`).join('');
 
 /**
  * What the engine asks during the player's upkeep, by its handlerKey: the choices as
@@ -236,7 +238,9 @@ export function createDuelFlow(host) {
     // A refused action still writes to the log. That is not the duel moving on.
     const moved = Object.keys(after).some(key => key !== 'log' && after[key] !== before[key]);
     if (!moved) return false;
-    if (!action.type.startsWith('TAP_')) untappable = false;
+    // A Black Lotus or Lotus Petal can be taken back like a tap.
+    const gave = after.manaTapSnapshot?.pSacrificed;
+    if (!action.type.startsWith('TAP_')) untappable = Boolean(gave) && gave !== before.manaTapSnapshot?.pSacrificed;
     // Triggers alone are no reason to stop, because several of them often wait together. But the first of them after a
     // permanent has entered is: the player can answer it with that permanent on the battlefield.
     if (action.type === 'RESOLVE_STACK') {
@@ -278,7 +282,8 @@ export function createDuelFlow(host) {
     const view = duelView(state());
     const log = [...before, ...duelLog(shown, cards, gaveUp ? null : state().over)];
     events = [];
-    return JSON.stringify({ events: shown, view: gaveUp ? { ...view, winner: 'o' } : view, waiting, log });
+    const passing = !waiting && (endingTurn() || passingTurn());
+    return JSON.stringify({ events: shown, view: gaveUp ? { ...view, winner: 'o' } : view, waiting, log, ...(passing && { passing }) });
   }
 
   // -- Paying ------------------------------------------------------------------
@@ -806,7 +811,7 @@ export function createDuelFlow(host) {
     if (s.p.multichannel !== undefined && !channeled && (!s.p.multichannel || s.p.life > 2)) {
       return {
         title: s.p.multichannel ? 'Multichannel: you may pay 2 life to add another mana' : 'Multichannel: choose the mana to add for free',
-        options: [...Object.entries(COLOR_NAMES).map(([id, label]) => option(id, label)), option('none', s.p.multichannel ? 'Done' : 'None')],
+        options: [...Object.keys(COLOR_NAMES).map(id => option(id, symbols(id))), option('none', s.p.multichannel ? 'Done' : 'None')],
         answer(id) { if (id === 'none') channeled = true; else apply({ type: 'USE_CHANNEL', who: 'p', color: id }); },
       };
     }
@@ -833,7 +838,7 @@ export function createDuelFlow(host) {
     const colors = Object.entries(COLOR_NAMES).map(([id, label]) => option(id, label));
 
     if (s.pendingLotus) {
-      return { title: 'Choose a color for the three mana', options: colors, answer: color => apply({ type: 'CHOOSE_LOTUS_COLOR', color }) };
+      return { title: 'Choose a color for the three mana', options: Object.keys(COLOR_NAMES).map(id => option(id, symbols(id.repeat(3)))), answer: color => apply({ type: 'CHOOSE_LOTUS_COLOR', color }) };
     }
     if (s.pendingConditionalCounter?.targetCaster === 'p') {
       const { cardName, cost, costColor, price = costColor ?? String(cost) } = s.pendingConditionalCounter;
@@ -1194,16 +1199,16 @@ export function createDuelFlow(host) {
     if (use.costAt) cost = applyCostTax(use.costAt[target], card, state(), true);
     const act = abilityId === 'second' ? card.secondAbility : card.activated;
     if (effect === 'paidMana' && act.mana === 'any' && !known.chosenColor) {
-      const kinds = [...Object.entries(COLOR_NAMES), ...(act.orColorless ? [['C', 'Colorless']] : [])];
-      return pick('Choose a color for the mana', kinds.map(([id, label]) => option(id, label)), chosenColor => ({ chosenColor }));
+      const kinds = [...Object.keys(COLOR_NAMES), ...(act.orColorless ? ['C'] : [])];
+      return pick('Choose a color for the mana', kinds.map(id => option(id, symbols(id))), chosenColor => ({ chosenColor }));
     }
     if (effect === 'twoMana' && !known.chosenColor) {
-      return pick(`${card.name}: choose the mana to add`, [option('BB', 'Two black'), option('BR', 'One black and one red'), option('RR', 'Two red')], chosenColor => ({ chosenColor }));
+      return pick(`${card.name}: choose the mana to add`, ['BB', 'BR', 'RR'].map(id => option(id, symbols(id))), chosenColor => ({ chosenColor }));
     }
     if (use.makes?.of && !known.chosenColor) {
       const { n, of, same } = use.makes;
       const { soFar = '' } = known;
-      return pick(same ? `${card.name}: choose a color for the ${n} mana` : `${card.name}: choose a color of mana (${soFar.length + 1} of ${n})`, [...of].map(id => option(id, COLOR_NAMES[id])),
+      return pick(same ? `${card.name}: choose a color for the ${n} mana` : `${card.name}: choose a color of mana (${soFar.length + 1} of ${n})`, [...of].map(id => option(id, symbols(same ? id.repeat(n) : id))),
         id => (same || soFar.length + 1 === n ? { chosenColor: same ? id : soFar + id } : { soFar: soFar + id }));
     }
     if (effect === 'batteryMana' && card.counters?.CHARGE > 0 && !known.xVal) {
@@ -1449,8 +1454,7 @@ export function createDuelFlow(host) {
       if (!source) throw new Error("That can't be tapped for mana.");
       const manas = [...new Set(source.yields.map(y => (source.mixes ? y.slice(0, 2).join('') : y[0])))];
       if (manas.length === 1) { tapByHand(source, manas[0]); return; }
-      const name = mana => [...mana].map(c => COLOR_NAMES[c] ?? 'Colorless').join(' and ');
-      ask(`${getBF(state(), iid).name}: choose the mana to add`, [...manas.map(mana => option(mana, name(mana))), CANCEL],
+      ask(`${getBF(state(), iid).name}: choose the mana to add`, [...manas.map(mana => option(mana, symbols(mana))), CANCEL],
         mana => { if (mana !== 'cancel') tapByHand(source, mana); });
     },
     /** Takes back what was tapped by hand. */
@@ -1600,6 +1604,11 @@ export function createDuelFlow(host) {
         return result({ kind: 'over' }, [{ who: 'p', text: 'You concede.' }]);
       }
       if (gaveUp) throw new Error('This duel is over.');
+      // "Stop passing": priority comes back as usual from here on.
+      if (type === 'keepPriority') {
+        endedTurn = passedIn = null;
+        return result(null);
+      }
       if (!waiting || !ANSWERS[waiting.kind].includes(type)) throw new Error(`Nothing is asking for ${type}.`);
       ACTIONS[type](choice);
       waiting = null;

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Godot;
 using ShandalarModern.Duel;
 
@@ -381,6 +382,22 @@ public partial class Hud : CanvasLayer
     /// <param name="cancel">A way out, or null if they have to choose.</param>
     /// <param name="tab">The color to start with, if they pick from one color at a time.</param>
     /// <param name="flip">The way to another list, or null if there is only this one.</param>
+    /// <summary>A label that is only mana symbols, such as "{W}{W}{W}".</summary>
+    [GeneratedRegex(@"^(\{[WUBRGC]\})+$")]
+    private static partial Regex Symbols();
+
+    private static void ShowSymbols(Button button, string label)
+    {
+        const float radius = 15;
+        var mana = new string([.. label.Where(char.IsLetter)]);
+        var row = CardFaces.ManaRow(() => mana, radius);
+        var half = new Vector2(radius * (2.4f + 2.3f * (mana.Length - 1)), radius * 2.4f) / 2;
+        (row.AnchorLeft, row.AnchorTop, row.AnchorRight, row.AnchorBottom) = (0.5f, 0.5f, 0.5f, 0.5f);
+        (row.OffsetLeft, row.OffsetTop, row.OffsetRight, row.OffsetBottom) = (-half.X, -half.Y, half.X, half.Y);
+        button.Text = "";
+        button.AddChild(row);
+    }
+
     public void Choose(string question, IReadOnlyList<Choice> choices, Action<string> picked, (string Text, Action Do)? cancel = null, string? tab = null, (string Text, Action Do)? flip = null)
     {
         EndChoice();
@@ -391,6 +408,7 @@ public partial class Hud : CanvasLayer
         {
             var button = Action(cards ? 19 : 21, choice.Color is { } color ? ColorTabs.Shade(color) : new("3a3440"));
             button.Text = choice.Label;
+            if (Symbols().IsMatch(choice.Label)) ShowSymbols(button, choice.Label);
             button.SetMeta("id", choice.Id);
             if (choice.ToSee) button.SetMeta("seen", true);
             if (choice.Color is not null) button.SetMeta("color", choice.Color);

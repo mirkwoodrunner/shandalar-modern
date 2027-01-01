@@ -59,7 +59,11 @@ const spareMana = state => theirPhase(state, PHASE.END);
 /** Whether the AI can pay this much on top of everything in its hand that it could cast now. Iron Star asks for {1} right after a spell. */
 export function canSpare(state, more) {
   const wanted = state.o.hand.filter(c => !isLand(c) && buildTapActions(state, applyCostTax(c.cost, c, state)).affordable);
-  return !wanted.some(c => /X/.test(c.cost ?? '')) && buildTapActions(state, String(wanted.reduce((sum, c) => sum + (c.cmc ?? 0), more))).affordable;
+  if (wanted.some(c => /X/.test(c.cost ?? ''))) return false;
+  // The most it could cast together, which is not every card it could cast alone.
+  const together = wanted.map(c => c.cmc ?? 0).sort((a, b) => b - a)
+    .reduce((sum, cmc) => (buildTapActions(state, String(sum + cmc)).affordable ? sum + cmc : sum), 0);
+  return buildTapActions(state, String(together + more)).affordable;
 }
 
 // What could attack this turn.

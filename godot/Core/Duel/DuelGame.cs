@@ -50,7 +50,7 @@ public sealed record SandboxDuel(string PlayerArchetype, string Opponent, bool A
 public sealed record DeckInfo(string Id, string Name, string Color, string Set);
 
 /// <param name="Log">What has happened since the last step, in words.</param>
-public sealed record DuelStep(DuelEvent[] Events, DuelView View, Waiting? Waiting, LogLine[] Log);
+public sealed record DuelStep(DuelEvent[] Events, DuelView View, Waiting? Waiting, LogLine[] Log, bool Passing = false);
 
 /// <param name="Who">Whose doing it was, p or o.</param>
 /// <param name="Heading">A new turn starts here.</param>

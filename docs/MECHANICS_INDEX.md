@@ -8069,6 +8069,17 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | The search box for card names | `godot/Scripts/Duel/Hud.cs` (`Search`), `PlayerInput.cs`, `godot/Core/Duel/DuelGame.cs` (`Waiting.Search`) |
 | Tests | `tests/scenarios/tempest.test.js`, card tests `tempest-keepers`, `tempest-licids`, `tempest-ai-licids`, `tempest-decided`, `tempest-names`, `tempest-ai-decided` |
 
+## Playtest fixes (2027-01-01)
+
+| Problem | Fix | Where |
+|---|---|---|
+| Lotus buttons spelled the colors out | Mana symbols | `symbols` in `duelFlow.js`, `ShowSymbols` in `Hud.cs` |
+| A sacrificed Lotus couldn't be taken back | It can, until the mana is used (`docs/SYSTEMS.md` S36.15) | `sacrificeKept` in `DuelCore.js` |
+| A cancelled Fling stayed in the air | It goes back to the hand | `PlayerInput.Ask` |
+| The AI held back Iron Star's {1} for cards it couldn't all cast | Only the most it could cast together | `canSpare` |
+| No way to stop passing | A "Stop passing" button | `keepPriority` in `duelFlow.js`, `DuelScene.cs` |
+| The log didn't say what Master Decoy tapped | "activates ... targeting ..." | `activationLine` in `DuelCore.js` |
+
 ## Urza's block, step 2
 
 | What | Where |

@@ -9,6 +9,7 @@ import { makeCreature, makeLand, makeSpell } from '../../engine/__tests__/_facto
 import { ARCHETYPES, CARD_DB, getCardById } from '../../data/cards.js';
 import { createDuelHost } from '../duelHost.js';
 import { createDuelFlow } from '../duelFlow.js';
+import { canSpare } from '../../engine/aiCards.js';
 import { planPayment } from '../mana.js';
 
 let host;
@@ -660,6 +661,37 @@ describe('@engine Duel flow', () => {
       const after = untilAsked();
       expect(after.view.you.mana).toBe('WWW');
       expect(offered(after.waiting, 'white_knight')).toBeDefined();
+    });
+
+    it('takes a sacrificed Black Lotus or Lotus Petal back until its mana is used', () => {
+      for (const [id, color, mana] of [['black_lotus', 'W', '{W}{W}{W}'], ['lotus_petal', 'G', '{G}']]) {
+        position({ phase: 'MAIN_1', active: 'p', p: { hand: [card('grizzly_bears')], bf: [{ ...getCardById(id), iid: id, controller: 'p', tapped: false, counters: {}, enchantments: [], eotBuffs: [] }], gy: [], mana: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 } }, o: { hand: [], bf: [] } });
+        untilAsked();
+        act({ type: 'play', iid: id });
+        const ask = untilAsked().waiting;
+        expect(ask.options.find(o => o.id === color).label, id).toBe(mana);
+        act({ type: 'choose', id: color });
+        expect(untilAsked().waiting.canUntap, id).toBe(true);
+        act({ type: 'untap' });
+        untilAsked();
+        const { p } = host.current();
+        expect([p.bf.map(c => [c.id, c.tapped]), p.gy, p.mana[color] ?? 0], id).toEqual([[[id, false]], [], 0]);
+      }
+    });
+
+    it('lets the player stop passing', () => {
+      position({ phase: 'MAIN_1', active: 'p', p: { hand: [], bf: [] }, o: { hand: [], bf: [] } });
+      untilAsked();
+      act({ type: 'endTurn' });
+      let step = parse(flow.next());
+      expect([step.waiting, step.passing]).toEqual([null, true]);
+      expect(act({ type: 'keepPriority' }).passing).toBeUndefined();
+    });
+
+    it('has the AI pay for Iron Star with mana that its other cards cannot all use', () => {
+      const giants = ['a', 'b'].map(iid => card('hill_giant', { iid, controller: 'o' }));
+      const rocks = n => Array.from({ length: n }, (_, i) => bf('mountain', { iid: `r${i}`, controller: 'o' }));
+      expect([4, 5].map(n => canSpare({ ...host.current(), o: { ...host.current().o, hand: giants, bf: rocks(n) } }, 1))).toEqual([false, true]);
     });
 
     it('offers a counterspell only while there is a spell to counter, and it works', () => {

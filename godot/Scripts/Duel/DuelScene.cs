@@ -130,6 +130,8 @@ public partial class DuelScene : Node3D
     /// <summary>Runs the duel as fast as the player wants it.</summary>
     private static void Hurry() => Engine.TimeScale = Argument("speed") is { } speed ? speed.ToFloat() : GameSettings.DuelSpeeds[GameSettings.DuelSpeed].Speed;
 
+    private bool _stopPassing;
+
     private void OpenSettings()
     {
         if (_hud.Locked) return;
@@ -329,6 +331,11 @@ public partial class DuelScene : Node3D
         while (step.Waiting?.Kind != "over")
         {
             if (_gaveUp) step = await Told(_game.ActAsync(new("forfeit")));
+            else if (step.Waiting is null && _stopPassing)
+            {
+                _stopPassing = false;
+                step = await Told(_game.ActAsync(new("keepPriority") { EveryStep = !GameSettings.AutoPass }));
+            }
             else if (step.Waiting is null) step = await Told(_game.NextAsync());
             else
             {
@@ -337,6 +344,9 @@ public partial class DuelScene : Node3D
                 step = await Told(_game.ActAsync(answer));
             }
             _closing.Token.ThrowIfCancellationRequested();
+            if (step.Waiting is not null) _stopPassing = false;
+            // While the player's priority passes by itself, they can take that back.
+            else if (!_stopPassing) _hud.Ask("", null, step.Passing ? ("Stop passing", () => { _stopPassing = true; _hud.Clear(); }) : null);
             await director.Play(step);
         }
 

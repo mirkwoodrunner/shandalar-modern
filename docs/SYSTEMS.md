@@ -4666,4 +4666,10 @@ printed, both in the text and in play, so a text never says what the game won't 
 - Also: `impulse`, `payOrLose` (Power Taint), `rally` (Thran Weaponry), `decay`, `repopulate`, `brand`, and the trigger
   condition `asleep` (Veiled Serpent).
 
+## 36.15 Taking back a Black Lotus or Lotus Petal (owner, 2027-01-01)
+
+A Lotus sacrificed for mana can be taken back like a mana tap, until the mana is used or the step changes
+(`sacrificeKept` in `DuelCore.js`). The card returns to the battlefield and the mana goes. It can't be taken back
+if anything else happened because it left the battlefield.
+
 # End of SYSTEMS v1.12
