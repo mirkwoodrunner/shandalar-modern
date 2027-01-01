@@ -4672,4 +4672,17 @@ A Lotus sacrificed for mana can be taken back like a mana tap, until the mana is
 (`sacrificeKept` in `DuelCore.js`). The card returns to the battlefield and the mana goes. It can't be taken back
 if anything else happened because it left the battlefield.
 
+## 36.16 Rules that came with step 3 of Urza's block
+
+- **An attached Aura that goes to the graveyard leaves the battlefield** like anything else, so Rancor and its like
+  return to hand (`auraBuried`).
+- **Sacrificed sources** are counted as they were: "X is the number of verse counters on this enchantment".
+- **Sleeping enchantments** (`wake`, `sleep`): a creature and no longer an enchantment. Those that wake from how things
+  stand (`wakesWhen`: Hidden Predators, Lurking Jackals, Opal Avenger, Veiled Crocodile) use the stack once.
+  SIMPLIFICATION: for Hidden Herd and Hidden Stag, a land that enters counts as played.
+- **"Up to X targets"** (`upTo`: Recantation, Rumbling Crescendo, Serra's Liturgy, Vile Requiem, Serra's Hymn).
+  SIMPLIFICATION: they are chosen one at a time as the ability resolves. What can't be targeted can't be chosen.
+- Also: `keepOrSacrifice` (Slow Motion, Veiled Apparition), `counterTarget` (Rewind), `discard` with `upTo`
+  (Discordant Dirge), `perGrowth` (Momentum).
+
 # End of SYSTEMS v1.12

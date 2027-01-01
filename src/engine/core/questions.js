@@ -142,6 +142,12 @@ export const askWhich = (state, kind, who, source, prompt, cards, args = {}, non
 /** What a card that takes a card from a hand may take: Duress, Encroach. */
 const TAKEABLE = { noncreatureNonland: c => !isCre(c) && !isLand(c), nonbasicLand: c => isLand(c) && !c.subtype?.startsWith("Basic") };
 
+/** What "up to X targets" allows, for `upTo`. */
+const UP_TO = {
+  permanent: () => true, land: isLand, artifactOrEnchantment: c => isArt(c) || isEnch(c),
+  nonblack: c => isCre(c) && !hasColor(c, "B"), any: isCre,
+};
+
 /** Oracle en-Vec: what `who` has to do on their next turn. See ordersNow. */
 const ordered = (state, source, who, iids) => dlog({ ...state, orders: [...(state.orders ?? []), { who, iids, since: state.turn }] },
   `${source.name}: ${iids.length ? iids.map(iid => getBF(state, iid)?.name).join(", ") : "nobody"} will attack on ${who}'s next turn.`, "effect");
@@ -471,13 +477,26 @@ export const QUESTIONS = {
     return askWhich(ns, 'aimTrigger', who, source, script.ask ?? "choose a target", able, { script, event }, script.may ? "None" : null);
   },
   // Coercion: "You choose a card from it." Abandon Hope: X cards.
-  takeCard: (ns, { source, who, from, left = 1, only }) => {
+  takeCard: (ns, { source, who, from, left = 1, only, upTo }) => {
     const cards = ns[from].hand.filter(c => !only || TAKEABLE[only](c));
     if (left <= 0 || !ns[from].hand.length) return ns;
     // Duress and Encroach show the hand even if nothing in it can be taken.
     const seen = only ? dlog(ns, `${source.name} shows ${from}'s hand: ${ns[from].hand.map(c => c.name).join(", ")}.`, "effect") : ns;
-    return cards.length ? askWhich(seen, 'takeCard', who, source, `choose a card to discard${left > 1 ? ` (${Math.min(left, cards.length)} to go)` : ""}`, cards, { from, left, only }) : seen;
+    return cards.length ? askWhich(seen, 'takeCard', who, source, `choose a card to discard${left > 1 ? ` (${Math.min(left, cards.length)} to go)` : ""}`, cards, { from, left, only, upTo }, upTo ? "Done" : undefined) : seen;
   },
+  // "Destroy up to X target lands": the next one, or a target for the next point of damage to prevent.
+  upTo(ns, { source, who, kind, does, steps, left }) {
+    const pool = everyone(ns).filter(c => UP_TO[kind](c) && canBeTarget(c, source, ns));
+    const ids = kind === 'any' ? [who, foeOf(who), ...pool.map(c => c.iid)] : pool.map(c => c.iid);
+    if (left <= 0 || !ids.length) return ns;
+    const options = ids.map(id => (id === "p" || id === "o" ? { id, label: id === who ? "You" : "Your opponent" } : { id, label: getBF(ns, id).name }));
+    const ask = { destroy: "choose a permanent to destroy", return: "choose a permanent to return", protect: "choose what to prevent 1 damage to" }[does];
+    return createPendingChoice(ns, { kind: 'upTo', controller: who, sourceCardId: source.iid, source, upToKind: kind, does, steps, left,
+      prompt: `${source.name}: ${ask} (${left} to go)`, options: [...options, { id: "NONE", label: "Done" }] });
+  },
+  keepOrSacrifice: (ns, { source, who, mana, iid }) => (getBF(ns, iid)
+    ? askToPay(ns, 'keepOrSacrifice', who, source, mana, `you may pay {${[...mana].join('}{')}}. If you don't, you sacrifice ${getBF(ns, iid).name}`, `Pay {${[...mana].join('}{')}}`, 'Sacrifice it', { iid })
+    : ns),
   // Cloud of Faeries: "untap up to two lands". With no more tapped lands than that, there is nothing to pick.
   untapLands(ns, { source, who, left }) {
     const tapped = ns[who].bf.filter(c => isLand(c) && c.tapped);
@@ -1142,12 +1161,24 @@ export const SECOND_ANSWERS = {
     const on = ns.turnState.creatureDamageShields ?? {};
     return dlog({ ...ns, turnState: { ...ns.turnState, creatureDamageShields: { ...on, [guard.iid]: [...(on[guard.iid] ?? []), entry] } } }, `${source.name}: shields against ${name}.`, "effect");
   },
-  takeCard: (ns, { controller: who, source, from, left }, id) => askLater(dlog(discardCard(ns, from, id, { cause: 'effect', sourceName: source.name }), `${source.name}: ${from} discards ${ns[from].hand.find(c => c.iid === id).name}.`, "effect"),
-    'takeCard', { source, who, from, left: left - 1 }),
+  takeCard: (ns, { controller: who, source, from, left, upTo }, id) => (id === "NONE" ? ns : askLater(dlog(discardCard(ns, from, id, { cause: 'effect', sourceName: source.name }), `${source.name}: ${from} discards ${ns[from].hand.find(c => c.iid === id).name}.`, "effect"),
+    'takeCard', { source, who, from, left: left - 1, upTo })),
   untapLands: (ns, { controller: who, source, left }, id) => (id === "NONE" ? ns
     : askLater(dlog(altered(ns, id, () => ({ tapped: false })), `${source.name} untaps ${getBF(ns, id).name}.`, "effect"), 'untapLands', { source, who, left: left - 1 })),
   decay: (ns, { controller: who, source, from, left }, id) => (id === "NONE" ? ns
     : askLater(dlog(zMove(ns, id, from, from, "exile"), `${source.name} exiles ${ns[from].gy.find(c => c.iid === id).name}.`, "effect"), 'decay', { source, who, from, left: left - 1 })),
+  upTo(ns, { controller: who, source, upToKind: kind, does, steps, left }, id) {
+    if (id === "NONE") return ns;
+    const done = runScript(ns, { steps }, { card: source, caster: who, targets: [id] });
+    return askLater(done, 'upTo', { source, who, kind, does, steps, left: left - 1 });
+  },
+  keepOrSacrifice(ns, choice, id) {
+    const { controller: who, source, iid } = choice;
+    const paid = paidFor(ns, choice, id);
+    if (paid) return dlog(paid, `${who} pays for ${source.name}.`, "mana");
+    const c = getBF(ns, iid);
+    return c ? dlog(zMove(ns, iid, who, c.owner ?? who, "gy"), `${source.name}: ${who} sacrifices ${c.name}.`, "effect") : ns;
+  },
   // SIMPLIFICATION: the rest goes to the bottom in the order it was in.
   impulse(ns, { controller: who, source, amount }, id) {
     const rest = ns[who].lib.slice(0, amount).filter(c => c.iid !== id);

@@ -3,6 +3,8 @@
 ## Focus (priority order)
 
 ## Completed (2027-01-01)
+- **Urza's block, step 3** (`URZA_PLAN.md`) -- 48 cards: Auras that come back, verse and sleeping enchantments, and free
+  spells. The AI plays them. Up next: step 4, the cards with code of their own and the four that needed a decision.
 - **Urza's block, step 2** (`URZA_PLAN.md`) -- the 82 cards with cycling or echo. The AI cycles and pays echo. Up next:
   step 3, auras that come back, growing and sleeping enchantments and free spells (48 cards).
 

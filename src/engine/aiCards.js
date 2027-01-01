@@ -119,6 +119,13 @@ const MIN_AURA_GAIN = 25;
 export const isIdle = c => Boolean(curseOn(c)) || ['cantAttack', 'cantBlock'].every(ban => c.enchantments?.some(e => e.mod?.[ban]));
 
 const AURAS = {
+  // -- Urza's block --
+  slow_motion: { foe: (c, state) => value(c, state) * 0.4 },
+  cessation: { foe: (c, state) => (getPow(c, state) >= 2 ? value(c, state) * 0.6 : 0) },
+  sluggishness: { foe: (c, state) => (c.tapped ? 0 : value(c, state) * 0.4) },
+  fiery_mantle: { own: (c, state) => (sourcesOf('R', state) ? 30 + 6 * sourcesOf('R', state) : 0) },
+  fortitude: { own: c => (c.toughness >= 2 ? 30 : 0) },
+  momentum: { own: () => 45 },
   // A creature that can tap for a point of damage.
   hermetic_study: { own: c => (c.activated ? 0 : 60) },
   // Its own creature gets bigger with red or white mana, and a small one of the player's dies with black.
@@ -464,6 +471,11 @@ const sharedTypes = (state, who) => creatures(state, who).reduce((sum, c) => sum
 
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
+  ...Object.fromEntries([
+    'discordant_dirge', 'lilting_refrain', 'midsummer_revel', 'recantation', 'rumbling_crescendo', 'serras_hymn', 'serras_liturgy', 'torch_song', 'vile_requiem', 'war_dance',
+    'hidden_ancients', 'hidden_gibbons', 'hidden_guerrillas', 'hidden_herd', 'hidden_predators', 'hidden_spider', 'hidden_stag', 'lurking_jackals', 'lurking_skirge',
+    'opal_acrolith', 'opal_archangel', 'opal_avenger', 'opal_caryatid', 'opal_champion', 'opal_gargoyle', 'opal_titan', 'veil_of_birds', 'veiled_apparition', 'veiled_crocodile', 'veiled_sentry',
+  ].map(id => [id, true])),
   veiled_serpent: true, ring_of_gix: true, urzas_blueprints: true,
   // Echo creatures that destroy something as they enter wait for a target of the player's.
   bone_shredder: state => creatures(state, 'p').some(c => !isArt(c) && !hasColor(c, 'B')),
@@ -951,6 +963,9 @@ const purges = aim => (card, state) => (ownMain(state) || state.stack.length || 
 const SPENDS_FOR_MANA = new Set(['blood_vassal', 'skirge_familiar', 'phyrexian_tower']);
 const theirsMinusOwn = (state, is) => count(state, 'p', is) - count(state, 'o', is);
 const URZA_SPELLS = {
+  frantic_search: (card, state) => (ownMain(state) || spareMana(state) ? [] : null),
+  rewind: (card, state) => (theirSpell(state) ? [theirSpell(state).id] : null),
+  snap: purges('creature'),
   brand: (card, state) => (state.o.bf.concat(state.p.bf).some(c => c.owner === 'o' && c.controller === 'p') ? [] : null),
   clear: purges('enchantment'), scrap: purges('artifact'), lay_waste: (card, state) => (ownMain(state) ? theirLand(card, state) : null),
   expunge: purges('nonartifactNonblack'), swat: purges('smallCreature'), radiants_judgment: purges('bigCreature'),
@@ -1005,7 +1020,26 @@ const withFuel = (targets, fuel) => (targets && fuel ? { targets, extra: { sacIi
 // A land or a staff that attacks, if nothing untapped over there would kill it.
 const comesAlive = (state, power, toughness) => beforeAttack(state) && !creatures(state, 'p').some(b => !b.tapped && getPow(b, state) >= toughness && getTou(b, state) > power);
 const manLand = (power, toughness) => (card, state, ability) => (ability.id?.endsWith('_rise') ? (!isCre(card) && !card.tapped && comesAlive(state, power, toughness) ? {} : null) : undefined);
+// The verse enchantments are sacrificed once they hold enough to be worth it, or when they are about to be lost.
+const verses = card => card.counters?.VERSE ?? 0;
+const ripe = (card, state, n) => verses(card) >= n || (verses(card) > 0 && isDoomed(card, state));
+const theirCount = (state, is) => count(state, 'p', is);
 const URZA_ABILITIES = {
+  discordant_dirge: (card, state) => (ownMain(state) && state.p.hand.length > 0 && ripe(card, state, Math.min(3, state.p.hand.length)) ? {} : null),
+  lilting_refrain: (card, state) => at(cantPay(state, verses(card))),
+  midsummer_revel: (card, state) => ((spareMana(state) && verses(card) >= 2) || (verses(card) > 0 && isDoomed(card, state)) ? {} : null),
+  recantation: (card, state) => ((ownMain(state) || spareMana(state)) && theirCount(state, c => !isLand(c)) > 0 && ripe(card, state, 3) ? {} : null),
+  rumbling_crescendo: (card, state) => (ownMain(state) && theirCount(state, isLand) > 0 && ripe(card, state, 3) ? {} : null),
+  serras_hymn: (card, state) => (blocksMade(state) && ripe(card, state, 3) && state.blockers && Object.keys(state.blockers).length ? {} : null),
+  serras_liturgy: (card, state) => ((ownMain(state) || spareMana(state)) && ripe(card, state, 1) && theirCount(state, c => isArt(c) || isEnch(c)) >= Math.min(2, verses(card)) ? {} : null),
+  torch_song: (card, state) => (verses(card) >= state.p.life || ripe(card, state, 3) ? at(burnFor(card, state, verses(card))) : null),
+  vile_requiem: (card, state) => (ownMain(state) && ripe(card, state, 2) && creatures(state, 'p').filter(c => !hasColor(c, 'B')).length >= Math.min(2, verses(card)) ? {} : null),
+  war_dance: (card, state) => {
+    const free = blocksMade(state) && state.active === 'o' && attackers(state).find(c => !Object.values(state.blockers ?? {}).includes(c.iid) && (verses(card) >= 3 || getPow(c, state) + verses(card) >= state.p.life));
+    return free && verses(card) > 0 && canTarget(free, card, state) ? at([free.iid]) : null;
+  },
+  opal_acrolith: (card, state) => (isCre(card) && isDoomed(card, state) ? {} : null),
+  palinchron: (card, state) => (isDoomed(card, state) ? {} : null),
   extruder: (card, state, ability) => {
     const fuel = payersFor(card, ability, state, 'o').find(c => c.iid !== card.iid && isDoomed(c, state));
     const best = fuel && bestOf(creatures(state, 'o').filter(c => c.iid !== fuel.iid), state);
@@ -4155,6 +4189,12 @@ const ANSWERS = {
     return bestBy(cards, c => (isLand(c) ? (short ? 20 : -1) : c.cmc ?? 0)).iid;
   },
   payOrLose: (choice, state) => (buildTapActions(state, choice.options[0].price).affordable ? 'PAY' : 'NO'),
+  keepOrSacrifice: (choice, state) => (buildTapActions(state, choice.options[0].price).affordable ? 'PAY' : 'NO'),
+  // The best of the player's, one at a time. Damage is prevented to what is fighting, or to the AI.
+  upTo: (choice, state, ids) => {
+    if (choice.upToKind === 'any') return creatures(state, 'o').find(c => ids.includes(c.iid) && (c.attacking || c.blocking != null))?.iid ?? (ids.includes('o') ? 'o' : 'NONE');
+    return bestBy(state.p.bf.filter(c => ids.includes(c.iid)), c => worthOf(c, state))?.iid ?? 'NONE';
+  },
   // Urza's block. Everything that can be revealed is.
   revealCount: (choice, state, ids) => ids.at(-1),
   // Landslide and Last-Ditch Effort are cast to win, so all goes. Reprocess keeps five lands.

@@ -8069,6 +8069,16 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | The search box for card names | `godot/Scripts/Duel/Hud.cs` (`Search`), `PlayerInput.cs`, `godot/Core/Duel/DuelGame.cs` (`Waiting.Search`) |
 | Tests | `tests/scenarios/tempest.test.js`, card tests `tempest-keepers`, `tempest-licids`, `tempest-ai-licids`, `tempest-decided`, `tempest-names`, `tempest-ai-decided` |
 
+## Urza's block, step 3
+
+| What | Where |
+|---|---|
+| Auras that come back | `auraBuried` in `core/state.js` |
+| Sleeping enchantments | `wake` and `sleep` in `core/scripts.js`, `wakes` in `DuelCore.js`, conditions in `core/triggers.js` |
+| Verse enchantments and free spells | `upTo`, `keepOrSacrifice`, `counterTarget` in `core/scripts.js` and `questions.js` (`docs/SYSTEMS.md` S36.16) |
+| What the AI does with them | `URZA_SPELLS`, `URZA_ABILITIES`, `WHEN`, `ANSWERS` in `aiCards.js` |
+| Tests | `tests/scenarios/urza.test.js`, card tests `urza-auras`, `urza-verses`, `urza-sleeping`, `urza-ai-verses` |
+
 ## Playtest fixes (2027-01-01)
 
 | Problem | Fix | Where |

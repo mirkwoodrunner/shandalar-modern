@@ -219,3 +219,98 @@ describe('Urza block: cycling and echo', () => {
     expect([s.o.life, s.o.mana.C + s.o.mana.W < 12]).toEqual([20, true]);
   });
 });
+
+describe('Urza block: enchantments and free spells', () => {
+  const bf = (s, who = 'p') => ids(s[who].bf);
+  const upkeep = s => advanceTo({ ...s, phase: 'END', active: 'o' }, 'UPKEEP');
+  const verses = (id, n, more = {}) => mine(id, { counters: { VERSE: n }, ...more });
+  const wakes = (iid, s) => { const c = find(s, iid); return [c.typeEff ?? c.type, ...size(s, iid)]; };
+  /** The opponent casts this in their main phase, and what it sets off resolves first. */
+  const foeCasts = (s, id, tgt) => resolve(cast({ ...s, active: 'o', o: { ...s.o, hand: [theirs(id)] } }, `o-${id}`, tgt, {}, 'o'));
+
+  it('returns an Aura to its owner\'s hand when its creature leaves', () => {
+    const s = casts(table(['grizzly_bears'], { hand: ['rancor', 'lightning_bolt'] }), 'p-rancor', 'p-grizzly_bears');
+    expect(size(s, 'p-grizzly_bears')).toEqual([4, 2]);
+    expect(ids(casts(s, 'p-lightning_bolt', 'p-grizzly_bears').p.hand)).toEqual(['p-rancor']);
+  });
+
+  it('asks the controller of a creature in Slow Motion to pay or sacrifice it', () => {
+    const s = casts(table(['o-grizzly_bears'], { hand: ['slow_motion'] }), 'p-slow_motion', 'o-grizzly_bears');
+    const asked = advanceTo({ ...s, phase: 'END', active: 'p' }, 'MAIN_1');
+    const done = asked.pendingChoice ? answer(asked, 'NO') : asked;
+    expect([asked.pendingChoice?.controller, bf(done, 'o'), ids(done.p.hand)]).toEqual(['o', [], expect.arrayContaining(['p-slow_motion'])]);
+  });
+
+  it('grows Momentum by a counter for each +1/+1', () => {
+    const worn = casts(table(['grizzly_bears'], { hand: ['momentum'] }), 'p-momentum', 'p-grizzly_bears');
+    expect(size(answer(upkeep(worn), 'yes'), 'p-grizzly_bears')).toEqual([3, 3]);
+  });
+
+  it.each([
+    ['torch_song', 'o', {}, [], s => s.o.life, 18],
+    ['war_dance', 'p-grizzly_bears', {}, [], s => size(s, 'p-grizzly_bears'), [4, 4]],
+    ['midsummer_revel', null, {}, [], s => s.p.bf.filter(c => c.subtype === 'Beast').length, 2],
+    ['rumbling_crescendo', null, {}, ['o-forest', 'NONE'], s => bf(s, 'o'), ['o-sol_ring']],
+    ["serra's_liturgy", null, {}, ['o-sol_ring'], s => bf(s, 'o'), ['o-forest']],
+    ['vile_requiem', null, {}, ['p-grizzly_bears'], s => bf(s), []],
+    ['recantation', null, {}, ['o-sol_ring', 'o-forest'], s => [bf(s, 'o'), s.o.hand.length], [[], 2]],
+    ["serra's_hymn", null, {}, ['p', 'p-grizzly_bears'], s => [s.p.damageShield, find(s, 'p-grizzly_bears').damageShield], [1, 1]],
+    ['discordant_dirge', null, { oHand: ['swat', 'snap', 'rancor'] }, ['o-swat', 'NONE'], s => ids(s.o.gy), ['o-swat']],
+  ])('counts the verse counters of %s after it is sacrificed', (id, tgt, more, picks, read, want) => {
+    const card = id.replace("'s", 's');
+    const s = at({ p: [verses(card, 2), mine('grizzly_bears')], o: [theirs('sol_ring'), theirs('forest')], ...more });
+    expect(read(picks.reduce(answer, use(s, `p-${card}`, tgt)))).toEqual(want);
+  });
+
+  it('counters with Lilting Refrain unless its verses are paid', () => {
+    let s = at({ p: [verses('lilting_refrain', 2)], oHand: ['grizzly_bears'], active: 'o' });
+    s = cast({ ...s, o: { ...s.o, mana: { W: 0, U: 0, B: 0, R: 0, G: 2, C: 0 } } }, 'o-grizzly_bears', null, {}, 'o');
+    s = go(use(s, 'p-lilting_refrain', s.stack[0].id), { type: 'CONDITIONAL_COUNTER_CHOICE', paid: false });
+    expect([ids(s.o.gy), s.stack.length]).toEqual([['o-grizzly_bears'], 0]);
+  });
+
+  it.each([
+    ['hidden_ancients', 'crusade', 5, 5], ['hidden_gibbons', 'giant_growth', 4, 4], ['hidden_guerrillas', 'sol_ring', 5, 3],
+    ['hidden_spider', 'serra_angel', 3, 5], ['opal_archangel', 'grizzly_bears', 5, 5], ['opal_gargoyle', 'grizzly_bears', 2, 2],
+    ['veil_of_birds', 'sol_ring', 1, 1], ['veiled_sentry', 'serra_angel', 5, 5], ['opal_titan', 'grizzly_bears', 4, 4],
+  ])('wakes %s when the opponent casts %s', (id, spell, power, toughness) => {
+    const s = at({ p: [mine(id)], o: [theirs('llanowar_elves')] });
+    expect(wakes(`p-${id}`, foeCasts(s, spell, spell === 'giant_growth' ? 'o-llanowar_elves' : null))).toEqual(['Creature', power, toughness]);
+  });
+
+  it.each([
+    ['hidden_predators', { o: [theirs('craw_wurm')] }], ['lurking_jackals', { oLife: 10 }],
+    ['opal_avenger', { pLife: 9 }], ['veiled_crocodile', { oHand: [] }],
+  ])('wakes %s from how things stand', (id, more) => {
+    const s = resolve(go(at({ oHand: ['swat'], ...more, p: [mine(id)] }), { type: 'OPEN_PRIORITY_WINDOW' }));
+    expect(find(s, `p-${id}`).typeEff).toBe('Creature');
+  });
+
+  it('lets Opal Acrolith go back to sleep, and Hidden Stag sleeps when its controller plays a land', () => {
+    const awake = foeCasts(at({ p: [mine('opal_acrolith'), mine('hidden_stag')] }), 'grizzly_bears');
+    const asleep = use(awake, 'p-opal_acrolith');
+    expect(find(asleep, 'p-opal_acrolith').typeEff ?? find(asleep, 'p-opal_acrolith').type).toBe('Enchantment');
+    const land = s => resolve(go(s, { type: 'PLAY_LAND', who: s.active, iid: `${s.active}-forest` }));
+    const woken = land({ ...asleep, active: 'o', o: { ...asleep.o, hand: [theirs('forest')] }, landsPlayed: 0 });
+    expect(find(woken, 'p-hidden_stag').typeEff).toBe('Creature');
+    const back = land({ ...woken, active: 'p', p: { ...woken.p, hand: [mine('forest')] }, landsPlayed: 0 });
+    expect(find(back, 'p-hidden_stag').typeEff ?? find(back, 'p-hidden_stag').type).toBe('Enchantment');
+  });
+
+  it.each([
+    ['great_whale', null, 7], ['peregrine_drake', null, 5], ['snap', 'o-grizzly_bears', 2], ['frantic_search', null, 3],
+  ])('untaps lands with %s', (id, tgt, many_) => {
+    const lands = Array.from({ length: 8 }, (_, i) => mine('forest', { iid: `f${i}`, tapped: true }));
+    let s = casts(at({ hand: [id, 'swat', 'rancor'], p: lands, o: [theirs('grizzly_bears')] }), `p-${id}`, tgt);
+    if (s.pendingCleanupDiscard) s = resolve(go(s, { type: 'CLEANUP_DISCARD', who: 'p', iids: ['p-swat', 'p-rancor'] }));
+    for (let i = 0; i < 8 && s.pendingChoice; i++) s = answer(s, s.pendingChoice.options[0].id);
+    expect(s.p.bf.filter(c => c.id === 'forest' && !c.tapped)).toHaveLength(many_);
+  });
+
+  it('counters with Rewind, and takes control with Treachery', () => {
+    let s = at({ hand: ['rewind'], oHand: ['grizzly_bears'], active: 'o' });
+    s = cast(s, 'o-grizzly_bears', null, {}, 'o');
+    expect(ids(casts(s, 'p-rewind', s.stack[0].id).o.gy)).toEqual(['o-grizzly_bears']);
+    expect(bf(casts(table(['o-craw_wurm'], { hand: ['treachery'] }), 'p-treachery', 'o-craw_wurm'))).toContain('o-craw_wurm');
+  });
+});

@@ -13,9 +13,12 @@ import { TOKEN_DB } from '../src/data/tokens.js';
 const file = fileURLToPath(new URL('../godot/Art/art.json', import.meta.url));
 const MOST = 15; // Names in one search.
 const HEADERS = { 'User-Agent': 'CardArtLoader/1.0', Accept: 'application/json' };
+// Tokens whose picture the owner chose: the print's Scryfall id and its artist.
+// Spirit: Magic Player Rewards 2001, the oldest art.
+const CHOSEN = { spirit: ['14ef4815-3dfe-47b3-ad81-1506925280d3', 'John Matson'] };
 const wait = () => new Promise(done => { setTimeout(done, 600); });
 
-const known = !process.argv.includes('--all') && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+const known = { ...(!process.argv.includes('--all') && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}), ...CHOSEN };
 const cards = [...ALL_CARDS, ...TOKEN_DB.map(t => ({ id: t.tokenId, name: t.name }))];
 // Scryfall has only what was printed. A card of Spectral Chaos would get the picture of another one with that name.
 let missing = cards.filter(c => !known[c.id] && c.set !== 'SPECTRAL_CHAOS');

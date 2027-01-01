@@ -1265,7 +1265,7 @@ for (const aura of card.enchantments) {
 const auraOwner = aura.controller || fw;
 ns = dlog(ns, `${aura.name} falls off ${card.name}.`, "effect");
 ns = withoutAuraCard(ns, aura.iid);
-ns = { ...ns, [auraOwner]: { ...ns[auraOwner], gy: [...ns[auraOwner].gy, { ...(aura.cardData?.ownCard ?? aura.cardData) }] } }; // ownCard: a Copy Enchantment
+ns = auraBuried(ns, aura, auraOwner);
 // Takklemaggot: "When enchanted creature dies, that creature's controller
 // chooses a creature this card could enchant..." -- the generic fall-off
 // above already dropped it into auraOwner's graveyard (the baseline every
@@ -1512,7 +1512,17 @@ export function destroyAura(state, host, aura) {
   const owner = aura.controller || host.controller;
   const ns = { ...state, [host.controller]: { ...state[host.controller], bf: state[host.controller].bf.map(c =>
     c.iid === host.iid ? { ...c, enchantments: c.enchantments.filter(e => e.iid !== aura.iid) } : c) } };
-  return { ...ns, [owner]: { ...ns[owner], gy: [...ns[owner].gy, { ...(aura.cardData?.ownCard ?? aura.cardData) }] } };
+  return auraBuried(ns, aura, owner);
+}
+
+// An attached Aura goes to the graveyard. It leaves the battlefield like anything else, as Rancor does.
+function auraBuried(state, aura, owner) {
+  const card = { ...(aura.cardData?.ownCard ?? aura.cardData) }; // ownCard: a Copy Enchantment
+  const ns = { ...state, [owner]: { ...state[owner], gy: [...state[owner].gy, card] } };
+  return emitEvent(ns, { type: 'ON_PERMANENT_LEAVES_BF', leaver: card, payload: {
+    cardIid: card.iid, previousController: owner, wasLand: false, wasArtifact: isArt(card), wasCreature: false,
+    wasToken: false, owner, destination: 'gy',
+  } });
 }
 
 // The ability a permanent has without the help of a lord.

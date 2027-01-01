@@ -5519,6 +5519,25 @@ function raiseShadows(state) {
     ? trigger(s, { card, controller: w, run: 'shadowRises' }, { who: w, iid: card.iid }) : s), ns), state);
 }
 
+// Hidden Predators and its like wake from how things stand. The same way, it triggers once.
+const WAKES = {
+  foeHasBigCreature: (state, c) => state[foeOf(c.controller)].bf.some(x => isCre(x) && getPow(x, state) >= 4),
+  foeLow: (state, c) => state[foeOf(c.controller)].life <= 10,
+  youLow: (state, c) => state[c.controller].life <= 10,
+  emptyHand: state => !state.p.hand.length || !state.o.hand.length,
+};
+function wakes(state) {
+  if (state.over) return state;
+  const sleepers = everyone(state).filter(c => c.wakesWhen && !c.abilitiesLost && !isCre(c) && WAKES[c.wakesWhen](state, c));
+  if (!sleepers.length) return state;
+  const waits = iid => [...(state.triggerQueue ?? []), ...state.stack.map(i => i.trigger)].some(t => t?.run === 'script' && t.args.source?.iid === iid);
+  return sleepers.filter(c => !waits(c.iid)).reduce((s, c) => trigger(s, { card: c, controller: c.controller, run: 'script', text: `${c.name} becomes a creature.` },
+    { source: c, steps: [c.wakes] }), state);
+}
+
+// What is noticed from how things stand: Shadow in a graveyard, and the sleepers above.
+const stirring = state => wakes(raiseShadows(state));
+
 // Acid Rain: "When there are no creatures on the battlefield, sacrifice" it. The same way, it triggers once.
 function dryAcidRain(state) {
   const rains = everyone(state).filter(c => c.sacrificeIfNoCreatures && !c.abilitiesLost);
@@ -5568,7 +5587,7 @@ function shifted(state) {
 
 export function duelReducer(before, action) {
   const state = withColorBlindness(before);
-  const acted = shifted(withColorBlindness(afterSubgame(unmasked(state, outOfLife(dryAcidRain(raiseShadows(buryShrunken(eveningFalls(signaled(staffed(askWaiting(whenUntapped(state, queenStirs(unlocked(cured(withoutSpent(frightened(moonlit(state, sacrificeKept(state, reduceAction(state, action), action), action)))))), action))))), action))))))));
+  const acted = shifted(withColorBlindness(afterSubgame(unmasked(state, outOfLife(dryAcidRain(stirring(buryShrunken(eveningFalls(signaled(staffed(askWaiting(whenUntapped(state, queenStirs(unlocked(cured(withoutSpent(frightened(moonlit(state, sacrificeKept(state, reduceAction(state, action), action), action)))))), action))))), action))))))));
   const ns = targeted(state, acted);
   if (!stacksTriggers(ns)) return ns === acted ? ns : processTriggerQueue(ns);
   if (NO_PRIORITY_AFTER.has(action.type)) return ns;
@@ -6129,6 +6148,8 @@ case "CAST_SPELL": {
     cardType: c.type,
     isArtifact: isArt(c),
     isCreature: isCre(c),
+    cmc: c.cmc ?? 0,
+    flies: Boolean(c.keywords?.includes('FLYING')),
     colors: c.color ? c.color.split('') : [],
   } });
   castState = notedDeed(processTriggerQueue(castState), w);

@@ -181,6 +181,7 @@ export const TOKEN_DB = [
   { tokenId: "specimen", name: "Specimen", type: "Creature", power: 2, toughness: 2, color: "", keywords: [] },
   // Keeper of the Beasts
   { tokenId: "beast", name: "Beast", type: "Creature", subtype: "Beast", power: 2, toughness: 2, color: "G", keywords: [] },
+  { tokenId: "urza_beast", name: "Beast", type: "Creature", subtype: "Beast", power: 3, toughness: 3, color: "G", keywords: [] },
   // Tooth and Claw
   { tokenId: "carnivore", name: "Carnivore", type: "Creature", subtype: "Beast", power: 3, toughness: 1, color: "R", keywords: [] },
   // Field of Souls

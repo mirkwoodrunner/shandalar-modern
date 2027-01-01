@@ -572,4 +572,43 @@ export const TEST_DECKS = [
       'It cycles cards that are no use to it.',
     ],
   },
+  {
+    id: 'urza-auras', name: 'Urza: Auras that come back, and free spells', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'grizzly_bears', 'rancor', 'launch', 'momentum', 'treachery', 'peregrine_drake', 'snap'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'hill_giant', 'gray_ogre', 'lightning_bolt', 'terror'],
+    check: [
+      'An Aura returns to your hand when its creature leaves.',
+      'Momentum asks at your upkeep for another growth counter.',
+      'Peregrine Drake and Treachery untap lands, and Snap untaps two.',
+    ],
+  },
+  {
+    id: 'urza-verses', name: 'Urza: verse counters', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'mox_pearl', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'war_dance', 'torch_song', 'serras_liturgy', 'midsummer_revel', 'grizzly_bears'],
+    foeHand: ['mox_jet', 'mox_jet', 'mox_jet', 'mox_pearl', 'mox_pearl', 'crusade', 'sol_ring', 'hill_giant'],
+    check: [
+      'Each verse enchantment asks at your upkeep for a counter.',
+      'Sacrificing it uses the counters it had.',
+      'Serra\'s Liturgy lets you choose one target after another, or press Done.',
+    ],
+  },
+  {
+    id: 'urza-sleeping', name: 'Urza: sleeping enchantments', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'hidden_gibbons', 'hidden_spider', 'opal_gargoyle', 'opal_acrolith', 'veiled_sentry', 'hidden_stag', 'forest'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mountain', 'mountain', 'mox_pearl', 'mox_pearl', 'mox_emerald', 'hill_giant', 'serra_angel', 'lightning_bolt', 'giant_growth'],
+    check: [
+      'Each enchantment becomes a creature when your opponent casts the spell it waits for.',
+      'Opal Acrolith can become an enchantment again.',
+      'Hidden Stag goes back when you play a land.',
+    ],
+  },
+  {
+    id: 'urza-ai-verses', name: 'Urza: the opponent has the enchantments', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'grizzly_bears', 'craw_wurm', 'hill_giant', 'sol_ring'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_pearl', 'mox_pearl', 'mountain', 'swamp', 'plains', 'torch_song', 'vile_requiem', 'opal_champion', 'lurking_jackals', 'sleepers_guile', 'fiery_mantle'],
+    check: [
+      'Your opponent adds verse counters and sacrifices the enchantment when it is worth it.',
+      'Its sleeping enchantments wake from what you cast.',
+    ],
+  },
 ];

@@ -126,7 +126,8 @@ function countOf(state, amount, { card, caster, tgt, xVal, paid, event }) {
   if (amount === 'x') return xVal ?? 0;
   // An ability that removes all counters gets one more than it removed as its X (Essence Bottle, Torture Chamber).
   if (amount?.perRemoved) return Math.max(0, (xVal ?? 1) - 1) * amount.perRemoved;
-  if (amount?.counters) return getBF(state, card.iid)?.counters?.[amount.counters] ?? 0;
+  // A source that was sacrificed for the ability still counts what it had (Midsummer Revel).
+  if (amount?.counters) return (getBF(state, card.iid) ?? card).counters?.[amount.counters] ?? 0;
   if (amount === 'sacrificedPower') return paid ? Math.max(0, getPow(paid, state)) : 0;
   if (amount === 'sacrificedToughness') return paid ? Math.max(0, getTou(paid, state)) : 0;
   if (amount === 'targetHand') return state[tgt]?.hand.length ?? 0;
@@ -368,11 +369,11 @@ const OPS = {
     return getBF(back, top.iid) ? altered(buffed(back, top.iid, { keywords: ['HASTE'] }), top.iid, () => ({ exileAtNextEnd: true })) : back;
   },
   /** The player picks the cards, through the prompt of the hand limit. The AI discards at random, as for Disrupting Scepter. */
-  discard(state, { who = 'opponent', picks, only }, { card, caster, tgt, amount, event }) {
+  discard(state, { who = 'opponent', picks, only, upTo }, { card, caster, tgt, amount, event }) {
     const victim = playerOf(who, { caster, tgt, event });
     const { hand } = state[victim];
     // Coercion: the caster sees the hand and chooses. Abandon Hope takes several.
-    if (picks === 'caster') return hand.length ? askLater(state, 'takeCard', { source: card, who: caster, from: victim, left: amount ?? 1, only }) : state;
+    if (picks === 'caster') return hand.length ? askLater(state, 'takeCard', { source: card, who: caster, from: victim, left: amount ?? 1, only, upTo }) : state;
     // Bottomless Pit: "discards a card at random."
     if (victim === 'p' && picks !== 'random' && hand.length > amount) return { ...state, pendingCleanupDiscard: { controller: 'p', count: amount, sourceName: card.name } };
     let ns = state;
@@ -629,6 +630,40 @@ const OPS = {
   /** Thran Weaponry: "All creatures get +2/+2 for as long as this artifact remains tapped." */
   rally: (state, { power, toughness }, { card }) => (getBF(state, card.iid)?.tapped
     ? dlog(altered(state, card.iid, () => ({ whileTappedPump: { all: true, power, toughness } })), `${card.name}: all creatures get +${power}/+${toughness}.`, 'effect') : state),
+  /**
+   * "If this permanent is an enchantment, it becomes a creature." It is no enchantment from then on. Opal Titan gets
+   * protection from the colors of the spell, and Veiled Sentry is as big as its mana value.
+   */
+  wake(state, { power, toughness, subtype, keywords, protectionFromSpell }, { card, event }) {
+    const c = getBF(state, card.iid);
+    if (!c || isCre(c)) return state;
+    const size = n => (n === 'spell' ? event?.cmc ?? 0 : n);
+    let ns = changedForGood(state, c.iid, { layer: 4, setTypes: ['Creature'], setSubtypes: subtype.split(' ') }, 'awakeType');
+    ns = changedForGood(ns, c.iid, { layer: '7b', setPower: size(power), setToughness: size(toughness) }, 'awakeSize');
+    if (keywords) ns = changedForGood(ns, c.iid, { layer: 6, addKeywords: keywords }, 'awakeWords');
+    if (protectionFromSpell && event?.colors?.length) ns = changedForGood(ns, c.iid, { layer: 6, addProtection: event.colors }, 'awakeWards');
+    return checkDeath(dlog(ns, `${c.name} becomes a ${size(power)}/${size(toughness)} ${subtype} creature.`, 'effect'));
+  },
+  /** Opal Acrolith and Hidden Stag go back to being an enchantment. */
+  sleep(state, _, { card }) {
+    const c = getBF(state, card.iid);
+    if (!c || !isCre(c)) return state;
+    const awake = b => b.awakeType || b.awakeSize || b.awakeWords || b.awakeWards;
+    const ns = altered(state, c.iid, x => ({ eotBuffs: (x.eotBuffs ?? []).filter(b => !awake(b)), damage: 0, attacking: false, blocking: null }));
+    return dlog(recomputeTypeEffects(ns), `${c.name} becomes an enchantment again.`, 'effect');
+  },
+  /** "... sacrifices it unless they pay": Slow Motion asks about the enchanted creature, Veiled Apparition about itself. */
+  keepOrSacrifice(state, { mana, to }, { card, tgt, event }) {
+    const c = permanentOf(state, to, { card, tgt, event });
+    return c ? askLater(state, 'keepOrSacrifice', { source: card, who: c.controller, mana, iid: c.iid }) : state;
+  },
+  /** "Destroy up to X target lands" and its like, one at a time as it resolves. */
+  upTo: (state, { kind, does, steps }, { card, caster, amount }) => (amount > 0 ? askLater(state, 'upTo', { source: card, who: caster, kind, does, steps, left: amount }) : state),
+  /** Rewind: "Counter target spell." */
+  counterTarget(state, _, { card, tgt }) {
+    const spell = state.stack.find(i => i.id === tgt && !i.isAbility);
+    return spell ? dlog(counterSpell(state, spell), spell.card.uncounterable ? `${card.name} does nothing.` : `${card.name} counters ${spell.card.name}.`, 'effect') : state;
+  },
   /** Mirri's Guile: "look at the top three cards of your library, then put them back in any order." The AI leaves them as they are. */
   lookTop: (state, _, { card, caster, amount }) => (caster === 'p' && state[caster].lib.length ? askLibraryOrder(state, { cardName: card.name, sourceCardId: card.iid, who: caster, looked: amount, placed: [], noShuffle: true }) : state),
   /** Mulch: "Reveal the top four cards of your library. Put all land cards revealed this way into your hand and the rest into your graveyard." */
@@ -733,7 +768,8 @@ const OPS = {
   },
   pump(state, { to, power: printed = 0, toughness: thick = 0 }, { card, caster, tgt, xVal, event }) {
     const signed = n => (n < 0 ? `${n}` : `+${n}`);
-    const ofX = n => (n === 'x' ? xVal ?? 0 : n === '-x' ? -(xVal ?? 0) : n); // Hatred, the Seers of Urza's block
+    // Hatred, the Seers of Urza's block; War Dance counts the verse counters it had.
+    const ofX = n => (n === 'x' ? xVal ?? 0 : n === '-x' ? -(xVal ?? 0) : n?.counters ? (getBF(state, card.iid) ?? card).counters?.[n.counters] ?? 0 : n);
     const power = ofX(printed);
     const toughness = ofX(thick);
     if (to?.each) {

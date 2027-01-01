@@ -316,6 +316,11 @@ function collectEffects(card, state) {
     }
     // Forbidden Lore: "Enchanted land has '{T}: ...'", and another one if it is a Plains by then.
     if (aura.mod.lends) effects.push({ layer: 6, addAbility: aura.mod.lends, onPlains: aura.mod.lendsPlains, enterTs: enchTs });
+    // Momentum: "+1/+1 for each growth counter on this Aura." The counters are on the Aura itself.
+    if (aura.mod.perGrowth) {
+      const n = [...state.p.bf, ...state.o.bf].find(x => x.iid === aura.iid)?.counters?.GROWTH ?? 0;
+      effects.push({ layer: '7c', power: n, toughness: n, enterTs: enchTs });
+    }
     if (aura.mod.layerDef) {
       effects.push({ ...aura.mod.layerDef, enterTs: enchTs });
     }

@@ -17,6 +17,11 @@ export const OPS = {
   repopulate: { needs: [] },
   impulse: { needs: ['amount'] },
   payOrLose: { needs: ['mana', 'amount'] },
+  wake: { needs: ['power', 'toughness', 'subtype'], may: ['keywords', 'protectionFromSpell'] },
+  sleep: { needs: [] },
+  keepOrSacrifice: { needs: ['mana', 'to'] },
+  upTo: { needs: ['amount', 'kind', 'does', 'steps'] },
+  counterTarget: { needs: [] },
   rally: { needs: ['power', 'toughness'] },
   damage: { needs: ['to', 'amount'], may: ['from', 'holding'] },
   draw: { needs: ['amount'], may: ['who'] },
@@ -53,7 +58,7 @@ export const OPS = {
   addCounters: { needs: ['to', 'counter', 'amount'] },
   addMana: { needs: ['mana'], may: ['who'] },
   createToken: { needs: ['token', 'amount'], may: ['doomed'] },
-  discard: { needs: ['amount'], may: ['who', 'picks', 'only'] },
+  discard: { needs: ['amount'], may: ['who', 'picks', 'only', 'upTo'] },
   extraTurn: { needs: [], may: ['who'] },
   prevent: { needs: ['to', 'amount'], may: ['grows'] },
   tap: { needs: ['to'] },
@@ -186,7 +191,7 @@ export function scriptErrors(card) {
     const bad = text => errors.push(`${card.id}: ${where}: ${text}`);
     if (aim !== undefined && !AIMS.includes(aim)) bad(`unknown aim ${aim}`);
     if (!Array.isArray(steps) || !steps.length) { bad('no steps'); continue; }
-    for (const step of steps.flatMap(s => [s, ...(s.win ?? []), ...(s.lose ?? []), ...(['reveal', 'sacrificeAny'].includes(s.op) ? s.steps ?? [] : [])])) {
+    for (const step of steps.flatMap(s => [s, ...(s.win ?? []), ...(s.lose ?? []), ...(['reveal', 'sacrificeAny', 'upTo'].includes(s.op) ? s.steps ?? [] : [])])) {
       const op = OPS[step.op];
       if (!op) { bad(`unknown op ${step.op}`); continue; }
       const known = ['op', ...op.needs, ...(op.may ?? [])];
@@ -195,7 +200,9 @@ export function scriptErrors(card) {
       if (step.amount !== undefined && !COUNTED.includes(step.amount) && !step.amount.count && !step.amount.buried && !step.amount.counters && !step.amount.perRemoved && !Number.isInteger(step.amount)) bad(`amount ${step.amount}`);
       if (step.who !== undefined && !WHO.includes(step.who)) bad(`who ${step.who}`);
       const usesTarget = step.to === 'target' || step.who === 'target';
-      if (usesTarget && !aim) bad(`${step.op} uses a target, but there is no aim`);
+      // "Up to X" gives its own steps their target.
+      const chosen = steps.some(s => s.op === 'upTo' && s.steps?.includes(step));
+      if (usesTarget && !aim && !chosen) bad(`${step.op} uses a target, but there is no aim`);
     }
   }
   return errors;

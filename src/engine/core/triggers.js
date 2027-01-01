@@ -21,6 +21,16 @@ import { getCardById } from '../../data/cards.js';
 export function evaluateCondition(state, card, condition, payload) {
   // "... if this permanent is an enchantment": Veiled Serpent and its like only wake once.
   if (condition.asleep && isCre(getBF(state, card.iid))) return false;
+  // The sleeping enchantments of Urza's block. "An opponent plays a land", "you play a land" and "a creature is put
+  // into an opponent's graveyard". SIMPLIFICATION: a land that enters counts as played.
+  if (condition.type === 'foesLand' || condition.type === 'ownLandWhileAwake') {
+    const land = getBF(state, payload.cardId);
+    const own = condition.type === 'ownLandWhileAwake';
+    return isLand(land) && (payload.who === card.controller) === own && (!own || isCre(getBF(state, card.iid)))
+      && (!condition.nonbasic || !land.subtype?.includes('Basic'));
+  }
+  if (condition.type === 'foesCreatureBuried') return payload.wasCreature && payload.destination === 'gy' && payload.owner !== card.controller;
+  if (condition.type === 'awake') return isCre(getBF(state, card.iid));
   // ON_PERMANENT_ENTERS: Ankh of Mishra and Electric Eel.
   if (condition.type === 'landEnters') return isLand(getBF(state, payload.cardId));
   if (condition.type === 'selfEnters') return payload.cardId === card.iid;
@@ -29,7 +39,8 @@ export function evaluateCondition(state, card, condition, payload) {
   // A spell is cast, by `you`, the `opponent` or anybody, of a color or as a creature.
   if (condition.type === 'cast') {
     return (!condition.by || (payload.casterId === card.controller) === (condition.by === 'you'))
-      && (!condition.color || Boolean(payload.colors?.includes(condition.color))) && (!condition.creature || payload.isCreature);
+      && (!condition.color || Boolean(payload.colors?.includes(condition.color))) && (!condition.creature || payload.isCreature)
+      && (!condition.spell || Boolean(payload.cardType?.includes(condition.spell))) && (!condition.flying || payload.flies);
   }
   if (condition.type === 'byOpponent') return payload.who !== card.controller; // Dirtcowl Wurm, Megrim
   if (condition.type === 'trapSprung') return payload.cardId === card.iid; // Booby Trap
