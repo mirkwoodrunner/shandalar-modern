@@ -22,7 +22,7 @@ import {
   hasColor, getBF, getPow, getTou, canBlockDuel, isHushed, isMad, attackPriceOf, paidAttackers, mostBlocks, getEffectiveBlockers, isBlocked,
   parseMana, reflectedColor, burnsOf, canPayToAttack, heldByDefender, landBan, landDrops, xLimitsOf, xSymbols, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
   applyCostTax, xToPay, spellTaxes, castableNow, isBottled, isOneTooMany, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
-  dolphinHelp, halfPairs, makesHalf, moonGift, isTraitor, loneOf, raised, lentCards, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, tapPain, invertedColors, explosionOf, numberOn, withBuyback,
+  manaFor, dolphinHelp, halfPairs, makesHalf, moonGift,isTraitor, loneOf, raised, lentCards, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, tapPain, invertedColors, explosionOf, numberOn, withBuyback,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
 import { getBestMove } from './MCTS.js';
@@ -227,7 +227,7 @@ function manaFrom(card, state, color = 'C') {
     case 'addManaAny': return color;
     case 'addMana3Any': return color.repeat(3);
     case 'addManaReflected': return reflectedColor(state, 'o');
-    default: return (card.activated.mana || '') + 'C'.repeat(dolphinHelp(card, state) + moonGift(card, card.activated, state));
+    default: return manaFor(card, state) + 'C'.repeat(dolphinHelp(card, state) + moonGift(card, card.activated, state));
   }
 }
 

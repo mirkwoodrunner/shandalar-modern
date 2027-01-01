@@ -3,7 +3,7 @@
 // everything else only reads it.
 
 /** What a spell or ability with a script may be aimed at: its `aim`. */
-export const AIMS = ['foesNonblack', 'any', 'player', 'opponent', 'permanent', 'creature', 'land', 'artifact', 'enchantment', 'flyer', 'legend',
+export const AIMS = ['wall', 'inCombat', 'groundedAttacker', 'greenCreature', 'whiteCreature', 'artifactOrEnchantment', 'landOrNonblack', 'creatureAura', 'ownBuriedEnchantment', 'foesNonblack', 'any', 'player', 'opponent', 'permanent', 'creature', 'land', 'artifact', 'enchantment', 'flyer', 'legend',
   'grounded', 'nonblack', 'tappedCreature', 'blocker', 'blockedCreature', 'thing', 'ownThing', 'attacker', 'itsBlocker', 'hurtCreature', 'nonbasicLand',
   'shadowed', 'shadowAttacker', 'firstStriker', 'trampler', 'ownCreature', 'foesEnchantment', 'ownAttacker', 'reflection', 'quickSpell', 'anySpell',
   'artifactOrCreature', 'nontokenCreature', 'allured', 'playerSpell', 'atSelf', 'bountied', 'accompanied', 'fighter', 'foesCreature',
@@ -11,7 +11,7 @@ export const AIMS = ['foesNonblack', 'any', 'player', 'opponent', 'permanent', '
 
 /** Each op, with the fields it needs and the ones it may have. */
 export const OPS = {
-  damage: { needs: ['to', 'amount'], may: ['from'] },
+  damage: { needs: ['to', 'amount'], may: ['from', 'holding'] },
   draw: { needs: ['amount'], may: ['who'] },
   gainLife: { needs: ['amount'], may: ['who'] },
   loseLife: { needs: ['amount'], may: ['who'] },
@@ -33,12 +33,12 @@ export const OPS = {
   licid: { needs: ['end'], may: ['mod', 'abilities', 'triggers', 'control'] },
   unlicid: { needs: [] },
   sacrifice: { needs: ['amount'], may: ['who'] },
-  searchLand: { needs: ['amount'], may: ['tapped', 'may', 'land'] },
+  searchLand: { needs: ['amount'], may: ['tapped', 'may', 'land', 'to', 'any', 'type'] },
   bounceLater: { needs: [], may: ['to'] },
   cantBlock: { needs: ['to'] },
   cantAttack: { needs: ['to'] },
   mustAttack: { needs: ['to'] },
-  animate: { needs: ['to', 'power', 'toughness'], may: ['artifact', 'subtype'] },
+  animate: { needs: ['to', 'power', 'toughness'], may: ['artifact', 'subtype', 'keywords'] },
   dance: { needs: [] },
   loot: { needs: ['amount'], may: ['discard'] },
   pump: { needs: ['to'], may: ['power', 'toughness'] },
@@ -46,7 +46,7 @@ export const OPS = {
   addCounters: { needs: ['to', 'counter', 'amount'] },
   addMana: { needs: ['mana'], may: ['who'] },
   createToken: { needs: ['token', 'amount'], may: ['doomed'] },
-  discard: { needs: ['amount'], may: ['who', 'picks'] },
+  discard: { needs: ['amount'], may: ['who', 'picks', 'only'] },
   extraTurn: { needs: [], may: ['who'] },
   prevent: { needs: ['to', 'amount'], may: ['grows'] },
   tap: { needs: ['to'] },
@@ -140,6 +140,15 @@ export const OPS = {
   labToken: { needs: ['token'] },
   // The steps after it are for "If you do".
   sacrificeSelf: { needs: [] },
+  // Urza's block. `reveal` and `sacrificeAny` run their own steps with the number as x.
+  reveal: { needs: ['of', 'steps'] },
+  counterUnless: { needs: ['amount'] },
+  sacrificeAny: { needs: ['of', 'steps'] },
+  takeBack: { needs: ['amount'] },
+  persecute: { needs: [] },
+  purge: { needs: ['to'] },
+  animateTurn: { needs: [], may: ['power', 'toughness', 'amount', 'color', 'subtype', 'keywords', 'gains', 'artifact'] },
+  switchSize: { needs: ['to'] },
   // Steps for a second target.
   thenAim: { needs: ['aim', 'steps'], may: ['ask'] },
 };
@@ -170,7 +179,7 @@ export function scriptErrors(card) {
     const bad = text => errors.push(`${card.id}: ${where}: ${text}`);
     if (aim !== undefined && !AIMS.includes(aim)) bad(`unknown aim ${aim}`);
     if (!Array.isArray(steps) || !steps.length) { bad('no steps'); continue; }
-    for (const step of steps.flatMap(s => [s, ...(s.win ?? []), ...(s.lose ?? [])])) {
+    for (const step of steps.flatMap(s => [s, ...(s.win ?? []), ...(s.lose ?? []), ...(['reveal', 'sacrificeAny'].includes(s.op) ? s.steps ?? [] : [])])) {
       const op = OPS[step.op];
       if (!op) { bad(`unknown op ${step.op}`); continue; }
       const known = ['op', ...op.needs, ...(op.may ?? [])];

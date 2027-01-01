@@ -8068,3 +8068,13 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | What the AI does with them | `src/engine/aiCards.js` (`keeperAbility`, `licidAbility`, `hallsPlan`, `invasionBlocks`, `WHEN`, `ANSWERS`), `src/session/duelFlow.js` |
 | The search box for card names | `godot/Scripts/Duel/Hud.cs` (`Search`), `PlayerInput.cs`, `godot/Core/Duel/DuelGame.cs` (`Waiting.Search`) |
 | Tests | `tests/scenarios/tempest.test.js`, card tests `tempest-keepers`, `tempest-licids`, `tempest-ai-licids`, `tempest-decided`, `tempest-names`, `tempest-ai-decided` |
+
+## Urza's block, step 1
+
+| What | Where |
+|---|---|
+| The 218 cards | `src/data/cardsUrza.js` |
+| New steps and their questions | `src/data/cardScripts.js`, `src/engine/core/scripts.js`, `questions.js` |
+| Counted mana, counters, blocking, global effects, half life as a cost | `DuelCore.js`, `core/state.js`, `core/triggers.js`, `core/upkeep.js`, `layers.js` (`docs/SYSTEMS.md` S36.13) |
+| What the AI does with them | `src/engine/aiCards.js` (`URZA_SPELLS`, `URZA_ABILITIES`, `WHEN`, `ANSWERS`), `AI.js` (counted mana) |
+| Tests | `tests/scenarios/urza.test.js`, card tests `urza-counted`, `urza-reveal`, `urza-sacrifice`, `urza-hands`, `urza-ai` |

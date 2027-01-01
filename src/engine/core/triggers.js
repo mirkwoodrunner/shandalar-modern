@@ -183,6 +183,8 @@ export function evaluateCondition(state, card, condition, payload) {
   // of the same type) is the one that tapped. Works for both enchantedArtifactIid
   // and enchantedLandIid Kudzu-style host references. Relic Bind, Blight,
   // Psychic Venom.
+  if (condition.type === 'selfTapped') return payload.cardId === card.iid; // Goblin Medics
+  if (condition.type === 'ownBlocked') return getBF(state, payload.attackerId)?.controller === card.controller; // Retaliation
   if (condition.type === 'enchantedHostTapped') {
     const hostIid = card.enchantedArtifactIid ?? card.enchantedLandIid;
     return !!hostIid && payload.cardId === hostIid;

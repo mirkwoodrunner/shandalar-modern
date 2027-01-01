@@ -23,7 +23,7 @@ import { MORE_ANSWERS, QUESTIONS, SECOND_RUNS, eurekaFits, isRevealed, knownName
 import { MORE_EFFECTS, blockedByWall, colorWordsOf, counters, floats, fuelIn, hackChoices, hackPlaces, hackWord, hasKilled, hasRod, isAnt, manaMade, meldedOf, toCreature } from './core/effects.js';
 import { auraNumber, changeNumber, eveningFalls, numberOn, pairOn, rewritten } from './core/numbers.js';
 export { auraNumber, changeNumber, eveningFalls, numberOn, rewritten };
-import { DISCARD_REPLACEMENTS, UNTIL_END_OF_TURN, outdone,addCounters, addShackleCounters, allAtOnce, attachAura, auraWithoutHost, boosted, burnMana, buryShrunken, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, checkWinConditions, checkWorldRule, consumeCreatureDamageShields, cursed, dazzled, destroyAura, destroyLand, destroyPermanent, discardCard, dlog, dmgWithShield, drawD, endBorrowing, entered, getBF, getDisplayPT, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, isTraitor, isUntargetable, isUsedUp, loseLife, manaSurge, noteDestroyed, noteHit, noteKillers, notedDeed, outOfLife, outnumbered, raised, ownAbility, parted, performDraws, recomputeTypeEffects, regenerateNow, resolveDamageShieldChoice, revertControlGrant, serene, settled, shackle, shouldPromptPlayerForResponse, spiritLinkGain, spiteOf, storeShield, survivesZero, takesNoDamage, tapPermanent, usedAs, willRegenerate, withCounter, withoutAuraCard, zMove } from './core/state.js';
+import { manaFor, tally, DISCARD_REPLACEMENTS, UNTIL_END_OF_TURN, outdone,addCounters, addShackleCounters, allAtOnce, attachAura, auraWithoutHost, boosted, burnMana, buryShrunken, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, checkWinConditions, checkWorldRule, consumeCreatureDamageShields, cursed, dazzled, destroyAura, destroyLand, destroyPermanent, discardCard, dlog, dmgWithShield, drawD, endBorrowing, entered, getBF, getDisplayPT, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, isTraitor, isUntargetable, isUsedUp, loseLife, manaSurge, noteDestroyed, noteHit, noteKillers, notedDeed, outOfLife, outnumbered, raised, ownAbility, parted, performDraws, recomputeTypeEffects, regenerateNow, resolveDamageShieldChoice, revertControlGrant, serene, settled, shackle, shouldPromptPlayerForResponse, spiritLinkGain, spiteOf, storeShield, survivesZero, takesNoDamage, tapPermanent, usedAs, willRegenerate, withCounter, withoutAuraCard, zMove } from './core/state.js';
 import { NO_PRIORITY_AFTER, applyHellsCaretakerReturn, applyRegrowthCreatureReturn, applyRegrowthReturn, askLibraryOrder, auraCard, balanceFrom, createPendingChoice, delayedSource, emitEvent, findLeftBattlefieldCard, offerCopy, processTriggerQueue, resolveTriggeredEffect, snapshotAndExileCreature, stackTriggers, stacksTriggers, takklemaggotDeathTrigger, tawnosCoffinReturn, trigger, triggerDamage, TRIGGER_RUNS } from './core/triggers.js';
 import { allBlocks, bandGroups, blocksOf, currentFights, finishCombatDamagePostSteps, getEffectiveBlockers, hasBandsWithOther, isBlocked, isDivision, mostBlocks, resolveCombat } from './core/combat.js';
 import { COMBAT_PHASES, PHASE_LBL, PHASE_SEQ, advPhase, drawForTurn, exchangeAtRandom, forcedBlocks, lemmingsJoin, loneOf, maxHandSize, offerSylvan, putOnLibrary, recolorAtRandom, skipDrawToFast, sleepsBy, sylvanReturn } from './core/turn.js';
@@ -221,7 +221,9 @@ export function paidAttackers(state, cards) {
 // Waterfall: "Enchanted land has '{T}: Add {U}{U}' and loses all other mana abilities."
 export const manaPerTap = (land, state) => (land.enchantments?.some(e => e.mod?.makesInstead) ? land.enchantments.findLast(e => e.mod?.makesInstead).mod.makes ?? 1 : land.manaCounter && !land.landTypeOverride ? land.counters?.[land.manaCounter] ?? 0
   : land.mixes && !land.landTypeOverride ? land.mixes // Dale, Moor
+  : land.manaPer && !land.landTypeOverride ? tally(state, land.manaPer, land.controller) // Gaea's Cradle
   : land.id === "mishrass_workshop" ? 3 : state.castleMod?.name === "Overgrowth" ? 2 : 1);
+export { manaFor, tally };
 
 /** Undiscovered Country and Mox Diamond, unless a land has become another one. */
 export const makesHalf = card => Boolean(card.halfMana) && !card.landTypeOverride && !card.abilitiesLost && !card.enchantments?.some(e => e.mod?.makesInstead); // Waterfall
@@ -794,6 +796,8 @@ export const foesOf = (state, iid) => allBlocks(state)
 export const CAN_COUNTER = {
   counterInstant: i => !i.isAbility && isInst(i.card),
   counterNoncreature: i => !i.isAbility && !isCre(i.card),
+  counterEnchantmentOrArtifact: i => !i.isAbility && (isArt(i.card) || isEnch(i.card)), // Annul
+  counterAimedAtCreature: (i, state) => !i.isAbility && Boolean(i.targets?.some(t => { const c = getBF(state, t); return c && isCre(c); })), // Intervene
   manaDrain: i => !i.isAbility,
   undo: i => !i.isAbility,
   counterAimedAtYours: (i, state, who) => !i.isAbility && (isInst(i.card) || Boolean(i.card.subtype?.includes("Aura")))
@@ -1579,6 +1583,8 @@ if (tgt === "p" || tgt === "o") {
 ns = hurt(ns, caster, numberOn(card, 1, 2), "Psionic Blast", { sourceIid: card.iid, sourceType: inferSourceType(card) });
 break;
 }
+case "counterEnchantmentOrArtifact":
+case "counterAimedAtCreature":
 case "counter": {
 const top = findStackTarget(ns.stack, tgt, item.id);
 if (!top) { ns = dlog(ns, `${card.name} fizzles -- no target on stack.`, "effect"); break; }
@@ -1858,7 +1864,7 @@ ns = dlog(ns, `${card.name} pumps ${tgtC.name}.`, "effect");
 break;
 }
 case "addMana": {
-const ms = Array.isArray(card.mana) ? card.mana : [card.mana || "C"];
+const ms = Array.isArray(card.mana) ? card.mana : [...(card.mana ?? "C")];
 const mp = { ...ns[caster].mana };
 for (const m of ms) if ("WUBRGC".includes(m)) mp[m] = (mp[m] || 0) + 1;
 ns = { ...ns, [caster]: { ...ns[caster], mana: mp } };
@@ -3125,6 +3131,7 @@ case "channel": {
 }
 // Control Magic and Steal Artifact: "You control enchanted creature (artifact)."
 case "stealCreature":
+case "controlPermanent": // Confiscate
 case "controlCreature": {
   if (tgtC) {
     ns = attachAura(ns, tgtC.iid, card, caster, { givesControl: true });
@@ -5709,7 +5716,7 @@ case "TAP_ART_MANA": {
   // TAP_LAND does. The player's Lotus goes through ACTIVATE_ABILITY and its picker.
   const asked = "WUBRG".includes(action.mana) ? action.mana : "";
   const ms = { addManaAny: asked, addMana3Any: asked.repeat(3), addManaReflected: reflectedColor(s, w) }[c.activated.effect]
-    ?? (c.activated.mana || "");
+    ?? manaFor(c, s);
   ns = tapPermanent(ns, w, action.iid);
   if (makesHalf(c)) return withHalf(ns, w, asked || "W", c); // Mox Diamond
   if (c.activated.effect === "addMana3Any" && asked) {
@@ -6761,6 +6768,7 @@ case "ACTIVATE_ABILITY": {
       const second = two ? payers.find(c => c.iid === action.sacIid2 && c !== payer) : null;
       if (two && !second) return dlog(s, `${card.name}: nothing chosen to pay with.`, "info");
       if (ab.life && s[w].life <= ab.life) return dlog(s, `${card.name}: not enough life to pay the cost.`, "info");
+      const halved = ab.halfLife ? Math.ceil(Math.max(0, s[w].life) / 2) : 0; // Lurking Evil
       if (ab.handSize !== undefined && s[w].hand.length !== ab.handSize) return dlog(s, `${card.name} can only be activated with ${ab.handSize} cards in hand.`, "info");
       const mana = applyCostTax(abilityManaWith(ab, payer, s, { card, target: getBF(s, tgt) }), card, s, true);
       const has = ab.removes ? (card.counters?.[ab.removes] ?? 0) : 0;
@@ -6799,6 +6807,7 @@ case "ACTIVATE_ABILITY": {
         else ns = dlog(zMove(ns, paid.iid, w, w, to),`${w} ${to === "gy" ? "sacrifices" : "exiles"} ${paid.name} for ${card.name}.`, "info");
       }
       if (ab.life) ns = dlog({ ...ns, [w]: { ...ns[w], life: ns[w].life - ab.life } }, `${w} pays ${ab.life} life for ${card.name}.`, "info");
+      if (halved) ns = dlog({ ...ns, [w]: { ...ns[w], life: ns[w].life - halved } }, `${w} pays ${halved} life for ${card.name}.`, "info");
       if (ab.cost?.sac) {
         noteSacrifice(iid);
         ns = dlog(zMove(ns, iid, w, w, "gy"), `${w} sacrifices ${card.name}.`, "info");
@@ -6867,7 +6876,7 @@ case "ACTIVATE_ABILITY": {
       s = emitEvent(s, { type: 'ON_ABILITY_ACTIVATED_NO_TAP', payload: { cardId: iid, controller: 'p' } });
       s = processTriggerQueue(s);
     }
-    const manaItem = { id: makeId(), card: { ...card, effect: act.effect, mana: act.mana }, caster: "p", targets: [], xVal: 1, chosenColor };
+    const manaItem = { id: makeId(), card: { ...card, effect: act.effect, mana: manaFor({ ...card, activated: act }, s) }, caster: "p", targets: [], xVal: 1, chosenColor };
     s = resolveEff(s, manaItem);
     return dlog(s, `${card.name} adds mana.`, "mana");
   }

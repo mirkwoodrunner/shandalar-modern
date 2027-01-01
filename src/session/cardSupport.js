@@ -182,6 +182,15 @@ const TARGETS = {
   playerSpell: onStack(i => !i.isAbility && i.targets?.length === 1 && ['p', 'o'].includes(i.targets[0])),
   fighter: (s, card) => creatures(s, card, c => inCombat(s, c)), // Blood Frenzy
   foesCreature: (s, card) => creatures(s, card, c => c.controller === 'o'), // Mogg Assassin
+  wall: (s, card) => creatures(s, card, c => isOfType(c, 'Wall')),
+  inCombat: (s, card) => creatures(s, card, c => fighting(s) && (attacks(c, s) || blocks(c, s))),
+  groundedAttacker: (s, card) => creatures(s, card, (c, now) => fighting(s) && attacks(c, s) && !flies(c, now)),
+  greenCreature: (s, card) => creatures(s, card, c => hasColor(c, 'G')),
+  whiteCreature: (s, card) => creatures(s, card, c => hasColor(c, 'W')),
+  artifactOrEnchantment: (s, card) => permanents(s, card, c => isArt(c) || isEnch(c)),
+  landOrNonblack: (s, card) => permanents(s, card, c => isLand(c) || (isCre(c) && !hasColor(c, 'B'))),
+  creatureAura: aurasOn(isCre),
+  ownBuriedEnchantment: s => iids(s.p.gy.filter(isEnch)),
   foesNonblack: (s, card) => creatures(s, card, c => c.controller === 'o' && !hasColor(c, 'B')), // Keeper of the Dead
   bountied: (s, card) => creatures(s, card, c => c.counters?.BOUNTY > 0),
   accompanied: (s, card) => creatures(s, card, c => s[c.controller].bf.some(x => isCre(x) && x.iid !== c.iid)), // Cannibalize
@@ -330,6 +339,7 @@ const SPELLS = {
   // Mana Short also in the opponent's upkeep, before they have used their lands.
   manaShort: 'player abnseu',
   ...each(['exileCreature', 'enchantCreature', 'stealCreature'], 'creature abnse'),
+  controlPermanent: 'permanent abnse', // Confiscate
   pumpCreature: 'pumpable bnse',
   berserk: 'creature bnse',
   pumpXEOT: 'creature bn',
@@ -405,7 +415,7 @@ const SPELLS = {
   ashesToAshes: 'nonartifactCreature',
   exileTwoArtifacts: 'artifact',
   destroyColorOrReturnLand: 'colorOrLand abnse',
-  ...each(['counterInstant', 'manaDrain', 'undo', 'counterAimedAtYours', 'counterArtifactAbility', 'counterActivated'], 'counterable s'),
+  ...each(['counterEnchantmentOrArtifact', 'counterAimedAtCreature', 'counterInstant', 'manaDrain', 'undo', 'counterAimedAtYours', 'counterArtifactAbility', 'counterActivated'], 'counterable s'),
   fireAndBrimstone: 'raider be',
   recolorTargets: 'creature bn',
   noAttacksThisTurn: 'none u',
@@ -1109,7 +1119,7 @@ function mainAbility(card, state) {
     bansheeDrain: () => Infinity,
     tapRandomCreatures: () => creatures(state, card).length,
     nameAndDiscard: () => state.o.hand.length,
-  }[act.effect]?.() ?? null;
+  }[act.effect]?.() ?? (act.effect === 'script' && /X/.test(act.cost) ? Infinity : null); // Chimeric Staff
   return {
     effect: act.effect, cost: abilityMana(act.cost), self: act.effect === 'regenerate', mana, mostX, xMana: act.xMana,
     // Your upkeep is the only chance for these.

@@ -60,7 +60,13 @@ const GROWS = {
 // Named CDA evaluators. Each returns the computed P or T value for the card.
 // Evaluated at read-time from current state; never stored in GameState.
 export const CDA_EVALUATORS = {
-  plagueRats:     (card, state) => [...state.p.bf, ...state.o.bf].filter(x => x.name === 'Plague Rats').length,
+  // Urza's block. SIMPLIFICATION: "gets +1/+1 for each" is counted with the base power and toughness.
+  allCreatures:   (card, state) => [...state.p.bf, ...state.o.bf].filter(isCre).length, // Beast of Burden
+  allHands:       (card, state) => state.p.hand.length + state.o.hand.length, // Multani
+  treefolk:       () => 2, // Treefolk Seedlings' power
+  enchantress:    (card, state) => 2 + [...state.p.bf, ...state.o.bf].reduce((n, x) => n + ((x.type ?? '').includes('Enchantment') ? 1 : 0) + (x.enchantments?.length ?? 0), 0), // Yavimaya Enchantress
+  radiant:        (card, state) => 3 + [...state.p.bf, ...state.o.bf].filter(x => x.iid !== card.iid && isCre(x) && hasKw(x, 'FLYING')).length,
+  plagueRats:     (card, state) =>[...state.p.bf, ...state.o.bf].filter(x => x.name === 'Plague Rats').length,
   swampCount:     (card, state) => state[card.controller]?.bf.filter(x => isLand(x) && subOf(x).includes('Swamp')).length ?? 0,
   forestCount:    (card, state) => state[card.controller]?.bf.filter(x => isLand(x) && subOf(x).includes('Forest')).length ?? 0,
   mountainCount:  (card, state) => state[card.controller]?.bf.filter(x => isLand(x) && subOf(x).includes('Mountain')).length ?? 0, // Recurring Nightmare
@@ -280,6 +286,13 @@ function collectEffects(card, state) {
     if (aura.mod.powerPer) {
       const n = [...state.p.bf, ...state.o.bf].find(c => c.iid === aura.iid)?.counters?.[aura.mod.powerPer] ?? 0;
       effects.push({ layer: '7c', power: n, toughness: 0, enterTs: enchTs });
+    }
+    // Blanchwood Armor: "+1/+1 for each Forest you control." The lands are those of the Aura's controller.
+    if (aura.mod.per) {
+      // Bravado: `otherCreatures` counts the controller's creatures apart from the enchanted one.
+      const { land, otherCreatures, power = 0, toughness = 0 } = aura.mod.per;
+      const n = state[aura.controller ?? card.controller].bf.filter(c => (otherCreatures ? isCre(c) && c.iid !== card.iid : (c.subtypeEff ?? c.subtype ?? '').includes(land))).length;
+      effects.push({ layer: '7c', power: power * n, toughness: toughness * n, enterTs: enchTs });
     }
     // Tahngarth's Rage: "+3/+0 as long as it's attacking. Otherwise, it gets -2/-1."
     if (aura.mod.onAttack) {
@@ -559,6 +572,7 @@ function collectEffects(card, state) {
     if (gte.setColor !== undefined) {
       effects.push({ layer: 5, setColor: gte.setColor, enterTs: srcTs });
     }
+    if (gte.protection) effects.push({ layer: 6, addProtection: gte.protection, enterTs: srcTs }); // Absolute Law, Absolute Grace
     if (gte.setPower !== undefined || gte.setToughness !== undefined) {
       effects.push({ layer: '7b', setPower: numberOn(src, 0, gte.setPower), setToughness: numberOn(src, 1, gte.setToughness), enterTs: srcTs });
     }

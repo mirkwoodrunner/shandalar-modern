@@ -7,7 +7,7 @@ import { makesNoMana } from './lands.js';
 import { auraNumber, numberOn } from './numbers.js';
 import { recolorAtRandom, sleepsBy } from './turn.js';
 import { auraCard, createPendingChoice, stacksTriggers, tawnosCoffinReturn, trigger } from './triggers.js';
-import { addCounters, changeControl, checkControlGrants, checkDeath, destroyLand, destroyPermanent, discardCard, dlog, getBF, getPow, getTou, hurt, hurtCreature, hurtEveryone, isProtectedFromSource, loseLife, noteDestroyed, recomputeTypeEffects, settled, tapPermanent, withoutAuraCard, zMove } from './state.js';
+import { manaFor, addCounters, changeControl,checkControlGrants, checkDeath, destroyLand, destroyPermanent, discardCard, dlog, getBF, getPow, getTou, hurt, hurtCreature, hurtEveryone, isProtectedFromSource, loseLife, noteDestroyed, recomputeTypeEffects, settled, tapPermanent, withoutAuraCard, zMove } from './state.js';
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isLand, isLandOf } from './cardTypes.js';
 import KEYWORDS from '../../data/keywords.js';
 import { canPay, parseMana, payMana, reflectedColor, tapPain } from './mana.js';
@@ -1636,7 +1636,7 @@ export function aiManaColors(c, s) {
   }
   if (isCre(c) && c.summoningSick) return "";
   switch (c.activated?.effect) {
-    case "addMana": return c.activated.mana || "";
+    case "addMana": return manaFor(c, s);
     case "addManaAny": return "WUBRG";
     case "addManaReflected": return reflectedColor(s, "o") || "";
     default: return "";

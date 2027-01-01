@@ -9,7 +9,7 @@ import { blocksOf, currentFights } from './combat.js';
 import { auraCard, createPendingChoice, tawnosCoffinReturn } from './triggers.js';
 import { addCounters, buildDamageShieldPool, canBlockDuel, changeControl, checkControlGrants, checkDeath, checkLegendRule, destroyAura, destroyPermanent, discardCard, dlog, drawD, getBF, getPow, getTou, hurt, hurtCreature, hurtCreatures, hurtEveryone, isProtectedFromSource, loseLife, ownAbility, performDraws, recomputeTypeEffects, revertControlGrant, settled, tapPermanent, withCounter, zMove } from './state.js';
 import { MORE_EFFECTS } from './effects.js';
-import { aimsOf, fits, holdFaceDown, runScript } from './scripts.js';
+import { aimsOf, fits, givenUp, holdFaceDown, revealable, runScript } from './scripts.js';
 import { ALL_CARDS } from '../../data/cards.js';
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isEnch, isInst, isLand, isLandOf, isOfType, isPerm, isSort, isWall } from './cardTypes.js';
 import { numberOn } from './numbers.js';
@@ -139,6 +139,9 @@ export const askWhich = (state, kind, who, source, prompt, cards, args = {}, non
   options: [...cards.map(c => ({ id: c.iid, label: c.name })), ...(none ? [{ id: "NONE", label: none }] : [])],
 });
 
+/** What a card that takes a card from a hand may take: Duress, Encroach. */
+const TAKEABLE = { noncreatureNonland: c => !isCre(c) && !isLand(c), nonbasicLand: c => isLand(c) && !c.subtype?.startsWith("Basic") };
+
 /** Oracle en-Vec: what `who` has to do on their next turn. See ordersNow. */
 const ordered = (state, source, who, iids) => dlog({ ...state, orders: [...(state.orders ?? []), { who, iids, since: state.turn }] },
   `${source.name}: ${iids.length ? iids.map(iid => getBF(state, iid)?.name).join(", ") : "nobody"} will attack on ${who}'s next turn.`, "effect");
@@ -161,10 +164,10 @@ export const QUESTIONS = {
   // how many were. `may`: they can stop before that.
   // `land`: Wood Elves look for a Forest, which doesn't have to be basic. `named`: Welkin Hawk looks for another one.
   // `creature`: Survival of the Fittest looks for any creature card.
-  searchLand(ns, { source, who, to, left, may, tapped, land, named, creature, taken = 0 }) {
-    const found = ns[who].lib.filter(c => (named ? c.name === named : creature ? isCre(c) : isLand(c) && (land ? c.subtype?.split(" ").includes(land) : c.subtype?.startsWith("Basic"))));
-    const what = named ?? (creature ? "creature card" : land ? `${land} card` : "basic land card");
-    const args = { to, left, may, tapped, land, named, creature, taken };
+  searchLand(ns, { source, who, to, left, may, tapped, land, named, creature, any, type, taken = 0 }) {
+    const found = ns[who].lib.filter(c => (named ? c.name === named : creature ? isCre(c) : type ? isOfType(c, type) : isLand(c) && (any || (land ? c.subtype?.split(" ").includes(land) : c.subtype?.startsWith("Basic")))));
+    const what = named ?? (creature ? "creature card" : type ? `${type} card` : any ? "land card" : land ? `${land} card` : "basic land card");
+    const args = { to, left, may, tapped, land, named, creature, any, type, taken };
     // Whoever finds nothing still gets to see that.
     if (!found.length && !taken && ns[who].lib.length && left) return askWhich(ns, 'searchLand', who, source, `no ${what} in your library`, [], args, "Done");
     if (!left || !found.length) {
@@ -468,8 +471,34 @@ export const QUESTIONS = {
     return askWhich(ns, 'aimTrigger', who, source, script.ask ?? "choose a target", able, { script, event }, script.may ? "None" : null);
   },
   // Coercion: "You choose a card from it." Abandon Hope: X cards.
-  takeCard: (ns, { source, who, from, left = 1 }) => (left > 0 && ns[from].hand.length
-    ? askWhich(ns, 'takeCard', who, source, `choose a card to discard${left > 1 ? ` (${Math.min(left, ns[from].hand.length)} to go)` : ""}`, ns[from].hand, { from, left }) : ns),
+  takeCard: (ns, { source, who, from, left = 1, only }) => {
+    const cards = ns[from].hand.filter(c => !only || TAKEABLE[only](c));
+    if (left <= 0 || !ns[from].hand.length) return ns;
+    // Duress and Encroach show the hand even if nothing in it can be taken.
+    const seen = only ? dlog(ns, `${source.name} shows ${from}'s hand: ${ns[from].hand.map(c => c.name).join(", ")}.`, "effect") : ns;
+    return cards.length ? askWhich(seen, 'takeCard', who, source, `choose a card to discard${left > 1 ? ` (${Math.min(left, cards.length)} to go)` : ""}`, cards, { from, left, only }) : seen;
+  },
+  // Urza's block. "Reveal any number": how many, with the slider.
+  revealCount(ns, { source, who, of, steps, aimed }) {
+    const most = revealable(ns, who, of).length;
+    return createPendingChoice(ns, {
+      kind: 'revealCount', controller: who, sourceCardId: source.iid, source, of, steps, aimed, prompt: `${source.name}: choose how many ${of === "artifact" ? "artifact" : COLOR_WORDS[of].toLowerCase()} cards to reveal`,
+      options: Array.from({ length: most + 1 }, (_, n) => ({ id: String(n), label: String(n) })),
+    });
+  },
+  sacrificeAny(ns, { source, who, of, steps, aimed, taken }) {
+    const cards = givenUp(ns, who, of);
+    if (!cards.length) return runScript(ns, { steps, aim: source.aim }, { card: source, caster: who, targets: aimed, xVal: taken });
+    return askWhich(ns, 'sacrificeAny', who, source, `choose ${of === "creature" ? "a creature" : of === "thing" ? "an artifact, creature or land" : `a ${of}`} to sacrifice (${taken} so far)`, cards, { of, steps, aimed, taken }, "Done");
+  },
+  takeBack: (ns, { source, who, left }) => {
+    const cards = ns[who].gy.filter(isEnch);
+    return left > 0 && cards.length ? askWhich(ns, 'takeBack', who, source, `choose an enchantment card to return to your hand (${Math.min(left, cards.length)} to go)`, cards, { left }) : ns;
+  },
+  persecute: (ns, { source, who, from }) => createPendingChoice(ns, {
+    kind: 'persecute', controller: who, sourceCardId: source.iid, source, from, prompt: `${source.name}: choose a color`,
+    options: Object.entries(COLOR_WORDS).map(([id, label]) => ({ id, label })),
+  }),
   willow(ns, { iid }) {
     const self = getBF(ns, iid);
     if (!self) return ns;
@@ -1326,8 +1355,25 @@ export const sworn = (state, who, iids) => ({ ...state, turnState: { ...state.tu
 
 /** What the answer to a question from above does, by the kind of the pendingChoice. The state no longer has the question. */
 export const MORE_ANSWERS = {
-  searchLand(ns, { controller: who, source, to, left, may, tapped, land, named, creature, taken }, id) {
-    const next = { source, who, to, may, tapped, land, named, creature };
+  revealCount(ns, { controller: who, source, of, steps, aimed }, id) {
+    const shown = revealable(ns, who, of).slice(0, Number(id)).map(c => c.name);
+    const told = dlog(ns, `${source.name}: ${who} reveals ${shown.length ? shown.join(", ") : "no cards"}.`, "effect");
+    return runScript(told, { steps, aim: source.aim }, { card: source, caster: who, targets: aimed, xVal: shown.length });
+  },
+  sacrificeAny(ns, { controller: who, source, of, steps, aimed, taken }, id) {
+    if (id === "NONE") return runScript(ns, { steps, aim: source.aim }, { card: source, caster: who, targets: aimed, xVal: taken });
+    const name = getBF(ns, id).name;
+    const noted = { ...ns, turnState: { ...ns.turnState, sacrificedIids: [...(ns.turnState.sacrificedIids ?? []), id] } };
+    return askLater(dlog(zMove(noted, id, who, who, "gy"), `${source.name}: ${who} sacrifices ${name}.`, "effect"), 'sacrificeAny', { source, who, of, steps, aimed, taken: taken + 1 });
+  },
+  takeBack: (ns, { controller: who, source, left }, id) => askLater(zMove(ns, id, who, who, "hand"), 'takeBack', { source, who, left: left - 1 }),
+  persecute(ns, { source, from }, id) {
+    const lost = ns[from].hand.filter(c => hasColor(c, id));
+    const seen = dlog(ns, `${source.name} shows ${from}'s hand: ${ns[from].hand.map(c => c.name).join(", ") || "no cards"}.`, "effect");
+    return lost.reduce((s, c) => dlog(discardCard(s, from, c.iid, { cause: 'effect', sourceName: source.name }), `${source.name}: ${from} discards ${c.name}.`, "effect"), seen);
+  },
+  searchLand(ns, { controller: who, source, to, left, may, tapped, land, named, creature, any, type, taken }, id) {
+    const next = { source, who, to, may, tapped, land, named, creature, any, type };
     if (id === "NONE") return askLater(ns, 'searchLand', { ...next, left: 0, taken });
     const moved = zMove(ns, id, who, who, to);
     return askLater(tapped ? altered(moved, id, () => ({ tapped: true })) : moved, 'searchLand', { ...next, left: left - 1, taken: taken + 1 });

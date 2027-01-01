@@ -69,11 +69,21 @@ export const outnumbered = (state, c) => Boolean(c.needsMoreLands && !c.abilitie
   && state[c.controller].bf.filter(isLand).length <= state[c.controller === 'p' ? 'o' : 'p'].bf.filter(isLand).length;
 
 /** Song of Serenity: "Creatures that are enchanted can't attack or block." */
-export const serene = (state, c) => Boolean(c.enchantments?.length) && everyone(state).some(x => x.calmsEnchanted && !x.abilitiesLost);
+/**
+ * How many there are, for mana that is counted: Gaea's Cradle, Serra's Sanctum, Priest of Titania.
+ * `of`: 'creature', 'enchantment', a land type or creature type, or 'artifactInHand' (Metalworker).
+ * SIMPLIFICATION: Metalworker's controller reveals all of their artifact cards.
+ */
+export const tally = (state, { of, everywhere }, who) => (of === 'artifactInHand' ? state[who].hand.filter(isArt) : (everywhere ? everyone(state) : state[who].bf)
+  .filter(c => (of === 'creature' ? isCre(c) : of === 'enchantment' ? (c.typeEff ?? c.type ?? '').includes('Enchantment') : (c.subtypeEff ?? c.subtype ?? '').includes(of)))).length;
+/** The mana that a permanent's own mana ability makes. */
+export const manaFor = (card, state) => (card.manaPer ? (card.activated.mana ?? 'C').repeat(tally(state, card.manaPer, card.controller)) : card.activated.mana ?? '');
+export const serene =(state, c) => Boolean(c.enchantments?.length) && everyone(state).some(x => x.calmsEnchanted && !x.abilitiesLost);
 
 export function canBlockDuel(bl, at, defBf, state = null) {
 // MTG rule 509.1a: blocking creatures must be untapped.
 if (bl.tapped) return false;
+if (state && everyone(state).some(x => x.noBlocks && !x.abilitiesLost)) return false; // Bedlam
 if (state && serene(state, bl)) return false;
 // Charging Rhino: "can't be blocked by more than one creature."
 if (at.oneBlockerOnly && !at.abilitiesLost && Object.entries(state?.blockers ?? {}).some(([iid, attId]) => attId === at.iid && iid !== bl.iid)) return false;
@@ -185,6 +195,7 @@ if (at.mod?.cantBlockedByColor && blColor.includes(at.mod.cantBlockedByColor)) r
 if (at.mod?.cantBeBlocked) return false; // Phantom Warrior
 // Elven Riders: "can't be blocked except by Walls and/or creatures with flying."
 if (at.mod?.blockedOnlyByWallsAndFlyers && !bl.subtype?.includes('Wall') && !hasKw(bl, KEYWORDS.FLYING.id, state)) return false;
+if (at.mod?.blockedOnlyByFlyers && !hasKw(bl, KEYWORDS.FLYING.id, state)) return false; // Treetop Rangers
 // Ironclaw Orcs: "can't block creatures with power 2 or greater."
 if (bl.staticEffect === 'ironclawOrcs' && getPow(at, state) >= 2) return false;
 // Raging River: non-flying blockers can only block attackers on their pile's side.

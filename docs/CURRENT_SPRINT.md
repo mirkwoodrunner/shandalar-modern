@@ -3,6 +3,8 @@
 ## Focus (priority order)
 
 ## Completed (2026-12-31)
+- **Urza's block, step 1** (`URZA_PLAN.md`) -- the 150 data-only and 68 small cards are built, in `cardsUrza.js`, and
+  the AI knows them. Up next: the owner plays the five card tests, then step 2, cycling and echo (82 cards).
 - **Tempest, step 1, first part** (`TEMPEST_PLAN.md`) -- the 104 cards of the group "Data only" are built, in
   `cardsTempest.js`. 85 needed no change to the engine, and 19 share a few additions. The AI knows them all. Up next: the
   134 cards of "Small additions".

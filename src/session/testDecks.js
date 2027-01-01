@@ -490,4 +490,57 @@ export const TEST_DECKS = [
       'Volrath\'s Dungeon: in your turn you can pay 5 life to destroy it.',
     ],
   },
+  {
+    id: 'urza-counted', name: 'Urza: counted mana and sizes', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'mox_jet', 'mox_jet', 'forest', 'swamp', 'gaeas_cradle', 'serras_sanctum', 'priest_of_titania', 'llanowar_elves', 'yavimaya_enchantress', 'blanchwood_armor', 'glorious_anthem', 'radiant_archangel', 'multani_maro_sorcerer', 'corrupt', 'congregate'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'gray_ogre', 'hill_giant', 'beast_of_burden'],
+    check: [
+      'Gaea\'s Cradle makes mana for each of your creatures, Serra\'s Sanctum for each of your enchantments.',
+      'Priest of Titania counts all Elves.',
+      'Multani, Radiant, Yavimaya Enchantress and Beast of Burden change size as the table changes.',
+      'Corrupt deals damage for your Swamps and you gain that much life.',
+    ],
+  },
+  {
+    id: 'urza-reveal', name: 'Urza: revealing cards', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'mox_pearl', 'mox_pearl', 'brine_seer', 'cinder_seer', 'ivy_seer', 'nightshade_seer', 'scent_of_cinder', 'scent_of_ivy', 'scent_of_brine', 'rofelloss_gift', 'grizzly_bears', 'giant_growth', 'lightning_bolt', 'counterspell'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'gray_ogre', 'hill_giant', 'shock'],
+    check: [
+      'You choose with a slider how many cards of the color to reveal.',
+      'Brine Seer and Scent of Brine counter a spell unless your opponent pays 1 for each card revealed.',
+      'Rofellos\'s Gift returns an enchantment card from your graveyard for each green card.',
+    ],
+  },
+  {
+    id: 'urza-sacrifice', name: 'Urza: sacrificing, and lands that attack', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_jet', 'mox_jet', 'mox_ruby', 'mox_ruby', 'mox_ruby', 'mountain', 'mountain', 'treetop_village', 'faerie_conclave', 'spawning_pool', 'chimeric_staff', 'lurking_evil', 'phyrexian_tower', 'bloodshot_cyclops', 'phyrexian_plaguelord', 'greater_good', 'landslide', 'reprocess', 'grizzly_bears', 'gray_ogre'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'hill_giant', 'monss_goblin_raiders'],
+    check: [
+      'Treetop Village, Faerie Conclave and Spawning Pool can become creatures until end of turn.',
+      'Chimeric Staff asks for X and becomes an X/X creature.',
+      'Lurking Evil costs half your life.',
+      'Landslide and Reprocess let you sacrifice one permanent at a time. Choose Done to stop.',
+    ],
+  },
+  {
+    id: 'urza-hands', name: 'Urza: hands, libraries and everything at once', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_jet', 'mox_jet', 'mox_jet', 'mox_jet', 'mox_pearl', 'mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'mox_ruby', 'mox_ruby', 'duress', 'encroach', 'persecute', 'eradicate', 'scour', 'confiscate', 'about_face', 'absolute_law', 'bedlam', 'darkest_hour', 'sowing_salt'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'gray_ogre', 'gray_ogre', 'shock', 'lightning_bolt', 'mountain', 'forest'],
+    check: [
+      'Duress, Encroach and Persecute show your opponent\'s hand.',
+      'Eradicate, Scour and Sowing Salt also exile every card with the same name.',
+      'Confiscate can take any permanent.',
+      'Bedlam: nothing can block.',
+    ],
+  },
+  {
+    id: 'urza-ai', name: 'Urza: the opponent has the new cards', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_ruby', 'mox_ruby', 'grizzly_bears', 'craw_wurm', 'hill_giant', 'lightning_bolt', 'giant_growth', 'llanowar_elves'],
+    foeHand: ['mox_jet', 'mox_jet', 'mox_jet', 'mox_ruby', 'mox_ruby', 'mox_sapphire', 'mox_sapphire', 'treetop_village', 'chimeric_staff', 'cinder_seer', 'corrupt', 'duress', 'brine_seer', 'bloodshot_cyclops', 'parasitic_bond', 'shock', 'scent_of_cinder'],
+    check: [
+      'Your opponent reveals cards for its Seers and Scents.',
+      'Its lands and staff attack when you can\'t block well.',
+      'Parasitic Bond damages you in your upkeep if it is on your creature.',
+    ],
+  },
 ];

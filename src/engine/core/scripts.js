@@ -3,13 +3,16 @@
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
 import { everyone, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLegendary, isOfType, isSort } from './cardTypes.js';
-import { COLOR_WORDS, altered, applyPermanentCopy, askLater, buffed, burn, canBeTarget, changedForGood, counterSpell, createToken, destroyIfAble, fizzles, flipFor, foeOf, gainsLife, outOfCombat, pickRandom, printedOf } from '../DuelCore.js';
+import { COLOR_WORDS, becomeCreature, resolveEff, shuffle, altered,applyPermanentCopy, askLater, buffed, burn, canBeTarget, changedForGood, counterSpell, createToken, destroyIfAble, fizzles, flipFor, foeOf, gainsLife, outOfCombat, pickRandom, printedOf } from '../DuelCore.js';
 import { blocksOf, isBlocked } from './combat.js';
 import { askFromHand, without } from './effects.js';
 import { askLibraryOrder } from './triggers.js';
 import { UNTIL_END_OF_TURN, attachAura, destroyAura, outdone, revertControlGrant, addCounters,changeControl, checkControlGrants, checkDeath, checkLegendRule, discardCard, dlog, drawD, getBF, getPow, getTou, hurtCreatures, isProtectedFromSource, loseLife, performDraws, recomputeTypeEffects, tapPermanent, zMove } from './state.js';
 
 const isPlayer = id => id === 'p' || id === 'o';
+/** What "reveal any number of ... cards" and "sacrifice any number of ..." allow: a color, or a kind of card. */
+export const revealable = (state, who, of) => state[who].hand.filter(c => (of === 'artifact' ? isArt(c) : !isLand(c) && hasColor(c, of)));
+export const givenUp = (state, who, of) => state[who].bf.filter(c => (of === 'creature' ? isCre(c) : of === 'thing' ? isArt(c) || isCre(c) || isLand(c) : isLand(c) && (c.subtype ?? '').includes(of)));
 const KINDS = {
   creature: isCre, land: isLand, artifact: isArt, enchantment: isEnch, permanent: () => true,
   flyer: (c, state) => isCre(c) && hasKw(c, 'FLYING', state),
@@ -45,7 +48,17 @@ const KINDS = {
   fighter: c => isCre(c) && (c.attacking || c.blocking != null), // Blood Frenzy
   foesCreature: (c, _, card) => isCre(c) && c.controller !== card.controller, // Mogg Assassin
   foesNonblack: (c, _, card) => isCre(c) && c.controller !== card.controller && !hasColor(c, 'B'), // Keeper of the Dead
+  // Urza's block.
+  wall: c => isCre(c) && isOfType(c, 'Wall'), // Goblin Masons
+  inCombat: c => isCre(c) && (c.attacking || c.blocking != null), // Angelic Page
+  groundedAttacker: (c, state) => isCre(c) && c.attacking && !hasKw(c, 'FLYING', state), // Pit Trap
+  greenCreature: c => isCre(c) && hasColor(c, 'G'),
+  whiteCreature: c => isCre(c) && hasColor(c, 'W'),
+  artifactOrEnchantment: c => isArt(c) || isEnch(c),
+  landOrNonblack: c => isLand(c) || (isCre(c) && !hasColor(c, 'B')), // Befoul
 };
+/** The permanent that an Aura is on, for an Aura that is kept with what it enchants. */
+const wearerOf = (state, iid) => everyone(state).find(c => c.enchantments?.some(e => e.iid === iid));
 /** The player of the event that set off a trigger: who cast, discarded, played a land or took damage, or whose turn it is. */
 const playerOfEvent = event => event?.who ?? event?.casterId ?? event?.activePlayer ?? event?.controller;
 /** The player that a step means. */
@@ -56,8 +69,9 @@ const subjectOf = event => event?.targetId ?? event?.cardId;
 const permanentOf = (state, to, { card, tgt, event }) => (to === 'host' ? everyone(state).find(c => c.enchantments?.some(e => e.iid === card.iid))
   : getBF(state, to === 'self' ? card.iid : to === 'attacker' ? event.attackerId : to === 'blocker' ? event.blockerId : to === 'subject' ? subjectOf(event) : tgt));
 /** All permanents that a step means with `{ each, whose?, keyword?, without?, color?, tapped?, nonbasic?, bare?, other? }`. `whose` is a player as for `who`. */
-const groupOf = (state, { each, whose, keyword, without, color, tapped, nonbasic, bare, other }, { card, caster, tgt, event } = {}) => everyone(state).filter(c => KINDS[each](c, state)
-  && (!whose || c.controller === playerOf(whose, { caster, tgt, event })) && (!other || c.iid !== card.iid)
+const groupOf = (state, { each, whose, keyword, without, color, tapped, nonbasic, bare, other, subtype }, { card, caster, tgt, event } = {}) => everyone(state).filter(c => KINDS[each](c, state)
+  && (!subtype || (c.subtypeEff ?? c.subtype ?? '').includes(subtype)) // Corrupt: Swamps
+  &&(!whose || c.controller === playerOf(whose, { caster, tgt, event })) && (!other || c.iid !== card.iid)
   && (!keyword || hasKw(c, keyword, state)) && (!without || !hasKw(c, without, state)) && (!color || hasColor(c, color))
   && (!tapped || c.tapped) && (!nonbasic || !c.subtype?.includes('Basic')) && (!bare || !c.enchantments?.length));
 
@@ -66,6 +80,7 @@ const BURIED = {
   buriedCreature: { is: isCre }, ownBuriedCard: { is: () => true, own: true },
   ownBuriedCreature: { is: isCre, own: true }, ownBuriedArtifact: { is: isArt, own: true }, ownBuriedLand: { is: isLand, own: true },
   ownBuriedInstant: { is: isInst, own: true }, ownBuriedSorcery: { is: isSort, own: true },
+  ownBuriedEnchantment: { is: isEnch, own: true },
 };
 /** What an aim allows on the stack. The target is the stack item's id, and `card` the source. */
 const STACKED = {
@@ -84,6 +99,8 @@ export function fits(state, aim, id, card, caster) {
     const found = inGraveyard(state, id);
     return Boolean(found) && BURIED[aim].is(found.card) && (!BURIED[aim].own || found.owner === caster);
   }
+  // Devout Harpist: an Aura on a creature.
+  if (aim === 'creatureAura') return Boolean(wearerOf(state, id) && isCre(wearerOf(state, id)));
   const target = id && getBF(state, id);
   if (!target || aim === 'player' || aim === 'opponent' || isProtectedFromSource(target, card, state)) return false;
   return (aim === 'any' ? isCre : KINDS[aim])(target, state, card);
@@ -131,15 +148,59 @@ function becomes(state, iid, layerDef) {
 }
 
 const OPS = {
+  // -- Urza's block --
+  /** "Reveal any number of red cards in your hand." How many is chosen with the slider, and `steps` read it as x. */
+  reveal(state, { of, steps }, { card, caster, targets }) {
+    const most = revealable(state, caster, of).length;
+    const args = { source: card, who: caster, of, steps, aimed: targets };
+    return most ? askLater(state, 'revealCount', args) : dlog(state, `${card.name}: ${caster} has no card to reveal.`, 'effect');
+  },
+  /** "Counter target spell unless its controller pays {1} for each card revealed this way." */
+  counterUnless(state, _, { card, caster, tgt, amount }) {
+    const spell = state.stack.find(i => i.id === tgt);
+    return spell && amount > 0 ? resolveEff(state, { id: `${card.iid}-unless`, card: { ...card, effect: 'counter', unlessPays: amount, steps: undefined, aim: undefined }, caster, targets: [tgt], xVal: 1 }) : state;
+  },
+  /** Landslide, Last-Ditch Effort, Reprocess: "Sacrifice any number of ...". `steps` read how many as x. */
+  sacrificeAny: (state, { of, steps }, { card, caster, targets }) => askLater(state, 'sacrificeAny', { source: card, who: caster, of, steps, aimed: targets, taken: 0 }),
+  /** Rofellos's Gift: "Return an enchantment card from your graveyard to your hand for each card revealed this way." */
+  takeBack: (state, _, { card, caster, amount }) => askLater(state, 'takeBack', { source: card, who: caster, left: amount }),
+  /** Persecute: "Choose a color. Target player reveals their hand and discards all cards of that color." */
+  persecute: (state, _, { card, caster, tgt }) => askLater(state, 'persecute', { source: card, who: caster, from: tgt }),
+  /** Eradicate and the like: exile the target, and every card with its name that its controller owns. Quash: a spell. */
+  purge(state, _, { card, tgt }) {
+    const spell = state.stack.find(i => i.id === tgt);
+    const found = spell ? spell.card : getBF(state, tgt);
+    if (!found) return state;
+    const who = spell ? spell.caster : found.controller;
+    const { name } = found;
+    let ns = spell ? counterSpell(state, spell) : zMove(state, tgt, who, found.owner ?? who, 'exile');
+    const same = ['gy', 'hand', 'lib'].flatMap(zone => ns[who][zone].filter(c => c.name === name).map(c => ({ c, zone })));
+    ns = same.reduce((s, { c, zone }) => ({ ...s, [who]: { ...s[who], [zone]: s[who][zone].filter(x => x.iid !== c.iid), exile: [...s[who].exile, c] } }), ns);
+    ns = { ...ns, [who]: { ...ns[who], lib: shuffle(ns[who].lib) } };
+    return dlog(ns, `${card.name} exiles ${name}, and ${same.length} more card(s) with that name.`, 'effect');
+  },
+  /** "This land becomes a 2/1 blue Faerie creature with flying until end of turn." Without a size, X (Chimeric Staff). */
+  animateTurn(state, { power, toughness, color, subtype, keywords, gains, artifact }, { card, amount }) {
+    if (!getBF(state, card.iid)) return state;
+    const [p, t] = power === undefined ? [amount, amount] : [power, toughness];
+    let ns = becomeCreature(state, card.iid, { addTypes: artifact ? ['Artifact', 'Creature'] : ['Creature'], ...(subtype && { addSubtypes: [subtype] }) }, p, t);
+    if (color !== undefined) ns = becomes(ns, card.iid, { layer: 5, setColor: color });
+    if (keywords || gains) ns = buffed(ns, card.iid, { ...(keywords && { keywords }), ...(gains && { sideAbility: gains }) });
+    return checkDeath(dlog(ns, `${card.name} is a ${p}/${t} creature until end of turn.`, 'effect'));
+  },
+  /** About Face: "Switch target creature's power and toughness until end of turn." */
+  switchSize: (state, _, { card, tgt }) => (getBF(state, tgt) ? checkDeath(dlog(becomes(state, tgt, { layer: '7d' }), `${card.name} switches ${getBF(state, tgt).name}'s power and toughness.`, 'effect')) : state),
   /** `from: 'host'`: the enchanted creature deals it (Dizzying Gaze). Pandemonium names the creature itself. */
-  damage(state, { to, amount: printed, from }, { card, caster, tgt, amount, event }) {
+  damage(state, { to, amount: printed, from, holding }, { card, caster, tgt, amount, event }) {
     const source = from === 'host' ? permanentOf(state, 'host', { card }) : from ?? card;
     if (!source) return state;
     if (from) return amount > 0 ? burn(state, source, tgt, amount) : state;
     if (to?.each) return hurtCreatures(state, groupOf(state, to, { card, caster, tgt }), amount, card);
-    // Price of Progress counts what each player has.
-    if (to === 'eachPlayer') return [caster, foeOf(caster)].map(w => [w, printed?.count ? countOf(state, printed, { caster: w }) : amount]).reduce((s, [w, n]) => (n > 0 ? burn(s, card, w, n) : s), state);
-    return amount > 0 ? burn(state, card, playerOf(to, { caster, tgt, event }), amount) : state;
+    // Price of Progress counts what each player has. `holding` (Disorder): only a player with a creature of that color.
+    if (to === 'eachPlayer') return [caster, foeOf(caster)].filter(w => !holding || state[w].bf.some(c => isCre(c) && hasColor(c, holding))).map(w => [w, printed?.count ? countOf(state, printed, { caster: w }) : amount]).reduce((s, [w, n]) => (n > 0 ? burn(s, card, w, n) : s), state);
+    // Viashino Heretic: the controller of what is targeted.
+    const who = to === 'targetController' ? getBF(state, tgt)?.controller : playerOf(to, { caster, tgt, event });
+    return amount > 0 && who ? burn(state, card, who, amount) : state;
   },
   draw: (state, { who = 'caster' }, { caster, tgt, amount, event }) => drawD(state, playerOf(who, { caster, tgt, event }), amount),
   /** "Draw three cards, then discard a card." The caster chooses which. */
@@ -151,6 +212,8 @@ const OPS = {
     const kill = (s, c) => destroyIfAble(buried ? altered(s, c.iid, () => ({ regenerating: false })) : s, buried ? { ...c, regenerating: false } : c, card);
     if (to?.each) return groupOf(state, to, { caster, tgt }).reduce(kill, state);
     const one = permanentOf(state, to, { card, tgt, event });
+    const worn = !one && to === 'target' && wearerOf(state, tgt); // Devout Harpist
+    if (worn) return destroyAura(dlog(state, `${card.name} destroys an Aura.`, 'effect'), worn, worn.enchantments.find(e => e.iid === tgt));
     return one ? kill(state, one) : state;
   },
   /** Pit Spawn: a creature that has died stays in the graveyard. */
@@ -271,7 +334,8 @@ const OPS = {
   /** A player sacrifices creatures of their own choice. */
   sacrifice: (state, { who = 'target' }, { card, caster, tgt, amount }) => askLater(state, 'edict', { source: card, who: { caster, opponent: foeOf(caster), target: tgt }[who], left: amount }),
   /** Basic lands of the caster's choice go from the library onto the battlefield. */
-  searchLand: (state, { tapped = false, may = false, land }, { card, caster, amount }) => askLater(state, 'searchLand', { source: card, who: caster, to: 'bf', left: amount, may, tapped, ...(land && { land }) }),
+  // `to: 'hand'` (Braidwood Sextant), `any` land (Crop Rotation), a creature `type` (Goblin Matron).
+  searchLand: (state, { tapped = false, may = false, land, to = 'bf', any, type }, { card, caster, amount }) => askLater(state, 'searchLand', { source: card, who: caster, to, left: amount ?? 1, may, tapped, ...(land && { land }), ...(any && { any }), ...(type && { type }) }),
   /**
    * Wall of Tears: the creature that it blocks goes back to its owner's hand at end of combat, even if the Wall is gone by then.
    * Contempt (`to: 'host'`): the enchanted creature and the Aura. The Aura is last in the list, so it leaves first, before its creature takes it along.
@@ -284,9 +348,11 @@ const OPS = {
   cantAttack: (state, _, { card, tgt }) => (getBF(state, tgt) ? dlog(altered(state, tgt, () => ({ cantAttackTurn: state.turn })), `${card.name}: ${getBF(state, tgt).name} can't attack this turn.`, 'effect') : state),
   mustAttack: (state, _, { card, tgt }) => (getBF(state, tgt) ? dlog(altered(state, tgt, () => ({ mustAttack: true })), `${card.name}: ${getBF(state, tgt).name} attacks this turn if able.`, 'effect') : state),
   /** "Target land becomes a 2/2 creature that's still a land." It can attack as soon as its controller has had it for a turn. */
-  animate(state, { to, power, toughness, artifact, subtype }, { card, tgt }) {
+  animate(state, { to, power, toughness, artifact, subtype, keywords }, { card, tgt }) {
     const c = getBF(state, to === 'self' ? card.iid : tgt);
     if (!c) return state;
+    const winged = keywords ? changedForGood(state, c.iid, { layer: 6, addKeywords: keywords }) : state; // Lurking Evil
+    state = winged;
     const sized = changedForGood(changedForGood(state, c.iid, { layer: 4, addTypes: artifact ? ['Artifact', 'Creature'] : ['Creature'], ...(subtype && { addSubtypes: [subtype] }) }), c.iid, { layer: '7b', setPower: power, setToughness: toughness });
     return dlog(sized, `${card.name}: ${c.name} is a ${power}/${toughness} creature from now on.`, 'effect');
   },
@@ -298,11 +364,11 @@ const OPS = {
     return getBF(back, top.iid) ? altered(buffed(back, top.iid, { keywords: ['HASTE'] }), top.iid, () => ({ exileAtNextEnd: true })) : back;
   },
   /** The player picks the cards, through the prompt of the hand limit. The AI discards at random, as for Disrupting Scepter. */
-  discard(state, { who = 'opponent', picks }, { card, caster, tgt, amount, event }) {
+  discard(state, { who = 'opponent', picks, only }, { card, caster, tgt, amount, event }) {
     const victim = playerOf(who, { caster, tgt, event });
     const { hand } = state[victim];
     // Coercion: the caster sees the hand and chooses. Abandon Hope takes several.
-    if (picks === 'caster') return hand.length ? askLater(state, 'takeCard', { source: card, who: caster, from: victim, left: amount }) : state;
+    if (picks === 'caster') return hand.length ? askLater(state, 'takeCard', { source: card, who: caster, from: victim, left: amount ?? 1, only }) : state;
     // Bottomless Pit: "discards a card at random."
     if (victim === 'p' && picks !== 'random' && hand.length > amount) return { ...state, pendingCleanupDiscard: { controller: 'p', count: amount, sourceName: card.name } };
     let ns = state;
@@ -641,9 +707,11 @@ const OPS = {
     const c = getBF(state, tgt);
     return c ? dlog(buffed(state, tgt, { ...without([keyword]), removeKeywords: [keyword] }),`${card.name}: ${c.name} loses ${keyword.toLowerCase().replace('_', ' ')} until end of turn.`, 'effect') : state;
   },
-  pump(state, { to, power: printed = 0, toughness = 0 }, { card, caster, tgt, xVal, event }) {
+  pump(state, { to, power: printed = 0, toughness: thick = 0 }, { card, caster, tgt, xVal, event }) {
     const signed = n => (n < 0 ? `${n}` : `+${n}`);
-    const power = printed === 'x' ? xVal ?? 0 : printed; // Hatred
+    const ofX = n => (n === 'x' ? xVal ?? 0 : n === '-x' ? -(xVal ?? 0) : n); // Hatred, the Seers of Urza's block
+    const power = ofX(printed);
+    const toughness = ofX(thick);
     if (to?.each) {
       const all = groupOf(state, to, { card, caster, tgt });
       return checkDeath(dlog(all.reduce((s, c) => buffed(s, c.iid, { power, toughness }), state), `${card.name}: ${all.length} creature(s) get ${signed(power)}/${signed(toughness)} until end of turn.`, 'effect'));
@@ -657,7 +725,8 @@ const OPS = {
     const c = getBF(state, to === 'self' ? card.iid : tgt);
     return c ? dlog(buffed(state, c.iid, { keywords: [keyword] }), `${c.name} gains ${keyword.toLowerCase().replace('_', ' ')} until end of turn.`, 'effect') : state;
   },
-  addCounters(state, { to, counter }, { card, tgt, amount }) {
+  addCounters(state, { to, counter }, { card, caster, tgt, amount }) {
+    if (to?.each) return checkDeath(dlog(groupOf(state, to, { card, caster, tgt }).reduce((s, x) => addCounters(s, x.iid, counter, amount), state), `${card.name} puts counters on creatures.`, 'effect')); // Titania's Boon
     const c = permanentOf(state, to, { card, tgt });
     return c ? checkDeath(dlog(addCounters(state, c.iid, counter, amount), `${c.name} gets ${amount} ${counter} counter(s).`, 'effect')) : state;
   },

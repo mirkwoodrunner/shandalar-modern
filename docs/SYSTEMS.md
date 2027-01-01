@@ -4633,4 +4633,22 @@ printed, both in the text and in play, so a text never says what the game won't 
 - Stages: 1 is the mechanism and the three cards. 2 moves the numbers of the other enchantments into data. 3 does the same
   for common spells: damage, cards drawn, life and boosts. All three are done.
 
+## 36.13 Rules that came with step 1 of Urza's block
+
+- **Counted mana** (`manaPer`): Gaea's Cradle, Serra's Sanctum, Priest of Titania, Rofellos and Metalworker. `tally` counts,
+  `manaPerTap` and `manaFor` use it. SIMPLIFICATION: Metalworker reveals all artifact cards.
+- **Counted power and toughness**: Beast of Burden, Multani, Treefolk Seedlings, Yavimaya Enchantress and Radiant
+  (`CDA_EVALUATORS`). SIMPLIFICATION: "+1/+1 for each" is counted with the base values.
+- **Revealing** (`reveal`): the number of cards is chosen with the slider, and the card's other steps read it as x.
+  The first matching cards of the hand are the ones named in the log.
+- **Sacrificing any number** (`sacrificeAny`): one permanent at a time, until "Done". Landslide, Last-Ditch Effort, Reprocess.
+- **A card from a hand** (`discard` with `only`, `persecute`): the hand is written to the log.
+- **All cards of one name** (`purge`): from the graveyard, hand and library of the controller, who then shuffles.
+  SIMPLIFICATION: all of them are exiled, none are left behind.
+- **Becoming a creature until end of turn** (`animateTurn`): the lands of Urza's Legacy and Chimeric Staff. Lurking Evil
+  stays a creature, and its cost is half the controller's life, rounded up (`halfLife`).
+- **Effects on everything**: `globalTypeEffect` can give protection (Absolute Law and Grace), and `noBlocks` stops every
+  block (Bedlam).
+- Also: `counterUnless`, `takeBack`, `switchSize`, and control of any permanent (`controlPermanent`, Confiscate).
+
 # End of SYSTEMS v1.12

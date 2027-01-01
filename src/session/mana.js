@@ -5,7 +5,7 @@
 // Unspent mana hurts under the classic rules, so a source that makes two mana
 // is only tapped when both are needed, unless nothing else will do.
 
-import { dolphinHelp, halfPairs, makesHalf, moonGift, explosionOf, hasKw, isColorBlind, isCre, isHushed, isLand, isLandOf, isMad, isTimeFor, landColors, makesNoMana, manaPerTap, parseMana, payersOf, reflectedColor } from '../engine/DuelCore.js';
+import { manaFor, dolphinHelp, halfPairs, makesHalf, moonGift, explosionOf, hasKw, isColorBlind, isCre, isHushed, isLand, isLandOf, isMad, isTimeFor, landColors, makesNoMana, manaPerTap, parseMana, payersOf, reflectedColor } from '../engine/DuelCore.js';
 import { KEYWORDS } from '../data/keywords.js';
 
 const COLORS = ['W', 'U', 'B', 'R', 'G', 'C'];
@@ -51,7 +51,7 @@ function yieldsOf(card, state) {
   if (isLand(card)) return landYields(card, state);
   if (card.activated.effect === 'addManaAny') return ['W', 'U', 'B', 'R', 'G'].map(color => [color]);
   if (card.activated.effect === 'addManaReflected') return [[reflectedColor(state, 'p')]];
-  return [[...(card.activated.mana ?? 'C'), ...Array(dolphinHelp(card, state) + moonGift(card, card.activated, state)).fill('C')]];
+  return [[...(card.manaPer ? manaFor(card, state) : card.activated.mana ?? 'C'), ...Array(dolphinHelp(card, state) + moonGift(card, card.activated, state)).fill('C')]];
 }
 
 export function sourcesOf(state, exceptIid) {

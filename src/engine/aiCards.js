@@ -115,6 +115,8 @@ const MIN_AURA_GAIN = 25;
 export const isIdle = c => Boolean(curseOn(c)) || ['cantAttack', 'cantBlock'].every(ban => c.enchantments?.some(e => e.mod?.[ban]));
 
 const AURAS = {
+  // A creature that can tap for a point of damage.
+  hermetic_study: { own: c => (c.activated ? 0 : 60) },
   // Its own creature gets bigger with red or white mana, and a small one of the player's dies with black.
   // Two damage every turn, from whoever would do less in a fight.
   forbidden_knowledge: { own: c => (c.activated ? 0 : 70 - 6 * Math.max(0, c.power ?? 0)) },
@@ -210,8 +212,8 @@ const AURAS = {
 
 function creatureAura(card, state) {
   const special = AURAS[card.id];
-  const { power = 0, toughness = 0, keywords, protection, removeKeywords, aspectOfWolf } = card.mod ?? {};
-  if (!special && !power && !toughness && !keywords && !protection && !removeKeywords && !aspectOfWolf) return null;
+  const { power = 0, toughness = 0, keywords, protection, removeKeywords, aspectOfWolf, per, cantBeBlocked, lends } = card.mod ?? {};
+  if (!special && !power && !toughness && !keywords && !protection && !removeKeywords && !aspectOfWolf && !per && !cantBeBlocked && !lends) return null;
   const record = { iid: card.iid, name: card.name, mod: card.mod, controller: 'o', enterTs: state.layerClock ?? 0 };
 
   const gainOn = c => {
@@ -262,6 +264,10 @@ function goblinHill(card, state) {
 }
 
 const OTHER_AURAS = {
+  // Confiscate takes the best thing that isn't a land.
+  confiscate: (card, state) => first(bestBy(state.p.bf.filter(c => !isLand(c) && worthOf(c, state) >= 60 && canTarget(c, card, state)), c => worthOf(c, state))),
+  // Parasitic Bond hurts the controller of what it is on.
+  parasitic_bond: (card, state) => first(bestOf(creatures(state, 'p').filter(c => canTarget(c, card, state)), state)),
   blight: (card, state) => theirLand(card, state),
   blight_spectral: (card, state) => theirLand(card, state),
   psychic_venom: (card, state) => theirLand(card, state),
@@ -451,6 +457,15 @@ const sharedTypes = (state, who) => creatures(state, who).reduce((sum, c) => sum
 
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
+  // Urza's block
+  glorious_anthem: state => creatures(state, 'o').length >= 2, knighthood: state => creatures(state, 'o').length >= 2, levitation: state => creatures(state, 'o').length >= 2,
+  absolute_law: state => creatures(state, 'p').some(c => hasColor(c, 'R')),
+  absolute_grace: state => creatures(state, 'p').some(c => hasColor(c, 'B')),
+  darkest_hour: state => state.o.bf.some(c => c.protection?.includes('black')),
+  bedlam: state => totalPower(creatures(state, 'o'), state) > totalPower(creatures(state, 'p'), state),
+  chimeric_staff: true, dragon_blood: true, braidwood_cup: true, braidwood_sextant: true, attrition: true, ghitu_war_cry: true, pit_trap: true,
+  greater_good: true, aether_sting: true, lurking_evil: state => state.o.life >= 8,
+  retaliation: state => creatures(state, 'o').length >= 2,
   // Oaths work for whoever is behind, so the AI casts one while that is the AI.
   oath_of_druids: state => creatures(state, 'p').length > creatures(state, 'o').length,
   oath_of_ghouls: state => state.o.gy.filter(isCre).length > state.p.gy.filter(isCre).length,
@@ -888,6 +903,11 @@ const SCRIPT_AIMS = { permanent: () => true, land: isLand, creature: isCre, arti
   itsBlocker: (c, card, state) => combats(state).some(f => f.att.iid === card.iid && f.blockers.some(b => b.iid === c.iid)),
   nonbasicLand: c => isLand(c) && !c.subtype?.includes('Basic'),
   shadowed: (c, _, state) => isCre(c) && hasKw(c, KEYWORDS.SHADOW.id, state),
+  inCombat: (c, _, state) => combats(state).some(f => f.att.iid === c.iid || f.blockers.some(b => b.iid === c.iid)),
+  groundedAttacker: (c, _, state) => !flies(c, state) && combats(state).some(f => f.att.iid === c.iid),
+  wall: c => isCre(c) && isOfType(c, 'Wall'),
+  greenCreature: c => isCre(c) && hasColor(c, 'G'), whiteCreature: c => isCre(c) && hasColor(c, 'W'),
+  artifactOrEnchantment: c => isArt(c) || isEnch(c), landOrNonblack: c => isLand(c) || (isCre(c) && !hasColor(c, 'B')),
   shadowAttacker: (c, _, state) => hasKw(c, KEYWORDS.SHADOW.id, state) && combats(state).some(f => f.att.iid === c.iid),
   firstStriker: (c, _, state) => isCre(c) && hasKw(c, KEYWORDS.FIRST_STRIKE.id, state), trampler: (c, _, state) => isCre(c) && hasKw(c, KEYWORDS.TRAMPLE.id, state),
   ownCreature: c => isCre(c) && c.controller === 'o', ownAttacker: c => isCre(c) && c.attacking && c.controller === 'o', reflection: c => isOfType(c, 'Reflection'), foesEnchantment: c => isEnch(c) && c.controller === 'p',
@@ -897,11 +917,101 @@ const SCRIPT_AIMS = { permanent: () => true, land: isLand, creature: isCre, arti
 const OWN_BURIED = { ownBuriedCard: () => true, ownBuriedCreature: isCre, ownBuriedArtifact: isArt, ownBuriedLand: isLand, ownBuriedInstant: isInst, ownBuriedSorcery: isSort };
 const stepOf = (thing, op) => thing.steps.find(s => s.op === op);
 
+// --- URZA'S BLOCK ---
+// When the AI casts a spell of the block, and on what. Cards without a rule here go by the rules for every script.
+const handColor = (state, color, card) => state.o.hand.filter(c => c.iid !== card.iid && !isLand(c) && hasColor(c, color)).length;
+const theirSpell = state => { const t = top(state); return t?.caster === 'p' && !t.isAbility ? t : null; };
+const untappedLands = (state, who) => state[who].bf.filter(c => isLand(c) && !c.tapped).length;
+const cantPay = (state, n) => theirSpell(state) && n > 0 && untappedLands(state, 'p') + Object.values(state.p.mana).reduce((a, b) => a + b, 0) < n ? [theirSpell(state).id] : null;
+const swampsOf = state => state.o.bf.filter(c => isLand(c) && (c.subtype ?? '').includes('Swamp')).length;
+const burnFor = (card, state, n, players = true) => (n > 0 ? shoot(card, state, n, { players }) : null);
+const shrinkFor = (card, state, n) => (n > 0 ? first(bestOf(creatures(state, 'p').filter(c => canTarget(c, card, state) && toughnessLeft(c, state) <= n), state)) : null);
+const growFor = (card, state, n) => (n > 0 ? trickTarget(card, state, () => ({ power: n, toughness: n })) : null);
+const purges = aim => (card, state) => (ownMain(state) || state.stack.length || spareMana(state) ? destroys(SCRIPT_AIMS[aim])(card, state)?.targets ?? null : null);
+const SPENDS_FOR_MANA = new Set(['blood_vassal', 'skirge_familiar', 'phyrexian_tower']);
+const URZA_SPELLS = {
+  heat_ray: (card, state, x) => burnFor(card, state, x ?? 0),
+  about_face: (card, state) => first(bestOf(creatures(state, 'p').filter(c => canTarget(c, card, state) && getPow(c, state) <= (c.damage ?? 0)), state)),
+  acidic_soil: (card, state) => {
+    const [theirs, ours] = [count(state, 'p', isLand), count(state, 'o', isLand)];
+    return ownMain(state) && ((theirs >= state.p.life && ours < state.o.life) || theirs - ours >= 3) ? [] : null;
+  },
+  congregate: (card, state) => (state.o.life <= 12 && creatures(state, 'o').length + creatures(state, 'p').length >= 2 && (spareMana(state) || state.o.life <= 6) ? ['o'] : null),
+  corrupt: (card, state) => (ownMain(state) ? burnFor(card, state, swampsOf(state)) : null),
+  crop_rotation: (card, state) => (ownMain(state) && state.o.bf.some(c => isLand(c) && c.tapped) && state.o.lib.some(c => c.manaPer || c.activatedAbilities) && count(state, 'o', isLand) >= 3 ? [] : null),
+  raze: (card, state) => (ownMain(state) && count(state, 'o', isLand) > count(state, 'p', isLand) && count(state, 'p', isLand) <= 4 ? theirLand(card, state) : null),
+  reckless_abandon: (card, state) => {
+    const fuel = weakest(state);
+    const targets = fuel && burnFor(card, state, 4);
+    return targets && (targets[0] === 'p' || value(creatures(state, 'p').find(c => c.iid === targets[0]), state) > value(fuel, state)) ? targets : null;
+  },
+  duress: (card, state) => (ownMain(state) && state.p.hand.length ? ['p'] : null),
+  encroach: (card, state) => (ownMain(state) && state.p.hand.length >= 2 ? ['p'] : null),
+  persecute: (card, state) => (ownMain(state) && state.p.hand.length >= 2 ? ['p'] : null),
+  eradicate: purges('nonblack'), scour: purges('enchantment'), splinter: purges('artifact'), sowing_salt: purges('nonbasicLand'),
+  quash: (card, state) => { const t = theirSpell(state); return t && (isInst(t.card) || isSort(t.card)) ? [t.id] : null; },
+  scent_of_brine: (card, state) => cantPay(state, handColor(state, 'U', card)),
+  scent_of_cinder: (card, state) => (ownMain(state) || spareMana(state) ? burnFor(card, state, handColor(state, 'R', card)) : null),
+  scent_of_ivy: (card, state) => growFor(card, state, handColor(state, 'G', card)),
+  scent_of_jasmine: (card, state) => (handColor(state, 'W', card) >= 2 && state.o.life <= 14 && (spareMana(state) || state.o.life <= 6) ? [] : null),
+  scent_of_nightshade: (card, state) => shrinkFor(card, state, handColor(state, 'B', card)),
+  rofelloss_gift: (card, state) => (ownMain(state) && state.o.gy.some(isEnch) && handColor(state, 'G', card) ? [] : null),
+  landslide: (card, state) => (ownMain(state) && count(state, 'o', c => isLandOf(c, 'Mountain')) >= state.p.life ? ['p'] : null),
+  last_ditch_effort: (card, state) => (creatures(state, 'o').length >= state.p.life ? ['p'] : null),
+  reprocess: (card, state) => (ownMain(state) && count(state, 'o', isLand) >= 8 && state.o.hand.length <= 2 ? [] : null),
+  gaeas_bounty: (card, state) => (ownMain(state) && state.o.lib.some(c => (c.subtype ?? '').includes('Forest')) ? [] : null),
+  // Lands become mana for one big spell.
+  rain_of_filth: (card, state) => {
+    const lands = untappedLands(state, 'o');
+    return ownMain(state) && state.o.hand.some(c => c.iid !== card.iid && !isLand(c) && c.cmc > lands && c.cmc <= 2 * lands - 1) ? [] : null;
+  },
+};
+
+// Abilities of the block. A creature that can't be saved is what gets sacrificed.
+const doomedFuel = (card, ability, state) => payersFor(card, ability, state, 'o').find(c => c.iid !== card.iid && isDoomed(c, state));
+const withFuel = (targets, fuel) => (targets && fuel ? { targets, extra: { sacIid: fuel.iid }, urgent: true } : null);
+// A land or a staff that attacks, if nothing untapped over there would kill it.
+const comesAlive = (state, power, toughness) => beforeAttack(state) && !creatures(state, 'p').some(b => !b.tapped && getPow(b, state) >= toughness && getTou(b, state) > power);
+const manLand = (power, toughness) => (card, state, ability) => (ability.id?.endsWith('_rise') ? (!isCre(card) && !card.tapped && comesAlive(state, power, toughness) ? {} : null) : undefined);
+const URZA_ABILITIES = {
+  faerie_conclave: manLand(2, 1), forbidding_watchtower: manLand(1, 5), ghitu_encampment: manLand(2, 1), treetop_village: manLand(3, 3), spawning_pool: manLand(1, 1),
+  chimeric_staff: (card, state) => {
+    const x = untappedLands(state, 'o');
+    return !isCre(card) && x >= 3 && comesAlive(state, x, x) ? { xVal: x } : null;
+  },
+  lurking_evil: (card, state) => (ownMain(state) && !isCre(card) && state.o.life >= 10 && !creatures(state, 'p').some(c => flies(c, state)) ? {} : null),
+  braidwood_sextant: (card, state) => ((spareMana(state) || ownMain(state)) && state.o.lib.some(c => isLand(c) && c.subtype?.startsWith('Basic')) ? {} : null),
+  brine_seer: (card, state) => at(cantPay(state, handColor(state, 'U', card))),
+  cinder_seer: (card, state) => at(burnFor(card, state, handColor(state, 'R', card))),
+  ivy_seer: (card, state) => at(growFor(card, state, handColor(state, 'G', card))),
+  nightshade_seer: (card, state) => at(shrinkFor(card, state, handColor(state, 'B', card))),
+  jasmine_seer: (card, state) => (handColor(state, 'W', card) && spareMana(state) ? {} : null),
+  bloodshot_cyclops: (card, state, ability) => {
+    const food = bestBy(payersFor(card, ability, state, 'o').filter(c => c.iid !== card.iid), c => getPow(c, state) - (isDoomed(c, state) ? 0 : value(c, state) / 100));
+    const targets = food && burnFor(card, state, getPow(food, state));
+    if (!targets) return null;
+    const prey = creatures(state, 'p').find(c => c.iid === targets[0]);
+    return !prey || isDoomed(food, state) || value(prey, state) > value(food, state) ? { targets, extra: { sacIid: food.iid } } : null;
+  },
+  greater_good: (card, state, ability) => {
+    const food = doomedFuel(card, ability, state);
+    return food && getPow(food, state) >= 2 ? { extra: { sacIid: food.iid }, urgent: true } : null;
+  },
+  phyrexian_broodlings: (card, state, ability) => { const food = doomedFuel(card, ability, state); return food ? { extra: { sacIid: food.iid }, urgent: true } : null; },
+  phyrexian_plaguelord: (card, state, ability) => {
+    const big = !ability.price;
+    const targets = shrinkFor(card, state, big ? 4 : 1);
+    if (!big) return withFuel(targets, doomedFuel(card, ability, state));
+    return targets && (isDoomed(card, state) || value(creatures(state, 'p').find(c => c.iid === targets[0]), state) > value(card, state)) ? { targets } : null;
+  },
+};
+
 /** Where to cast a scripted spell, null to keep it. A creature is always worth casting. */
 function scriptSpell(card, state, x) {
   const artifact = artifactSpell(card, state);
   if (artifact !== undefined) return artifact;
   if (isCre(card)) return [];
+  if (URZA_SPELLS[card.id]) return URZA_SPELLS[card.id](card, state, x) ?? null;
   const green = greenSpell(card, state);
   if (green !== undefined) return green;
   const white = whiteSpell(card, state, x);
@@ -925,7 +1035,7 @@ function scriptSpell(card, state, x) {
   }
   const swept = stepOf(card, 'destroy')?.to;
   if (swept?.each) {
-    const lost = who => state[who].bf.filter(c => SCRIPT_AIMS[swept.each](c, card, state) && (!swept.color || hasColor(c, swept.color))).reduce((sum, c) => sum + worthOf(c, state), 0);
+    const lost = who => state[who].bf.filter(c => SCRIPT_AIMS[swept.each](c, card, state) && (!swept.color || hasColor(c, swept.color)) && (!swept.keyword || hasKw(c, swept.keyword, state))).reduce((sum, c) => sum + worthOf(c, state), 0);
     return lost('p') - lost('o') >= MIN_SWEEP_GAIN ? [] : null;
   }
   if (card.aim === 'player') {
@@ -1853,6 +1963,8 @@ function licidAbility(card, state, ability) {
 function scriptAbility(card, state, ability) {
   const does = op => stepOf(ability, op);
   const costsItself = givesItselfUp(ability);
+  const urza = URZA_ABILITIES[card.id]?.(card, state, ability);
+  if (urza !== undefined) return urza;
   if (card.id.startsWith('keeper_of_')) return keeperAbility(card, state, ability);
   if (does('licid') || does('unlicid') || card.licidForm) return licidAbility(card, state, ability);
   // Volrath's Shapeshifter: a creature in hand that is bigger than what it is now goes on top of the graveyard.
@@ -2683,6 +2795,12 @@ function alterPlan(card, state, most) {
 }
 
 export function chooseX(card, state, most) {
+  // Heat Ray: the player if that wins, or else just enough for the best creature.
+  if (card.id === 'heat_ray') {
+    if (state.p.life <= most) return state.p.life;
+    const prey = bestOf(creatures(state, 'p').filter(c => toughnessLeft(c, state) <= most && canTarget(c, card, state)), state);
+    return prey ? toughnessLeft(prey, state) : 0;
+  }
   const sweep = SWEEP[card.effect]?.(state);
   if (sweep) {
     const gains = Array.from({ length: most }, (_, i) => ({ x: i + 1, gain: sweepGain(state, i + 1, sweep) }));
@@ -2756,7 +2874,7 @@ export function castExtras(card, targets, state, x) {
   if (card.castOnly === 'ownEndStep') return { xVal: necroDraw(state) };
   if (card.additionalCost?.type === 'discardLandsX') return { discards: scorchPlan(card, state, targets.length)?.fuel.map(c => c.iid), moreTgts: targets.slice(1) };
   if (card.additionalCost?.type === 'payLifeX') return { xVal: hatred(card, state)?.xVal };
-  if (makesMana(card)) return { additionalCostIid: weakest(state)?.iid };
+  if (makesMana(card) || card.id === 'reckless_abandon') return { additionalCostIid: weakest(state)?.iid };
   if (card.id === 'aether_tide') return { discards: tidePlan(card, state, targets.length)?.fuel.map(c => c.iid), ...(targets.length > 1 && { moreTgts: targets.slice(1) }) };
   if (card.id === 'mask_of_the_mimic') return { additionalCostIid: mimicPlan(card, state)?.fuel.iid };
   if (card.id === 'scapegoat') return { additionalCostIid: scapegoatPlan(state)?.fuel.iid, ...(targets.length > 1 && { moreTgts: targets.slice(1) }) };
@@ -3769,6 +3887,8 @@ export function planBoost(state, wanted) {
         const forest = count(state, 'o', isLand) >= 5 ? payer(card, ability, state, c => (c.tapped ? 0 : 1)) : null;
         for (const mana of forest ? ['RR', 'BR', 'BB'] : []) add(use(card, ability, state, { extra: { sacIid: forest.iid, chosenColor: mana } }), mana, [card.iid, forest.iid], false);
       } else if (ability.effect === 'makeMana') {
+        // A creature or a card is only given up for mana when it is lost anyway. Rain of Filth's lands are for using.
+        if (SPENDS_FOR_MANA.has(card.id) && !isDoomed(card, state)) continue;
         // Shylock's Mazer wants four mana back next turn, so only with that much and nothing left to pay.
         if (ability.makes.charges && (card.counters?.CHARGE > 0 || count(state, 'o', isLand) < 4)) continue;
         // One color, or what the cards that it is for lack.
@@ -3965,6 +4085,17 @@ const inPlayOf = (state, ids) => [...state.o.bf, ...state.p.bf].filter(c => ids.
 
 /** Answers to the questions of single cards, by the kind of the choice. */
 const ANSWERS = {
+  // Urza's block. Everything that can be revealed is.
+  revealCount: (choice, state, ids) => ids.at(-1),
+  // Landslide and Last-Ditch Effort are cast to win, so all goes. Reprocess keeps five lands.
+  sacrificeAny: (choice, state, ids) => {
+    if (choice.source.id !== 'reprocess') return ids.find(id => id !== 'NONE') ?? 'NONE';
+    const spare = state.o.bf.filter(c => ids.includes(c.iid) && isLand(c));
+    return spare.length > 5 ? (spare.find(c => c.tapped) ?? spare[0]).iid : 'NONE';
+  },
+  takeBack: (choice, state, ids) => bestBy(state.o.gy.filter(c => ids.includes(c.iid)), c => c.cmc ?? 0).iid,
+  // Persecute: the color of most of what the player has shown.
+  persecute: (choice, state, ids) => bestBy(ids, color => [...state.p.bf, ...state.p.gy].filter(c => !isLand(c) && hasColor(c, color)).length),
   halfdane: (choice, state, ids) => bestBy(inPlayOf(state, ids), c => 3 * getPow(c, state) + 2 * getTou(c, state))?.iid,
   // The others attack without leaving the AI open, if they do more than he would.
   johan(choice, state) {
@@ -4265,7 +4396,7 @@ const ANSWERS = {
   // A land gives the most colors. Of everything else it keeps the best.
   keepOnly: (choice, state, ids) => bestBy(state.o.bf.filter(c => ids.includes(c.iid)), c => (choice.kinds[choice.step] === 'land' ? 2 * landMana(c, state).length + landColors(c, state).length : worthOf(c, state))).iid,
   // The color that it has the fewest lands for.
-  searchLand: (choice, state, ids) => bestBy(state.o.lib.filter(c => ids.includes(c.iid)), c => (choice.creature ? presence(c, state) : -count(state, 'o', l => isLand(l) && landColors(l, state).some(x => c.produces?.includes(x))))).iid,
+  searchLand: (choice, state, ids) => bestBy(state.o.lib.filter(c => ids.includes(c.iid)), c => (choice.creature || choice.type ? presence(c, state) : -count(state, 'o', l => isLand(l) && landColors(l, state).some(x => c.produces?.includes(x)))))?.iid ?? 'NONE',
   // Artifacts, lands and multicolor cards of Tempest
   sculpt: () => 'COUNTER',
   // Echo Chamber: the weakest is the least to hand over.
