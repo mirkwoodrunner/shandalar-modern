@@ -8183,6 +8183,16 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | The AI's use of them | `WHEN`, `URZA_ABILITIES`, `ANSWERS` in `aiCards.js` |
 | Tests | `tests/scenarios/urza-own.test.js`; card tests `urza-artifacts`, `urza-ai-artifacts` |
 
+## Urza's block, step 4: the four with a decision -- 2027-01-01
+
+| What | Where |
+|---|---|
+| Abundance | `performDraws` in `core/state.js`, `abundance` in `core/questions.js` |
+| Defensive Formation | `getNextDamageChoice` in `core/combat.js` |
+| Scrying Glass | `scryingGlass` in `core/scripts.js`, `glassNumber` and `glassColor` in `core/questions.js` |
+| Telepathy | `isRevealed` in `core/questions.js` |
+| Tests | `tests/scenarios/urza-own.test.js`; card tests `urza-choices`, `urza-ai-choices` |
+
 ## Playtest notes on the Tempest card tests -- 2027-01-01
 
 | What | Where |

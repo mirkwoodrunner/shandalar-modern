@@ -1114,13 +1114,17 @@ export function runDrawFollowUps(ns, who, followUps) {
 
 // `chained` is how many Chains of Mephistopheles have replaced the first of these draws already.
 // `studied`: the player has said no to Pursuit of Knowledge for the first of them.
-export function performDraws(s, who, n, followUps = [], chained = 0, studied = false) {
+export function performDraws(s, who, n, followUps = [], chained = 0, studied = false, dug = false) {
   let ns = s;
   let replaced = chained;
   for (let i = 0; i < n; i++) {
     // Pursuit of Knowledge: "If you would draw a card, you may put a study counter on this enchantment instead."
     const pursuit = !(studied && i === 0) && ns[who].bf.find(c => c.studiesForDraws && !c.abilitiesLost);
     if (pursuit) return askLater(ns, 'study', { who, iid: pursuit.iid, left: n - i, followUps, chained: replaced });
+    // Abundance: "If you would draw a card, you may instead choose land or nonland and reveal cards ..."
+    if (!(dug && i === 0) && ns[who].bf.some(c => c.drawsByKind && !c.abilitiesLost)) {
+      return askLater(ns, 'abundance', { who, left: n - i, followUps, chained: replaced, studied: studied && i === 0 });
+    }
     // Ring of Ma'ruf: draw replacement. Consumed BEFORE Aladdin's Lamp when both
     // are pending (documented ordering simplification -- real rules would let the
     // player order simultaneous replacements). See docs/ENGINE_CONTRACT_SPEC.md.

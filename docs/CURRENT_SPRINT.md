@@ -3,6 +3,8 @@
 ## Focus (priority order)
 
 ## Completed (2027-01-01)
+- **Urza's block is complete** -- the last four cards (Abundance, Defensive Formation, Scrying Glass, Telepathy). Up next:
+  the owner plays the Urza card tests.
 - **Urza's block, step 4, artifacts and lands** -- 50 cards with rules of their own. The AI plays them. Up next: the
   four that needed a decision.
 - **Urza's block, step 4, green** -- 31 cards with rules of their own. The AI plays them. Up next: artifacts, lands

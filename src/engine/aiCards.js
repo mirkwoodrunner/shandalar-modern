@@ -499,6 +499,11 @@ const sharedTypes = (state, who) => creatures(state, who).reduce((sum, c) => sum
 
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
+  // The four of Urza's block that needed a decision.
+  abundance: true,
+  defensive_formation: true,
+  scrying_glass: true,
+  telepathy: true,
   // Artifacts of Urza's block
   barrins_codex: true, caltrops: true, lotus_blossom: true, thran_turbine: true, urzas_armor: true, urzas_incubator: true,
   angels_trumpet: state => creatures(state, 'p').length >= creatures(state, 'o').length,
@@ -1250,6 +1255,7 @@ const URZA_ABILITIES = {
   temporal_aperture: (card, state) => (spareMana(state) ? {} : null),
   thran_foundry: (card, state) => (state.o.lib.length <= 3 ? at(['o']) : null),
   voltaic_key: () => null,
+  scrying_glass: (card, state) => (spareMana(state) && state.p.hand.length ? at(['p']) : null),
   whetstone: (card, state) => (spareMana(state) && state.p.lib.length < state.o.lib.length ? {} : null),
   karn_silver_golem: () => null,
   lotus_blossom: () => null,
@@ -4504,6 +4510,11 @@ const inPlayOf = (state, ids) => [...state.o.bf, ...state.p.bf].filter(c => ids.
 
 /** Answers to the questions of single cards, by the kind of the choice. */
 const ANSWERS = {
+  // A land while the AI is short of them, and then spells.
+  abundance: (choice, state) => (state.o.bf.filter(isLand).length + state.o.hand.filter(isLand).length < 5 ? 'LAND' : 'NONLAND'),
+  // The AI guesses from the colors that the player has shown.
+  glassNumber: (choice, state) => String(Math.max(1, Math.min(choice.options.length, Math.round(state.p.hand.length / 2)))),
+  glassColor: (choice, state, ids) => bestBy(ids, color => [...state.p.bf, ...state.p.gy].filter(c => hasColor(c, color)).length),
   // Artifacts of Urza's block
   gix: () => 'NONE',
   undamp: (choice, state, ids) => bestBy(inPlayOf(state, ids), c => -worthOf(c, state))?.iid ?? 'NONE',

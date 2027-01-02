@@ -693,6 +693,26 @@ export const TEST_DECKS = [
     ],
   },
   {
+    id: 'urza-choices', name: 'Urza: the four with a choice', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_pearl', 'mox_sapphire', 'sol_ring', 'sol_ring', 'abundance', 'telepathy', 'scrying_glass', 'defensive_formation', 'grizzly_bears', 'gray_ogre'],
+    foeHand: ['mox_ruby', 'mox_ruby', 'mox_emerald', 'mox_emerald', 'mountain', 'forest', 'craw_wurm', 'hill_giant', 'lightning_bolt'],
+    check: [
+      'Abundance asks before each of your draws.',
+      'With Telepathy, the opponent\'s hand lies face up at the top of the table.',
+      'Scrying Glass asks for a number with a slider, and then for a color.',
+      'With Defensive Formation, you divide the damage of attackers that you block with two creatures.',
+    ],
+  },
+  {
+    id: 'urza-ai-choices', name: 'Urza: the opponent has the four with a choice', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_pearl', 'craw_wurm', 'hill_giant', 'grizzly_bears'],
+    foeHand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_pearl', 'mox_sapphire', 'mox_jet', 'sol_ring', 'sol_ring', 'abundance', 'telepathy', 'scrying_glass', 'defensive_formation', 'grizzly_bears', 'gray_ogre'],
+    check: [
+      'The opponent uses Abundance as they draw.',
+      'The opponent divides your attackers\' damage among their blockers.',
+    ],
+  },
+  {
     id: 'urza-auras', name: 'Urza: Auras that come back, and free spells', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
     hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'grizzly_bears', 'rancor', 'launch', 'momentum', 'treachery', 'peregrine_drake', 'snap'],
     foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'hill_giant', 'gray_ogre', 'lightning_bolt', 'terror'],

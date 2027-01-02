@@ -121,7 +121,9 @@ export function knownNames(state, who) {
 }
 
 /** Whether both players see this card in `who`'s hand: Revelation, and a Firestorm Phoenix that rose. */
-export const isRevealed = (card, state, who) => Boolean(state[who].grounded?.includes(card.iid)) || everyone(state).some(c => c.reveals === "hands" && !c.abilitiesLost);
+export const isRevealed = (card, state, who) => Boolean(state[who].grounded?.includes(card.iid)) || everyone(state).some(c => c.reveals === "hands" && !c.abilitiesLost)
+  // Telepathy: "Your opponents play with their hands revealed."
+  || state[foeOf(who)].bf.some(c => c.reveals === "opponentHand" && !c.abilitiesLost);
 
 export const eurekaFits = c => isPerm(c) && !c.subtype?.includes("Aura") && !ONLY_WHEN_CAST.has(c.effect);
 
@@ -420,6 +422,19 @@ export const QUESTIONS = {
     kind: 'study', controller: who, sourceCardId: iid, source: getBF(ns, iid), iid, left, followUps, chained, prompt: `${getBF(ns, iid).name}: you may put a study counter on it instead of drawing a card`,
     options: [{ id: "STUDY", label: "Put a study counter on it" }, { id: "DRAW", label: "Draw a card" }],
   }) : performDraws(ns, who, left, followUps, chained)),
+  // Abundance: the choice is made before each draw.
+  abundance: (ns, { who, left, followUps, chained, studied }) => {
+    const source = ns[who].bf.find(c => c.drawsByKind && !c.abilitiesLost);
+    return source ? createPendingChoice(ns, {
+      kind: 'abundance', controller: who, sourceCardId: source.iid, source, left, followUps, chained, studied, prompt: `${source.name}: draw a card, or reveal until you find a land or a nonland card`,
+      options: [{ id: "DRAW", label: "Draw a card" }, { id: "LAND", label: "A land card" }, { id: "NONLAND", label: "A nonland card" }],
+    }) : performDraws(ns, who, left, followUps, chained, studied, true);
+  },
+  // Scrying Glass: "Choose a number greater than 0 and a color."
+  glassNumber: (ns, { source, who }) => createPendingChoice(ns, {
+    kind: 'glassNumber', controller: who, sourceCardId: source.iid, source, prompt: `${source.name}: choose a number of cards`,
+    options: Array.from({ length: Math.max(3, ns[foeOf(who)].hand.length) }, (_, n) => ({ id: String(n + 1), label: String(n + 1) })),
+  }),
   // Oracle en-Vec: "Target opponent chooses any number of creatures they control."
   orders(ns, { source, who, iids = [] }) {
     const own = ns[who].bf.filter(c => isCre(c) && !iids.includes(c.iid));
@@ -1317,7 +1332,32 @@ export const SECOND_ANSWERS = {
     if (id === "DRAW" || !getBF(ns, iid)) return performDraws(ns, who, left, followUps, chained, true);
     return performDraws(dlog(addCounters(ns, iid, "STUDY", 1), `${getBF(ns, iid).name} gets a study counter.`, "effect"), who, left - 1, followUps);
   },
-  orders: (ns, { controller: who, source, iids }, id) => (id === "NONE" ? ordered(ns, source, who, iids) : QUESTIONS.orders(ns, { source, who, iids: [...iids, id] })),
+  abundance(ns, { controller: who, source, left, followUps, chained, studied }, id) {
+    if (id === "DRAW") return performDraws(ns, who, left, followUps, chained, studied, true);
+    // SIMPLIFICATION: the other revealed cards go to the bottom in the order they had.
+    const { lib } = ns[who];
+    const at = lib.findIndex(c => (id === "LAND") === isLand(c));
+    const passed = at < 0 ? lib : lib.slice(0, at);
+    const found = at < 0 ? null : lib[at];
+    const rest = at < 0 ? [] : lib.slice(at + 1);
+    let after = { ...ns, [who]: { ...ns[who], lib: [...(found ? [found] : []), ...rest, ...passed] } };
+    if (found) after = zMove(after, found.iid, who, who, "hand");
+    after = dlog(after, found ? `${source.name}: ${who} reveals ${[...passed, found].map(c => c.name).join(', ')} and takes ${found.name}.` : `${source.name}: ${who} finds no such card.`, "effect");
+    return performDraws(after, who, left - 1, followUps);
+  },
+  glassNumber: (ns, { controller: who, source }, id) => createPendingChoice(ns, {
+    kind: 'glassColor', controller: who, sourceCardId: source.iid, source, number: Number(id), prompt: `${source.name}: choose a color`,
+    options: Object.entries(COLOR_WORDS).filter(([c]) => "WUBRG".includes(c)).map(([c, word]) => ({ id: c, label: word })),
+  }),
+  glassColor(ns, { controller: who, source, number }, id) {
+    const { hand } = ns[foeOf(who)];
+    const count = hand.filter(c => hasColor(c, id)).length;
+    let after = dlog(ns, `${foeOf(who)} reveals their hand: ${hand.map(c => c.name).join(', ') || 'no cards'}.`, "effect");
+    // The one who asked sees the cards before the game goes on.
+    after = askLater(after, 'peekHand', { source, who });
+    return count === number ? drawD(dlog(after, `${source.name}: there are ${count}. ${who} draws a card.`, "effect"), who) : dlog(after, `${source.name}: there are ${count}, not ${number}.`, "effect");
+  },
+  orders: (ns, { controller: who, source, iids }, id) =>(id === "NONE" ? ordered(ns, source, who, iids) : QUESTIONS.orders(ns, { source, who, iids: [...iids, id] })),
   keepOnly: (ns, { source, players, kinds, among, step, kept }, id) => QUESTIONS.keepOnly(ns, { source, players, kinds, among, step: step + 1, kept: [...kept, id] }),
   guardSource(ns, { source, guard, options }, id) {
     const name = options.find(o => o.id === id).label;

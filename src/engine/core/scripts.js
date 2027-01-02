@@ -984,6 +984,8 @@ const OPS = {
   gamble: (state, _, { card, caster }) => askLater(state, 'gamble', { source: card, who: caster }),
   /** Goblin Lackey and Sneak Attack: "You may put a creature card from your hand onto the battlefield." */
   putFromHand: (state, { subtype, creature, artifact, sneak }, { card, caster }) => askLater(state, 'putFromHand', { source: card, who: caster, subtype, creature, artifact, sneak }),
+  /** Scrying Glass: a number and a color, and the opponent's hand. */
+  scryingGlass: (state, _, { card, caster }) => askLater(state, 'glassNumber', { source: card, who: caster }),
   // The artifacts and lands of Urza's block.
   /** Angel's Trumpet: the creatures that did not attack are tapped, and their controller takes that much damage. */
   trumpet(state, _, { card, event }) {

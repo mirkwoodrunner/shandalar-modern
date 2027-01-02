@@ -6,7 +6,7 @@
 import { aiDecide } from '../../src/engine/AI.js';
 import { chooseOption } from '../../src/engine/aiCards.js';
 import { describe, expect, it } from 'vitest';
-import { applyCostTax, attackBan, canBlockDuel, castableNow, getPow, getTou, hasColor, hasKw, isCre } from '../../src/engine/DuelCore.js';
+import { applyCostTax, attackBan, canBlockDuel, castableNow, getPow, getTou, hasColor, hasKw, isCre, isRevealed } from '../../src/engine/DuelCore.js';
 import { advanceTo, answer, at, cast, casts, find, go, ids, mine, resolve, theirs, use } from './_table.js';
 
 const table = (cards, more = {}) => at({ p: cards.filter(id => !id.startsWith('o-')).map(id => mine(id)), o: cards.filter(id => id.startsWith('o-')).map(id => theirs(id.slice(2))), ...more });
@@ -606,5 +606,35 @@ describe('Urza block: artifacts and lands', () => {
     const w = advanceTo(table(['wall_of_junk', 'o-grizzly_bears'], { active: 'o', phase: 'COMBAT_BLOCKERS', fights: [['o-grizzly_bears', 'p-wall_of_junk']] }), 'MAIN_2');
     expect(ids(w.p.hand)).toContain('p-wall_of_junk');
     expect(size(use(table(['hopping_automaton']), 'p-hopping_automaton'), 'p-hopping_automaton')).toEqual([1, 1]);
+  });
+});
+
+describe('Urza block: the four with a decision', () => {
+  it('shows the opponent\'s hand with Telepathy', () => {
+    const s = table(['telepathy'], { oHand: ['shock'], hand: ['shock'] });
+    expect([isRevealed(s.o.hand[0], s, 'o'), isRevealed(s.p.hand[0], s, 'p')]).toEqual([true, false]);
+  });
+
+  it('lets the defender divide the damage with Defensive Formation', () => {
+    const s = advanceTo(table(['o-craw_wurm', 'grizzly_bears', 'gray_ogre', 'defensive_formation'], { active: 'o', phase: 'COMBAT_BLOCKERS', fights: [['o-craw_wurm', 'p-grizzly_bears'], ['o-craw_wurm', 'p-gray_ogre']] }), 'COMBAT_DAMAGE');
+    const asked = (s.pendingChoice ? s : go(s, { type: 'ADVANCE_PHASE' })).pendingChoice;
+    expect([asked.controller, asked.kind]).toEqual(['p', 'bandAttackerDamageOrder']);
+  });
+
+  it('finds the chosen kind with Abundance', () => {
+    const s = table(['abundance', 'jayemdae_tome']);
+    s.p.lib = [mine('grizzly_bears'), mine('forest'), mine('shock')];
+    const asked = use(s, 'p-jayemdae_tome');
+    expect(asked.pendingChoice.kind).toBe('abundance');
+    const done = answer(asked, 'LAND');
+    expect([ids(done.p.hand), ids(done.p.lib)]).toEqual([['p-forest'], ['p-shock', 'p-grizzly_bears']]);
+    expect(ids(answer(asked, 'DRAW').p.hand)).toEqual(['p-grizzly_bears']);
+  });
+
+  it('draws with Scrying Glass when the number and color are right', () => {
+    const s = table(['scrying_glass'], { oHand: ['shock', 'shock', 'forest'] });
+    const named = answer(use(s, 'p-scrying_glass', 'o'), '2');
+    expect(answer(named, 'R').p.hand).toHaveLength(1);
+    expect(answer(named, 'G').p.hand).toHaveLength(0);
   });
 });

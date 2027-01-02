@@ -185,6 +185,7 @@ export const OPS = {
   rayne: { needs: [] },
   showAndTell: { needs: [] },
   peekHand: { needs: [] },
+  scryingGlass: { needs: [] },
   tinker: { needs: [] },
   winds: { needs: [] },
   turnabout: { needs: [] },

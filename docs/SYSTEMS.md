@@ -4759,3 +4759,12 @@ if anything else happened because it left the battlefield.
 - SIMPLIFICATION: Temporal Aperture's card is played as the ability resolves or not at all.
 - SIMPLIFICATION: Thran Turbine's mana can be spent on anything.
 - SIMPLIFICATION: Caltrops triggers once for all attackers.
+
+## 36.23 The four cards of Urza's block that needed a decision
+
+- **Abundance:** before each draw its controller chooses to draw, or to find a land or a nonland card.
+- **Defensive Formation:** its controller divides each attacker's damage among its blockers, in the damage window that
+  banding uses. None of it goes to the player.
+- **Scrying Glass:** the player chooses a number (1 to the opponent's hand size, at least 3) and then a color.
+- **Telepathy:** the opponent's hand is shown, face up at the top of the table.
+- SIMPLIFICATION: the cards that Abundance passes over go to the bottom in the order they had.

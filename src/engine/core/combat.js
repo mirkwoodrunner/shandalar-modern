@@ -208,7 +208,9 @@ export function getNextDamageChoice(ns, firstStrike) {
     const others = c => settled.reduce((sum, shares) => sum + (shares[c.iid] ?? 0), 0);
     const inOrder = orderBlockersForDamage(ns, blockers);
     let choice;
-    if (shareDamage(blockers)) choice = askDivision(ns, att, asTakers(ns, blockers), defender, 'bandAttackerDamageOrder');
+    // Defensive Formation: "Rather than the attacking player, you assign the combat damage of each creature attacking you."
+    const formation = ns[defender].bf.some(c => c.assignsAttackDamage && !c.abilitiesLost);
+    if (formation || shareDamage(blockers)) choice = askDivision(ns, att, asTakers(ns, blockers), defender, 'bandAttackerDamageOrder');
     else {
       const takers = asTakers(ns, inOrder).map((r, i) => (tramples(att) ? { ...r, lethal: Math.max(0, r.lethal - others(inOrder[i])) } : r));
       if (takers.length && tramples(att) && getPow(att, ns) > takers.reduce((sum, r) => sum + r.lethal, 0)) {
