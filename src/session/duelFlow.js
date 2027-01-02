@@ -115,6 +115,9 @@ const UPKEEP = {
   abyssUpkeep: ({ iid }, _, __, s) => ({
     title: 'The Abyss: choose one of your creatures to be destroyed', options: abyssTargets(s, getBF(s, iid)).map(c => [c.iid, c.name, c]),
   }),
+  matrix: () => ({
+    title: 'Storage Matrix: choose which type untaps', options: [['artifact', 'Artifacts'], ['creature', 'Creatures'], ['land', 'Lands']],
+  }),
   untapOne: ({ cardName, iids, left = 1 }, { bf }) => ({
     title: `${cardName}: choose one to untap${left > 1 ? ` (${left} to go)` : ''}`, options: bf.filter(c => iids.includes(c.iid)).map(c => [c.iid, c.name, c]),
   }),
@@ -288,19 +291,33 @@ export function createDuelFlow(host) {
 
   // -- Paying ------------------------------------------------------------------
 
-  const affords = (cost, xVal = 0, exceptIid = null) => planPayment(state(), cost, xVal, exceptIid) !== null;
+  // Thran Turbine: while a spell is being paid for, its mana isn't there to pay with.
+  let casting = false;
+  const purse = () => {
+    const s = state();
+    const held = casting ? Math.min(s.p.noSpellMana ?? 0, s.p.mana.C) : 0;
+    return held ? { ...s, p: { ...s.p, mana: { ...s.p.mana, C: s.p.mana.C - held } } } : s;
+  };
+  function forSpell(run, on = true) {
+    const was = casting;
+    casting = on;
+    try { return run(); } finally { casting = was; }
+  }
+
+  const affords = (cost, xVal = 0, exceptIid = null) => planPayment(purse(), cost, xVal, exceptIid) !== null;
 
   function pay(cost, xVal = 0, exceptIid = null) {
-    const sources = planPayment(state(), cost, xVal, exceptIid);
+    const sources = planPayment(purse(), cost, xVal, exceptIid);
     if (!sources) throw new Error('Not enough mana.');
     for (const action of sources.flatMap(tapActions)) apply(action);
-    if (!canPay(state().p.mana, cost, xVal)) throw new Error('Not enough mana.');
+    if (!canPay(purse().p.mana, cost, xVal)) throw new Error('Not enough mana.');
   }
 
   /** Pays at once, or waits for the player to tap for it, and then does what was paid for. */
   function payThen(name, cost, xVal, except, done) {
-    const settle = () => { pay(cost, xVal, except); done(); };
-    if (manualMana && planPayment(state(), cost, xVal, except)?.length) paying = { name, cost, xVal, except, done: settle };
+    const spell = casting;
+    const settle = () => { forSpell(() => pay(cost, xVal, except), spell); done(); };
+    if (manualMana && planPayment(purse(), cost, xVal, except)?.length) paying = { name, cost, xVal, except, spell, done: settle };
     else settle();
   }
 
@@ -371,7 +388,8 @@ export function createDuelFlow(host) {
     return { pays: maxX ? Array.from({ length: maxX }, (_, i) => taps(i + 1)) : [taps(fixedX ?? 0)] };
   }
 
-  function spellOption(card, s) {
+  const spellOption = card => forSpell(() => offerSpell(card, purse()));
+  function offerSpell(card, s) {
     const cost = spellCost(card);
     let targets = spellTargets(card, s);
     // Semaphore: what is tapped to pay for it can't be chosen.
@@ -1082,7 +1100,7 @@ export function createDuelFlow(host) {
     if (choice) { choice.answer(); return null; }
     if (paying) {
       const { name, cost, xVal, except, done } = paying;
-      if (planPayment(s, cost, xVal, except)?.length === 0) { paying = null; done(); return null; }
+      if (planPayment(forSpell(purse, paying.spell), cost, xVal, except)?.length === 0) { paying = null; done(); return null; }
       const shown = cost.replace('X', '') + (xVal || '');
       return { kind: 'pay', title: `Tap mana for ${name}: ${shown.replace(/[{}]/g, '')}`, playable: playable().filter(o => o.kind === 'mana'), ...tapping() };
     }
@@ -1258,6 +1276,9 @@ export function createDuelFlow(host) {
 
   /** Asks whatever else this spell needs to know, one question at a time, and then casts it. */
   function prepareSpell(card, target, x, known = {}) {
+    forSpell(() => askSpell(card, target, x, known));
+  }
+  function askSpell(card, target, x, known) {
     const again = more => prepareSpell(card, target, x, { ...known, ...more });
     const pick = (title, choices, answer) => ask(title, [...choices, CANCEL], id => { if (id !== 'cancel') again(answer(id)); });
     const boughtCost = card.buyback && spellCost({ ...card, cost: withBuyback(card, state()) });

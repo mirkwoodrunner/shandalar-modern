@@ -1262,6 +1262,15 @@ export const UPKEEP_CHOICE_HANDLERS = {
       return left > 1 && rest.length ? queueUpkeepChoice(ns, { cardName, handlerKey: "untapOne", iids: rest, left: left - 1 }) : ns;
     },
   },
+  // Storage Matrix: action.choice is the type that untaps. Winter Orb and its like may then allow only so many of it.
+  matrix: {
+    resolve(s, { iids, caps }, action) {
+      const is = { artifact: isArt, creature: isCre, land: isLand }[action.choice];
+      const chosen = is ? iids.filter(iid => getBF(s, iid) && is(getBF(s, iid))) : [];
+      if (chosen.length > caps[action.choice]) return queueUpkeepChoice(s, { cardName: "Storage Matrix", handlerKey: "untapOne", iids: chosen, left: caps[action.choice] });
+      return chosen.reduce((ns, iid) => UPKEEP_CHOICE_HANDLERS.optionalUntap.resolve(ns, { iid, cardName: getBF(ns, iid).name }, { choice: "UNTAP" }), s);
+    },
+  },
   // Lord of the Pit: action.choice is the creature.
   lordsUpkeep: {
     resolve(s, choice, action) {

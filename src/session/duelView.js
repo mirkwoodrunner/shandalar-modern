@@ -7,7 +7,7 @@
 // iid in every zone, which is what makes the comparison reliable.
 
 import { computeCharacteristics } from '../engine/layers.js';
-import { auraCard, blocksOf, hasKw, homesGained, getBF, isBlocked, isCre, isLand, isRevealed, lentCards, numberOn, topIsRevealed } from '../engine/DuelCore.js';
+import { auraCard, blocksOf, hasKw, homesGained, getBF, isBlocked, isCre, isLand, isRevealed, lentCards, numberOn, topIsRevealed, apertureCard } from '../engine/DuelCore.js';
 import { dungeonRule } from '../engine/MapGenerator.js';
 import { ALL_CARDS, ARCHETYPES, getCardById } from '../data/cards.js';
 import { KEYWORDS } from '../data/keywords.js';
@@ -222,7 +222,7 @@ export const faceOf = (card, state) => cardView(card, state);
 /** How a card's text speaks of each event, to find the ability that triggered. */
 const TRIGGER_WORDS = {
   ON_UPKEEP_START: /upkeep/, ON_DRAW_STEP: /draw step/, ON_DRAW: /draw a card/, ON_END_STEP: /end step/,
-  ON_COMBAT_BEGIN: /combat/, ON_COMBAT_END: /end of combat/, ON_ATTACKS_DECLARED: /attack/,
+  ON_CREATURE_ATTACKS: /attack/, ON_COMBAT_BEGIN: /combat/, ON_COMBAT_END: /end of combat/, ON_ATTACKS_DECLARED: /attack/,
   ON_CREATURE_DIES: /dies|graveyard/, ON_PERMANENT_LEAVES_BF: /graveyard|leaves/,
   ON_DAMAGE_DEALT: /deals? damage/, ON_PLAYER_DAMAGED: /dealt damage|deals? damage/,
   ON_SPELL_CAST: /casts?/, ON_SPELL_RESOLVED: /spell .*resolves/, ON_TAP: /tapped|taps/, ON_ABILITY_ACTIVATED_NO_TAP: /activate/,
@@ -270,7 +270,9 @@ export function deckList() {
 export function duelView(state) {
   const rule = state.castleMod ?? dungeonRule({ id: state.dungeonMod });
   // Field of Dreams
-  const top = w => (topIsRevealed(state) && state[w].lib.length ? cardView(state[w].lib[0], state) : null);
+  // Temporal Aperture shows the top card too. The player's own lies beside the hand instead, where it is played from.
+  const top = w => (w === 'p' && apertureCard(state, 'p') ? null
+    : (topIsRevealed(state) || apertureCard(state, w)) && state[w].lib.length ? cardView(state[w].lib[0], state) : null);
   // With Shahrazad, the stakes are those of the duel that all this is in.
   let whole = state;
   while (whole.outerGame) whole = whole.outerGame;
@@ -291,7 +293,7 @@ export function duelView(state) {
       // Mana Beetle can be used from there, so it lies beside the hand.
       // So can what Brainwash or Graveyard Waltz lets the player play from exile.
       graveyard: [...state.p.gy.map(c => (c.graveMana || usableInGraveyard(c) ? { ...cardView(c, state), text: `${c.text}\n(It is in your graveyard.)`, besideHand: true } : cardView(c, state))),
-        ...lentCards(state, 'p').map(c => ({ ...cardView({ ...c, controller: 'p' }, state), text: `${c.text ?? ''}\n(It is in exile, and you can play it.)`, besideHand: true }))],
+        ...lentCards(state, 'p').map(c => ({ ...cardView({ ...c, controller: 'p' }, state), text: `${c.text ?? ''}\n(${c.fromTop ? 'It is on top of your library, and you can play it without paying its mana cost.' : 'It is in exile, and you can play it.'})`, besideHand: true }))],
       top: top('p'),
     },
     opponent: {

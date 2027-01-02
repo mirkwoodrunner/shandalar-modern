@@ -1221,10 +1221,19 @@ function askWaiting(state) {
 /** Every Aura on a creature that can move: { iid, name, host, controller }. */
 export const creatureAuras = state => everyone(state).filter(isCre).flatMap(host => (host.enchantments ?? []).filter(e => e.iid).map(e => ({ iid: e.iid, name: e.name, controller: e.controller, host })));
 /** A card that this player may play from exile: with Brainwash, or this turn with Graveyard Waltz. */
-export const lentCards = (state, who) => ["p", "o"].flatMap(w => (state[w].exile ?? []).filter(c => c.playBy === who && !(c.playTurn < state.turn)));
+export const lentCards = (state, who) => [...["p", "o"].flatMap(w => (state[w].exile ?? []).filter(c => c.playBy === who && !(c.playTurn < state.turn))),
+  // Temporal Aperture: the revealed card, and without paying its mana cost.
+  ...[apertureCard(state, who)].filter(Boolean).map(c => ({ ...c, controller: who, fromTop: true, ...(!isLand(c) && { cost: '0' }) }))];
+/** The card on top of `who`'s library that they may play this turn, or null. */
+export function apertureCard(state, who) {
+  const { aperture, lib } = state[who];
+  return aperture && aperture.turn === state.turn && lib[0]?.iid === aperture.iid ? lib[0] : null;
+}
 function playedFromExile(state, action) {
   const card = lentCards(state, action.who).find(c => c.iid === action.iid);
-  return card ? playedFrom(state, ["p", "o"].find(w => state[w].exile.includes(card)), "exile", card, action) ?? state : state;
+  if (!card) return state;
+  if (card.fromTop) return playedFrom(state, action.who, "lib", apertureCard(state, action.who), { ...action, free: true, xVal: 0 }) ?? state;
+  return playedFrom(state, ["p", "o"].find(w => state[w].exile.includes(card)), "exile", card, action) ?? state;
 }
 /** Plays a card that isn't in the player's hand, as `action` says. Null if the rules don't allow it. */
 export function playedFrom(state, zoneOf, zone, card, action, change = {}) {
@@ -5667,7 +5676,22 @@ function shifted(state) {
   return changed ? checkDeath(recomputeTypeEffects({ ...state, ...sides })) : state;
 }
 
+/**
+ * Thran Turbine's mana can't be spent to cast spells: a spell is cast with it set aside, and whatever else spends
+ * colorless mana spends it first.
+ */
 export function duelReducer(before, action) {
+  const side = action.who && before[action.who];
+  const held = action.type === 'CAST_SPELL' && side?.noSpellMana ? Math.min(side.noSpellMana, side.mana.C) : 0;
+  const shift = (s, by, note) => ({ ...s, [action.who]: { ...s[action.who], noSpellMana: note, mana: { ...s[action.who].mana, C: s[action.who].mana.C + by } } });
+  if (held) return shift(reducedBy(shift(before, -held, 0), action), held, held);
+  const after = reducedBy(before, action);
+  return ['p', 'o'].reduce((s, w) => {
+    const spent = (before[w]?.mana.C ?? 0) - (s[w]?.mana.C ?? 0);
+    return s[w]?.noSpellMana && spent > 0 ? { ...s, [w]: { ...s[w], noSpellMana: Math.max(0, s[w].noSpellMana - spent) } } : s;
+  }, after);
+}
+function reducedBy(before, action) {
   const state = withColorBlindness(before);
   const acted = shifted(withColorBlindness(afterSubgame(unmasked(state, outOfLife(dryAcidRain(stirring(buryShrunken(eveningFalls(signaled(staffed(askWaiting(whenUntapped(state, queenStirs(unlocked(cured(withoutSpent(frightened(moonlit(state, sacrificeKept(state, reduceAction(state, action), action), action)))))), action))))), action))))))));
   const ns = targeted(state, ownRules(state, acted));

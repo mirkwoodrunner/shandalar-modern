@@ -246,7 +246,8 @@ const OPS = {
     // Price of Progress counts what each player has. `holding` (Disorder): only a player with a creature of that color.
     if (to === 'eachPlayer') return [caster, foeOf(caster)].filter(w => !holding || state[w].bf.some(c => isCre(c) && hasColor(c, holding))).map(w => [w, printed?.count ? countOf(state, printed, { caster: w }) : amount]).reduce((s, [w, n]) => (n > 0 ? burn(s, card, w, n) : s), state);
     // Viashino Heretic: the controller of what is targeted.
-    const who = to === 'targetController' ? getBF(state, tgt)?.controller : playerOf(to, { caster, tgt, event });
+    // `subject` (Caltrops): the creature that the event is about, if it is still there.
+    const who = to === 'targetController' ? getBF(state, tgt)?.controller : to === 'subject' ? getBF(state, subjectOf(event))?.iid : playerOf(to, { caster, tgt, event });
     return amount > 0 && who ? burn(state, card, who, amount) : state;
   },
   draw: (state, { who = 'caster' }, { caster, tgt, amount, event }) => drawD(state, playerOf(who, { caster, tgt, event }), amount),
@@ -994,7 +995,6 @@ const OPS = {
     const tapped = idle.reduce((s, c) => tapPermanent(s, who, c.iid), state);
     return idle.length ? hurt(dlog(tapped, `${card.name} taps ${idle.length} creature(s).`, 'effect'), who, idle.length, card.name, { sourceIid: card.iid }) : tapped;
   },
-  sacrificeForLife: (state, _, { card, caster }) => askLater(state, 'gix', { source: card, who: caster }),
   regrowEnchantments: (state, _, { card, caster }) => state[caster].gy.filter(isEnch)
     .reduce((s, c) => zMove(s, c.iid, caster, caster, 'hand'), dlog(state, `${card.name} returns enchantment cards.`, 'effect')),
   /** Damping Engine: a permanent is sacrificed to ignore it until end of turn. */
@@ -1033,10 +1033,12 @@ const OPS = {
     if (tied.length < 2) return tied.length ? hurtCreature(state, tied[0].iid, 2, card.name, { sourceIid: card.iid }) : state;
     return askLater(state, 'scythe', { source: card, who: caster, tied: tied.map(c => c.iid) });
   },
+  /** Temporal Aperture: the top card may be played at any time its type allows this turn, while it stays on top. */
   aperture: (state, _, { card, caster }) => {
     const lib = shuffle(state[caster].lib);
-    const shuffled = { ...state, [caster]: { ...state[caster], lib } };
-    return lib.length ? askLater(dlog(shuffled, `${card.name}: ${caster} reveals ${lib[0].name}.`, 'effect'), 'aperture', { source: card, who: caster, iid: lib[0].iid }) : shuffled;
+    const aperture = lib.length ? { iid: lib[0].iid, turn: state.turn } : undefined;
+    const shuffled = { ...state, [caster]: { ...state[caster], lib, aperture } };
+    return lib.length ? dlog(shuffled, `${card.name}: ${caster} reveals ${lib[0].name}.`, 'effect') : shuffled;
   },
   recycleGraveyard(state, _, { card, tgt }) {
     const moved = state[tgt].gy.reduce((s, c) => zMove(s, c.iid, tgt, tgt, 'lib'), state);
@@ -1120,11 +1122,12 @@ const OPS = {
   },
   /** Wildfire: "Each player sacrifices four lands of their choice. Wildfire deals 4 damage to each creature." */
   wildfire: (state, _, { card, caster }) => askLater(state, 'wildfire', { source: card, players: [caster, foeOf(caster)], left: 4 }),
-  addMana(state, { mana, who = 'caster' }, { card, caster, event }) {
+  // `noSpells` (Thran Turbine): colorless mana that can't be spent to cast spells.
+  addMana(state, { mana, who = 'caster', noSpells }, { card, caster, event }) {
     const w = playerOf(who, { caster, event }); // Eladamri's Vineyard: the player whose main phase it is.
     const pool = { ...state[w].mana };
     for (const color of mana) pool[color] = (pool[color] || 0) + 1;
-    return dlog({ ...state, [w]: { ...state[w], mana: pool } }, `${card.name}: ${w} gets +${mana}.`, 'mana');
+    return dlog({ ...state, [w]: { ...state[w], mana: pool, ...(noSpells && { noSpellMana: (state[w].noSpellMana ?? 0) + mana.length }) } }, `${card.name}: ${w} gets +${mana}.`, 'mana');
   },
   /** `doomed`: "Destroy it at the beginning of the next end step." (Hornet Cannon) */
   createToken(state, { token, doomed, fleeting, who = 'caster' }, { card, caster: own, tgt, amount, event }) {

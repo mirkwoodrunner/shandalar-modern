@@ -844,3 +844,14 @@ describe('cycling', () => {
     expect(host.current().p.gy.map(c => c.iid)).toEqual(['jet']);
   });
 });
+
+describe('@engine Duel flow: Temporal Aperture', () => {
+  it('offers the top card to click, and casts it without mana', () => {
+    position({ phase: 'MAIN_1', active: 'p', stack: [], p: { bf: [], hand: [], lib: [{ ...bolt, iid: 'top', controller: 'p' }], aperture: { iid: 'top', turn: host.current().turn } }, o: { bf: [], hand: [], life: 20 } });
+    const { waiting } = untilAsked();
+    expect(waiting.playable).toContainEqual(expect.objectContaining({ iid: 'top', kind: 'spell' }));
+    act({ type: 'play', iid: 'top', target: 'o' });
+    untilAsked();
+    expect([host.current().o.life, host.current().p.lib]).toEqual([17, []]);
+  });
+});

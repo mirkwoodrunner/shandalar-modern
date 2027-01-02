@@ -1878,7 +1878,7 @@ export function checkLegendRule(state) {
 }
 
 export function burnMana(s, who, ruleset) {
-const { surge, half, ...side } = s[who];
+const { surge, half, noSpellMana, ...side } = s[who];
 const emptied = { ...s, [who]: { ...side, mana: { W:0,U:0,B:0,R:0,G:0,C:0 } } };
 if (!ruleset.manaBurn || side.bf.some(c => c.noBurn && !c.abilitiesLost)) return emptied; // Mana Magnet
 const u = Object.values(side.mana).reduce((a, b) => a + b, 0) - (surge ? Math.min(1, side.mana.C) : 0) + (half ? 1 : 0);

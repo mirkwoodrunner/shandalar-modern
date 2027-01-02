@@ -56,7 +56,7 @@ export const OPS = {
   pump: { needs: ['to'], may: ['power', 'toughness'] },
   grantKeyword: { needs: ['to', 'keyword'] },
   addCounters: { needs: ['to', 'counter', 'amount'] },
-  addMana: { needs: ['mana'], may: ['who'] },
+  addMana: { needs: ['mana'], may: ['who', 'noSpells'] },
   createToken: { needs: ['token', 'amount'], may: ['doomed', 'fleeting', 'who'] },
   discard: { needs: ['amount'], may: ['who', 'picks', 'only', 'upTo'] },
   extraTurn: { needs: [], may: ['who'] },
@@ -213,7 +213,6 @@ export const OPS = {
   putFromHand: { needs: [], may: ['subtype', 'creature', 'artifact', 'sneak'] },
   // Urza's block, artifacts and lands.
   trumpet: { needs: [] },
-  sacrificeForLife: { needs: [] },
   regrowEnchantments: { needs: [] },
   ignoreDamping: { needs: [] },
   discardHand: { needs: [] },

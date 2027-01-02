@@ -430,6 +430,8 @@ export const QUESTIONS = {
       options: [{ id: "DRAW", label: "Draw a card" }, { id: "LAND", label: "A land card" }, { id: "NONLAND", label: "A nonland card" }],
     }) : performDraws(ns, who, left, followUps, chained, studied, true);
   },
+  abundanceOrder: (ns, { source, who, iids, left, followUps }) => askWhich(ns, 'abundanceOrder', who, source,
+    "choose the next card to put on the bottom. The last one is at the very bottom", ns[who].lib.filter(c => iids.includes(c.iid)), { iids, left, followUps }, "Leave the rest as they are"),
   // Scrying Glass: "Choose a number greater than 0 and a color."
   glassNumber: (ns, { source, who }) => createPendingChoice(ns, {
     kind: 'glassNumber', controller: who, sourceCardId: source.iid, source, prompt: `${source.name}: choose a number of cards`,
@@ -624,16 +626,10 @@ export const QUESTIONS = {
     return cards.length ? askWhich(seen, 'takeCard', who, source, `choose a card to discard${left > 1 ? ` (${Math.min(left, cards.length)} to go)` : ""}`, cards, { from, left, only, upTo }, upTo ? "Done" : undefined) : seen;
   },
   // The artifacts and lands of Urza's block.
-  gix: (ns, { source, who }) => (ns[who].bf.length ? askWhich(ns, 'gix', who, source, "choose a permanent to sacrifice", ns[who].bf, {}, "None") : ns),
   undamp: (ns, { source, who }) => (ns[who].bf.length ? askWhich(ns, 'undamp', who, source, "choose a permanent to sacrifice", ns[who].bf, {}, "None") : ns),
   anyLife: (ns, { source, who }) => createPendingChoice(ns, { kind: 'anyLife', controller: who, sourceCardId: source.iid, source,
     prompt: `${source.name}: choose how much life to pay`, options: Array.from({ length: Math.max(1, ns[who].life) }, (_, n) => ({ id: String(n), label: String(n) })) }),
   scythe: (ns, { source, who, tied }) => askWhich(ns, 'scythe', who, source, "choose the creature that takes 2 damage", everyone(ns).filter(c => tied.includes(c.iid))),
-  aperture(ns, { source, who, iid }) {
-    const top = ns[who].lib.find(c => c.iid === iid);
-    return top ? createPendingChoice(ns, { kind: 'aperture', controller: who, sourceCardId: source.iid, source, iid, prompt: `${source.name}: you may play ${top.name} without paying its mana cost`,
-      options: [{ id: "PLAY", label: `Play ${top.name}` }, { id: "NO", label: "No" }] }) : ns;
-  },
   feedCard(ns, { source, who }) {
     const go = getBF(ns, source.iid);
     if (!go) return ns;
@@ -1343,7 +1339,19 @@ export const SECOND_ANSWERS = {
     let after = { ...ns, [who]: { ...ns[who], lib: [...(found ? [found] : []), ...rest, ...passed] } };
     if (found) after = zMove(after, found.iid, who, who, "hand");
     after = dlog(after, found ? `${source.name}: ${who} reveals ${[...passed, found].map(c => c.name).join(', ')} and takes ${found.name}.` : `${source.name}: ${who} finds no such card.`, "effect");
-    return performDraws(after, who, left - 1, followUps);
+    // "... on the bottom of your library in any order."
+    return new Set(passed.map(c => c.name)).size > 1
+      ? askLater(after, 'abundanceOrder', { source, who, iids: passed.map(c => c.iid), left: left - 1, followUps })
+      : performDraws(after, who, left - 1, followUps);
+  },
+  // Each one chosen goes under those chosen before it. The rest stay above them until it is their turn.
+  abundanceOrder(ns, { controller: who, source, iids, left, followUps }, id) {
+    const toBottom = (state, iid) => ({ ...state, [who]: { ...state[who], lib: [...state[who].lib.filter(c => c.iid !== iid), ...state[who].lib.filter(c => c.iid === iid)] } });
+    if (id === "NONE") return performDraws(iids.reduce(toBottom, ns), who, left, followUps);
+    const rest = iids.filter(iid => iid !== id);
+    const after = toBottom(ns, id);
+    return rest.length > 1 ? askLater(after, 'abundanceOrder', { source, who, iids: rest, left, followUps })
+      : performDraws(rest.reduce(toBottom, after), who, left, followUps);
   },
   glassNumber: (ns, { controller: who, source }, id) => createPendingChoice(ns, {
     kind: 'glassColor', controller: who, sourceCardId: source.iid, source, number: Number(id), prompt: `${source.name}: choose a color`,
@@ -1383,10 +1391,6 @@ export const SECOND_ANSWERS = {
     after = dlog(discardCard(after, who, lost.iid, { cause: 'effect', sourceName: source.name }), `${source.name}: ${who} discards ${lost.name} at random.`, "effect");
     return { ...after, [who]: { ...after[who], lib: shuffle(after[who].lib) } };
   },
-  gix(ns, { controller: who, source }, id) {
-    const c = id !== "NONE" && getBF(ns, id);
-    return c ? gainsLife(dlog(zMove(ns, id, who, c.owner ?? who, "gy"), `${who} sacrifices ${c.name}.`, "effect"), who, 1, source) : ns;
-  },
   undamp(ns, { controller: who, source }, id) {
     const c = id !== "NONE" && getBF(ns, id);
     if (!c) return ns;
@@ -1399,16 +1403,6 @@ export const SECOND_ANSWERS = {
     return checkDeath(dlog(altered(paid, source.iid, () => ({ lifePaid: life })), `${source.name}: ${who} pays ${life} life.`, "effect"));
   },
   scythe: (ns, { source }, id) => hurtCreature(ns, id, 2, source.name, { sourceIid: source.iid }),
-  aperture(ns, { controller: who, source, iid }, id) {
-    const top = ns[who].lib.find(c => c.iid === iid);
-    if (id !== "PLAY" || !top) return ns;
-    if (isLand(top)) {
-      // A land takes the land play of the turn.
-      if (ns.active !== who || ns.landsPlayed >= 1) return dlog(ns, `${source.name}: ${who} can't play a land now.`, "rule");
-      return { ...zMove(ns, iid, who, who, "bf"), landsPlayed: ns.landsPlayed + 1 };
-    }
-    return askLater(ns, 'freeCast', { source, who, iid });
-  },
   feedCard(ns, { controller: who, source }, id) {
     if (id !== "NONE") return discardCard(ns, who, id, { cause: 'cost', sourceName: source.name });
     const go = getBF(ns, source.iid);

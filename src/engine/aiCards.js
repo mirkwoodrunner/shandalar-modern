@@ -55,7 +55,9 @@ const beforeAttack = state => state.active === 'o' && quiet(state) && state.phas
 const theirPhase = (state, phase) => state.active === 'p' && quiet(state) && state.phase === phase;
 const blocksMade = state => quiet(state) && state.phase === PHASE.COMBAT_AFTER_BLOCKERS && !state.fogActive;
 // Mana left over at the end of the player's turn is mana for free.
-const spareMana = state => theirPhase(state, PHASE.END);
+// So is Thran Turbine's mana in the AI's own upkeep, which nothing else can use.
+const spareMana = state => theirPhase(state, PHASE.END)
+  || (Boolean(state.o.noSpellMana) && state.active === 'o' && quiet(state) && state.phase === PHASE.UPKEEP);
 /** Whether the AI can pay this much on top of everything in its hand that it could cast now. Iron Star asks for {1} right after a spell. */
 export function canSpare(state, more) {
   const wanted = state.o.hand.filter(c => !isLand(c) && buildTapActions(state, applyCostTax(c.cost, c, state)).affordable);
@@ -499,6 +501,8 @@ const sharedTypes = (state, who) => creatures(state, who).reduce((sum, c) => sum
 
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
+  claws_of_gix: true,
+  temporal_aperture: true,
   // The four of Urza's block that needed a decision.
   abundance: true,
   defensive_formation: true,
@@ -1237,7 +1241,8 @@ const URZA_ABILITIES = {
   barrins_codex: (card, state) => (spareMana(state) && (card.counters?.PAGE ?? 0) >= (isDoomed(card, state) ? 1 : 3) ? {} : null),
   brass_secretary: (card, state) => (isDoomed(card, state) || (spareMana(state) && state.o.hand.length === 0) ? {} : null),
   citanul_flute: () => null,
-  claws_of_gix: () => null,
+  // A permanent that is about to be lost anyway.
+  claws_of_gix: (card, state, ability) => { const food = doomedFuel(card, ability, state); return food ? { extra: { sacIid: food.iid }, urgent: true } : null; },
   copper_gnomes: (card, state) => (spareMana(state) && state.o.hand.some(c => isArt(c) && (c.cmc ?? 0) >= 5) ? {} : null),
   crystal_chimes: (card, state) => (spareMana(state) && state.o.gy.filter(isEnch).length >= 2 ? {} : null),
   damping_engine: () => null,
@@ -1252,7 +1257,7 @@ const URZA_ABILITIES = {
     const lost = who => state[who].bf.filter(c => (isArt(c) || isCre(c)) && (c.cmc ?? 0) === (card.counters?.FUSE ?? 0)).length;
     return lost('p') > lost('o') ? {} : null;
   },
-  temporal_aperture: (card, state) => (spareMana(state) ? {} : null),
+  temporal_aperture: (card, state) => (ownMain(state) ? {} : null),
   thran_foundry: (card, state) => (state.o.lib.length <= 3 ? at(['o']) : null),
   voltaic_key: () => null,
   scrying_glass: (card, state) => (spareMana(state) && state.p.hand.length ? at(['p']) : null),
@@ -4416,6 +4421,12 @@ export function planBoost(state, wanted) {
 /** Answers a choice about how a card works. The first option if there is nothing to weigh. */
 export function chooseOption(choice, state) {
   const ids = choice.options.map(o => o.id);
+  // Thran Turbine: mana that nothing uses would burn, so the AI takes it only if it has something to do with it.
+  if (choice.kind === 'triggered_ability_choice' && getBF(state, choice.sourceCardId)?.id === 'thran_turbine') {
+    const floating = { ...state, phase: PHASE.UPKEEP, pendingChoice: null, stack: [], triggerQueue: [],
+      o: { ...state.o, noSpellMana: 2, mana: { ...state.o.mana, C: state.o.mana.C + 2 } } };
+    return planAbility(floating) ? 'yes' : 'no';
+  }
   if (choice.kind === 'basicLandTypeChoice') {
     const land = state.p.bf.find(c => c.iid === choice.targetIid);
     // Merfolk with their lord walk past anyone who has an Island, and sea monsters attack nobody else.
@@ -4510,18 +4521,17 @@ const inPlayOf = (state, ids) => [...state.o.bf, ...state.p.bf].filter(c => ids.
 
 /** Answers to the questions of single cards, by the kind of the choice. */
 const ANSWERS = {
+  abundanceOrder: () => 'NONE',
   // A land while the AI is short of them, and then spells.
   abundance: (choice, state) => (state.o.bf.filter(isLand).length + state.o.hand.filter(isLand).length < 5 ? 'LAND' : 'NONLAND'),
   // The AI guesses from the colors that the player has shown.
   glassNumber: (choice, state) => String(Math.max(1, Math.min(choice.options.length, Math.round(state.p.hand.length / 2)))),
   glassColor: (choice, state, ids) => bestBy(ids, color => [...state.p.bf, ...state.p.gy].filter(c => hasColor(c, color)).length),
   // Artifacts of Urza's block
-  gix: () => 'NONE',
   undamp: (choice, state, ids) => bestBy(inPlayOf(state, ids), c => -worthOf(c, state))?.iid ?? 'NONE',
   // Half of the life, and never so much that a few attacks end the game.
   anyLife: (choice, state) => String(Math.max(0, Math.min(Math.floor(state.o.life / 2), state.o.life - 8))),
   scythe: (choice, state, ids) => bestOf(creatures(state, 'p').filter(c => ids.includes(c.iid)), state)?.iid ?? bestBy(inPlayOf(state, ids), c => -value(c, state)).iid,
-  aperture: () => 'PLAY',
   feedCard: (choice, state, ids) => bestBy(state.o.hand.filter(c => ids.includes(c.iid)), c => (isLand(c) ? 1 : -(c.cmc ?? 0)))?.iid ?? 'NONE',
   smoke: (choice, state, ids) => bestBy(inPlayOf(state, ids), c => (c.tapped ? 1 : 0) - worthOf(c, state)).iid,
   umbilicus: (choice, state, ids) => (ids.includes('NONE') && state.o.life > 8 ? 'NONE' : bestBy(inPlayOf(state, ids), c => (isLand(c) ? 1 : 0) - worthOf(c, state)).iid),

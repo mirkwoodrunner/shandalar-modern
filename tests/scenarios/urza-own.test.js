@@ -6,7 +6,7 @@
 import { aiDecide } from '../../src/engine/AI.js';
 import { chooseOption } from '../../src/engine/aiCards.js';
 import { describe, expect, it } from 'vitest';
-import { applyCostTax, attackBan, canBlockDuel, castableNow, getPow, getTou, hasColor, hasKw, isCre, isRevealed } from '../../src/engine/DuelCore.js';
+import { applyCostTax, attackBan, canBlockDuel, castableNow, getPow, getTou, hasColor, hasKw, isCre, isRevealed, lentCards } from '../../src/engine/DuelCore.js';
 import { advanceTo, answer, at, cast, casts, find, go, ids, mine, resolve, theirs, use } from './_table.js';
 
 const table = (cards, more = {}) => at({ p: cards.filter(id => !id.startsWith('o-')).map(id => mine(id)), o: cards.filter(id => id.startsWith('o-')).map(id => theirs(id.slice(2))), ...more });
@@ -509,7 +509,7 @@ describe('Urza block: artifacts and lands', () => {
   });
 
   it('sacrifices for Claws of Gix, Smokestack, Umbilicus and Masticore', () => {
-    const c = answer(use(table(['claws_of_gix', 'forest']), 'p-claws_of_gix'), 'p-forest');
+    const c = resolve(go(table(['claws_of_gix', 'forest']), { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'p-claws_of_gix', abilityId: 'claws_of_gix_life', sacIid: 'p-forest' }));
     expect([c.p.life, ids(c.p.bf)]).toEqual([21, ['p-claws_of_gix']]);
     const t = table(['smokestack', 'o-forest']);
     t.p.bf[0] = { ...t.p.bf[0], counters: { SOOT: 1 } };
@@ -597,7 +597,7 @@ describe('Urza block: artifacts and lands', () => {
   });
 
   it('has Caltrops, Thran Golem, Thran Lens, Wall of Junk and Hopping Automaton', () => {
-    const c = advanceTo(table(['o-caltrops', 'grizzly_bears'], { phase: 'COMBAT_ATTACKERS', fights: [['p-grizzly_bears']] }), 'COMBAT_AFTER_ATTACKERS');
+    const c = go(table(['o-caltrops', 'grizzly_bears'], { phase: 'COMBAT_ATTACKERS', fights: [['p-grizzly_bears']] }), { type: 'ADVANCE_PHASE' });
     expect(find(resolve(c), 'p-grizzly_bears').damage).toBe(1);
     const g = play(['thran_golem'], 'venomous_fangs', 'p-thran_golem');
     expect([size(g, 'p-thran_golem'), hasKw(find(g, 'p-thran_golem'), 'FLYING', g)]).toEqual([[5, 5], true]);
@@ -636,5 +636,50 @@ describe('Urza block: the four with a decision', () => {
     const named = answer(use(s, 'p-scrying_glass', 'o'), '2');
     expect(answer(named, 'R').p.hand).toHaveLength(1);
     expect(answer(named, 'G').p.hand).toHaveLength(0);
+  });
+});
+
+describe('Urza block: changes to the first version', () => {
+  it('asks the active player for a type with Storage Matrix', () => {
+    const t = table(['storage_matrix', 'forest', 'grizzly_bears']);
+    t.p.bf[1] = { ...t.p.bf[1], tapped: true };
+    t.p.bf[2] = { ...t.p.bf[2], tapped: true };
+    const asked = advanceTo({ ...t, active: 'o', phase: 'CLEANUP' }, 'UPKEEP');
+    expect(asked.pendingUpkeepChoice?.handlerKey).toBe('matrix');
+    const done = go(asked, { type: 'UPKEEP_CHOICE_RESOLVE', choice: 'land' });
+    expect([find(done, 'p-forest').tapped, find(done, 'p-grizzly_bears').tapped]).toEqual([false, true]);
+  });
+
+  it('lets Temporal Aperture\'s card be played later in the turn, while it stays on top', () => {
+    const t = table(['temporal_aperture']);
+    t.p.lib = [mine('lightning_bolt')];
+    const s = use(t, 'p-temporal_aperture');
+    expect([s.pendingChoice, ids(lentCards(s, 'p'))]).toEqual([null, ['p-lightning_bolt']]);
+    const cast = casts({ ...s, p: { ...s.p, mana: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 } } }, 'p-lightning_bolt', 'o');
+    expect([cast.o.life, cast.p.lib.length]).toEqual([17, 0]);
+    expect(lentCards({ ...s, turn: s.turn + 1 }, 'p')).toEqual([]);
+  });
+
+  it('keeps Thran Turbine\'s mana away from spells', () => {
+    const t = table(['rod_of_ruin'], { hand: ['sol_ring'], phase: 'UPKEEP' });
+    t.p.mana = { W: 0, U: 0, B: 0, R: 0, G: 0, C: 3 };
+    t.p.noSpellMana = 3;
+    const refused = go(t, { type: 'CAST_SPELL', who: 'p', iid: 'p-sol_ring' });
+    expect([refused.stack.length, refused.p.mana.C, refused.p.noSpellMana]).toEqual([0, 3, 3]);
+    const used = go(t, { type: 'ACTIVATE_ABILITY', who: 'p', iid: 'p-rod_of_ruin', tgt: 'o' });
+    expect([used.p.mana.C, used.p.noSpellMana]).toEqual([0, 0]);
+  });
+
+  it('triggers Caltrops once for each attacker', () => {
+    const c = go(table(['o-caltrops', 'grizzly_bears', 'gray_ogre'], { phase: 'COMBAT_ATTACKERS', fights: [['p-grizzly_bears'], ['p-gray_ogre']] }), { type: 'ADVANCE_PHASE' });
+    expect(c.stack).toHaveLength(2);
+  });
+
+  it('lets the player order what Abundance passes over', () => {
+    const t = table(['abundance', 'jayemdae_tome']);
+    t.p.lib = [mine('grizzly_bears'), mine('shock'), mine('forest'), mine('gray_ogre')];
+    const asked = answer(use(t, 'p-jayemdae_tome'), 'LAND');
+    expect(asked.pendingChoice.kind).toBe('abundanceOrder');
+    expect(ids(answer(asked, 'p-shock').p.lib)).toEqual(['p-gray_ogre', 'p-shock', 'p-grizzly_bears']);
   });
 });

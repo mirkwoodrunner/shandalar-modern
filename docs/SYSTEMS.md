@@ -4754,11 +4754,11 @@ if anything else happened because it left the battlefield.
 - **Angel's Trumpet, Thran Lens, Crosswinds, Thran Golem:** continuous effects in `layers.js`.
 - **Damping Engine:** its ability is open to either player and costs nothing. The permanent is chosen as it resolves.
 - **Urza's Armor:** 1 less of each damage to its controller. Loss of life is not damage.
-- SIMPLIFICATION: Claws of Gix chooses the permanent as the ability resolves, not as a cost.
-- SIMPLIFICATION: Storage Matrix picks the type that untaps the most permanents.
-- SIMPLIFICATION: Temporal Aperture's card is played as the ability resolves or not at all.
-- SIMPLIFICATION: Thran Turbine's mana can be spent on anything.
-- SIMPLIFICATION: Caltrops triggers once for all attackers.
+- **Claws of Gix:** the permanent is sacrificed as a cost, as with Goblin Bombardment.
+- **Storage Matrix:** the active player chooses the type in the untap step. The AI takes what is worth the most.
+- **Temporal Aperture:** the revealed card may be played until end of turn, whenever its type allows, while it is on top.
+- **Thran Turbine:** its mana can't be spent to cast spells (`noSpellMana` on the player).
+- **Caltrops:** one trigger for each attacker (`ON_CREATURE_ATTACKS`).
 
 ## 36.23 The four cards of Urza's block that needed a decision
 
@@ -4767,4 +4767,4 @@ if anything else happened because it left the battlefield.
   banding uses. None of it goes to the player.
 - **Scrying Glass:** the player chooses a number (1 to the opponent's hand size, at least 3) and then a color.
 - **Telepathy:** the opponent's hand is shown, face up at the top of the table.
-- SIMPLIFICATION: the cards that Abundance passes over go to the bottom in the order they had.
+- **Abundance** also lets its controller order the cards it passed over.

@@ -329,6 +329,8 @@ if (s.phase === PHASE.COMBAT_ATTACKERS && s.attackers && s.attackers.length > 0)
   }
   s = { ...s, attackers: ns.attackers, [s.active]: ns[s.active] };
   ns = emitEvent(ns, { type: 'ON_ATTACKS_DECLARED', payload: { attackerIids: [...s.attackers], attackingPlayer: s.active, activePlayer: s.active } });
+  // Caltrops: "Whenever a creature attacks", once for each one.
+  for (const cardId of s.attackers) ns = emitEvent(ns, { type: 'ON_CREATURE_ATTACKS', payload: { cardId, attackingPlayer: s.active, activePlayer: s.active } });
   ns = processTriggerQueue(ns);
   for (const iid of s.attackers) {
     const att = getBF(s, iid);
@@ -791,12 +793,20 @@ const limitOf = (id, printed = 1) => Math.min(...allBF_s.filter(x => x.id === id
 const staticOrbOut = allBF_s.some(x => x.id === "static_orb" && !x.tapped && !x.abilitiesLost);
 const untapLimits = [staticOrbOut && ["Static Orb", () => true, limitOf("static_orb", 2)], winterOrbOut && ["Winter Orb", isLand, 1],smokeOut && ["Smoke", isCre, limitOf("smoke")], dampingFieldOut && ["Damping Field", isArt, limitOf("damping_field")]].filter(Boolean);
 const wasTapped = new Set(tappedBefore);
-// Storage Matrix: only artifacts, only creatures or only lands untap. SIMPLIFICATION: the type that untaps the most.
+// Storage Matrix: "each player chooses artifact, creature, or land during their untap step." Only that type untaps.
 if (allBF_s.some(x => x.storageMatrix && !x.tapped && !x.abilitiesLost)) {
   const w = ns.active;
   const freed = ns[w].bf.filter(c => !c.tapped && wasTapped.has(c.iid));
-  const [most] = [isArt, isCre, isLand].map(is => ({ is, n: freed.filter(is).length })).sort((a, b) => b.n - a.n);
-  ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => (wasTapped.has(c.iid) && !most.is(c) ? { ...c, tapped: true } : c)) } };
+  const types = { artifact: isArt, creature: isCre, land: isLand };
+  const worth = c => 1 + (isCre(c) ? getPow(c, ns) + getTou(c, ns) : c.cmc ?? 0);
+  const [best] = Object.values(types).map(is => ({ is, sum: freed.filter(is).reduce((sum, c) => sum + worth(c), 0) })).sort((a, b) => b.sum - a.sum);
+  // The player is asked if it makes a difference. Everything waits, tapped, for the answer. The AI takes what is worth most.
+  const asks = w === "p" && freed.some(c => !Object.values(types).every(is => is(c) === is(freed[0])));
+  const stays = new Set(freed.filter(c => asks || !best.is(c)).map(c => c.iid));
+  ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => (stays.has(c.iid) ? { ...c, tapped: true } : c)) } };
+  // What Winter Orb and its like allow of the chosen type.
+  const caps = Object.fromEntries(Object.entries(types).map(([type, is]) => [type, Math.min(...untapLimits.filter(([name, limited]) => limited === is || name === "Static Orb").map(l => l[2]))]));
+  if (asks) ns = queueUpkeepChoice(ns, { cardName: "Storage Matrix", handlerKey: "matrix", iids: freed.map(c => c.iid), caps });
 }
 for (const [cardName, limited, limit] of untapLimits) {
   const w = ns.active;

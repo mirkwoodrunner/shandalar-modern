@@ -683,6 +683,17 @@ export const TEST_DECKS = [
     ],
   },
   {
+    id: 'urza-artifacts-2', name: 'Urza: more artifacts', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_ruby', 'mox_emerald', 'mox_jet', 'mox_pearl', 'mox_sapphire', 'sol_ring', 'sol_ring', 'claws_of_gix', 'temporal_aperture', 'storage_matrix', 'thran_turbine', 'rod_of_ruin', 'grizzly_bears'],
+    foeHand: ['mox_ruby', 'mox_emerald', 'mox_emerald', 'mox_pearl', 'mountain', 'forest', 'grizzly_bears', 'hill_giant', 'lightning_bolt'],
+    check: [
+      'Claws of Gix: you choose the permanent to sacrifice as you activate it.',
+      'Storage Matrix asks for a card type in your untap step.',
+      'Temporal Aperture\'s card lies beside your hand. Play it when you like before the turn ends.',
+      'Thran Turbine\'s mana pays for abilities and not for spells.',
+    ],
+  },
+  {
     id: 'urza-ai-artifacts', name: 'Urza: the opponent has artifacts', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
     hand: ['mox_ruby', 'mox_emerald', 'mox_jet', 'mox_pearl', 'mox_sapphire', 'sol_ring', 'sol_ring', 'sol_ring', 'grizzly_bears', 'craw_wurm', 'hill_giant', 'giant_growth'],
     foeHand: ['mox_ruby', 'mox_emerald', 'mox_jet', 'mox_pearl', 'mox_sapphire', 'sol_ring', 'sol_ring', 'sol_ring', 'angels_trumpet', 'caltrops', 'wirecat', 'thran_golem', 'urzas_armor', 'iron_maiden', 'metrognome', 'masticore', 'defense_grid', 'noetic_scales', 'junk_diver', 'wall_of_junk'],
@@ -698,6 +709,7 @@ export const TEST_DECKS = [
     foeHand: ['mox_ruby', 'mox_ruby', 'mox_emerald', 'mox_emerald', 'mountain', 'forest', 'craw_wurm', 'hill_giant', 'lightning_bolt'],
     check: [
       'Abundance asks before each of your draws.',
+      'After Abundance, you choose the order of the cards it passed over.',
       'With Telepathy, the opponent\'s hand lies face up at the top of the table.',
       'Scrying Glass asks for a number with a slider, and then for a color.',
       'With Defensive Formation, you divide the damage of attackers that you block with two creatures.',
