@@ -85,6 +85,7 @@ export function canBlockDuel(bl, at, defBf, state = null) {
 if (bl.tapped) return false;
 if (state && everyone(state).some(x => x.noBlocks && !x.abilitiesLost)) return false; // Bedlam
 if (state && serene(state, bl)) return false;
+if (bl.shunsEnchantments && !bl.abilitiesLost && state && everyone(state).some(isEnch)) return false; // Wirecat
 // Charging Rhino: "can't be blocked by more than one creature."
 if (at.oneBlockerOnly && !at.abilitiesLost && Object.entries(state?.blockers ?? {}).some(([iid, attId]) => attId === at.iid && iid !== bl.iid)) return false;
 // Trumpeting Armodon, Crashing Boars: one that has to block a creature blocks no other one instead, if it can block that one.
@@ -807,6 +808,8 @@ export function filteredDamagePreventionMatches(filter, sourceCard, state) {
 
 export function hurt(s, who, amt, src = "", meta = null) {
 amt = vaporBoost(s, meta, amt);
+// Urza's Armor: "If a source would deal damage to you, prevent 1 of that damage."
+if (amt > 0 && !meta?.isLifeLoss) amt = Math.max(0, amt - s[who].bf.filter(c => c.armors && !c.abilitiesLost).length);
 // Kry Shield: "prevent all damage that would be dealt this turn by target
 // creature you control" (source-side, any recipient, general).
 if (amt > 0 && meta?.sourceIid) {
@@ -1417,6 +1420,7 @@ if (fromZone === 'bf' && tz !== 'bf' && !opts.suppressLeaveEvent) {
     previousController: fw,
     wasLand: isLand(card),
     wasArtifact: isArt(card),
+    wasEnchantment: isEnch(card), // Scrapheap
     wasCreature: isCre(card),
     wasToken: Boolean(card.isToken), // Jinxed Ring
     owner: card.owner ?? fw,
@@ -1991,6 +1995,11 @@ export function performDiscardMutation(state, who, card, payload) {
   ns = emitEvent(ns, { type: 'ON_DISCARD', payload });
   // Psychic Purge: "When a spell or ability an opponent controls causes you to discard this card, that player loses 5 life."
   const { actor } = state.turnState;
+  // Metrognome: "... causes you to discard this card, create four 1/1 colorless Gnome artifact creature tokens."
+  if (card.gnomesOnDiscard && payload.cause === 'effect' && actor && actor !== who) {
+    const source = { ...card, controller: who };
+    ns = trigger(ns, { card: source, controller: who, run: 'script' }, { source, steps: [{ op: 'createToken', token: 'gnome', amount: card.gnomesOnDiscard }] });
+  }
   if (card.id === 'psychic_purge' && payload.cause === 'effect' && actor && actor !== who) {
     ns = trigger(ns, { card, controller: who, run: 'loseLife', event: 'ON_DISCARD', targets: [actor] }, { who: actor, amount: 5, name: card.name });
   }

@@ -859,7 +859,12 @@ export const castsLikeInstant = (card, state, who) => isQuick(card) || freeByAlu
 /** Arcane Laboratory: "Each player can't cast more than one spell each turn." */
 const hadOneSpell = (state, who) => (state.turnState?.spellsCast?.[who] ?? 0) >= 1 && everyone(state).some(c => c.oneSpellEach && !c.abilitiesLost);
 
+/** Damping Engine: this player has more permanents than the other, and has not bought their way past it this turn. */
+export const damped = (state, who) => everyone(state).some(c => c.damps && !c.abilitiesLost) && !state.turnState?.undamped?.includes(who)
+  && state[who].bf.length > state[who === "p" ? "o" : "p"].bf.length;
+
 export const castableNow = (card, state, who) => (!card.castOnly || CAST_ONLY[card.castOnly](state, who))
+  && !((isCre(card) || isArt(card) || isEnch(card) || isLand(card)) && damped(state, who))
   && !(!isLand(card) && hadOneSpell(state, who))
   && !state[who].grounded?.includes(card.iid) && !isBottled(card, state) && !waitsInLine(card, state, who)
   // Silence, a rule of some dungeons (docs/SYSTEMS.md S9.5): nobody can cast instants.
@@ -959,6 +964,11 @@ export function attackBan(state, c) {
   // battlefield during their last turn."
   if (all.some(x => x.id === "arboria") && !state[foe].busyLastTurn) return "Arboria hides a player who did nothing on their last turn";
   if (!state.attackers.includes(c.iid) && state.attackers.length >= fightersAllowed(state)) return `no more than ${fightersAllowed(state)} creatures can attack (Caverns of Despair)`;
+  // Crawlspace: "No more than two creatures can attack you each combat."
+  const crawl = state[foe].bf.find(x => x.attackersAllowed && !x.abilitiesLost);
+  if (crawl && !state.attackers.includes(c.iid) && state.attackers.length >= crawl.attackersAllowed) return `no more than ${crawl.attackersAllowed} creatures can attack (${crawl.name})`;
+  // Wirecat: "This creature can't attack or block if an enchantment is on the battlefield."
+  if (c.shunsEnchantments && !c.abilitiesLost && all.some(isEnch)) return "an enchantment is on the battlefield";
   // "Non-Eye creatures you control can't attack."
   if (!isOfType(c, "Eye") && own.some(x => x.id === "evil_eye_of_orms_by_gore" && !x.abilitiesLost)) return "only Eyes can (Evil Eye of Orms-by-Gore)";
   // "Except for creatures named Akron Legionnaire and artifact creatures, creatures you control can't attack."
@@ -968,7 +978,7 @@ export function attackBan(state, c) {
 /** What an Oracle en-Vec has told the active player for this turn: [{ who, iids, since }]. */
 export const ordersNow = state => (state.orders ?? []).filter(o => o.who === state.active && state.turn > o.since);
 /** Does defender keep this creature from attacking? Rolling Stones: "Wall creatures can attack as though they didn't have defender." */
-export const heldByDefender = (state, c) => hasKw(c, KEYWORDS.DEFENDER.id, state) && !c.canAttackDespiteDefender
+export const heldByDefender = (state, c) => hasKw(c, KEYWORDS.DEFENDER.id, state) && !c.canAttackDespiteDefender && c.attacksAsThoughTurn !== state.turn
   && !(isWall(c) && everyone(state).some(x => x.wallsAttack && !x.abilitiesLost));
 /** Why nobody can play a land right now, or null. */
 export function landBan(state) {
@@ -5912,6 +5922,7 @@ case "PLAY_LAND": {
   // matching guard at the top of zMove.)
   const noLands = landBan(s);
   if (noLands) return dlog(s, noLands, "rule");
+  if (damped(s, w)) return dlog(s, `Damping Engine: ${w} has the most permanents and can't play lands.`, "rule");
   if (c && isBottled(c, s)) return dlog(s, `City in a Bottle: ${c.name} can't be played.`, "rule");
   if (c && isOneTooMany(c, s, w)) return dlog(s, `${w} can't play ${c.name} now.`, "rule");
   if (!c) return playedFromExile(s, action);

@@ -30,6 +30,12 @@ export function evaluateCondition(state, card, condition, payload) {
       && (!condition.nonbasic || !land.subtype?.includes('Basic'));
   }
   // The red cards of Urza's block.
+  // The artifacts and lands of Urza's block.
+  if (condition.type === 'foesUpkeep') return payload.activePlayer !== card.controller; // Iron Maiden, Wheel of Torture
+  if (condition.type === 'ownUpkeep') return payload.activePlayer === card.controller; // Masticore
+  if (condition.type === 'noCreatures') return !state[card.controller].bf.some(isCre); // Thran Quarry
+  if (condition.type === 'creatureRemains') return everyone(state).some(c => isCre(c) && c.iid !== payload.cardId); // Lifeline
+  if (condition.type === 'ownPermanentBuried') return payload.destination === 'gy' && payload.owner === card.controller && (payload.wasArtifact || payload.wasEnchantment); // Scrapheap
   // The green cards of Urza's block.
   if (condition.type === 'foeCreatures') return state[foeOf(card.controller)].bf.filter(isCre).length >= condition.amount; // Defense of the Heart
   if (condition.type === 'fungusDied') return (payload.fungus ?? 0) > 0; // Sporogenesis

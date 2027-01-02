@@ -189,6 +189,8 @@ export const TOKEN_DB = [
   { tokenId: "hornet", name: "Hornet", type: "Artifact Creature", subtype: "Insect", power: 1, toughness: 1, color: "", keywords: [KEYWORDS.FLYING.id, KEYWORDS.HASTE.id] },
   // Echo Chamber's copy takes everything from the creature that it copies. Volrath's Laboratory gives its token a color and a type.
   { tokenId: "echo", name: "Copy", type: "Creature", power: 0, toughness: 0, color: "", keywords: [] },
+  { tokenId: "gnome", name: "Gnome", type: "Artifact Creature", subtype: "Gnome", power: 1, toughness: 1, color: "", keywords: [] },
+  { tokenId: "phyrexian_minion", name: "Phyrexian Minion", type: "Creature", subtype: "Minion", power: 0, toughness: 0, color: "B", keywords: [] },
   { tokenId: "specimen", name: "Specimen", type: "Creature", power: 2, toughness: 2, color: "", keywords: [] },
   // Keeper of the Beasts
   { tokenId: "beast", name: "Beast", type: "Creature", subtype: "Beast", power: 2, toughness: 2, color: "G", keywords: [] },

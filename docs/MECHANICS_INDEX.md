@@ -8172,6 +8172,17 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | The AI's use of them | `OTHER_AURAS`, `WHEN`, `URZA_SPELLS`, `URZA_ABILITIES`, `ANSWERS` in `aiCards.js` |
 | Tests | `tests/scenarios/urza-own.test.js`; card tests `urza-green`, `urza-ai-green` |
 
+## Urza's block, step 4: the artifacts and lands -- 2027-01-01
+
+| What | Where |
+|---|---|
+| The 50 artifacts and lands with a rule of their own | `cardsUrza.js`; new ops in `core/scripts.js`, new questions in `core/questions.js`, new conditions in `core/triggers.js` |
+| Attack, block, cost and untap limits | `DuelCore.js`, `core/turn.js`, `core/state.js`, `core/mana.js` |
+| Continuous effects | `layers.js` |
+| The Gnome and Phyrexian Minion tokens | `src/data/tokens.js` |
+| The AI's use of them | `WHEN`, `URZA_ABILITIES`, `ANSWERS` in `aiCards.js` |
+| Tests | `tests/scenarios/urza-own.test.js`; card tests `urza-artifacts`, `urza-ai-artifacts` |
+
 ## Playtest notes on the Tempest card tests -- 2027-01-01
 
 | What | Where |

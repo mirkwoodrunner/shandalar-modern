@@ -162,7 +162,9 @@ const orders = !requireEnchantment && isChaotic(targetCard) ? state[targetCard.c
 const chills = requireEnchantment ? 0 : [...state.p.bf, ...state.o.bf].filter(x => x.taxesColor && !x.abilitiesLost && hasColor(targetCard, x.taxesColor.color)).reduce((sum, x) => sum + x.taxesColor.by, 0);
 // Sphere of Resistance: "Spells cost {1} more to cast."
 const spheres = requireEnchantment ? 0 : [...state.p.bf, ...state.o.bf].filter(x => x.raisesSpells && !x.abilitiesLost).length;
-const tax = spheres + (dimmed ? 3 * glooms : 0) + chills + orders.reduce((sum, x) => sum + (x.taxesChaotic ?? 0), 0);
+// Defense Grid: "Each spell costs {3} more to cast except during its controller's turn."
+const grids = requireEnchantment || state.active === targetCard.controller ? 0 : everyone(state).filter(x => x.taxesOffTurn && !x.abilitiesLost).reduce((sum, x) => sum + x.taxesOffTurn, 0);
+const tax = grids + spheres + (dimmed ? 3 * glooms : 0) + chills + orders.reduce((sum, x) => sum + (x.taxesChaotic ?? 0), 0);
 // Incessant Tomtoms: "White spells cost your opponents {1}{W} more to cast."
 const drums = requireEnchantment || !hasColor(targetCard, 'W') ? 0 : state[targetCard.controller === 'p' ? 'o' : 'p'].bf.filter(x => x.id === "incessant_tomtoms" && !x.abilitiesLost).length;
 costStr += "W".repeat(drums);
@@ -230,7 +232,9 @@ instantOrEnchantment: c => isInst(c) || isEnch(c),
 
 // Stone Calendar, Planar Gate and Mana Matrix: how much less this spell costs its controller.
 export const spellDiscount = (card, state) => (state[card.controller]?.bf ?? [])
-.reduce((sum, c) => sum + (c.discount && DISCOUNTED[c.discount.on](card) ? c.discount.by : 0), 0);
+.reduce((sum, c) => sum + (c.discount && DISCOUNTED[c.discount.on](card) ? c.discount.by : 0), 0)
+// Urza's Incubator: creature spells of the chosen type, whoever casts them, cost {2} less.
++ (isCre(card) ? 2 * everyone(state).filter(c => c.incubates && !c.abilitiesLost && c.chosenType && card.subtype?.split(' ').includes(c.chosenType)).length : 0);
 
 // The mana that X costs in this spell: twice as much with {X}{X} (Recall, Part Water), and less by what is left of a
 // discount once the rest of the generic mana is free.

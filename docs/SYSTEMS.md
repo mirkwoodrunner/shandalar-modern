@@ -4748,3 +4748,14 @@ if anything else happened because it left the battlefield.
   color it needs.
 - SIMPLIFICATION: Lone Wolf and Thorn Elemental ask when they are blocked, as a triggered ability.
 - SIMPLIFICATION: Argothian Elder untaps up to two lands of its controller, chosen as the ability resolves.
+
+## 36.22 Rules of the artifacts and lands of Urza's block with code of their own
+
+- **Angel's Trumpet, Thran Lens, Crosswinds, Thran Golem:** continuous effects in `layers.js`.
+- **Damping Engine:** its ability is open to either player and costs nothing. The permanent is chosen as it resolves.
+- **Urza's Armor:** 1 less of each damage to its controller. Loss of life is not damage.
+- SIMPLIFICATION: Claws of Gix chooses the permanent as the ability resolves, not as a cost.
+- SIMPLIFICATION: Storage Matrix picks the type that untaps the most permanents.
+- SIMPLIFICATION: Temporal Aperture's card is played as the ability resolves or not at all.
+- SIMPLIFICATION: Thran Turbine's mana can be spent on anything.
+- SIMPLIFICATION: Caltrops triggers once for all attackers.

@@ -673,6 +673,26 @@ export const TEST_DECKS = [
     ],
   },
   {
+    id: 'urza-artifacts', name: 'Urza: artifacts and lands', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_ruby', 'mox_emerald', 'mox_jet', 'mox_pearl', 'mox_sapphire', 'sol_ring', 'sol_ring', 'sol_ring', 'masticore', 'karn_silver_golem', 'powder_keg', 'smokestack', 'phyrexian_processor', 'phyrexian_colossus', 'quicksilver_amulet', 'fodder_cannon', 'mobile_fort', 'lotus_blossom', 'citanul_flute', 'shivan_gorge'],
+    foeHand: ['mox_ruby', 'mox_emerald', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'mountain', 'forest', 'grizzly_bears', 'hill_giant', 'gray_ogre', 'serra_angel', 'lightning_bolt'],
+    check: [
+      'Masticore asks for a card at your upkeep.',
+      'Phyrexian Processor asks how much life to pay.',
+      'Phyrexian Colossus is blocked only by three or more creatures.',
+    ],
+  },
+  {
+    id: 'urza-ai-artifacts', name: 'Urza: the opponent has artifacts', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
+    hand: ['mox_ruby', 'mox_emerald', 'mox_jet', 'mox_pearl', 'mox_sapphire', 'sol_ring', 'sol_ring', 'sol_ring', 'grizzly_bears', 'craw_wurm', 'hill_giant', 'giant_growth'],
+    foeHand: ['mox_ruby', 'mox_emerald', 'mox_jet', 'mox_pearl', 'mox_sapphire', 'sol_ring', 'sol_ring', 'sol_ring', 'angels_trumpet', 'caltrops', 'wirecat', 'thran_golem', 'urzas_armor', 'iron_maiden', 'metrognome', 'masticore', 'defense_grid', 'noetic_scales', 'junk_diver', 'wall_of_junk'],
+    check: [
+      'Urza\'s Armor prevents 1 of each damage to the opponent.',
+      'Caltrops deals 1 damage to each of your attackers.',
+      'Defense Grid makes your spells cost {3} more on the opponent\'s turn.',
+    ],
+  },
+  {
     id: 'urza-auras', name: 'Urza: Auras that come back, and free spells', deck: 'GREEN_STOMPY', opponent: 'GOBLIN_RAIDER',
     hand: ['mox_emerald', 'mox_emerald', 'mox_emerald', 'mox_pearl', 'mox_pearl', 'mox_sapphire', 'mox_sapphire', 'mox_sapphire', 'grizzly_bears', 'rancor', 'launch', 'momentum', 'treachery', 'peregrine_drake', 'snap'],
     foeHand: ['mox_ruby', 'mox_ruby', 'mox_ruby', 'mox_jet', 'mox_jet', 'hill_giant', 'gray_ogre', 'lightning_bolt', 'terror'],

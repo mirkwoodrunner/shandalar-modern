@@ -549,6 +549,15 @@ function collectEffects(card, state) {
     effects.push({ layer: '7c', ...anthem(ownBf, 'Orcish Oriflamme', 1, 0), enterTs: 0 });
   }
 
+  // Angel's Trumpet: all creatures have vigilance. Thran Lens: all permanents are colorless.
+  if (isCre(card) && allBf.some(src => src.allVigilant && !src.abilitiesLost)) effects.push({ layer: 6, addKeywords: [KEYWORDS.VIGILANCE.id], enterTs: 0 });
+  if (allBf.some(src => src.colorlessAll && !src.abilitiesLost)) effects.push({ layer: 5, setColor: '', enterTs: Number.MAX_SAFE_INTEGER });
+  // Thran Golem: "As long as this creature is enchanted, it gets +2/+2 and has flying, first strike, and trample."
+  if (card.golemWhileEnchanted && card.enchantments?.length && !card.abilitiesLost) {
+    effects.push({ layer: 6, addKeywords: [KEYWORDS.FLYING.id, KEYWORDS.FIRST_STRIKE.id, KEYWORDS.TRAMPLE.id], enterTs: card.enterTs ?? 0 });
+    effects.push({ layer: '7c', power: 2, toughness: 2, enterTs: card.enterTs ?? 0 });
+  }
+
   // Crosswinds: "Creatures with flying get -2/-0."
   if (isCre(card)) {
     for (const src of allBf) if (src.crosswinds && !src.abilitiesLost) effects.push({ layer: '7c', power: -2, toughness: 0, ifFlying: true, enterTs: src.enterTs ?? 0 });

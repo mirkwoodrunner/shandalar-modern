@@ -173,10 +173,10 @@ export const QUESTIONS = {
   // how many were. `may`: they can stop before that.
   // `land`: Wood Elves look for a Forest, which doesn't have to be basic. `named`: Welkin Hawk looks for another one.
   // `creature`: Survival of the Fittest looks for any creature card.
-  searchLand(ns, { source, who, to, left, may, tapped, land, named, creature, any, type, taken = 0 }) {
-    const found = ns[who].lib.filter(c => (named ? c.name === named : creature ? isCre(c) : type === 'Artifact' ? isArt(c) : type === 'Enchantment' ? isEnch(c) &&(!c.subtype?.includes('Aura') || hostsFor(ns, { ...c, controller: who }).length > 0) : type ? isOfType(c, type) : isLand(c) && (any || (land ? c.subtype?.split(" ").includes(land) : c.subtype?.startsWith("Basic")))));
+  searchLand(ns, { source, who, to, left, may, tapped, land, named, creature, any, type, atMost, taken = 0 }) {
+    const found = ns[who].lib.filter(c => (atMost === undefined || (c.cmc ?? 0) <= atMost) && (named? c.name === named : creature ? isCre(c) : type === 'Artifact' ? isArt(c) : type === 'Enchantment' ? isEnch(c) &&(!c.subtype?.includes('Aura') || hostsFor(ns, { ...c, controller: who }).length > 0) : type ? isOfType(c, type) : isLand(c) && (any || (land ? c.subtype?.split(" ").includes(land) : c.subtype?.startsWith("Basic")))));
     const what = named ?? (creature ? "creature card" : type ? `${type.toLowerCase()} card` : any ? "land card" : land ? `${land} card` : "basic land card");
-    const args = { to, left, may, tapped, land, named, creature, any, type, taken };
+    const args = { to, left, may, tapped, land, named, creature, any, type, atMost, taken };
     // Whoever finds nothing still gets to see that.
     if (!found.length && !taken && ns[who].lib.length && left) return askWhich(ns, 'searchLand', who, source, `no ${what} in your library`, [], args, "Done");
     if (!left || !found.length) {
@@ -266,8 +266,8 @@ export const QUESTIONS = {
   // -- Red cards of Urza's block --
   // "Search your library for a card, put that card into your hand, discard a card at random, then shuffle."
   gamble: (ns, { source, who }) => (ns[who].lib.length ? askWhich(ns, 'gamble', who, source, "choose a card", ns[who].lib) : ns),
-  putFromHand(ns, { source, who, subtype, creature, sneak }) {
-    const cards = ns[who].hand.filter(c => (creature ? isCre(c) : isPerm(c)) && (!subtype || (c.subtype ?? '').includes(subtype)));
+  putFromHand(ns, { source, who, subtype, creature, artifact, sneak }) {
+    const cards = ns[who].hand.filter(c => (creature ? isCre(c) : artifact ? isArt(c) : isPerm(c)) &&(!subtype || (c.subtype ?? '').includes(subtype)));
     return cards.length ? askWhich(ns, 'putFromHand', who, source, "you may choose a card to put onto the battlefield", cards, { sneak }, "None") : ns;
   },
   weld(ns, { source, who, target }) {
@@ -608,6 +608,26 @@ export const QUESTIONS = {
     const seen = only ? dlog(ns, `${source.name} shows ${from}'s hand: ${ns[from].hand.map(c => c.name).join(", ")}.`, "effect") : ns;
     return cards.length ? askWhich(seen, 'takeCard', who, source, `choose a card to discard${left > 1 ? ` (${Math.min(left, cards.length)} to go)` : ""}`, cards, { from, left, only, upTo }, upTo ? "Done" : undefined) : seen;
   },
+  // The artifacts and lands of Urza's block.
+  gix: (ns, { source, who }) => (ns[who].bf.length ? askWhich(ns, 'gix', who, source, "choose a permanent to sacrifice", ns[who].bf, {}, "None") : ns),
+  undamp: (ns, { source, who }) => (ns[who].bf.length ? askWhich(ns, 'undamp', who, source, "choose a permanent to sacrifice", ns[who].bf, {}, "None") : ns),
+  anyLife: (ns, { source, who }) => createPendingChoice(ns, { kind: 'anyLife', controller: who, sourceCardId: source.iid, source,
+    prompt: `${source.name}: choose how much life to pay`, options: Array.from({ length: Math.max(1, ns[who].life) }, (_, n) => ({ id: String(n), label: String(n) })) }),
+  scythe: (ns, { source, who, tied }) => askWhich(ns, 'scythe', who, source, "choose the creature that takes 2 damage", everyone(ns).filter(c => tied.includes(c.iid))),
+  aperture(ns, { source, who, iid }) {
+    const top = ns[who].lib.find(c => c.iid === iid);
+    return top ? createPendingChoice(ns, { kind: 'aperture', controller: who, sourceCardId: source.iid, source, iid, prompt: `${source.name}: you may play ${top.name} without paying its mana cost`,
+      options: [{ id: "PLAY", label: `Play ${top.name}` }, { id: "NO", label: "No" }] }) : ns;
+  },
+  feedCard(ns, { source, who }) {
+    const go = getBF(ns, source.iid);
+    if (!go) return ns;
+    return ns[who].hand.length ? askWhich(ns, 'feedCard', who, source, `you may discard a card. If you don't, you sacrifice ${source.name}`, ns[who].hand, {}, `Sacrifice ${source.name}`)
+      : dlog(zMove(ns, go.iid, go.controller, go.owner ?? go.controller, "gy"), `${who} sacrifices ${go.name}.`, "effect");
+  },
+  smoke: (ns, { source, who, left }) => (left > 0 && ns[who].bf.length
+    ? askWhich(ns, 'smoke', who, source, `choose a permanent to sacrifice${left > 1 ? ` (${left} to go)` : ""}`, ns[who].bf, { left }) : ns),
+  umbilicus: (ns, { source, who }) => (ns[who].bf.length ? askWhich(ns, 'umbilicus', who, source, "choose a permanent to return to hand, or pay 2 life", ns[who].bf, {}, ns[who].life >= 2 ? "Pay 2 life" : null) : ns),
   // The green cards of Urza's block.
   wurm(ns, { source, who, owner, next }) {
     const lands = ns[who].bf.filter(c => isLand(c));
@@ -632,7 +652,7 @@ export const QUESTIONS = {
     const ids = kind === 'any' ? [who, foeOf(who), ...pool.map(c => c.iid)] : pool.map(c => c.iid);
     if (left <= 0 || !ids.length) return ns;
     const options = ids.map(id => (id === "p" || id === "o" ? { id, label: id === who ? "You" : "Your opponent" } : { id, label: getBF(ns, id).name }));
-    const ask = { destroy: "choose a permanent to destroy", return: "choose a permanent to return", protect: "choose what to prevent 1 damage to" }[does];
+    const ask = { tap: "choose a land to tap", destroy: "choose a permanent to destroy",return: "choose a permanent to return", protect: "choose what to prevent 1 damage to" }[does];
     return createPendingChoice(ns, { kind: 'upTo', controller: who, sourceCardId: source.iid, source, upToKind: kind, does, steps, left,
       prompt: `${source.name}: ${ask} (${left} to go)`, options: [...options, { id: "NONE", label: "Done" }] });
   },
@@ -1323,6 +1343,46 @@ export const SECOND_ANSWERS = {
     after = dlog(discardCard(after, who, lost.iid, { cause: 'effect', sourceName: source.name }), `${source.name}: ${who} discards ${lost.name} at random.`, "effect");
     return { ...after, [who]: { ...after[who], lib: shuffle(after[who].lib) } };
   },
+  gix(ns, { controller: who, source }, id) {
+    const c = id !== "NONE" && getBF(ns, id);
+    return c ? gainsLife(dlog(zMove(ns, id, who, c.owner ?? who, "gy"), `${who} sacrifices ${c.name}.`, "effect"), who, 1, source) : ns;
+  },
+  undamp(ns, { controller: who, source }, id) {
+    const c = id !== "NONE" && getBF(ns, id);
+    if (!c) return ns;
+    const after = dlog(zMove(ns, id, who, c.owner ?? who, "gy"), `${who} sacrifices ${c.name} and ignores ${source.name} until end of turn.`, "effect");
+    return { ...after, turnState: { ...after.turnState, undamped: [...(after.turnState.undamped ?? []), who] } };
+  },
+  anyLife(ns, { controller: who, source }, id) {
+    const life = Number(id) || 0;
+    const paid = { ...ns, [who]: { ...ns[who], life: ns[who].life - life } };
+    return checkDeath(dlog(altered(paid, source.iid, () => ({ lifePaid: life })), `${source.name}: ${who} pays ${life} life.`, "effect"));
+  },
+  scythe: (ns, { source }, id) => hurtCreature(ns, id, 2, source.name, { sourceIid: source.iid }),
+  aperture(ns, { controller: who, source, iid }, id) {
+    const top = ns[who].lib.find(c => c.iid === iid);
+    if (id !== "PLAY" || !top) return ns;
+    if (isLand(top)) {
+      // A land takes the land play of the turn.
+      if (ns.active !== who || ns.landsPlayed >= 1) return dlog(ns, `${source.name}: ${who} can't play a land now.`, "rule");
+      return { ...zMove(ns, iid, who, who, "bf"), landsPlayed: ns.landsPlayed + 1 };
+    }
+    return askLater(ns, 'freeCast', { source, who, iid });
+  },
+  feedCard(ns, { controller: who, source }, id) {
+    if (id !== "NONE") return discardCard(ns, who, id, { cause: 'cost', sourceName: source.name });
+    const go = getBF(ns, source.iid);
+    return go ? dlog(zMove(ns, go.iid, go.controller, go.owner ?? go.controller, "gy"), `${who} sacrifices ${go.name}.`, "effect") : ns;
+  },
+  smoke(ns, { controller: who, source, left }, id) {
+    const c = getBF(ns, id);
+    return c ? askLater(dlog(zMove(ns, id, who, c.owner ?? who, "gy"), `${who} sacrifices ${c.name}.`, "effect"), 'smoke', { source, who, left: left - 1 }) : ns;
+  },
+  umbilicus(ns, { controller: who }, id) {
+    if (id === "NONE") return dlog({ ...ns, [who]: { ...ns[who], life: ns[who].life - 2 } }, `${who} pays 2 life.`, "effect");
+    const c = getBF(ns, id);
+    return c ? dlog(zMove(ns, id, who, c.owner ?? who, "hand"), `${who} returns ${c.name} to hand.`, "effect") : ns;
+  },
   wurm(ns, { controller: who, source, owner, next }, id) {
     if (id === "NONE") return next ? askLater(ns, 'wurm', { source, who: foeOf(who), owner, next: false }) : ns;
     const land = getBF(ns, id);
@@ -1692,8 +1752,8 @@ export const MORE_ANSWERS = {
     const seen = dlog(ns, `${source.name} shows ${from}'s hand: ${ns[from].hand.map(c => c.name).join(", ") || "no cards"}.`, "effect");
     return lost.reduce((s, c) => dlog(discardCard(s, from, c.iid, { cause: 'effect', sourceName: source.name }), `${source.name}: ${from} discards ${c.name}.`, "effect"), seen);
   },
-  searchLand(ns, { controller: who, source, to, left, may, tapped, land, named, creature, any, type, taken }, id) {
-    const next = { source, who, to, may, tapped, land, named, creature, any, type };
+  searchLand(ns, { controller: who, source, to, left, may, tapped, land, named, creature, any, type, atMost, taken }, id) {
+    const next = { source, who, to, may, tapped, land, named, creature, any, type, atMost };
     if (id === "NONE") return askLater(ns, 'searchLand', { ...next, left: 0, taken });
     const moved = zMove(ns, id, who, who, to);
     // Academy Rector can put an Aura onto the battlefield, and then it needs something to enchant.

@@ -499,6 +499,22 @@ const sharedTypes = (state, who) => creatures(state, who).reduce((sum, c) => sum
 
 // When to cast each of these. `true` is for cards that are good at any time.
 const WHEN = {
+  // Artifacts of Urza's block
+  barrins_codex: true, caltrops: true, lotus_blossom: true, thran_turbine: true, urzas_armor: true, urzas_incubator: true,
+  angels_trumpet: state => creatures(state, 'p').length >= creatures(state, 'o').length,
+  crawlspace: state => creatures(state, 'p').length >= 3,
+  damping_engine: state => state.p.bf.length > state.o.bf.length + 1,
+  defense_grid: state => state.p.hand.length >= state.o.hand.length,
+  grafted_skullcap: state => state.o.hand.length <= 1,
+  iron_maiden: state => state.p.hand.length >= 6,
+  lifeline: state => creatures(state, 'o').length > creatures(state, 'p').length,
+  noetic_scales: state => creatures(state, 'p').length > creatures(state, 'o').length && state.o.hand.length >= 3,
+  scrapheap: state => state.o.bf.some(c => isArt(c) || isEnch(c)),
+  smokestack: state => state.o.bf.length >= state.p.bf.length + 2,
+  storage_matrix: state => count(state, 'p', c => c.tapped) > count(state, 'o', c => c.tapped),
+  thran_lens: state => state.p.bf.some(c => c.color) || state.p.hand.length >= 3,
+  umbilicus: state => count(state, 'o', isLand) >= count(state, 'p', isLand),
+  wheel_of_torture: state => state.p.hand.length <= 2,
   // Green cards of Urza's block
   exploration: true, multanis_presence: true, sporogenesis: true,
   carpet_of_flowers: state => state.p.bf.some(c => isLandOf(c, 'Island')),
@@ -1212,6 +1228,31 @@ const verses = card => card.counters?.VERSE ?? 0;
 const ripe = (card, state, n) => verses(card) >= n || (verses(card) > 0 && isDoomed(card, state));
 const theirCount = (state, is) => count(state, 'p', is);
 const URZA_ABILITIES = {
+  // Artifacts and lands of Urza's block
+  barrins_codex: (card, state) => (spareMana(state) && (card.counters?.PAGE ?? 0) >= (isDoomed(card, state) ? 1 : 3) ? {} : null),
+  brass_secretary: (card, state) => (isDoomed(card, state) || (spareMana(state) && state.o.hand.length === 0) ? {} : null),
+  citanul_flute: () => null,
+  claws_of_gix: () => null,
+  copper_gnomes: (card, state) => (spareMana(state) && state.o.hand.some(c => isArt(c) && (c.cmc ?? 0) >= 5) ? {} : null),
+  crystal_chimes: (card, state) => (spareMana(state) && state.o.gy.filter(isEnch).length >= 2 ? {} : null),
+  damping_engine: () => null,
+  hopping_automaton: () => null,
+  jhoiras_toolbox: () => null,
+  metrognome: (card, state) => (spareMana(state) ? {} : null),
+  mishras_helix: () => null,
+  mobile_fort: () => null,
+  phyrexian_colossus: (card, state) => (card.tapped && state.o.life >= 16 && ownMain(state) ? {} : null),
+  phyrexian_processor: (card, state) => (spareMana(state) && (card.lifePaid ?? 0) > 0 ? {} : null),
+  powder_keg: (card, state) => {
+    const lost = who => state[who].bf.filter(c => (isArt(c) || isCre(c)) && (c.cmc ?? 0) === (card.counters?.FUSE ?? 0)).length;
+    return lost('p') > lost('o') ? {} : null;
+  },
+  temporal_aperture: (card, state) => (spareMana(state) ? {} : null),
+  thran_foundry: (card, state) => (state.o.lib.length <= 3 ? at(['o']) : null),
+  voltaic_key: () => null,
+  whetstone: (card, state) => (spareMana(state) && state.p.lib.length < state.o.lib.length ? {} : null),
+  karn_silver_golem: () => null,
+  lotus_blossom: () => null,
   // Green cards of Urza's block
   argothian_elder: () => null,
   elvish_piper: (card, state) => (spareMana(state) && state.o.hand.some(c => isCre(c) && (c.cmc ?? 0) >= 4) ? {} : null),
@@ -4463,6 +4504,16 @@ const inPlayOf = (state, ids) => [...state.o.bf, ...state.p.bf].filter(c => ids.
 
 /** Answers to the questions of single cards, by the kind of the choice. */
 const ANSWERS = {
+  // Artifacts of Urza's block
+  gix: () => 'NONE',
+  undamp: (choice, state, ids) => bestBy(inPlayOf(state, ids), c => -worthOf(c, state))?.iid ?? 'NONE',
+  // Half of the life, and never so much that a few attacks end the game.
+  anyLife: (choice, state) => String(Math.max(0, Math.min(Math.floor(state.o.life / 2), state.o.life - 8))),
+  scythe: (choice, state, ids) => bestOf(creatures(state, 'p').filter(c => ids.includes(c.iid)), state)?.iid ?? bestBy(inPlayOf(state, ids), c => -value(c, state)).iid,
+  aperture: () => 'PLAY',
+  feedCard: (choice, state, ids) => bestBy(state.o.hand.filter(c => ids.includes(c.iid)), c => (isLand(c) ? 1 : -(c.cmc ?? 0)))?.iid ?? 'NONE',
+  smoke: (choice, state, ids) => bestBy(inPlayOf(state, ids), c => (c.tapped ? 1 : 0) - worthOf(c, state)).iid,
+  umbilicus: (choice, state, ids) => (ids.includes('NONE') && state.o.life > 8 ? 'NONE' : bestBy(inPlayOf(state, ids), c => (isLand(c) ? 1 : 0) - worthOf(c, state)).iid),
   // Green cards of Urza's block
   // With lands to spare, one of them buys the Wurm back a turn later.
   wurm: (choice, state, ids) => (choice.owner === 'p' && count(state, 'o', isLand) >= 5 ? bestBy(inPlayOf(state, ids), c => (c.tapped ? 1 : 0) - worthOf(c, state))?.iid ?? 'NONE' : 'NONE'),

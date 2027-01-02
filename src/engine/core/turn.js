@@ -56,7 +56,9 @@ export function drawForTurn(state, who, skip, waltz) {
   for (const mine of [...ns.p.bf, ...ns.o.bf].filter(c => c.drawStep === "howlingMine" && !c.tapped && !c.abilitiesLost)) {
     ns = drawD(dlog(ns, `${mine.name}: ${who} draws an additional card.`, "draw"), who);
   }
-  ns = offerSylvan(ns, who, state[who].hand.map(c => c.iid), ns[who].bf.filter(c => c.drawStep === "sylvanLibrary").length);
+  // Grafted Skullcap: "At the beginning of your draw step, draw an additional card."
+  for (const cap of ns[who].bf.filter(c => c.drawStep === "skullcap" && !c.abilitiesLost)) ns = drawD(dlog(ns, `${cap.name}: ${who} draws an additional card.`, "draw"), who);
+  ns = offerSylvan(ns, who, state[who].hand.map(c => c.iid),ns[who].bf.filter(c => c.drawStep === "sylvanLibrary").length);
   // SBE: check deck-out
   const drawWin = checkWinConditions(ns);
   return drawWin && !ns.over ? { ...ns, over: { winner: drawWin.winner, reason: drawWin.reason } } : ns;
@@ -410,6 +412,15 @@ if (s.phase === PHASE.COMBAT_BLOCKERS) {
     ns = dlog(altered({ ...ns, blockers: rest }, blId, () => ({ blocking: null })), `${small.name} can't block without a creature with greater power.`, 'rule');
     s = { ...s, blockers: rest, [small.controller]: ns[small.controller] };
   }
+  // Phyrexian Colossus: "This creature can't be blocked except by three or more creatures."
+  for (const id of s.attackers ?? []) {
+    const big = getBF(ns, id);
+    const on = Object.keys(s.blockers ?? {}).filter(blId => s.blockers[blId] === id);
+    if (!big?.minBlockers || big.abilitiesLost || !on.length || on.length >= big.minBlockers) continue;
+    const rest = Object.fromEntries(Object.entries(s.blockers).filter(([, attId]) => attId !== id));
+    ns = on.reduce((acc, blId) => altered(acc, blId, () => ({ blocking: null })), dlog({ ...ns, blockers: rest }, `${big.name} can't be blocked by fewer than ${big.minBlockers} creatures.`, 'rule'));
+    s = { ...s, blockers: rest, p: ns.p, o: ns.o };
+  }
   for (const [blId, attId] of allBlocks(s)) {
     const bl = getBF(ns, blId);
     const att = getBF(ns, attId);
@@ -584,6 +595,12 @@ if (next === PHASE.END) {
   // ON_END_STEP: unscoped, like ON_UPKEEP_START -- fires once per turn cycle for
   // the turn's active player (this engine has a single END phase per turn, not a
   // separate end step per player). Khabál Ghoul.
+  // Lifeline: "return the first card to the battlefield ... at the beginning of the next end step."
+  for (const iid of ns.turnState.lifelines ?? []) {
+    const owner = ['p', 'o'].find(x => ns[x].gy.some(c => c.iid === iid));
+    if (owner) ns = zMove(dlog(ns, `Lifeline returns ${ns[owner].gy.find(c => c.iid === iid).name}.`, 'effect'), iid, owner, owner, 'bf');
+  }
+  ns = { ...ns, turnState: { ...ns.turnState, lifelines: undefined } };
   ns = emitEvent(ns, { type: 'ON_END_STEP', payload: { activePlayer: ns.active } });
   ns = processTriggerQueue(ns);
   // Voodoo Doll: "At the beginning of your end step, if this artifact is
@@ -628,7 +645,7 @@ ns = { ...ns, active: nx };
 ns = dlog(ns, `-- Turn ${ns.turn + 1} — ${nx} --`, "phase");
 }
 ns = { ...ns, turn: ns.turn + 1, landsPlayed: 0, attackers: [], blockers: {}, ...(ns.alsoBlocks && { alsoBlocks: {} }), spellsThisTurn: 0,
-  turnState: { ...ns.turnState, muted: undefined, voids: undefined, noEvasion: undefined, traitors: undefined, stayBlocked: undefined, waltzed: undefined, lifeDoubled: undefined, sorceries: undefined, martyrs: undefined, drewInDrawStep: undefined, creatureHits: undefined, shrieks: undefined, killers: undefined, fights: undefined, lastBlocks: undefined, glyphsOfLife: undefined, glyphsOfDoom: undefined, authority: undefined, didSomething: undefined, noAttacks: undefined, tabernacleSettled: undefined, damageTakers: undefined, instantsCast: undefined, spellsCast: undefined, muck: undefined, carpets: undefined, fell: undefined, falter: undefined, hurtWho: undefined, discardedValue: undefined, rods: undefined, manaExplosions: undefined, tappedBasics: undefined, lastAttackers: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], combatDamageShares: {}, bandOf: {} } };
+  turnState: { ...ns.turnState, muted: undefined, voids: undefined, noEvasion: undefined, traitors: undefined, stayBlocked: undefined, waltzed: undefined, lifeDoubled: undefined, sorceries: undefined, martyrs: undefined, drewInDrawStep: undefined, creatureHits: undefined, shrieks: undefined, killers: undefined, fights: undefined, lastBlocks: undefined, glyphsOfLife: undefined, glyphsOfDoom: undefined, authority: undefined, didSomething: undefined, noAttacks: undefined, tabernacleSettled: undefined, damageTakers: undefined, instantsCast: undefined, spellsCast: undefined, muck: undefined, carpets: undefined, undamped: undefined, fell: undefined, falter: undefined, hurtWho: undefined, discardedValue: undefined, rods: undefined, manaExplosions: undefined, tappedBasics: undefined, lastAttackers: [], sengirDamagedIids: [], powerSurgeUntappedCount: 0, attackedThisCombat: [], mustAttackEligible: [], venomTargets: [], combatDamageShares: {}, bandOf: {} } };
 // Meditate: "You skip your next turn."
 while (ns[ns.active].skipTurns > 0) {
   const who = ns.active;
@@ -774,6 +791,13 @@ const limitOf = (id, printed = 1) => Math.min(...allBF_s.filter(x => x.id === id
 const staticOrbOut = allBF_s.some(x => x.id === "static_orb" && !x.tapped && !x.abilitiesLost);
 const untapLimits = [staticOrbOut && ["Static Orb", () => true, limitOf("static_orb", 2)], winterOrbOut && ["Winter Orb", isLand, 1],smokeOut && ["Smoke", isCre, limitOf("smoke")], dampingFieldOut && ["Damping Field", isArt, limitOf("damping_field")]].filter(Boolean);
 const wasTapped = new Set(tappedBefore);
+// Storage Matrix: only artifacts, only creatures or only lands untap. SIMPLIFICATION: the type that untaps the most.
+if (allBF_s.some(x => x.storageMatrix && !x.tapped && !x.abilitiesLost)) {
+  const w = ns.active;
+  const freed = ns[w].bf.filter(c => !c.tapped && wasTapped.has(c.iid));
+  const [most] = [isArt, isCre, isLand].map(is => ({ is, n: freed.filter(is).length })).sort((a, b) => b.n - a.n);
+  ns = { ...ns, [w]: { ...ns[w], bf: ns[w].bf.map(c => (wasTapped.has(c.iid) && !most.is(c) ? { ...c, tapped: true } : c)) } };
+}
 for (const [cardName, limited, limit] of untapLimits) {
   const w = ns.active;
   const freed = ns[w].bf.filter(c => limited(c) && !c.tapped && wasTapped.has(c.iid));

@@ -6,7 +6,7 @@
 export const AIMS = ['ownPermanent', 'redSpell', 'nontoken', 'flyingAttacker', 'nonartifactNonblack', 'bigCreature', 'smallCreature', 'cheapBuriedCreature', 'wall', 'inCombat', 'groundedAttacker', 'greenCreature', 'whiteCreature', 'artifactOrEnchantment', 'landOrNonblack', 'creatureAura', 'ownBuriedEnchantment', 'foesNonblack', 'any', 'player', 'opponent', 'permanent', 'creature', 'land', 'artifact', 'enchantment', 'flyer', 'legend',
   'grounded', 'nonblack', 'tappedCreature', 'blocker', 'blockedCreature', 'thing', 'ownThing', 'attacker', 'itsBlocker', 'hurtCreature', 'nonbasicLand',
   'shadowed', 'shadowAttacker', 'firstStriker', 'trampler', 'ownCreature', 'foesEnchantment', 'ownAttacker', 'reflection', 'quickSpell', 'anySpell',
-  'artifactOrCreature', 'nontokenCreature', 'allured', 'playerSpell', 'atSelf', 'bountied', 'accompanied', 'fighter', 'foesCreature',
+  'artifactOrCreature', 'nontokenCreature', 'artifactCreature', 'noncreatureArtifact', 'otherBuriedArtifact', 'allured', 'playerSpell', 'atSelf', 'bountied', 'accompanied', 'fighter', 'foesCreature',
   'buriedCreature', 'ownBuriedCard', 'ownBuriedCreature', 'ownBuriedArtifact', 'ownBuriedLand', 'ownBuriedInstant', 'ownBuriedSorcery'];
 
 /** Each op, with the fields it needs and the ones it may have. */
@@ -45,7 +45,7 @@ export const OPS = {
   licid: { needs: ['end'], may: ['mod', 'abilities', 'triggers', 'control'] },
   unlicid: { needs: [] },
   sacrifice: { needs: ['amount'], may: ['who'] },
-  searchLand: { needs: ['amount'], may: ['tapped', 'may', 'land', 'to', 'any', 'type', 'creature'] },
+  searchLand: { needs: ['amount'], may: ['tapped', 'may', 'land', 'to', 'any', 'type', 'creature', 'atMost'] },
   bounceLater: { needs: [], may: ['to'] },
   cantBlock: { needs: ['to'] },
   cantAttack: { needs: ['to'] },
@@ -209,7 +209,27 @@ export const OPS = {
   // Urza's block, the red cards with a rule of their own.
   falter: { needs: [] },
   gamble: { needs: [] },
-  putFromHand: { needs: [], may: ['subtype', 'creature', 'sneak'] },
+  putFromHand: { needs: [], may: ['subtype', 'creature', 'artifact', 'sneak'] },
+  // Urza's block, artifacts and lands.
+  trumpet: { needs: [] },
+  sacrificeForLife: { needs: [] },
+  regrowEnchantments: { needs: [] },
+  ignoreDamping: { needs: [] },
+  discardHand: { needs: [] },
+  awakenArtifact: { needs: [] },
+  lifeline: { needs: [] },
+  blossom: { needs: ['amount'] },
+  mayAttack: { needs: [] },
+  weigh: { needs: [] },
+  payAnyLife: { needs: [] },
+  minion: { needs: [] },
+  keg: { needs: ['amount'] },
+  scythe: { needs: [] },
+  aperture: { needs: [] },
+  recycleGraveyard: { needs: [] },
+  feedCard: { needs: [] },
+  smoke: { needs: [] },
+  umbilicus: { needs: [] },
   anyoneSacrificesLand: { needs: [] }, // Urza's block, green
   carpet: { needs: [] },
   enchantmentsToTop: { needs: [] },
@@ -238,7 +258,7 @@ export const OPS = {
 
 const WHO = ['caster', 'opponent', 'target', 'eventPlayer', 'targetOwner', 'deadController', 'eventController'];
 /** Amounts that are counted as the spell or ability resolves. `{ count: group, times? }`, `{ buried: name, plus }`, `{ counters: kind }` and `{ perRemoved: n }` are others. */
-const COUNTED = ['x', 'sacrificedPower', 'sacrificedToughness', 'targetHand', 'targetValue', 'eventAmount', 'attackers', 'ownCounters', 'ownHand', 'share', 'eventToughness', 'sacrificedValue', 'handLead', 'discardedValue', 'eventFungus'];
+const COUNTED = ['x', 'sacrificedPower', 'sacrificedToughness', 'targetHand', 'targetValue', 'eventAmount', 'attackers', 'ownCounters', 'ownHand', 'share', 'eventToughness', 'sacrificedValue', 'handLead', 'discardedValue', 'eventFungus', 'pages', 'petals', 'fuses', 'handOverFour', 'handUnderThree'];
 
 /** Every list of steps on a card: [{ where, steps, aim }]. */
 export function scriptsOf(card) {

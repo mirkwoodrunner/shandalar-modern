@@ -6,7 +6,7 @@
 import { aiDecide } from '../../src/engine/AI.js';
 import { chooseOption } from '../../src/engine/aiCards.js';
 import { describe, expect, it } from 'vitest';
-import { canBlockDuel, getPow, getTou, hasKw, isCre } from '../../src/engine/DuelCore.js';
+import { applyCostTax, attackBan, canBlockDuel, castableNow, getPow, getTou, hasColor, hasKw, isCre } from '../../src/engine/DuelCore.js';
 import { advanceTo, answer, at, cast, casts, find, go, ids, mine, resolve, theirs, use } from './_table.js';
 
 const table = (cards, more = {}) => at({ p: cards.filter(id => !id.startsWith('o-')).map(id => mine(id)), o: cards.filter(id => id.startsWith('o-')).map(id => theirs(id.slice(2))), ...more });
@@ -473,5 +473,138 @@ describe('Urza block: green', () => {
     expect(ids(p.p.bf)).toContain('p-craw_wurm');
     const u = casts(table(['o-forest', 'o-island'], { hand: ['plow_under'] }), 'p-plow_under', 'o-forest', { moreTgts: ['o-island'] });
     expect(u.o.bf).toEqual([]);
+  });
+});
+
+describe('Urza block: artifacts and lands', () => {
+  const upkeepOf = (s, w) => advanceTo({ ...s, active: w === 'p' ? 'o' : 'p', phase: 'CLEANUP' }, 'UPKEEP');
+  const endStep = s => advanceTo(s, 'CLEANUP');
+
+  it('taps the idle for Angel\'s Trumpet and gives vigilance', () => {
+    const s = table(['angels_trumpet', 'grizzly_bears']);
+    expect(hasKw(s.p.bf[1], 'VIGILANCE', advanceTo(s, 'MAIN_2'))).toBe(true);
+    const done = endStep(s);
+    expect([done.p.life, find(done, 'p-grizzly_bears').tapped]).toEqual([19, true]);
+  });
+
+  it('draws with Barrin\'s Codex and Brass Secretary, and destroys with Powder Keg', () => {
+    const b = table(['barrins_codex']);
+    b.p.bf[0] = { ...b.p.bf[0], counters: { PAGE: 2 } };
+    expect(use(b, 'p-barrins_codex').p.hand).toHaveLength(2);
+    expect(use(table(['brass_secretary']), 'p-brass_secretary').p.hand).toHaveLength(1);
+    const k = table(['powder_keg', 'o-grizzly_bears', 'o-craw_wurm']);
+    k.p.bf[0] = { ...k.p.bf[0], counters: { FUSE: 2 } };
+    expect(ids(use(k, 'p-powder_keg').o.bf)).toEqual(['o-craw_wurm']);
+  });
+
+  it('searches with Citanul Flute, and puts cards in with Copper Gnomes and Quicksilver Amulet', () => {
+    const f = table(['citanul_flute']);
+    f.p.lib = [mine('craw_wurm'), mine('grizzly_bears'), ...f.p.lib];
+    const s = use(f, 'p-citanul_flute', null, { xVal: 2 });
+    expect(s.pendingChoice.options.map(o => o.id)).toEqual(['p-grizzly_bears', 'NONE']);
+    const g = use(at({ p: [mine('copper_gnomes')], hand: ['sol_ring', 'grizzly_bears'] }), 'p-copper_gnomes');
+    expect(ids(answer(g, 'p-sol_ring').p.bf)).toEqual(['p-sol_ring']);
+    const q = use(at({ p: [mine('quicksilver_amulet')], hand: ['craw_wurm'] }), 'p-quicksilver_amulet');
+    expect(ids(answer(q, 'p-craw_wurm').p.bf)).toContain('p-craw_wurm');
+  });
+
+  it('sacrifices for Claws of Gix, Smokestack, Umbilicus and Masticore', () => {
+    const c = answer(use(table(['claws_of_gix', 'forest']), 'p-claws_of_gix'), 'p-forest');
+    expect([c.p.life, ids(c.p.bf)]).toEqual([21, ['p-claws_of_gix']]);
+    const t = table(['smokestack', 'o-forest']);
+    t.p.bf[0] = { ...t.p.bf[0], counters: { SOOT: 1 } };
+    const s = resolve(upkeepOf(t, 'o'));
+    expect(answer(s, 'o-forest').o.bf).toEqual([]);
+    const u = resolve(upkeepOf(table(['umbilicus', 'o-forest']), 'o'));
+    expect(answer(u, 'NONE').o.life).toBe(18);
+    const m = resolve(upkeepOf(table(['masticore']), 'p'));
+    expect(answer(m, 'NONE').p.bf).toEqual([]);
+  });
+
+  it('limits attacks and blocks: Crawlspace, Wirecat, Phyrexian Colossus', () => {
+    const s = table(['o-crawlspace', 'grizzly_bears', 'gray_ogre', 'hill_giant'], { phase: 'COMBAT_ATTACKERS' });
+    const two = ['p-grizzly_bears', 'p-gray_ogre', 'p-hill_giant'].reduce((t, iid) => go(t, { type: 'DECLARE_ATTACKER', iid }), s);
+    expect(two.attackers).toHaveLength(2);
+    expect(attackBan(table(['wirecat', 'crosswinds']), mine('wirecat', { controller: 'p' }))).toBe('an enchantment is on the battlefield');
+    const b = advanceTo(table(['phyrexian_colossus', 'o-grizzly_bears'], { phase: 'COMBAT_BLOCKERS', fights: [['p-phyrexian_colossus', 'o-grizzly_bears']] }), 'MAIN_2');
+    expect([b.o.life, ids(b.o.bf)]).toEqual([12, ['o-grizzly_bears']]);
+  });
+
+  it('changes costs: Defense Grid and Urza\'s Incubator, and stops the richer player with Damping Engine', () => {
+    const grid = table(['defense_grid'], { active: 'o' });
+    expect(applyCostTax('R', { ...mine('lightning_bolt'), controller: 'p' }, grid)).toBe('R3');
+    const inc = table(['urzas_incubator']);
+    inc.p.bf[0] = { ...inc.p.bf[0], chosenType: 'Bear' };
+    expect(applyCostTax('1G', { ...mine('grizzly_bears'), controller: 'p' }, inc)).toBe('0G');
+    const d = table(['damping_engine', 'forest'], { hand: ['grizzly_bears'] });
+    expect(castableNow(d.p.hand[0], d, 'p')).toBe(false);
+    const freed = answer(use(d, 'p-damping_engine'), 'p-forest');
+    expect(castableNow(freed.p.hand[0], freed, 'p')).toBe(true);
+  });
+
+  it('punishes hands: Iron Maiden, Wheel of Torture and Grafted Skullcap', () => {
+    const m = resolve(upkeepOf(table(['iron_maiden'], { oHand: ['shock', 'shock', 'shock', 'shock', 'shock', 'shock'] }), 'o'));
+    expect(m.o.life).toBe(18);
+    expect(resolve(upkeepOf(table(['wheel_of_torture']), 'o')).o.life).toBe(17);
+    expect(endStep(table(['grafted_skullcap'], { hand: ['shock'] })).p.hand).toEqual([]);
+  });
+
+  it('reduces damage with Urza\'s Armor, and weighs with Noetic Scales', () => {
+    expect(casts(table(['o-urzas_armor'], { hand: ['lightning_bolt'] }), 'p-lightning_bolt', 'o').o.life).toBe(18);
+    expect(ids(resolve(upkeepOf(table(['noetic_scales', 'o-craw_wurm']), 'o')).o.bf)).toEqual([]);
+  });
+
+  it('animates with Karn and Mobile Fort, and untaps with Voltaic Key', () => {
+    const k = use(table(['karn_silver_golem', 'sol_ring']), 'p-karn_silver_golem', 'p-sol_ring');
+    expect(size(k, 'p-sol_ring')).toEqual([1, 1]);
+    const f = use(table(['mobile_fort']), 'p-mobile_fort');
+    expect([size(f, 'p-mobile_fort'), attackBan(f, find(f, 'p-mobile_fort'))]).toEqual([[3, 5], null]);
+    const v = table(['voltaic_key', 'sol_ring']);
+    v.p.bf[1] = { ...v.p.bf[1], tapped: true };
+    expect(find(use(v, 'p-voltaic_key', 'p-sol_ring'), 'p-sol_ring').tapped).toBe(false);
+  });
+
+  it('brings cards back: Junk Diver, Crystal Chimes, Lifeline, Thran Foundry and Scrapheap', () => {
+    const j = casts(table(['junk_diver'], { hand: ['lightning_bolt'], pGy: [mine('sol_ring')] }), 'p-lightning_bolt', 'p-junk_diver');
+    expect(ids(answer(j, 'p-sol_ring').p.hand)).toEqual(['p-sol_ring']);
+    expect(ids(use(table(['crystal_chimes'], { pGy: [mine('crosswinds')] }), 'p-crystal_chimes').p.hand)).toEqual(['p-crosswinds']);
+    const l = casts(table(['lifeline', 'grizzly_bears', 'o-gray_ogre'], { hand: ['lightning_bolt'] }), 'p-lightning_bolt', 'p-grizzly_bears');
+    expect(ids(endStep(l).p.bf)).toContain('p-grizzly_bears');
+    expect(use(table(['thran_foundry'], { pGy: [mine('shock')] }), 'p-thran_foundry', 'p').p.gy).toEqual([]);
+    expect(resolve(use(table(['scrapheap', 'brass_secretary']), 'p-brass_secretary')).p.life).toBe(21);
+  });
+
+  it('makes tokens: Phyrexian Processor and Metrognome', () => {
+    let s = resolve(casts(table([], { hand: ['phyrexian_processor'] }), 'p-phyrexian_processor'));
+    s = answer(s, '4');
+    s = use(s, 'p-phyrexian_processor');
+    const minion = s.p.bf.find(c => c.isToken);
+    expect([s.p.life, size(s, minion.iid)]).toEqual([16, [4, 4]]);
+    expect(use(table(['metrognome']), 'p-metrognome').p.bf.filter(c => c.isToken)).toHaveLength(1);
+  });
+
+  it('has Fodder Cannon, Shivan Gorge, Whetstone, Lotus Blossom and Mishra\'s Helix', () => {
+    expect(use(table(['fodder_cannon', 'grizzly_bears', 'o-craw_wurm']), 'p-fodder_cannon', 'o-craw_wurm').o.bf).toEqual([]);
+    expect(use(table(['shivan_gorge']), 'p-shivan_gorge', null, { abilityId: 'shivan_gorge_burn' }).o.life).toBe(19);
+    const w = use(table(['whetstone']), 'p-whetstone');
+    expect([w.p.gy.length, w.o.gy.length]).toEqual([2, 2]);
+    const l = table(['lotus_blossom']);
+    l.p.bf[0] = { ...l.p.bf[0], counters: { PETAL: 3 } };
+    const blossomed = answer(use({ ...l, p: { ...l.p, mana: {} } }, 'p-lotus_blossom'), 'G');
+    expect(blossomed.p.mana.G).toBe(3);
+    const h = answer(use(table(['mishras_helix', 'o-forest']), 'p-mishras_helix', null, { xVal: 1 }), 'o-forest');
+    expect(find(h, 'o-forest').tapped).toBe(true);
+  });
+
+  it('has Caltrops, Thran Golem, Thran Lens, Wall of Junk and Hopping Automaton', () => {
+    const c = advanceTo(table(['o-caltrops', 'grizzly_bears'], { phase: 'COMBAT_ATTACKERS', fights: [['p-grizzly_bears']] }), 'COMBAT_AFTER_ATTACKERS');
+    expect(find(resolve(c), 'p-grizzly_bears').damage).toBe(1);
+    const g = play(['thran_golem'], 'venomous_fangs', 'p-thran_golem');
+    expect([size(g, 'p-thran_golem'), hasKw(find(g, 'p-thran_golem'), 'FLYING', g)]).toEqual([[5, 5], true]);
+    const lens = play(['grizzly_bears'], 'thran_lens');
+    expect(hasColor(find(lens, 'p-grizzly_bears'), 'G')).toBe(false);
+    const w = advanceTo(table(['wall_of_junk', 'o-grizzly_bears'], { active: 'o', phase: 'COMBAT_BLOCKERS', fights: [['o-grizzly_bears', 'p-wall_of_junk']] }), 'MAIN_2');
+    expect(ids(w.p.hand)).toContain('p-wall_of_junk');
+    expect(size(use(table(['hopping_automaton']), 'p-hopping_automaton'), 'p-hopping_automaton')).toEqual([1, 1]);
   });
 });
