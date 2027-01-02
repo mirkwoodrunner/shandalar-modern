@@ -220,22 +220,13 @@ Action: UPKEEP_CHOICE_RESOLVE { choice: "PAY_GGGG" | "TAKE_DAMAGE" }
 Modal: src/ui/duel/ForceOfNatureUpkeepModal.tsx (shared desktop + mobile; desktop/mobile parity as of 2026-06-24)
 ```
 
-#### Sphere Lifegain Cycle — Crystal Rod / Iron Star / Ivory Cup / Wooden Sphere (cast-triggered optional pay)
+#### Color spheres: Crystal Rod, Iron Star, Ivory Cup, Throne of Bone, Wooden Sphere
 ```
-Status: ACTIVE (Batch A4, 2026-06-28)
-Cards: crystal_rod (U), iron_star (R), ivory_cup (W), wooden_sphere (G)
-Trigger site: CAST_SPELL reducer in DuelCore.js, fires on cast (not resolution)
-State field: pendingSphereTrigger { sphereCardId, sphereCardName, controller, queue[] }
-Action: SPHERE_TRIGGER_RESOLVE { paid: boolean }
-  paid=true:  deducts 1 generic mana, gains 1 life via hurt(ns, controller, -1, name)
-  paid=false: no effect
-Human resolution: SphereTriggerModal.tsx (shared desktop + mobile; data-testid="sphere-trigger-modal")
-AI resolution: useDuelController.ts AI main loop; always pays if able (no downside)
-Multiple spheres: queued in pendingSphereTrigger.queue[], resolved serially
-ADVANCE_PHASE gate: blocked while pendingSphereTrigger is set
+Status: ACTIVE (normal triggered abilities since 2026-12-31)
+Data: triggeredAbilities in src/data/cards.js
+AI: canSpare in src/engine/aiCards.js
 Spec: docs/SYSTEMS.md Section 25
-Tests: src/engine/__tests__/sphereCycle.test.js (SPHERE-01 through SPHERE-06 + per-color + queue)
-       tests/e2e/batch-a4-sphere-cycle.spec.ts (A4-E01 through A4-E04, dual viewport)
+Tests: src/session/__tests__/cardSupport.test.js
 ```
 
 ### Status
@@ -7844,3 +7835,367 @@ Which cards a journey has, and the rules that come with them. `docs/SYSTEMS.md`,
 | Genies and dragons on the Godot map and in duels | `Genie`, `Dragon` in `godot/Scripts/Overworld/Figure.cs`; `Figure.Gestures.cs`; `Known`, `Heights` in `godot/Scripts/Duel/Opponent.cs`; `godot/Models/` |
 | Card scripts and the 11 pilot cards | `src/data/cardScripts.js`, `cardsScripted.js`; `src/engine/core/scripts.js`; `scriptSpell`, `scriptAbility` in `aiCards.js`; `scriptUse` in `cardSupport.js`; `docs/SYSTEMS.md` 36 |
 | Tapping for mana with the gamepad | `Use` in `godot/Scripts/Duel/PlayerInput.Pad.cs` |
+
+## Tempest, the cards that are data -- 2026-12-31 (TEMPEST-DATA-1)
+
+| What | Where |
+|---|---|
+| The 104 cards | `src/data/cardsTempest.js`, passed on by `cardsScripted.js` |
+| New script steps `discard`, `extraTurn`, `prevent`, `tap`, `tapOrUntap`, groups by color, aims `flyer` and `legend` | `src/data/cardScripts.js`; `core/scripts.js`; `docs/SYSTEMS.md` 36.2 |
+| Trigger conditions `otherCreatureEnters`, `opponentCastColor`, `handAtMost`, `selfHurtCreature` | `evaluateCondition` in `core/triggers.js` |
+| Steps after a counterspell (Dismiss) | the `counter` case in `DuelCore.js` |
+| `cantBlock` (Craven Giant), `keepsStrongTapped` (Marble Titan) | `canBlockDuel` in `core/state.js`; `core/turn.js` |
+| `tapDamage` (Ancient Tomb), tapped last in payments | `applyOvergrowthTap` in `DuelCore.js`; `planPayment` in `session/mana.js`; `planTaps` in `AI.js` |
+| `attackCostSacLands` for any land (Exalted Dragon) | `DECLARE_ATTACKER` in `DuelCore.js`; `canAttack` in `duelFlow.js` |
+| What the AI does with them | `scriptSpell`, `scriptAbility`, `scriptBuff`, `AURAS`, `WHEN` in `aiCards.js` |
+
+- **Simplifications:** the AI gives up a tapped land first for Exalted Dragon. The player picks (TEMPEST-NOTES-2).
+- **Tests:** `tests/scenarios/tempest.test.js`.
+
+## Tempest, instants and sorceries -- 2026-12-31 (TEMPEST-SPELLS-1)
+
+| What | Where |
+|---|---|
+| Groups, counted amounts, several targets | `groupOf`, `countOf`, `runScript` in `core/scripts.js`; `docs/SYSTEMS.md` 36.2 |
+| Questions of Diabolic Edict and Coercion, lands that enter tapped | `edict`, `takeCard`, `searchLand` in `core/questions.js` |
+| Discarding at random as an additional cost (Sonic Burst) | `CAST_SPELL` in `DuelCore.js`; `EXTRA_COSTS` in `cardSupport.js` |
+| Mana Leak | `unlessPays` in the `counter` case of `DuelCore.js` |
+| The AI tries out a spell with each target | `scriptPlan`; `laterSpell` and `rally` for what pays off later; `aiCards.js` |
+
+- **Simplification:** Tidal Surge needs at least one target.
+- **Tests:** `tests/scenarios/tempest.test.js`.
+
+## Tempest, activated abilities -- 2026-12-31 (TEMPEST-ABILITIES-1)
+
+| What | Where |
+|---|---|
+| Sacrifices, discards and life as a cost | `ABILITY_PRICES` and `life` in the side abilities of `ACTIVATE_ABILITY`, `DuelCore.js` |
+| Asking what to give up | `sacrificesFor` in `cardSupport.js`; `activate` in `duelFlow.js` (`sacIid`, `sacIid2`) |
+| Milling, regenerating, cards from the graveyard to the hand | `mill`, `regenerate`, `regrow` in `core/scripts.js` |
+| Null Brooch | `counterNoncreature` in `CAN_COUNTER` |
+| Shackles | `mod.staysTapped`, read in the untap step (`core/turn.js`) |
+| The AI tries out an ability with each target and the cheapest things to give up | `abilityPlan`, `abilityFuel` in `aiCards.js` |
+
+- **Simplifications:** Opportunist looks for damage that is still on the creature. Life can be paid only if some is left.
+- **Tests:** `tests/scenarios/tempest.test.js`.
+
+## Tempest, triggers and lasting effects -- 2026-12-31 (TEMPEST-TRIGGERS-1)
+
+| What | Where |
+|---|---|
+| Triggers with a target | `aimTrigger` in `core/questions.js`; `effect.aim` in the `script` case of `core/triggers.js` |
+| New events | `ON_BLOCK` (`core/turn.js`), `ON_CREATURE_DAMAGED` (`core/state.js`), `ON_LAND_PLAYED` (`DuelCore.js`) |
+| New conditions, and the ones checked again on resolution | `core/triggers.js` (`ASKED_AGAIN`) |
+| Bequeathal; Wall of Tears | `mod.whenHostDies` in `core/state.js`; `endOfCombatBounce` in `core/turn.js` |
+| The Medallions and Chill; Choke | `DISCOUNTED`, `taxesColor` in `core/mana.js`; `holdsLands` in `core/turn.js` |
+| Hatred | `additionalCost: payLifeX` in `CAST_SPELL`; `maxX` in `duelFlow.js`; `hatred` in `aiCards.js` |
+| Shroud from any source stops spells and abilities | `isUntargetable` in `core/state.js` |
+| The AI picks a trigger's target, and casts Culling the Weak for a card out of reach | `ANSWERS.aimTrigger`, `planBoost` in `aiCards.js` |
+
+- **Simplifications:** a trigger's target is chosen as it resolves. Hatred takes at least 1 life and leaves at least 1.
+- **Tests:** `tests/scenarios/tempest.test.js`, `src/session/__tests__/missingCards.test.js`.
+
+## Tempest, step 2: shadow, Slivers, Spikes, en-Kor, two-color lands -- 2026-12-31 (TEMPEST-SHADOW-1)
+
+| What | Where |
+|---|---|
+| Shadow | `canBlockDuel` in `core/state.js`; `damageShieldKeyword` (Circle of Protection: Shadow) |
+| Abilities from Slivers | `lordSideAbility`, `moreAbilities` in `layers.js`; `giveAbility` in `core/state.js` |
+| Counters as a cost | `removes`, `removeCount`, `creatureCounter` in `DuelCore.js` |
+| En-Kor; Soltari Guerrillas | `passedOn` in `core/state.js`; `hitUnblocked` in `core/combat.js` |
+| Attackers that aren't blocked | `ON_UNBLOCKED`, `selfUnblocked` in `core/turn.js` and `core/triggers.js` |
+| Two-color lands | `restsAfterMana`, `tapPain` in `core/mana.js`; `session/mana.js` |
+| The AI | `shadowAbility`, `counterAbility` in `aiCards.js`; `planPump` in `AI.js` |
+
+- **Tests:** `tests/scenarios/tempest.test.js`.
+
+## Tempest, step 3: Buyback -- 2026-12-31 (TEMPEST-BUYBACK-1)
+
+| What | Where |
+|---|---|
+| The 29 cards | `src/data/cardsTempest.js` |
+| The price, and Memory Crystal | `withBuyback`, `buybackMana` in `src/engine/core/mana.js` |
+| Paying it, and the return to the hand | `canBuyBack`, `buybackPaid`, `CAST_SPELL`, `RESOLVE_STACK` in `DuelCore.js` |
+| The questions to the player | `buybackPrice`, `boughtCost` in `src/session/duelFlow.js` |
+| The AI | `buyingBack` in `AI.js`, `buybackFuel` in `aiCards.js` |
+| Corpse Dance, Verdant Touch, Change of Heart, Imps' Taunt | the ops `dance`, `animate`, `cantAttack`, `mustAttack` in `core/scripts.js` |
+| Whim of Volrath | `colorHack` with `textChange: "word"`; the cleanup step restores `wordsBefore` |
+
+- **Rules:** SYSTEMS.md S36.5.
+- **Tests:** `tests/scenarios/buyback.test.js`, `src/session/__tests__/missingCards.test.js`.
+
+## Tempest, step 3: white -- 2026-12-31 (TEMPEST-WHITE-1)
+
+| What | Where |
+|---|---|
+| The 27 cards | `src/data/cardsTempest.js` |
+| Their ops | `core/scripts.js`: `digFor` to `giveOrders` in SYSTEMS.md S36.2 |
+| "Becomes the target" | `targeted` in `DuelCore.js`, `selfTargeted` in `core/triggers.js` |
+| Blocking limits, Light of Day, Rolling Stones | `mostBlocks` in `core/combat.js`, `dazzled` in `core/state.js`, `heldByDefender` in `DuelCore.js` |
+| Shields: Temper, Samite Blessing, Penance, Hidden Retreat, Kor Chant | `growingShield`, `turnState.voids` and `turnState.muted`, and the shield modes `guard` and `redirect` in `core/state.js` |
+| Oracle en-Vec | `ordersNow`, `state.orders` in `DuelCore.js` and `core/turn.js` |
+| The questions | `protectColor`, `study`, `orders`, `keepOnly`, `guardSource` in `core/questions.js` |
+| Fix: a "you may" trigger of a creature that has died did nothing | `RESOLVE_CHOICE` in `DuelCore.js` |
+| The AI | `whiteSpell`, `whiteAbility` in `aiCards.js` |
+
+- **Rules:** SYSTEMS.md S36.6.
+- **Tests:** `tests/scenarios/tempest.test.js`, `src/session/__tests__/missingCards.test.js`.
+
+## Rules, targets and libraries -- 2026-12-31 (TEMPEST-NOTES-3)
+
+| What | Where |
+|---|---|
+| Premodern plays by Modern rules, and ten poison counters lose in every ruleset | `cardSets.js`, `rulesets.js` |
+| A library search shows the whole library. Cards that can't be picked are darker | `searchLand` in `core/questions.js`, `Waiting.Others`, `Choice.ToSee` in `Hud.cs` |
+| Harrow asks for each of its two lands, which may be the same type | `core/questions.js` |
+| A button switches between both graveyards, which are shown whole | `Graveyard` and `LookThrough` in `PlayerInput.cs` |
+| "player" and "opponent" for turns and phases | `duelLog.js`, `Hud.cs`, `Director.cs` |
+| Coercion and the like show the cards | `duelView.js`, `Hud.cs` |
+| Auto-pass can be turned off, and "Pass until my turn" | `everyStep`, `passTurn` in `duelFlow.js`; `GameSettings.AutoPass` |
+| The color spheres are normal triggers, so the AI uses them | `cards.js`, `canSpare` in `aiCards.js` |
+| The AI counts Ball Lightning for less when it picks a creature to return | `AI.js` |
+| While you aim, the target is raised, outlined, named and shown large. The targets of your opponent's spells are marked too | `Board.Mark`, `ShowTargets`, `Director.Point` |
+| The entrance of Force of Nature | `Giant` in `Effects.Summons.cs`, `godot/Models/force_of_nature.glb` |
+| "Token" in the type line | `tokens.js`, `duelView.js`, `FaceStore.Look` 4 |
+| A blocked creature runs at the player only if it deals trample damage to them | `hitEvents` in `duelView.js` |
+| Milled cards turn over and go from the library to the graveyard | `mill` in `duelView.js`, `Director.Mill` |
+| Prompts are instructions, not questions: "Coercion: choose a card to discard", "Cosmic Horror: you may pay its upkeep cost" | `duelFlow.js`, `core/questions.js`, `core/turn.js`, `cardsTempest.js`, `PlayerInput.cs`, `Main.cs`, `ascent.js` |
+| The D-pad keeps the rows of a crowded combat apart | `RowHeight` and `Toward` in `PlayerInput.Pad.cs` |
+
+- **Card tests:** "Two graveyards, and the opponent's hand" and "Force of Nature comes into play". The one with Wasteland has nonbasic
+  lands to target.
+- **Tests:** `cardSupport.test.js`, `triggers.test.js`, `missingCards.test.js`, `duelLog.test.js`, `tempest.test.js`.
+
+## Choices and wording -- 2026-12-31 (TEMPEST-NOTES-2)
+
+| What | Where |
+|---|---|
+| The player picks the land for Exalted Dragon and Leviathan | `sendOut` in `src/session/duelFlow.js`; `lands` on `DECLARE_ATTACKER` in `DuelCore.js` |
+| A land search is shown, even with only one kind of land left | `playerChoice` in `duelFlow.js` |
+| "Cancel", "Done", "Concede", "Respond?", "choose a target" and other prompts in Magic's own terms | `duelFlow.js`, `core/questions.js`, `PlayerInput.cs`, `ascent.js`, `campaign.js` |
+
+- **Tests:** `src/session/__tests__/missingCards.test.js`.
+
+## The owner's notes on the card tests -- 2026-12-31 (TEMPEST-NOTES-1)
+
+- **What an Aura does** is shown beside its creature, from the Aura's text: "Pacifism: Can't attack or block" (`auraDoes` in `duelView.js`).
+- **Soul Warden:** the event of a trigger comes after the events that set it off (`duelEvents`), and there is a round of priority.
+- **The AI and Pacifism:** a creature that can neither attack nor block (`isIdle`) counts for a third. The AI doesn't enchant it, and
+  removes another one first.
+- **The list of card tests scrolls** once it is too long for the screen, with Back below it (`Lengthen` in `WindowPanel.cs`).
+- **Premodern** is a card pool for single duels and the sandbox (`docs/SYSTEMS.md`, Section 8.4).
+- **Serra Angel** (the model): the end of the head came out at the throat as she looked up, and her hair sank into her back. The
+  shape `HairHangs` keeps it behind her.
+- **Tests:** `tempest.test.js`, `duelFlow.test.js`, `cardSets.test.js`, and the gamepad tour for the list.
+
+---
+
+## Tempest, step 3: blue -- 2026-12-31 (TEMPEST-BLUE-1)
+
+| What | Where |
+|---|---|
+| The 36 cards | `src/data/cardsTempest.js` |
+| New steps and aims | `src/data/cardScripts.js`, `src/engine/core/scripts.js` (`docs/SYSTEMS.md` S36.2) |
+| The questions they ask: Intuition, Dream Cache, Ransack, Fade Away, Mana Severance, Legerdemain, Mana Breach, Equilibrium, Precognition | `src/engine/core/questions.js` |
+| Propaganda, Volrath's Curse, Interdict, Meditate, Intruder Alarm, Escaped Shapeshifter and the other lasting rules | `DuelCore.js`, `core/lands.js`, `core/turn.js`, `core/state.js`, `layers.js` (`docs/SYSTEMS.md` S36.7) |
+| What the AI does with them, and how many attackers it can pay for | `src/engine/aiCards.js` (`blueSpell`, `blueAbility`, `AURAS`, `ANSWERS`), `AI.js` (`planAttack`) |
+| What the player is offered and asked | `src/session/cardSupport.js`, `duelFlow.js`, `mana.js`. The attack prompt names the price (`PlayerInput.cs`) |
+| Clone and its like no longer count as targeting what they copy | `DuelCore.js` (`targeted`) |
+| Prompts name what is sacrificed: "choose a creature to sacrifice" instead of "choose one to sacrifice" | `duelFlow.js` (`aKind`) |
+| The gamepad's "Next target" no longer skips creatures, because the one under the cursor stands a little higher | `PlayerInput.Pad.cs` (`AtRest`) |
+| Tests | `tests/scenarios/tempest.test.js`, `src/session/__tests__/missingCards.test.js`, card tests `tempest-blue`, `tempest-blue-combat`, `tempest-ai-blue` |
+
+---
+
+## Tempest, step 3: black -- 2026-12-31 (TEMPEST-BLACK-1)
+
+| What | Where |
+|---|---|
+| The 34 cards, and the Zombie of Sarcomancy | `src/data/cardsTempest.js`, `tokens.js` |
+| New steps and aims | `src/data/cardScripts.js`, `src/engine/core/scripts.js` (`docs/SYSTEMS.md` S36.2) |
+| The questions they ask: Abandon Hope, Carrionette, Cannibalize, Crovax, Extinction, Mind Maggots, Volrath's Dungeon, Minion of the Wastes | `src/engine/core/questions.js` |
+| Abilities in the graveyard, mana per counter or mana value, Coffin Queen, damage events | `DuelCore.js`, `core/state.js`, `core/triggers.js`, `core/turn.js`, `layers.js` (`docs/SYSTEMS.md` S36.8) |
+| What the AI does with them. It casts Necrologia in its own end step | `src/engine/aiCards.js` (`blackSpell`, `blackAbility`, `AURAS`, `ANSWERS`), `AI.js` (`planEnd`) |
+| What the player is offered and asked. Carrionette lies beside the hand while it can be used from the graveyard | `src/session/cardSupport.js`, `duelFlow.js`, `duelView.js` |
+| Amounts, such as life to pay, mana to prevent damage or kicks, are chosen with a slider instead of one button for each number. It is the picker that spells with X had, now with a slider too. Two numbers stay buttons | `Waiting.Amounts` (`DuelGame.cs`), `PickNumber` (`Hud.cs`), `PlayerInput.cs` |
+| The six card tests that the owner has finished are off the list | `src/session/testDecks.js` |
+| Tests | `tests/scenarios/tempest.test.js`, `src/session/__tests__/missingCards.test.js`, card tests `tempest-black`, `tempest-black-graveyard`, `tempest-ai-black` |
+
+## Tempest, step 3: red, and coin flips -- 2027-01-01 (TEMPEST-RED-1)
+
+| What | Where |
+|---|---|
+| The 35 cards, and the Goblin of Mogg Infestation | `src/data/cardsTempest.js`, `tokens.js` |
+| New steps and aims | `src/data/cardScripts.js`, `src/engine/core/scripts.js` (`docs/SYSTEMS.md` S36.2) |
+| The questions of Mogg Assassin and Rathi Dragon | `src/engine/core/questions.js` |
+| Doubled and divided damage, attacking and blocking alone, attack conditions | `DuelCore.js`, `core/state.js`, `core/turn.js`, `core/triggers.js`, `layers.js` (`docs/SYSTEMS.md` S36.9) |
+| What the AI does with them | `src/engine/aiCards.js` (`redSpell`, `redAbility`, `thunderPlan`, `scorchPlan`), `AI.js` |
+| What the player is offered and asked | `src/session/cardSupport.js`, `duelFlow.js`, `godot/Scripts/Duel/PlayerInput.cs` |
+| Coin flips of all cards, old ones too: Mana Clash, Mana Crypt, Bottle of Suleiman, Goblin Artisans, Mijae Djinn, Ydwen Efreet, Pandora's Box | `flipFor` (`DuelCore.js`), `coinEvents` (`src/session/duelView.js`) |
+| The coin: a sun on the winning side, a cross on the other. It lands before anything that depends on it happens | `godot/Scripts/Duel/Effects.Coins.cs`, `Director.cs`, sounds `flip` and `coin` |
+| Tests | `tests/scenarios/tempest.test.js`, `src/session/__tests__/missingCards.test.js`, card tests `tempest-red`, `tempest-red-combat`, `tempest-ai-red`, `coin-flips` |
+
+## Tempest, step 3: green -- 2027-01-01 (TEMPEST-GREEN-1)
+
+| What | Where |
+|---|---|
+| The 38 cards, and the Dog of Mongrel Pack | `src/data/cardsTempest.js`, `tokens.js` |
+| New steps | `src/data/cardScripts.js`, `src/engine/core/scripts.js` |
+| The questions of Crashing Boars and Reap, and searches for a creature card | `src/engine/core/questions.js` |
+| Forced blocks, one blocker, Song of Serenity, Root Maze, Recycle, uncounterable spells | `DuelCore.js`, `core/state.js`, `core/turn.js`, `core/triggers.js`, `core/effects.js`, `layers.js` (`docs/SYSTEMS.md` S36.10) |
+| What the AI does with them | `src/engine/aiCards.js` (`greenSpell`, `greenAbility`, `WHEN`, `ANSWERS`) |
+| The counters of Elven Rite are divided like the damage of Rolling Thunder | `src/session/duelFlow.js` |
+| Tests | `tests/scenarios/tempest.test.js`, card tests `tempest-green`, `tempest-green-combat`, `tempest-ai-green` |
+
+## Tempest, step 3: artifacts, lands and multicolor -- 2027-01-01 (TEMPEST-ARTIFACT-1)
+
+| What | Where |
+|---|---|
+| The 37 cards, and the tokens of Hornet Cannon, Echo Chamber and Volrath's Laboratory | `src/data/cardsTempest.js`, `tokens.js` |
+| New steps and their questions | `src/data/cardScripts.js`, `src/engine/core/scripts.js`, `questions.js` |
+| Costs, Reflecting Pool, forced attacks and blocks, Static Orb, Coat of Arms, Watchdog, Ensnaring Bridge | `DuelCore.js`, `core/mana.js`, `core/lands.js`, `core/turn.js`, `core/state.js`, `core/triggers.js`, `layers.js` (`docs/SYSTEMS.md` S36.11) |
+| What the AI does with them | `src/engine/aiCards.js` (`artifactSpell`, `ARTIFACT_ABILITIES`, `WHEN`, `ANSWERS`) |
+| The Premodern decks, now 32 | `src/data/decksPremodern.js` |
+| Tests | `tests/scenarios/tempest.test.js`, card tests `tempest-artifacts`, `tempest-artifacts-board`, `tempest-lands`, `tempest-ai-artifacts` |
+
+## Tempest, step 4: Keepers, Oaths, Licids and the ten cards of section 4 -- 2027-01-01 (TEMPEST-LAST-1)
+
+| What | Where |
+|---|---|
+| The 32 cards and the Beast token | `src/data/cardsTempest.js`, `tokens.js` |
+| New steps and their questions | `src/data/cardScripts.js`, `src/engine/core/scripts.js`, `questions.js` |
+| Dream Halls, Aluren, Invasion Plans, Humility, Volrath's Shapeshifter, Booby Trap, delayed spells | `DuelCore.js`, `core/mana.js`, `core/state.js`, `core/triggers.js`, `core/turn.js`, `layers.js` (`docs/SYSTEMS.md` S36.12) |
+| What the AI does with them | `src/engine/aiCards.js` (`keeperAbility`, `licidAbility`, `hallsPlan`, `invasionBlocks`, `WHEN`, `ANSWERS`), `src/session/duelFlow.js` |
+| The search box for card names | `godot/Scripts/Duel/Hud.cs` (`Search`), `PlayerInput.cs`, `godot/Core/Duel/DuelGame.cs` (`Waiting.Search`) |
+| Tests | `tests/scenarios/tempest.test.js`, card tests `tempest-keepers`, `tempest-licids`, `tempest-ai-licids`, `tempest-decided`, `tempest-names`, `tempest-ai-decided` |
+
+## Urza's block, step 3
+
+| What | Where |
+|---|---|
+| Auras that come back | `auraBuried` in `core/state.js` |
+| Sleeping enchantments | `wake` and `sleep` in `core/scripts.js`, `wakes` in `DuelCore.js`, conditions in `core/triggers.js` |
+| Verse enchantments and free spells | `upTo`, `keepOrSacrifice`, `counterTarget` in `core/scripts.js` and `questions.js` (`docs/SYSTEMS.md` S36.16) |
+| What the AI does with them | `URZA_SPELLS`, `URZA_ABILITIES`, `WHEN`, `ANSWERS` in `aiCards.js` |
+| Tests | `tests/scenarios/urza.test.js`, card tests `urza-auras`, `urza-verses`, `urza-sleeping`, `urza-ai-verses` |
+
+## Playtest fixes (2027-01-01, second batch)
+
+| What | Where |
+|---|---|
+| Triggered abilities choose their target as they go on the stack | `stackTriggers` in `core/triggers.js`, `aimTrigger` in `core/questions.js` |
+| Soltari Guerrillas, en-Kor and others are offered in combat | `scriptUse` in `session/cardSupport.js` |
+| Life paid as a cost shows before the spell resolves | `Director.cs` |
+| The entrance of Lord of the Pit (our own demon, black; smoke and claw swipes) | `Demon` in `Effects.Summons.cs`, `smoky` in `apparition.gdshader`, `godot/Models/lord_of_the_pit.glb` |
+| Spirit and Saproling token art from Magic Player Rewards | `CHOSEN` in `scripts/godot-art.mjs` |
+
+## Playtest fixes (2027-01-01)
+
+| Problem | Fix | Where |
+|---|---|---|
+| Lotus buttons spelled the colors out | Mana symbols | `symbols` in `duelFlow.js`, `ShowSymbols` in `Hud.cs` |
+| A sacrificed Lotus couldn't be taken back | It can, until the mana is used (`docs/SYSTEMS.md` S36.15) | `sacrificeKept` in `DuelCore.js` |
+| A cancelled Fling stayed in the air | It goes back to the hand | `PlayerInput.Ask` |
+| The AI held back Iron Star's {1} for cards it couldn't all cast | Only the most it could cast together | `canSpare` |
+| No way to stop passing | A "Stop passing" button | `keepPriority` in `duelFlow.js`, `DuelScene.cs` |
+| The log didn't say what Master Decoy tapped | "activates ... targeting ..." | `activationLine` in `DuelCore.js` |
+
+## Urza's block, step 2
+
+| What | Where |
+|---|---|
+| Cycling | `CYCLE` and `cyclingCost` in `DuelCore.js`, `withCycling` and `playOrCycle` in `duelFlow.js`, `planCycle` in `aiCards.js` |
+| Echo | `ownUpkeep` in `core/upkeep.js`, shown by `duelView.js` |
+| New steps and their questions | `core/scripts.js`, `core/questions.js` (`docs/SYSTEMS.md` S36.14) |
+| Tests | `tests/scenarios/urza.test.js`, `duelFlow.test.js`, card tests `urza-cycling`, `urza-echo`, `urza-ai-echo` |
+
+## Urza's block, step 1
+
+| What | Where |
+|---|---|
+| The 218 cards | `src/data/cardsUrza.js` |
+| New steps and their questions | `src/data/cardScripts.js`, `src/engine/core/scripts.js`, `questions.js` |
+| Counted mana, counters, blocking, global effects, half life as a cost | `DuelCore.js`, `core/state.js`, `core/triggers.js`, `core/upkeep.js`, `layers.js` (`docs/SYSTEMS.md` S36.13) |
+| What the AI does with them | `src/engine/aiCards.js` (`URZA_SPELLS`, `URZA_ABILITIES`, `WHEN`, `ANSWERS`), `AI.js` (counted mana) |
+| Tests | `tests/scenarios/urza.test.js`, card tests `urza-counted`, `urza-reveal`, `urza-sacrifice`, `urza-hands`, `urza-ai` |
+
+## Urza's block, step 4: the white cards -- 2027-01-01
+
+| What | Where |
+|---|---|
+| The 36 white cards with a rule of their own | `cardsUrza.js`; new ops `rector`, `catastrophe`, `flicker`, `planarBirth`, `replenish`, `fetchDead`, `humble`, `petrify` in `core/scripts.js` |
+| Pariah, Worship, Tethered Griffin, Serra Avatar, Waylay | `hurt` in `core/state.js`; `getLifeFloor` and `ownRules` in `DuelCore.js`; cleanup in `core/turn.js` |
+| Opalescence | `nonAuraEnchantment` and `sizedByValue` in `layers.js` |
+| The AI's use of them | `URZA_SPELLS`, `URZA_ABILITIES` in `aiCards.js` |
+| Tests | `tests/scenarios/urza-own.test.js`; card tests `urza-white`, `urza-ai-white` |
+
+## Urza's block, step 4: the blue cards -- 2027-01-01
+
+| What | Where |
+|---|---|
+| The 49 blue cards with a rule of their own | `cardsUrza.js`; new ops in `core/scripts.js`, new questions in `core/questions.js` |
+| Arcane Laboratory, Energy Field, Tinker's cost | `castableNow`, `ownRules` and `CAST_SPELL` in `DuelCore.js`; `hurt` in `core/state.js` |
+| Beebles, Metathran Elite, Fog Bank, Osprey | `canBlockDuel` in `core/state.js`, `core/combat.js`, `layers.js` |
+| Back to Basics, Somnophore, Fatigue | `core/turn.js` |
+| The AI's use of them | `URZA_SPELLS`, `URZA_ABILITIES`, `ANSWERS` in `aiCards.js` |
+| Tests | `tests/scenarios/urza-own.test.js`; card tests `urza-blue`, `urza-ai-blue` |
+
+## Urza's block, step 4: the black cards -- 2027-01-01
+
+| What | Where |
+|---|---|
+| The 40 black cards with a rule of their own | `cardsUrza.js`; new ops in `core/scripts.js`, new questions in `core/questions.js`, new conditions in `core/triggers.js` |
+| Contamination, Bubbling Muck, Planar Void | `contaminated` in `core/lands.js`; `manaPerTap`, `TAP_LAND` and `ownRules` in `DuelCore.js` |
+| Engineered Plague, Treacherous Link, Apprentice Necromancer | `layers.js`, `hurtCreature` in `core/state.js`, `core/turn.js` |
+| The AI's use of them | `AURAS`, `WHEN`, `URZA_SPELLS`, `URZA_ABILITIES`, `ANSWERS` in `aiCards.js` |
+| Tests | `tests/scenarios/urza-own.test.js`; card tests `urza-black`, `urza-ai-black` |
+
+## Urza's block, step 4: the red cards -- 2027-01-01
+
+| What | Where |
+|---|---|
+| The 41 red cards with a rule of their own | `cardsUrza.js`; new ops in `core/scripts.js`, new questions in `core/questions.js`, new conditions in `core/triggers.js` |
+| Okk, Viashino Bey, Outmaneuver | `core/turn.js`, `core/combat.js` |
+| Falter, Sulfuric Vapors | `canBlockDuel`, `hurt` and `hurtCreature` in `core/state.js`; `resolveEff` in `DuelCore.js` |
+| Scald, Covetous Dragon, Pyromancy | `TAP_LAND`, `ownRules` and the ability costs in `DuelCore.js` |
+| The AI's use of them | `AURAS`, `WHEN`, `URZA_SPELLS`, `URZA_ABILITIES`, `ANSWERS` in `aiCards.js` |
+| Tests | `tests/scenarios/urza-own.test.js`; card tests `urza-red`, `urza-ai-red` |
+
+## Urza's block, step 4: the green cards -- 2027-01-01
+
+| What | Where |
+|---|---|
+| The 31 green cards with a rule of their own | `cardsUrza.js`; new ops in `core/scripts.js`, new questions in `core/questions.js`, new conditions in `core/triggers.js` |
+| Carpet of Flowers' second main phase | `ON_SECOND_MAIN` in `core/turn.js` |
+| Crosswinds, Child of Gaea | `layers.js`, `core/upkeep.js` |
+| Compost, Emperor Crocodile, Fertile Ground, Vernal Bloom, Multani's Presence | `DuelCore.js`, `src/session/mana.js`, `AI.js` |
+| The AI's use of them | `OTHER_AURAS`, `WHEN`, `URZA_SPELLS`, `URZA_ABILITIES`, `ANSWERS` in `aiCards.js` |
+| Tests | `tests/scenarios/urza-own.test.js`; card tests `urza-green`, `urza-ai-green` |
+
+## Urza's block, step 4: the artifacts and lands -- 2027-01-01
+
+| What | Where |
+|---|---|
+| The 50 artifacts and lands with a rule of their own | `cardsUrza.js`; new ops in `core/scripts.js`, new questions in `core/questions.js`, new conditions in `core/triggers.js` |
+| Attack, block, cost and untap limits | `DuelCore.js`, `core/turn.js`, `core/state.js`, `core/mana.js` |
+| Continuous effects | `layers.js` |
+| The Gnome and Phyrexian Minion tokens | `src/data/tokens.js` |
+| The AI's use of them | `WHEN`, `URZA_ABILITIES`, `ANSWERS` in `aiCards.js` |
+| Tests | `tests/scenarios/urza-own.test.js`; card tests `urza-artifacts`, `urza-ai-artifacts` |
+
+## Urza's block, step 4: the four with a decision -- 2027-01-01
+
+| What | Where |
+|---|---|
+| Abundance | `performDraws` in `core/state.js`, `abundance` in `core/questions.js` |
+| Defensive Formation | `getNextDamageChoice` in `core/combat.js` |
+| Scrying Glass | `scryingGlass` in `core/scripts.js`, `glassNumber` and `glassColor` in `core/questions.js` |
+| Telepathy | `isRevealed` in `core/questions.js` |
+| Tests | `tests/scenarios/urza-own.test.js`; card tests `urza-choices`, `urza-ai-choices` |
+
+## Playtest notes on the Tempest card tests -- 2027-01-01
+
+| What | Where |
+|---|---|
+| Abilities that Slivers are given, and a Sliver's own bonus, show in the list of changes | `lentBy` and `givenBy` in `session/duelView.js` |
+| The Thopter token's picture is the one from Mirrodin Besieged | `CHOSEN` in `scripts/godot-art.mjs` |

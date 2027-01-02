@@ -14,6 +14,7 @@ public partial class WindowPanel : Control
 {
     private static readonly Vector2 CardSize = new(150, 246);
     private const float ScrollSpeed = 1100;
+    private const int Tallest = 760;
 
     private readonly ColorRect _shade = new() { Color = new(0.03f, 0.02f, 0.04f, 0.55f), MouseFilter = MouseFilterEnum.Stop };
     private readonly PanelContainer _box = new();
@@ -24,7 +25,10 @@ public partial class WindowPanel : Control
     private readonly ScrollContainer _scroll = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsVertical = SizeFlags.ExpandFill, FollowFocus = true };
     private readonly VBoxContainer _cards = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill };
     private readonly ColorTabs _tabs = new();
-    private readonly HFlowContainer _choices = new() { Alignment = FlowContainer.AlignmentMode.Center };
+    private readonly HFlowContainer _choices = new() { Alignment = FlowContainer.AlignmentMode.Center, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+    // Too many buttons for the window scroll, and the way out stays in sight under them.
+    private readonly ScrollContainer _long = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
+    private readonly HFlowContainer _exit = new() { Alignment = FlowContainer.AlignmentMode.Center };
     private readonly TextureRect _preview = new() { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore, Visible = false };
     private readonly Dictionary<string, Button> _buttons = [];
     private readonly List<Button> _offered = [];
@@ -65,6 +69,10 @@ public partial class WindowPanel : Control
     }
     /// <summary>Whether the open window lies over this part of the screen. A town only lies around it.</summary>
     public bool Covers(Rect2 place) => _box.IsVisibleInTree() && _box.GetGlobalRect().Intersects(place);
+    /// <summary>Whether all of the window is on the screen, with its way out.</summary>
+    public bool Fits => GetViewportRect().Encloses(_box.GetGlobalRect()) && (Out is null || _box.GetGlobalRect().Encloses(Out.GetGlobalRect()));
+    /// <summary>Whether the choice with the focus can be seen, however long the list is.</summary>
+    public bool InSight => GetViewport().GuiGetFocusOwner() is { } at && (!_long.IsAncestorOf(at) || _long.GetGlobalRect().Grow(1).Encloses(at.GetGlobalRect()));
     /// <summary>The way out that costs nothing, if there is one.</summary>
     private Button? Out => new[] { "back", "leave", "stop" }.Select(Find).FirstOrDefault(b => b is { Disabled: false });
 
@@ -78,7 +86,8 @@ public partial class WindowPanel : Control
         _lines.AddThemeConstantOverride("separation", 2);
         Space(_choices);
         _scroll.AddChild(_cards);
-        foreach (var part in new Control[] { _title, _rule, _lines, _bar, _tabs, _scroll, _choices }) column.AddChild(part);
+        _long.AddChild(_choices);
+        foreach (var part in new Control[] { _title, _rule, _lines, _bar, _tabs, _scroll, _long, _exit }) column.AddChild(part);
         _box.AddChild(column);
         Hud.Pin(this, _box, 0.5f, 0.5f, 0.5f, 0.5f, 0, 0, 0, 0);
         BuildTown();
@@ -107,7 +116,7 @@ public partial class WindowPanel : Control
         var accent = window.Color is null ? new Color("c39447") : CardFaces.Tint(window.Color).Lightened(0.1f);
         _box.AddThemeStyleboxOverride("panel", Hud.Box(new("17121af4"), accent, 14, 24));
         (_title.Text, _rule.Color) = (window.Title, accent);
-        foreach (var part in new Node[] { _lines, _choices }) Empty(part);
+        foreach (var part in new Node[] { _lines, _choices, _exit }) Empty(part);
         _buttons.Clear();
         _offered.Clear();
         var outside = Outside(window);
@@ -147,13 +156,39 @@ public partial class WindowPanel : Control
         var shift = window.Cards.Length > 0 || Square is not null && window.Town?.Keeper is not null ? 150 : 0;
         // Room for the color with the most decks, so the window keeps its size.
         var buttons = window.Choices.Count(c => c.Color is null) + ColorTabs.Most(window.Choices.Select(c => c.Color));
-        var buttonRows = Mathf.CeilToInt(buttons * 222f / (wide - 60)) + (_tabs.Visible ? 1 : 0);
-        var tall = Math.Min(760, 140 + window.Lines.Length * 30 + (_bar.Visible ? 60 : 0) + rows * (CardSize.Y + 12) + window.Rows.Length * 34 + buttonRows * 66);
+        var buttonRows = _tabs.Visible ? Mathf.CeilToInt(buttons * 222f / (wide - 60)) + 1 : RowsOf(_offered, wide - 60);
+        var needed = 140 + window.Lines.Length * 30 + (_bar.Visible ? 60 : 0) + rows * (CardSize.Y + 12) + window.Rows.Length * 34 + buttonRows * 66;
+        var tall = Math.Min(Tallest, needed);
+        Lengthen(needed > Tallest && !_scroll.Visible && !_tabs.Visible);
         (_box.OffsetLeft, _box.OffsetRight, _box.OffsetTop, _box.OffsetBottom) = (-wide / 2 + shift, wide / 2 + shift, -tall / 2, tall / 2);
         Show();
         Begin(again, at, spot);
         // The list only knows how long it is once it has been laid out, which takes a few frames.
         (_place, _settling, _start) = (again ? scrolled : 0, 4, GetViewport().GuiGetFocusOwner());
+    }
+
+    /// <summary>How many rows these buttons take. A long label makes a wide button.</summary>
+    private static int RowsOf(IEnumerable<Button> buttons, float room)
+    {
+        var (rows, left) = (0, 0f);
+        foreach (var width in buttons.Select(b => b.GetCombinedMinimumSize().X))
+        {
+            if (rows == 0 || width > left) (rows, left) = (rows + 1, room);
+            left -= width + 12;
+        }
+        return rows;
+    }
+
+    /// <summary>Lets the buttons scroll, or gives them all the room that they need.</summary>
+    private void Lengthen(bool scrolls)
+    {
+        _long.VerticalScrollMode = scrolls ? ScrollContainer.ScrollMode.Auto : ScrollContainer.ScrollMode.Disabled;
+        _long.SizeFlagsVertical = scrolls ? SizeFlags.ExpandFill : SizeFlags.Fill;
+        _long.ScrollVertical = 0;
+        _exit.Visible = scrolls && Out is not null;
+        if (_exit.Visible) Out!.Reparent(_exit);
+        // The wheel scrolls on top of a button too.
+        foreach (var button in _offered) button.MouseFilter = scrolls ? MouseFilterEnum.Pass : MouseFilterEnum.Stop;
     }
 
     /// <summary>A button for a choice, not in its place yet.</summary>

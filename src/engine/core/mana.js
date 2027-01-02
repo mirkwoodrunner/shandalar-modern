@@ -5,11 +5,12 @@
 import { everyone, hasColor, isArt, isChaotic, isCre, isEnch, isInst, isLand } from './cardTypes.js';
 import { auraNumber, numberOn } from './numbers.js';
 
-/** The damage `who` takes for tapping these lands for mana: Manabarbs, City of Brass and Psychic Venom. */
-export function tapPain(state, who, iids) {
+/** The damage `who` takes for tapping these lands for mana: Manabarbs, City of Brass and Psychic Venom. `made` says which mana, for lands with one kind for free. */
+export function tapPain(state, who, iids, made = {}) {
   const barbs = [...state.p.bf, ...state.o.bf].filter(c => c.id === 'manabarbs').reduce((sum, c) => sum + numberOn(c, 0, 1), 0);
   return state[who].bf.filter(c => iids.includes(c.iid) && isLand(c)).reduce((sum, land) => sum + barbs
     + (land.id === 'city_of_brass' && state.ruleset?.triggersOnStack ? 1 : 0)
+    + (land.tapDamage && !land.landTypeOverride && !(land.freeMana && made[land.iid] === land.freeMana) ? land.tapDamage : 0) // Ancient Tomb, Caldera Lake
     + (land.enchantments?.some(e => e.name === 'Psychic Venom') ? auraNumber(land, 'Psychic Venom', 0, 2) : 0), 0);
 }
 
@@ -128,9 +129,12 @@ return p;
 // state. targetCard is the card being cast (spells) or the permanent whose
 // ability is being activated (abilities) -- never Gloom itself.
 // What makes a spell or an ability cheaper comes off the generic part afterwards. See spellDiscount.
+/** Aluren: "Any player may cast creature spells with mana value 3 or less without paying their mana costs and as though they had flash." */
+export const freeByAluren = (card, state) => isCre(card) && (card.cmc ?? 0) <= 3 && everyone(state).some(c => c.aluren && !c.abilitiesLost);
 export function applyCostTax(costStr, targetCard, state, requireEnchantment = false) {
 if (!costStr) return costStr;
-const cost = gloomTax(costStr, targetCard, state, requireEnchantment);
+// Aluren: nothing of the mana cost is left. What raises costs still does.
+const cost = gloomTax(!requireEnchantment && freeByAluren(targetCard, state) ? '0' : costStr, targetCard, state, requireEnchantment);
 if (requireEnchantment) return cheaperAbility(cost, targetCard, state);
 const price = overloaded(withStones(cheaperBy(cost, spellDiscount(targetCard, state)), targetCard, state), state);
 return state[targetCard.controller]?.northStar ? inAnyMana(price) : price;
@@ -154,7 +158,13 @@ const glooms = [...state.p.bf, ...state.o.bf].filter(x => x.id === 'gloom').leng
 const dimmed = hasColor(targetCard, 'W') && (!requireEnchantment || isEnch(targetCard));
 // Order: "Chaotic spells cost your opponents {3} more to cast."
 const orders = !requireEnchantment && isChaotic(targetCard) ? state[targetCard.controller === 'p' ? 'o' : 'p'].bf.filter(x => !x.abilitiesLost) : [];
-const tax = (dimmed ? 3 * glooms : 0) + orders.reduce((sum, x) => sum + (x.taxesChaotic ?? 0), 0);
+// Chill: "Red spells cost {2} more to cast."
+const chills = requireEnchantment ? 0 : [...state.p.bf, ...state.o.bf].filter(x => x.taxesColor && !x.abilitiesLost && hasColor(targetCard, x.taxesColor.color)).reduce((sum, x) => sum + x.taxesColor.by, 0);
+// Sphere of Resistance: "Spells cost {1} more to cast."
+const spheres = requireEnchantment ? 0 : [...state.p.bf, ...state.o.bf].filter(x => x.raisesSpells && !x.abilitiesLost).length;
+// Defense Grid: "Each spell costs {3} more to cast except during its controller's turn."
+const grids = requireEnchantment || state.active === targetCard.controller ? 0 : everyone(state).filter(x => x.taxesOffTurn && !x.abilitiesLost).reduce((sum, x) => sum + x.taxesOffTurn, 0);
+const tax = grids + spheres + (dimmed ? 3 * glooms : 0) + chills + orders.reduce((sum, x) => sum + (x.taxesChaotic ?? 0), 0);
 // Incessant Tomtoms: "White spells cost your opponents {1}{W} more to cast."
 const drums = requireEnchantment || !hasColor(targetCard, 'W') ? 0 : state[targetCard.controller === 'p' ? 'o' : 'p'].bf.filter(x => x.id === "incessant_tomtoms" && !x.abilitiesLost).length;
 costStr += "W".repeat(drums);
@@ -169,10 +179,30 @@ return /\d/.test(costStr) ? costStr.replace(/\d+/, n => String(Number(n) + tax +
 
 export const cheaperBy = (cost, less) => (less > 0 ? cost.replace(/\d+/, n => String(Math.max(0, Number(n) - less))) : cost);
 
+/** Two costs as one, with their generic mana in one number, so that a discount finds all of it. */
+export function joinedCost(cost, more) {
+const { generic } = parseMana(cost + more);
+return `${(cost.match(/X/gi) ?? []).join("")}${generic || ""}${(cost + more).replace(/[\dX]/gi, "")}` || "0";
+}
+
+/** The mana of a card's Buyback, with {2} less for each Memory Crystal. Empty if it asks for something else. */
+export const buybackMana = (card, state) => cheaperBy(card.buyback?.mana ?? "", 2 * everyone(state).filter(c => c.cheapensBuyback && !c.abilitiesLost).length);
+/** What a spell's printed cost is with its Buyback. */
+export const withBuyback = (card, state) => joinedCost(card.cost, buybackMana(card, state));
+
 // Power Artifact: "Enchanted artifact's activated abilities cost {2} less to activate. This effect can't reduce the mana
 // in that cost to less than one mana." The only numbers in an ability's cost besides its mana are in payLife2 and counter2.
 // Moonstone comes after it, and can make it cost nothing.
-export const cheaperAbility = (cost, card, state) => empowered(cost, card).replace(/(?<![A-Za-z])\d+/, n => String(Math.max(0, Number(n) - moonsOver(card, state))));
+export const cheaperAbility = (cost, card, state) => heartened(empowered(cost, card).replace(/(?<![A-Za-z])\d+/, n => String(Math.max(0, Number(n) - moonsOver(card, state)))), card, state);
+
+/** Heartstone: "Activated abilities of creatures cost {1} less to activate. This effect can't reduce the mana in that cost to less than one mana." */
+const heartened = (cost, card, state) => (isCre(card) ? everyone(state).filter(c => c.heartens && !c.abilitiesLost) : [])
+  .reduce(price => (manaSymbols(price) > 1 ? price.replace(/(?<![A-Za-z])\d+/, n => String(Math.max(0, Number(n) - 1))) : price), cost);
+/** How much mana a cost takes. Words such as "T" and "sac" are not mana. */
+const manaSymbols = cost => {
+  const mana = cost.replace(/discardLastDrawn|discardRandom|sacArt|sacCre|payLife\d|exile|sac|counter\d?|T|,/g, '');
+  return [...mana.matchAll(/\d+|[WUBRGC]/g)].reduce((sum, [s]) => sum + (/\d/.test(s) ? Number(s) : 1), 0);
+};
 
 export const moonsOver = (card, state) => (isArt(card) ? everyone(state).filter(c => c.id === "moonstone" && !c.abilitiesLost).length : 0);
 
@@ -197,11 +227,14 @@ export const DISCOUNTED = {
 any: () => true,
 creature: c => isCre(c),
 instantOrEnchantment: c => isInst(c) || isEnch(c),
+...Object.fromEntries([..."WUBRG"].map(color => [color, c => hasColor(c, color)])), // The five Medallions
 };
 
 // Stone Calendar, Planar Gate and Mana Matrix: how much less this spell costs its controller.
 export const spellDiscount = (card, state) => (state[card.controller]?.bf ?? [])
-.reduce((sum, c) => sum + (c.discount && DISCOUNTED[c.discount.on](card) ? c.discount.by : 0), 0);
+.reduce((sum, c) => sum + (c.discount && DISCOUNTED[c.discount.on](card) ? c.discount.by : 0), 0)
+// Urza's Incubator: creature spells of the chosen type, whoever casts them, cost {2} less.
++ (isCre(card) ? 2 * everyone(state).filter(c => c.incubates && !c.abilitiesLost && c.chosenType && card.subtype?.split(' ').includes(c.chosenType)).length : 0);
 
 // The mana that X costs in this spell: twice as much with {X}{X} (Recall, Part Water), and less by what is left of a
 // discount once the rest of the generic mana is free.

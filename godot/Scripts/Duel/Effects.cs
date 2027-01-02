@@ -305,6 +305,7 @@ public partial class Effects : Node3D
         Shards(away, Colors.White, 2);
         Circle(away, "M", 1, 0.8f);
         foreach (var id in Summons.Keys) Summon(away, id);
+        AddChild(MakeCoin(away));
         Scorch(away with { Y = 0 } + new Vector3(0, 0, 60), 1, Colors.White);
         await Pause(0.9f);
         _shake = _heat = 0;

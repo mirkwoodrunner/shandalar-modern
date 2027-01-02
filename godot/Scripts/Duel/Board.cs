@@ -72,6 +72,14 @@ public partial class Board : Node3D
     private static Vector3 StakeSpot(string who) => new(-6.35f, 0.02f, who == "p" ? 0.62f : -0.62f);
     public Transform3D LibraryTop(string who) => new(new Basis(Vector3.Right, Mathf.Pi / 2).Scaled(Vector3.One * 0.8f), LibrarySpot(who) + Vector3.Up * 0.6f);
 
+    /// <summary>What to call a target: "you", "your Grizzly Bears", "your opponent" or "opponent's Grizzly Bears".</summary>
+    public string Named(string target) => target switch
+    {
+        "p" => "you",
+        "o" => "your opponent",
+        _ => $"{(Find(target)?.Who == "p" ? "your" : "opponent's")} {Find(target)?.Data?.Name ?? "card"}",
+    };
+
     public CardNode Add(string iid, string who, Zone zone, CardView? data)
     {
         var card = new CardNode { Iid = iid, Name = iid, Who = who };
@@ -89,6 +97,12 @@ public partial class Board : Node3D
         card.Zone = zone;
         card.Who = who ?? card.Who;
         card.Order = _order++;
+    }
+
+    /// <summary>Makes these stand out from the cards beside them, as the targets of something, and no others.</summary>
+    public void Mark(params string[] targets)
+    {
+        foreach (var card in _cards.Values) card.Marked = targets.Contains(card.Iid);
     }
 
     public void Remove(CardNode card)

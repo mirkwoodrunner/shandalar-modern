@@ -1,13 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Godot;
 using ShandalarModern.Duel;
 
 namespace ShandalarModern;
 
 /// <summary>One thing in a list to pick from. With a face it is shown as that card.</summary>
-public sealed record Choice(string Id, string Label, Texture2D? Face = null, int Copies = 1, string? Color = null);
+/// <param name="ToSee">It is there to look at, and can't be picked.</param>
+public sealed record Choice(string Id, string Label, Texture2D? Face = null, int Copies = 1, string? Color = null, bool ToSee = false);
 
 /// <summary>Everything flat on the screen: buttons, prompts, the turn banner and the card preview.</summary>
 public partial class Hud : CanvasLayer
@@ -50,7 +52,13 @@ public partial class Hud : CanvasLayer
     private readonly ScrollContainer _scroll = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
     private readonly HFlowContainer _options = new() { Alignment = FlowContainer.AlignmentMode.Center, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
     private readonly ColorTabs _tabs = new();
+    /// <summary>The field, the names and the letters of a search, while there is one.</summary>
+    private readonly VBoxContainer _search = new() { Visible = false, SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter };
+    private VBoxContainer? _matches;
     private readonly Button _never = Action(19, new("3a3440"));
+    /// <summary>Goes over to another list for the same question, such as the other graveyard.</summary>
+    private readonly Button _flip = Action(19, new("3f5a6b"));
+    private Action? _onFlip;
     private readonly Button _settings = Action(16, new("241d29"));
     private readonly Button _log = Action(16, new("241d29"));
     private readonly Label _rule = Text(19, HorizontalAlignment.Left);
@@ -66,7 +74,14 @@ public partial class Hud : CanvasLayer
     private readonly PadHints _hints = new();
     private Action<int>? _onX;
     private int _value;
+    private int _least = 1;
     private int _most;
+    private Func<int, string> _sayX = n => $"Cast for {n}";
+    /// <summary>What the number is for, if it isn't the X of a spell that the player has just picked up.</summary>
+    private readonly Label _xQuestion = Text(24, HorizontalAlignment.Center);
+    private readonly HSlider _slider = new() { Step = 1, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new(300, 34), Scrollable = false };
+    private readonly Button _noX = Action(19, new("3a3440"));
+    private Action? _onNoX;
 
     /// <summary>What the gamepad points at.</summary>
     public PadCursor Cursor { get; } = new();
@@ -196,10 +211,21 @@ public partial class Hud : CanvasLayer
         more.Pressed += () => StepX(1);
         _castX.CustomMinimumSize = new(280, 54);
         PadBadge.On(_castX, JoyButton.A);
-        _castX.Pressed += () => { _picker.Hide(); _onX?.Invoke(_value); };
+        _castX.Pressed += ConfirmX;
+        _noX.CustomMinimumSize = new(280, 46);
+        PadBadge.On(_noX, JoyButton.B);
+        _noX.Pressed += CancelX;
+        _xQuestion.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _xQuestion.CustomMinimumSize = new(460, 0);
+        _slider.ValueChanged += value => StepX((int)value - _value);
+        foreach (var (name, color) in new[] { ("slider", "3a3440"), ("grabber_area", "a4481f"), ("grabber_area_highlight", "c39447") })
+        {
+            var bar = Box(new(color), new("c39447"), 5, 0);
+            (bar.ContentMarginTop, bar.ContentMarginBottom, bar.ShadowSize) = (5, 5, 0);
+            _slider.AddThemeStyleboxOverride(name, bar);
+        }
         foreach (var c in new Control[] { less, _x, more }) row.AddChild(c);
-        column.AddChild(row);
-        column.AddChild(_castX);
+        foreach (var c in new Control[] { _xQuestion, row, _slider, _castX, _noX }) column.AddChild(c);
         _picker.AddChild(column);
         Pin(root, _picker, 0.5f, 0.5f, 0.5f, 0.5f, -165, -80, 165, 80);
         _picker.Hide();
@@ -234,7 +260,14 @@ public partial class Hud : CanvasLayer
         _never.CustomMinimumSize = new(200, 46);
         _never.FocusMode = Control.FocusModeEnum.All;
         _never.Pressed += () => { var no = _onNever; EndChoice(); no?.Invoke(); };
-        foreach (var c in new Control[] { _question, _tabs, _scroll, _never }) column.AddChild(c);
+        (_flip.FocusMode, _flip.CustomMinimumSize) = (Control.FocusModeEnum.All, new(200, 46));
+        _flip.Pressed += () => { var flip = _onFlip; EndChoice(); flip?.Invoke(); };
+        PadBadge.On(_flip, JoyButton.Y);
+        var ways = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        ways.AddThemeConstantOverride("separation", 24);
+        ways.AddChild(_flip);
+        ways.AddChild(_never);
+        foreach (var c in new Control[] { _question, _tabs, _search, _scroll, ways }) column.AddChild(c);
         _choices.AddChild(column);
         _tabs.Changed += () => { Sort(); if (Pad.InUse) _options.GetChildren().Cast<Control>().FirstOrDefault(c => c.Visible)?.GrabFocus(); };
         Pin(root, _choices, 0.5f, 0.5f, 0.5f, 0.5f, 0, 0, 0, 0);
@@ -249,6 +282,9 @@ public partial class Hud : CanvasLayer
         (_second.Visible, _second.Text, _onSecond) = (second is not null, second?.Text ?? "", second?.Do);
         PadBadge.On(_second, _second.Text == "Cancel" ? JoyButton.B : JoyButton.Y);
     }
+
+    /// <summary>Changes only the words above the buttons.</summary>
+    public void Prompt(string text) => _prompt.Text = text;
 
     public void Undo(Action? undo)
     {
@@ -274,7 +310,7 @@ public partial class Hud : CanvasLayer
     {
         // Without this the gamepad would have nowhere to start from.
         if (Visible && Choosing && !_locked && Pad.InUse && GetViewport().GuiGetFocusOwner() is null)
-            _options.GetChildren().Cast<Control>().FirstOrDefault(c => c.Visible)?.GrabFocus();
+            (_matches ?? (Node)_options).GetChildren().Cast<Control>().FirstOrDefault(c => c.Visible)?.GrabFocus();
     }
 
     public override void _UnhandledInput(InputEvent @event)
@@ -298,7 +334,8 @@ public partial class Hud : CanvasLayer
             return;
         }
         // Nobody should quit the game by going back once too often.
-        var press = Choosing ? (@event.IsActionPressed("ui_cancel") && _never.Visible && _never.Text != "Quit" ? _never : null)
+        var press = Choosing && _flip.Visible && Pad.Pressed(@event, JoyButton.Y) ? _flip
+            : Choosing ? (@event.IsActionPressed("ui_cancel") && _never.Visible && _never.Text != "Quit" ? _never : null)
             : PickingX ? null
             : new[] { _main, _second }.FirstOrDefault(b => b.Visible && Pad.Pressed(@event, PadBadge.Of(b)!.Key));
         if (press is null) return;
@@ -310,25 +347,58 @@ public partial class Hud : CanvasLayer
     public void Clear() => Ask("", null);
     public void PressMain() => _onMain?.Invoke();
 
-    public void PickX(int most, Action<int> done)
+    public void PickX(int most, Action<int> done) => PickNumber("", (1, most), most, n => $"Cast for {n}", done, () => { });
+
+    /// <summary>Asks for a number, with a slider. The gamepad goes up and down five at a time where the way is long.</summary>
+    /// <param name="say">What the button says for each number.</param>
+    /// <param name="cancel">What happens when the player takes it back, or null if they have to choose. A question gets a button for it.</param>
+    public void PickNumber(string question, (int Least, int Most) range, int start, Func<int, string> say, Action<int> done, Action? cancel)
     {
-        (_most, _onX) = (most, done);
-        _value = most;
+        (_least, _most, _sayX, _onX, _onNoX, _value) = (range.Least, range.Most, say, done, cancel, start);
+        (_xQuestion.Text, _xQuestion.Visible) = (question, question != "");
+        (_noX.Text, _noX.Visible) = ("Cancel", question != "" && cancel is not null);
+        _slider.Visible = _most > _least;
+        _slider.SetBlockSignals(true); // The ends of the last one would clamp the value.
+        (_slider.MinValue, _slider.MaxValue) = (_least, _most);
+        _slider.SetBlockSignals(false);
         StepX(0);
         _picker.Show();
+        var size = _picker.GetCombinedMinimumSize() / 2;
+        (_picker.OffsetLeft, _picker.OffsetTop, _picker.OffsetRight, _picker.OffsetBottom) = (-size.X, -size.Y, size.X, size.Y);
     }
+
+    /// <summary>A direction on the gamepad.</summary>
+    public void StepX(Vector2I step) => StepX(step.X - step.Y * (_most - _least > 10 ? 5 : 1));
 
     public void StepX(int by)
     {
-        _value = Mathf.Clamp(_value + by, 1, _most);
+        _value = Mathf.Clamp(_value + by, _least, _most);
         _x.Text = _value.ToString();
-        _castX.Text = $"Cast for {_value}";
+        _castX.Text = _sayX(_value);
+        _slider.SetValueNoSignal(_value);
     }
 
     /// <summary>Asks the player to pick one thing from a list of cards or plain buttons.</summary>
     /// <param name="cancel">A way out, or null if they have to choose.</param>
     /// <param name="tab">The color to start with, if they pick from one color at a time.</param>
-    public void Choose(string question, IReadOnlyList<Choice> choices, Action<string> picked, (string Text, Action Do)? cancel = null, string? tab = null)
+    /// <param name="flip">The way to another list, or null if there is only this one.</param>
+    /// <summary>A label that is only mana symbols, such as "{W}{W}{W}".</summary>
+    [GeneratedRegex(@"^(\{[WUBRGC]\})+$")]
+    private static partial Regex Symbols();
+
+    private static void ShowSymbols(Button button, string label)
+    {
+        const float radius = 15;
+        var mana = new string([.. label.Where(char.IsLetter)]);
+        var row = CardFaces.ManaRow(() => mana, radius);
+        var half = new Vector2(radius * (2.4f + 2.3f * (mana.Length - 1)), radius * 2.4f) / 2;
+        (row.AnchorLeft, row.AnchorTop, row.AnchorRight, row.AnchorBottom) = (0.5f, 0.5f, 0.5f, 0.5f);
+        (row.OffsetLeft, row.OffsetTop, row.OffsetRight, row.OffsetBottom) = (-half.X, -half.Y, half.X, half.Y);
+        button.Text = "";
+        button.AddChild(row);
+    }
+
+    public void Choose(string question, IReadOnlyList<Choice> choices, Action<string> picked, (string Text, Action Do)? cancel = null, string? tab = null, (string Text, Action Do)? flip = null)
     {
         EndChoice();
         _question.Text = question;
@@ -338,7 +408,9 @@ public partial class Hud : CanvasLayer
         {
             var button = Action(cards ? 19 : 21, choice.Color is { } color ? ColorTabs.Shade(color) : new("3a3440"));
             button.Text = choice.Label;
+            if (Symbols().IsMatch(choice.Label)) ShowSymbols(button, choice.Label);
             button.SetMeta("id", choice.Id);
+            if (choice.ToSee) button.SetMeta("seen", true);
             if (choice.Color is not null) button.SetMeta("color", choice.Color);
             button.CustomMinimumSize = cards ? new(168, 252) : new(300, 58);
             button.MouseFilter = Control.MouseFilterEnum.Pass; // So the wheel still scrolls the list.
@@ -352,7 +424,9 @@ public partial class Hud : CanvasLayer
                 button.FocusEntered += () => Pointed = face;
                 button.FocusExited += () => Pointed = Pointed == face ? null : Pointed;
             }
-            button.Pressed += () => { if (_looking) return; EndChoice(); picked(choice.Id); };
+            // Dark enough to tell from the rest, and still readable. The large picture shows it as it is.
+            if (choice.ToSee) foreach (var name in new[] { "icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color", "icon_hover_pressed_color" }) button.AddThemeColorOverride(name, new(0.42f, 0.42f, 0.46f));
+            button.Pressed += () => { if (_looking || choice.ToSee) return; EndChoice(); picked(choice.Id); };
             _options.AddChild(button);
             if (cards) continue;
             if (button.GetCombinedMinimumSize().X > LongestLine)
@@ -366,6 +440,7 @@ public partial class Hud : CanvasLayer
         }
         (_never.Visible, _never.Text, _onNever) = (cancel is not null, cancel?.Text ?? "", cancel?.Do);
         PadBadge.On(_never, _never.Text == "Quit" ? null : JoyButton.B);
+        (_flip.Visible, _flip.Text, _onFlip) = (flip is not null, flip?.Text ?? "", flip?.Do);
 
         // Wide enough for four cards or three short buttons, and clear of the big preview on the left.
         var (columns, wide, tall) = cards ? (4, 182, 266) : (Math.Clamp(choices.Count, 1, buttonSize.X > 450 ? 1 : buttonSize.X > 300 ? 2 : 3), buttonSize.X + 14, buttonSize.Y + 14);
@@ -373,7 +448,7 @@ public partial class Hud : CanvasLayer
         var rows = Math.Min((count + columns - 1) / columns, cards ? 2 : 6);
         _tabs.Open(tab);
         Sort();
-        var size = new Vector2(Math.Max(560, Math.Min(choices.Count, columns) * wide + 80), rows * tall + (cancel is null ? 130 : 200) + (tab is null ? 0 : 62));
+        var size = new Vector2(Math.Max(560, Math.Min(choices.Count, columns) * wide + 80), rows * tall + (cancel is null && flip is null ? 130 : 200) + (tab is null ? 0 : 62));
         (_choices.OffsetLeft, _choices.OffsetRight, _choices.OffsetTop, _choices.OffsetBottom) =
             (-size.X / 2 + (cards ? 130 : 0), size.X / 2 + (cards ? 130 : 0), -size.Y / 2, size.Y / 2);
         _scroll.ScrollVertical = 0;
@@ -386,29 +461,75 @@ public partial class Hud : CanvasLayer
         _scroll.ScrollVertical = 0;
     }
 
-    /// <summary>Shows cards to look at, with nothing to choose.</summary>
-    public void Look(string title, IReadOnlyList<Choice> cards)
+    /// <summary>
+    /// A name to find among very many, as for Booby Trap: a field to write in, the names that match it, and letters on
+    /// the screen for the gamepad.
+    /// </summary>
+    public void Search(string question, IReadOnlyList<Choice> names, Action<string> picked)
     {
-        Choose(title, cards, _ => { }, ("Close", () => { }));
+        Choose(question, [], picked);
+        const int shown = 6;
+        var field = new LineEdit { PlaceholderText = "Type a card name", MaxLength = 60, CustomMinimumSize = new(LongestLine, 48) };
+        LetterPad.Style(field);
+        var letters = new LetterPad { Field = field, Names = true, Wanted = true, Stays = true };
+        var matches = new VBoxContainer { CustomMinimumSize = new(LongestLine, shown * 52) };
+        foreach (var part in new Control[] { field, matches, letters }) _search.AddChild(part);
+        (_matches, _search.Visible, _scroll.Visible) = (matches, true, false);
+
+        void List(string text)
+        {
+            foreach (var old in matches.GetChildren()) { matches.RemoveChild(old); old.QueueFree(); }
+            // Those that begin with what is written come first.
+            foreach (var choice in names.Where(n => n.Label.Contains(text, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(n => !n.Label.StartsWith(text, StringComparison.OrdinalIgnoreCase)).Take(shown))
+            {
+                var button = Action(19, new("3a3440"));
+                (button.Text, button.CustomMinimumSize, button.FocusMode) = (choice.Label, new(LongestLine, 46), Control.FocusModeEnum.All);
+                button.SetMeta("id", choice.Id);
+                button.Pressed += () => { EndChoice(); picked(choice.Id); };
+                matches.AddChild(button);
+            }
+        }
+        field.TextChanged += List;
+        field.TextSubmitted += _ => (matches.GetChildCount() > 0 ? matches.GetChild<Button>(0) : null)?.GrabFocus();
+        List("");
+        var size = new Vector2(Math.Max(LongestLine + 80, 880), 700);
+        (_choices.OffsetLeft, _choices.OffsetRight, _choices.OffsetTop, _choices.OffsetBottom) = (-size.X / 2, size.X / 2, -size.Y / 2, size.Y / 2);
+        if (!Pad.InUse) field.GrabFocus();
+    }
+
+    /// <summary>Shows cards to look at, with nothing to choose.</summary>
+    public void Look(string title, IReadOnlyList<Choice> cards, (string Text, Action Do)? flip = null)
+    {
+        Choose(title, cards, _ => { }, ("Close", () => { }), flip: flip);
         _looking = true;
     }
 
     /// <summary>Takes a list away unanswered.</summary>
     public void EndChoice()
     {
+        _picker.Hide();
         _looking = false;
         _choices.Hide();
         Pointed = null;
         foreach (var old in _options.GetChildren()) { _options.RemoveChild(old); old.QueueFree(); }
+        foreach (var old in _search.GetChildren()) { _search.RemoveChild(old); old.QueueFree(); }
+        (_matches, _search.Visible, _scroll.Visible) = (null, false, true);
     }
 
+    /// <summary>The button that goes over to another list, while there is one.</summary>
+    public Button? Flip => Choosing && _flip.Visible ? _flip : null;
+
     public void CancelChoice() { if (Choosing && _never.Visible) _never.EmitSignal(BaseButton.SignalName.Pressed); }
+
+    /// <summary>For the checks: a card in the list that can't be picked, or null.</summary>
+    public string? Seen => _looking ? null : _options.GetChildren().Cast<Button>().FirstOrDefault(b => b.HasMeta("seen"))?.GetMeta("id").AsString();
 
     /// <summary>The button for one choice, scrolled into view.</summary>
     public Button? FindChoice(string id)
     {
-        var button = _options.GetChildren().Cast<Button>().FirstOrDefault(b => b.GetMeta("id").AsString() == id);
-        if (button is not null) _scroll.EnsureControlVisible(button);
+        var button = (_matches ?? (Node)_options).GetChildren().Cast<Button>().FirstOrDefault(b => b.GetMeta("id").AsString() == id);
+        if (button is not null && _matches is null) _scroll.EnsureControlVisible(button);
         return button;
     }
 
@@ -420,7 +541,15 @@ public partial class Hud : CanvasLayer
     }
 
     public void ConfirmX() { _picker.Hide(); _onX?.Invoke(_value); }
-    public void CancelX() => _picker.Hide();
+    /// <summary>Takes the question for a number back, if it can be.</summary>
+    public void CancelX()
+    {
+        if (!PickingX || _onNoX is null) return;
+        _picker.Hide();
+        _onNoX();
+    }
+    /// <summary>For the checks: what the button under the number says.</summary>
+    public string SaysX => _castX.Text;
 
     // -- What the duel shows -----------------------------------------------------------------------------------
 
@@ -533,7 +662,7 @@ public partial class Hud : CanvasLayer
         ShowPhase(who, "UNTAP");
     }
 
-    public void ShowPhase(string who, string phase) => _phase.Text = $"Turn {_turn}, {(who == "p" ? "yours" : "theirs")}: " + phase switch
+    public void ShowPhase(string who, string phase) => _phase.Text = $"Turn {_turn}, {(who == "p" ? "player" : "opponent")}: " + phase switch
     {
         "UNTAP" or "UPKEEP" or "DRAW" => "beginning",
         "MAIN_1" => "first main phase",
@@ -547,7 +676,8 @@ public partial class Hud : CanvasLayer
     /// <param name="right">On the right side of the screen, for a card that it would cover on the left.</param>
     /// <param name="other">The other side of the card, if it has one.</param>
     /// <param name="mods">What changes the card from what is printed on it.</param>
-    public void Preview(Texture2D? face, bool right = false, Texture2D? other = null, string[]? mods = null)
+    /// <param name="small">Smaller, while the player needs to see most of the table.</param>
+    public void Preview(Texture2D? face, bool right = false, Texture2D? other = null, string[]? mods = null, bool small = false)
     {
         if (face is not null)
         {
@@ -555,7 +685,7 @@ public partial class Hud : CanvasLayer
             _otherSide.Texture = other;
             _preview.AnchorLeft = _preview.AnchorRight = right ? 1 : 0;
             // Two sides are smaller, or they would reach the middle of the table.
-            var (width, height) = other is null ? (380, 532) : (280, 392);
+            var (width, height) = other is null && !small ? (380, 532) : (280, 392);
             var both = other is null ? width : width * 2 + 8;
             _preview.OffsetLeft = right ? -18 - both : 18;
             _preview.OffsetRight = _preview.OffsetLeft + width;

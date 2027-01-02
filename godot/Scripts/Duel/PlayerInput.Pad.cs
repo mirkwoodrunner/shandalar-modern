@@ -17,6 +17,7 @@ public partial class PlayerInput
 
     /// <summary>For the check that plays with a gamepad.</summary>
     public string? Spot => _spot;
+    public bool Aiming => _aiming is not null;
     public Vector2 WhereIs(string spot) => Players.TryGetValue(spot, out var player) ? Board.Camera.UnprojectPosition(player.GlobalPosition)
         : Board.Find(spot) is not { } card ? Vector2.Zero
         // A graveyard belongs to the row of the creatures beside it.
@@ -55,7 +56,7 @@ public partial class PlayerInput
         var step = Pad.Step(delta);
         if (Hud.PickingX)
         {
-            if (step != Vector2I.Zero) Hud.StepX(step.X - step.Y);
+            if (step != Vector2I.Zero) Hud.StepX(step);
             return;
         }
         var spots = Spots();
@@ -73,7 +74,7 @@ public partial class PlayerInput
     /// How far up or down still counts as the same row. Creatures that fly or attack are a little higher up in theirs.
     /// In a fight those who have no part in it make a row of their own, close behind.
     /// </summary>
-    public float RowHeight => GetViewport().GetVisibleRect().Size.Y * (Board.InCombat ? 0.065f : 0.11f);
+    public float RowHeight => GetViewport().GetVisibleRect().Size.Y * (Board.InCombat ? 0.045f : 0.11f);
 
     /// <summary>
     /// The next spot in a direction, or null. Left and right stay in the row as long as it goes on. Up and down lead to
@@ -89,7 +90,7 @@ public partial class PlayerInput
         if (way.Y == 0)
         {
             var same = ahead.Where(s => s.Aside <= row).ToList();
-            if (same.Count > 0) return same.MinBy(s => s.Along + s.Aside * 0.5f).Spot;
+            if (same.Count > 0) return same.MinBy(s => s.Along + s.Aside).Spot;
             var straight = ahead.Where(s => s.Aside <= s.Along * 1.6f).ToList();
             return straight.Count == 0 ? null : straight.MinBy(s => s.Along + s.Aside * 1.8f).Spot;
         }
@@ -98,11 +99,14 @@ public partial class PlayerInput
         return ahead.Where(s => s.Along <= next + row).MinBy(s => s.Aside).Spot;
     }
 
+    /// <summary>Where this spot is while nobody points at it. A card rises under the cursor, which would change its place in the order.</summary>
+    private Vector2 AtRest(string spot) => Board.Find(spot) is { Zone: Zone.Battlefield } card ? Board.Camera.UnprojectPosition(card.GetParentNode3D().ToGlobal(card.Home.Origin)) : WhereIs(spot);
+
     /// <summary>On to the next card that can be used, the hand first and then the table from left to right.</summary>
     private void NextUseful(int by)
     {
         var useful = Spots().Where(Useful).OrderBy(s => Board.Find(s) is { Zone: Zone.Hand } ? 0 : 1)
-            .ThenByDescending(s => Mathf.Round(WhereIs(s).Y / 60)).ThenBy(s => WhereIs(s).X).ToList();
+            .ThenByDescending(s => Mathf.Round(AtRest(s).Y / 60)).ThenBy(s => AtRest(s).X).ToList();
         if (useful.Count == 0) return;
         var at = _spot is null ? -1 : useful.IndexOf(_spot);
         _spot = useful[at < 0 ? (by > 0 ? 0 : useful.Count - 1) : (at + by + useful.Count) % useful.Count];

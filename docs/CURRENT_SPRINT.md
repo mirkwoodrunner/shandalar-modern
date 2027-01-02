@@ -2,11 +2,69 @@
 
 ## Focus (priority order)
 
+## Completed (2027-01-01)
+- **Urza's block is complete** -- the last four cards (Abundance, Defensive Formation, Scrying Glass, Telepathy). Up next:
+  the owner plays the Urza card tests.
+- **Urza's block, step 4, artifacts and lands** -- 50 cards with rules of their own. The AI plays them. Up next: the
+  four that needed a decision.
+- **Urza's block, step 4, green** -- 31 cards with rules of their own. The AI plays them. Up next: artifacts, lands
+  and multicolor (50), and the four that needed a decision.
+- **Urza's block, step 4, red** -- 41 cards with rules of their own. The AI plays them. Up next: green (31), artifacts,
+  lands and multicolor (50), and the four that needed a decision.
+- **Urza's block, step 4, black** -- 40 cards with rules of their own. The AI plays them. Up next: red (41), green (31),
+  artifacts, lands and multicolor (50), and the four that needed a decision.
+- **Urza's block, step 4, blue** -- 49 cards with rules of their own. The AI plays them. Up next: black (40), red (41),
+  green (31), artifacts, lands and multicolor (50), and the four that needed a decision.
+- **Playtest notes** -- Slivers show the abilities they give each other; the Thopter token has its picture.
+- **Urza's block, step 4, white** -- 36 cards with rules of their own. The AI plays them. Up next: blue (49), black (40),
+  red (41), green (31), artifacts, lands and multicolor (50), and the four that needed a decision.
+- **Urza's block, step 3** (`URZA_PLAN.md`) -- 48 cards: Auras that come back, verse and sleeping enchantments, and free
+  spells. The AI plays them. Up next: step 4, the cards with code of their own and the four that needed a decision.
+- **Urza's block, step 2** (`URZA_PLAN.md`) -- the 82 cards with cycling or echo. The AI cycles and pays echo. Up next:
+  step 3, auras that come back, growing and sleeping enchantments and free spells (48 cards).
+
 ## Completed (2026-12-31)
+- **Urza's block, step 1** (`URZA_PLAN.md`) -- the 150 data-only and 68 small cards are built, in `cardsUrza.js`, and
+  the AI knows them. Up next: the owner plays the five card tests, then step 2, cycling and echo (82 cards).
+- **Tempest, step 1, first part** (`TEMPEST_PLAN.md`) -- the 104 cards of the group "Data only" are built, in
+  `cardsTempest.js`. 85 needed no change to the engine, and 19 share a few additions. The AI knows them all. Up next: the
+  134 cards of "Small additions".
+- **Tempest, step 1, instants and sorceries** -- 34 of the 134 cards of "Small additions": extra costs, groups, counted
+  amounts, several targets, land searches and cards in graveyards. The AI tries a spell out before it casts it.
+- **Tempest, step 1, activated abilities** -- 47 more of the 134: sacrifices, discards and life as a cost, and Auras and creatures
+  that return to the hand.
+- **Tempest, step 1, triggers and lasting effects** -- the last 53 of the 134, so all 238 cards of step 1 are built. Triggers can
+  have a target. The Medallions, Chill, Choke, Hatred and Culling the Weak are in too.
+- **Tempest, step 2** -- shadow, Slivers, Spikes, en-Kor and the two-color lands: 83 cards, so 321 of 589 are built. The AI uses them
+  all. Premodern is a card pool for single duels and the sandbox, with the 14 draft decks that can be built so far. They have played each
+  other. Up next: step 3, Buyback and the cards with code of their own.
+- **Tempest, step 3, Buyback** -- 29 cards, so 350 of 589 are built. The player is asked whether to pay, and the AI pays when it can spare
+  it. Up next: the 207 cards with code of their own, color by color.
+- **Tempest, step 3, white** -- 27 cards with rules of their own, so 377 of 589 are built. The AI plays all of them.
+- **Tempest, step 3, blue** -- 36 cards with rules of their own, so 413 of 589 are built. The AI plays them, and pays for its attackers under
+  Propaganda. Three card tests in the sandbox.
+- **Tempest, step 3, black** -- 34 cards with rules of their own, so 447 of 589 are built. The AI plays them. Amounts are chosen with a
+  slider. Three card tests in the sandbox.
+- **Tempest, step 3, red** -- 35 cards with rules of their own, so 482 of 589 are built. The AI plays them. Every coin flip in the
+  game is now shown. Four card tests in the sandbox.
+- **Tempest, step 3, green** -- 38 cards with rules of their own, so 520 of 589 are built. The AI uses them. Three card tests in the
+  sandbox.
+- **Tempest, step 3, artifacts, lands and multicolor** -- 37 cards, so 557 of 589 are built, which ends step 3. The AI uses them. Four
+  card tests in the sandbox. Up next: step 4, Licids, Oaths and Keepers, and the ten cards of section 4.
+- **Tempest, step 4** -- Licids, Oaths, Keepers and the ten cards of section 4: 32 cards, so all 589 are built. Booby Trap has a
+  search box for card names. Six card tests in the sandbox. Up next: the owner plays the card tests, then enemy decks, starting
+  decks, themes and prizes for Premodern.
+- **Rules, targets and libraries** (`MECHANICS_INDEX.md`, TEMPEST-NOTES-3) -- fifteen notes of the owner: Premodern plays by Modern rules,
+  searches show the whole library, both graveyards are one button apart, auto-pass can be turned off, targets stand out, and Force of
+  Nature has an entrance.
+- **Choices and wording** (`MECHANICS_INDEX.md`, TEMPEST-NOTES-2) -- the player picks the land for Exalted Dragon and Rampant Growth, and
+  prompts and buttons use Magic's own terms.
+- **The owner's notes on the card tests** (`MECHANICS_INDEX.md`, TEMPEST-NOTES-1) -- texts for Auras, priority after a creature enters,
+  the AI and Pacifism, a list that scrolls, and Serra Angel's hair.
 - **The owner's first Spectral Ascent** -- acts have eight steps instead of five, with a camp on the way. Basic lands can be added
   and taken out one by one. Lighter decks for Sylvara, Mortis, Karag and Delenia, and a third less
   life for Mortis and Karag. A creature shows abilities that it has
-  gained for good, such as defender from Medusa. Karag's
+  gained permanently, such as defender from Medusa. Karag's
   Inferno hurts only the player. Tadpole, Caterpillar and their backs have pictures. Caterpillar is 3/3 and Moth a white
   2/2, as on the card, and not the other way round. Black's first deck always has 3 bats, not 6.
 - **Spectral Chaos, part 6** (`SPECTRAL_CHAOS_WORLD_PLAN.md`) -- campaigns and Ascents offer the set. That finishes the plan.

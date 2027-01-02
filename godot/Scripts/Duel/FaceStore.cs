@@ -18,7 +18,7 @@ namespace ShandalarModern;
 public static class FaceStore
 {
     /// <summary>Raise this when cards are painted in another way.</summary>
-    private const int Look = 3;
+    private const int Look = 4;
     private static readonly string Folder = $"{CardArt.Root}/faces";
     private static readonly int Threads = Math.Clamp(System.Environment.ProcessorCount - 2, 1, 6);
     private static readonly SemaphoreSlim Lines = new(Threads);
@@ -79,7 +79,7 @@ public static class FaceStore
     /// <summary>Everything that is painted on the card is in its name.</summary>
     private static string NameOf(CardView c, bool bare)
     {
-        var painted = string.Join('|', Look, c.Name, c.Cost, c.Type, c.Subtype, c.Text, c.Color, c.Land, c.Creature, c.Strength,
+        var painted = string.Join('|', Look, c.Name, c.Cost, c.Type, c.Subtype, c.Text.Replace("--", "\u2014"), c.Color, c.Land, c.Creature, c.Strength,
             // Which picture, so that a card whose art is replaced is painted again.
             bare ? "" : CardArt.Stem(c.Id));
         return $"{c.Id}-{(bare ? "text" : "art")}-{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(painted)))[..12]}";

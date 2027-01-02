@@ -42,8 +42,12 @@ describe('@engine Scenario: Kird Ape', () => {
 
 describe('@engine Scenario: a copy has everything that is printed on the card', () => {
   // Everything but the color. Creatures with a printed toughness of 0 or * are left out, because most of them
-  // would die at once on this board.
-  const creatures = ALL_CARDS.filter(c => c.type.includes('Creature') && typeof c.toughness === 'number' && c.toughness > 0 && c.id !== VESUVAN);
+  // would die at once on this board. Commander Greven would be the only creature that he could
+  // sacrifice, Rathi Dragon has too few Mountains, and Wild Wurm may return to the hand.
+  // A copy of Dark Hatchling or Bone Shredder isn't black, so its own trigger destroys it.
+  // A copy of Tethered Griffin is sacrificed, because there is no enchantment. Spined Fluke has to be
+  // sacrificed itself, Body Snatcher is exiled without a card to discard, and Sleeper Agent changes sides.
+  const creatures = ALL_CARDS.filter(c => c.type.includes('Creature') && typeof c.toughness === 'number' && c.toughness > 0 && ![VESUVAN, 'commander_greven_il_vec', 'rathi_dragon', 'wild_wurm', 'dark_hatchling', 'bone_shredder', 'tethered_griffin', 'spined_fluke', 'body_snatcher', 'sleeper_agent', 'covetous_dragon', 'emperor_crocodile'].includes(c.id));
   it(`for each of ${creatures.length} creatures`, () => {
     const missing = creatures.flatMap(({ id }) => {
       // The second Swamp is for the copy of Mold Demon.

@@ -24,7 +24,7 @@ public partial class SettingsPanel : CanvasLayer
         return panel;
     }
 
-    /// <summary>The row of one setting: screen, speed, mana, sound, music or art.</summary>
+    /// <summary>The row of one setting: screen, speed, mana, pass, sound, music or art.</summary>
     public Button Find(string id) => _all[id].Button;
     /// <summary>The button with this text, or none.</summary>
     public Button? Labelled(string text) => FindChildren("*", nameof(Button), true, false).Cast<Button>().FirstOrDefault(b => b.IsVisibleInTree() && b.Text == text);
@@ -44,6 +44,7 @@ public partial class SettingsPanel : CanvasLayer
         Row("speed", "Duel speed", () => GameSettings.DuelSpeeds[GameSettings.DuelSpeed].Name,
             () => GameSettings.DuelSpeed = (GameSettings.DuelSpeed + 1) % GameSettings.DuelSpeeds.Length);
         Row("mana", "Tapping for mana", () => GameSettings.ManualMana ? "By hand" : "Automatic", () => GameSettings.ManualMana = !GameSettings.ManualMana);
+        Row("pass", "Auto-pass priority", () => GameSettings.AutoPass ? "On" : "Off", () => GameSettings.AutoPass = !GameSettings.AutoPass);
         Row("sound", "Sound", () => Sounds.Volumes[GameSettings.SoundVolume].Name, () =>
         {
             GameSettings.SoundVolume = (GameSettings.SoundVolume + 1) % Sounds.Volumes.Length;
@@ -90,7 +91,7 @@ public partial class SettingsPanel : CanvasLayer
         var column = new VBoxContainer();
         column.AddThemeConstantOverride("separation", 18);
         var title = Hud.Text(30, HorizontalAlignment.Center);
-        title.Text = $"{text}?";
+        title.Text = text;
         var why = Hud.Text(21, HorizontalAlignment.Center);
         why.AddThemeFontOverride("font", CardFaces.Body);
         (why.Text, why.AutowrapMode, why.CustomMinimumSize) = (warning, TextServer.AutowrapMode.WordSmart, new(480, 0));
@@ -99,7 +100,7 @@ public partial class SettingsPanel : CanvasLayer
         var no = Small("Keep playing", new("3a3440"), Close);
         PadBadge.On(no, JoyButton.B);
         buttons.AddChild(no);
-        buttons.AddChild(Small("Give up", new("8c2f22"), () => { Close(); act(); }));
+        buttons.AddChild(Small("Concede", new("8c2f22"), () => { Close(); act(); }));
         foreach (var part in new Control[] { title, why, buttons }) column.AddChild(part);
         _box.AddChild(column);
         _box.ResetSize();
@@ -111,7 +112,7 @@ public partial class SettingsPanel : CanvasLayer
     private void Row(string id, string name, Func<string> now, Action next)
     {
         var button = Hud.Action(22, new("241d29"));
-        (button.Text, button.Alignment, button.FocusMode, button.CustomMinimumSize) = (name, HorizontalAlignment.Left, Control.FocusModeEnum.All, new(0, 58));
+        (button.Text, button.Alignment, button.FocusMode, button.CustomMinimumSize) = (name, HorizontalAlignment.Left, Control.FocusModeEnum.All, new(0, 54));
         var value = Hud.Text(22, HorizontalAlignment.Right);
         value.Modulate = new("ffd98a");
         Hud.Pin(button, value, 0, 0, 1, 1, 0, 0, -14, 0);

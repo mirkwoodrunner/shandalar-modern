@@ -256,9 +256,9 @@ public sealed partial class CardFaces
 
     private static readonly Rect2 Nowhere = new(-500, -500, 1, 1);
 
-    /// <summary>Basic lands read "T: Add R." in the card data. The old cards spelled it out.</summary>
+    /// <summary>Basic lands read "T: Add R." in the card data. The old cards spelled it out. The data has -- for a dash.</summary>
     private static string TextOf(CardView card) =>
-        card.Subtype.StartsWith("Basic") ? $"Tap to add {{{card.Text.TrimEnd('.')[^1..]}}} to your mana pool." : card.Text;
+        card.Subtype.StartsWith("Basic") ? $"Tap to add {{{card.Text.TrimEnd('.')[^1..]}}} to your mana pool." : card.Text.Replace("--", "\u2014");
 
     /// <summary>Stands where a card without art has no rules text either.</summary>
     private static string KindOf(CardView card) => card.Subtype.Length > 0 ? card.Subtype : card.Type;

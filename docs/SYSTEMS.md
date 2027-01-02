@@ -704,14 +704,16 @@ rulesets may modify:
 ## 8.4 Card sets
 
 - A journey (Sections 34 and 35) starts with a card set, and it brings its ruleset. Both stay the same until the journey ends.
-  `src/data/cardSets.js`. There are two, both by the Classic ruleset: Classic, the 901 cards of the original game and its
+  `src/data/cardSets.js`. A journey has two to choose from, both by the Classic ruleset: Classic, the 901 cards of the original game and its
   expansions, and Spectral Chaos (Section 8.5). The start asks which.
 - A single duel and the sandbox ask for a card set too. Both players use decks of that set, by its ruleset.
 - Shops, rewards, starting decks, the themes of the Ascent, the sandbox and the enemies' decks have only cards of the set.
 - `CARD_DB` has 7 cards that belong to no set yet. Journeys from before card sets keep those they own, and the ruleset
   the player had chosen. What a town had in stock stays there too.
-- A set can be `hidden` while it isn't finished. Nobody gets to choose it for a journey then. Single duels
-  and the sandbox still offer it in a game that has card art of its own (`CardArt.HasShipped`). No set is hidden now.
+- A set can be `hidden` while it isn't finished. Nobody gets to choose it for a journey then, but single duels and the
+  sandbox still offer it. **Premodern** is hidden now: the cards from Fourth Edition to Scourge that are built, without the
+  banned ones. Those of Classic are in `premodernLegal.js`. Its decks (`decksPremodern.js`) are the drafts of `TEMPEST_PLAN.md`
+  that can be built so far.
 
 ## 8.5 Spectral Chaos
 
@@ -1579,6 +1581,10 @@ triggers resolve at once as described above.
 - Triggers wait in the queue until the action that caused them is done. They then go on the stack, the active player's
   first, so the other player's resolve first. Each is a stack item with `isAbility: true` and `trigger: <instance>`.
 - Both players can reply. `RESOLVE_STACK` runs the effect, and only then asks for a choice or a payment.
+- A card script with a target (`aim`) chooses it as it goes on the stack (CR 603.3d). If the target is gone or illegal
+  when it resolves, it does nothing. A script with a price to pay chooses its target after paying.
+- A permanent is on the battlefield before anything that triggers as it enters, and the player gets a round of priority with it
+  there (`round` in `duelFlow.js`). Several triggers in a row don't stop the duel each time.
 - Tapping for mana, declaring attackers or blockers and forming a band give nobody priority, so a trigger they cause
   waits for the next action. A trigger from paying for a spell goes on the stack above that spell.
 - An upkeep ability that would change nothing doesn't go on the stack.
@@ -1587,7 +1593,7 @@ triggers resolve at once as described above.
 
 **Simplification:** these still resolve at once: the coin flips of Mijae Djinn and Ydwen Efreet, Elder Land Wurm, Giant Slug, Siren's Call, Season of the Witch at the end step, Lich, and the "when
 ... , sacrifice" abilities of Pestilence, Drop of Honey, Goblins of the Flarg, Serendib Djinn and Jihad. "When you control
-no Islands" does use the stack, but is only checked at the end of each turn. The color spheres, such as Iron Star, ask without using the stack.
+no Islands" does use the stack, but is only checked at the end of each turn.
 
 ---
 
@@ -3272,68 +3278,15 @@ button.
 
 ---
 
-# Section 25 — Cast-Triggered Optional Payment (pendingSphereTrigger)
+# Section 25 -- Color Spheres: a payment when a spell is cast
 
-## Overview
+Crystal Rod (blue), Iron Star (red), Ivory Cup (white), Throne of Bone (black) and Wooden Sphere (green): "Whenever a player
+casts a [color] spell, you may pay {1}. If you do, you gain 1 life."
 
-Batch A4 establishes a reusable pattern for artifacts that trigger an optional payment
-whenever a spell of a specific color is cast by either player. This is distinct from
-`pendingConditionalCounter` (which triggers on stack resolution for Force Spike/Power Sink)
-because the trigger fires at cast time, before the spell resolves or is countered.
-
-## State Shape
-
-```
-pendingSphereTrigger: {
-  sphereCardId:   string,   // e.g. 'crystal_rod'
-  sphereCardName: string,   // display name
-  controller:     'p'|'o', // whose optional pay it is
-  queue:          Array<{ sphereCardId, sphereCardName, controller }>,
-}
-```
-
-Multiple spheres may trigger off the same cast (e.g. both players own Crystal Rod and a
-blue spell is cast). The first trigger is in `pendingSphereTrigger`; the rest are in `queue`.
-Resolving the first dequeues the next, and so on until the queue is empty (`null`).
-
-## Trigger Site
-
-`CAST_SPELL` reducer in `DuelCore.js`, after the spell item is pushed to the stack and
-the priority window is opened. The scan covers both `s.p.bf` and `s.o.bf` in that order.
-A sphere controller with 0 total mana is silently skipped (no decision to present).
-
-## Resolution Action
-
-`SPHERE_TRIGGER_RESOLVE { paid: boolean }` — handled in `DuelCore.js`.
-- `paid: true`: deducts 1 generic mana from the trigger controller; gains 1 life via `hurt(ns, controller, -1, name)`.
-- `paid: false`: no state change beyond clearing the trigger.
-
-## Phase-Advance Gate
-
-`ADVANCE_PHASE` is blocked while `pendingSphereTrigger` is set, parallel to the
-`pendingUpkeepChoice` and `pendingConditionalCounter` guards.
-
-## Human/AI Resolution
-
-- Human controller (`'p'`): `SphereTriggerModal.tsx` renders on both `DuelScreen.tsx` and
-  `DuelScreenMobile.tsx` (shared component, identical `data-testid`).
-- AI controller (`'o'`): Auto-resolved in the `useDuelController.ts` AI main loop.
-  Heuristic: always pay if able. No downside to paying, so no bluff-aware logic needed.
-
-## Implemented Cards
-
-| Card | Trigger Color | Card ID |
-|---|---|---|
-| Crystal Rod | Blue (U) | `crystal_rod` |
-| Iron Star | Red (R) | `iron_star` |
-| Ivory Cup | White (W) | `ivory_cup` |
-| Wooden Sphere | Green (G) | `wooden_sphere` |
-
-## Compatibility with Other Pending States
-
-`pendingSphereTrigger` is set during `CAST_SPELL`. `pendingConditionalCounter` is set during
-`RESOLVE_STACK`. `pendingUpkeepChoice` is set during upkeep. These three states cannot be
-simultaneously active in a legal game sequence and do not conflict.
+- They are normal triggered abilities (Section 17.4): the ability goes on the stack above the spell, and there is a round of
+  priority. As it resolves, its controller is asked whether to pay.
+- The AI pays when it can spare the mana (`canSpare` in `aiCards.js`).
+- The former state `pendingSphereTrigger` and the action `SPHERE_TRIGGER_RESOLVE` are gone from the engine.
 
 # Section 26 — Ante System (Complete)
 
@@ -3831,7 +3784,7 @@ still uses the original `while` loop discarding the last N cards.
 ## Phase-Advance Gate
 
 `ADVANCE_PHASE` is blocked while `pendingCleanupDiscard` is set, parallel to the
-`pendingUpkeepChoice`/`pendingConditionalCounter`/`pendingSphereTrigger` guards.
+`pendingUpkeepChoice`/`pendingConditionalCounter` guards.
 The rest of the CLEANUP block (EOT buff expiry, emblem expiry, Pestilence-style
 sacrifice checks) still runs unconditionally in the same `advPhase` call --
 only the transition out of CLEANUP into the next turn's UNTAP waits.
@@ -4370,28 +4323,143 @@ as a script, not as engine code.
 |---|---|
 | A spell, or a creature entering | `effect: "script"`, `steps`, and `aim` if it has a target |
 | An ability | `activated: { cost, effect: "script", steps, aim }`, or the same in `activatedAbilities` |
-| A trigger | `effect: { type: "script", steps }` in `triggeredAbilities` |
+| A trigger | `effect: { type: "script", steps, aim, may, ask }` in `triggeredAbilities` |
+| An Aura whose creature dies | `mod.whenHostDies`: steps |
 
-Costs, limits, timing, the stack and countering are those of any other spell or ability. A trigger can't pick a target.
+A group is `{ each: aim }`, narrowed by `whose` (`caster`, `opponent`, `target`, `eventPlayer`), `other` (not the source), `keyword`, `without`, `color`, `tapped`, `nonbasic` or `bare` (not enchanted). `damage`, `destroy`, `bounce`, `pump` and `grantKeyword` take one.
+
+An `amount` is a number, `x`, `sacrificedPower`, `sacrificedToughness`, `targetHand`, `targetValue` (its mana value), `eventAmount` (the damage that set off the trigger), `attackers`, or `{ count: group, times? }`. All amounts are counted before the first step. `damage` with `to: "eachPlayer"` counts for each player.
+
+`moreTargets: n` on a spell allows up to n targets, and exactly that many with `exactTargets`. Each step for the target is for all of them that are still legal. `additionalCost` is `sacrificeCreature`, `sacrificeLand`, `discardRandom` or `payLifeX` (X is at least 1, and at least 1 life has to be left).
+
+A spell with `effect: "counter"` can have `steps` too. They run once it has countered (Dismiss).
+
+Costs, limits, timing, the stack and countering are those of any other spell or ability.
+
+A trigger with an `aim` asks its controller for the target as it resolves (`aimTrigger`). A single legal target is taken without asking, unless `may` lets the player decline. `eventPlayer` is the player that the event was about, such as the one who cast the spell or whose upkeep it is. SIMPLIFICATION: the target is chosen on resolution, not as the trigger goes on the stack.
 
 ## 36.2 Aim and steps
 
-`aim` is one of `any` (a creature or a player), `player`, `creature`, `land`, `artifact`, `enchantment`. If the target
+`aim` is one of `any` (a creature or a player), `player`, `creature`, `land`, `artifact`, `enchantment`, `flyer`, `legend` (a legendary creature), `grounded` (a creature without flying), `nonblack`, `tappedCreature`, `blocker`, `blockedCreature`, `thing` (an artifact, creature or land), `permanent`, `ownThing` (one of those that the controller of the source controls), `attacker`, `itsBlocker` (a creature that blocks the source), `hurtCreature` (a creature with damage on it), `nonbasicLand`, `buriedCreature` (a creature card in any graveyard), `ownBuriedCard`, `ownBuriedCreature`, `ownBuriedArtifact`, `ownBuriedLand`, `ownBuriedInstant`, `ownBuriedSorcery`, `shadowed`, `shadowAttacker`, `firstStriker`, `trampler`, `ownCreature`, `foesEnchantment`, `artifactOrCreature`, `nontokenCreature`, `allured` (a creature with power up to the treasure counters on the source), `playerSpell` (a spell on the stack that targets only a player), `atSelf` (a spell or ability on the stack that targets only the source), `bountied` (a creature with a bounty counter), `accompanied` (a creature whose controller has another one). If the target
 no longer fits it, or is protected from the source, the whole script does nothing.
 
 | Op | Fields |
 |---|---|
 | `damage` | `to`: `target`, `caster`, `opponent`, or `{ each: "creature", keyword? }`; `amount` |
 | `draw`, `gainLife` | `amount`; `who`: `caster` (default), `opponent`, `target` |
-| `destroy` | `to: "target"` |
+| `loseLife` | `amount`; `who` |
+| `destroy` | `to`: `target`, or a group; `buried`: it can't be regenerated |
+| `bounce` | `to`: `target`, `self`, or a group. To the owner's hand |
+| `toLibraryTop` | `to`: `self` or `target`: a permanent, or a card in a graveyard |
+| `regrow` | `to: "target"`: a card from a graveyard to its owner's hand |
+| `mill` | `amount`; `who` |
+| `regenerate` | `to`: `self` or `target`. `grows`: it gets a +1/+1 counter when it regenerates this way |
+| `reanimate` | `to: "target"`: onto the battlefield under the caster's control. `while`: exiled once the source untaps or changes control |
+| `sacrifice` | `amount`; `who`. That player chooses the creatures |
+| `searchLand` | `amount` basic lands onto the battlefield; `tapped`; `may` stop early; `land`: any card with that land type instead |
+| `bounceLater` | the creature that the source blocks returns to its owner's hand at end of combat. `to: "host"`: the enchanted creature and the Aura |
+| `cantBlock` | `to: "target"`, this turn |
+| `loot` | draw `amount`, then discard `discard` (1) |
+| `discard` | `amount`; `who`. The player picks the cards, the AI discards at random. `picks: "caster"`: the caster sees the hand and chooses `amount` cards. `picks: "random"`: at random |
+| `extraTurn` | `who` |
+| `prevent` | `to: "target"`; `amount`: the next damage this turn. `grows`: each 1 prevented becomes a +1/+1 counter |
+| `tap`, `tapOrUntap` | `to: "target"` |
 | `pump` | `to`: `self` or `target`; `power`, `toughness`, until end of turn |
 | `grantKeyword` | `to`; `keyword`, until end of turn |
 | `addCounters` | `to`; `counter`; `amount` |
 | `addMana` | `mana` |
 | `createToken` | `token`; `amount` |
+| `loseKeyword` | `to`; `keyword`, until end of turn |
+| `hold` | `to: "target"`: tapped, and it doesn't untap for as long as the source stays tapped |
+| `gainControl` | `to: "target"`: a permanent effect. `while: "enchanted"`: for as long as that creature is enchanted |
+| `outOfTheFight` | `to: "target"`: untap it, and it neither deals nor is dealt combat damage this turn |
+| `strikeInstead` | `to: "target"`: the source, if unblocked, deals its combat damage to that creature instead of the player |
+| `passDamage` | `to: "target"`: the next 1 damage to the source is dealt to that creature instead |
+| `preventCombat` | all combat damage this turn |
+| `gatherCounters` | all +1/+1 counters go to the source |
+| `sacrificeSelf` | the steps after it only happen if the source was still there |
+| `thenAim` | `aim`, `steps`, `ask`: steps for a second target, which is chosen as the ability resolves |
+| `cantAttack`, `mustAttack` | `to: "target"`, this turn |
+| `animate` | `to: "target"`; `power`, `toughness`: also a creature of that size, a permanent effect |
+| `digFor` | `find`: `white`, `land` or `basicLand`. Reveals cards from the library until that one: it goes to `to`, the others to `rest` |
+| `fetchSame` | searches the library for a card with the source's name. `of: "target"`: with the name of the target |
+| `returnLost` | the land of the event comes back from its owner's graveyard |
+| `strikeItself` | `to: "target"` deals damage to itself equal to its power |
+| `stopFighting` | `to: "target"` deals no combat damage this turn |
+| `withdraw` | `to: "target"`: out of combat, and untapped |
+| `protect` | `to`; protection from a color of the caster's choice until end of turn |
+| `blockMore` | `to`; it can block an additional creature this turn |
+| `guard` | prevents the next damage of a source of the caster's choice, to `to` or to anybody; `colors` limits the source |
+| `chant` | within `thenAim`: all damage that a chosen source would deal to the first target this turn is dealt to the second |
+| `mute` | `to: "target"`, a spell: it deals no damage this turn |
+| `keepOnly` | `kinds`; `among`: each player chooses one permanent of each kind, and sacrifices the others |
+| `giveOrders` | `to: "target"`, an opponent: chooses the creatures that attack on their next turn |
+| `untap` | `to`: a permanent or a group |
+| `recolor`, `becomeLandType` | `to: "target"`; `color` or `land`, until end of turn |
+| `becomeCopy` | the source becomes a copy of the creature that entered, and keeps this ability |
+| `exchangeWith` | `to: "target"`: exchange control of it and another permanent that shares a type (artifact or creature) |
+| `swapSides` | the caster and the opponent gain control of each other's creatures until end of turn, untapped and with haste |
+| `skipTurn` | the caster skips their next turn |
+| `sacrificeAtCleanup` | the source is sacrificed in the next cleanup step |
+| `counterIt` | counters the spell that set off the trigger |
+| `turnAround`, `turnAway` | `to: "target"`: a spell on the stack gets another player, or another creature, as its target |
+| `returnLand` | `who` returns a land to its owner's hand |
+| `payOrSacrifice` | for each creature, its controller pays {1} or sacrifices a permanent |
+| `cache` | draw `amount`, then put two cards from the hand both on top or both on the bottom of the library |
+| `intuition` | reveal `amount` cards from the library. The opponent chooses the one for the hand, and the rest go to the graveyard |
+| `exileLands` | exile any number of land cards from the library |
+| `ransack` | `amount` cards from the top of the target's library: any number to the bottom, the rest on top, in any order |
+| `foretell` | look at the top card of the opponent's library, which may go to the bottom |
+| `look` | `who`: look at the top card of that player's library |
+| `dance` | the top creature card of the caster's graveyard onto the battlefield with haste, exiled at the next end step |
+| `exile` | `to`: a permanent |
+| `ransom` | `to: "target"`; `price`: its controller pays that mana, or it and the source are exiled |
+| `cannibalize` | the caster exiles one of two targets, and the other gets two +1/+1 counters |
+| `feed` | the caster may sacrifice a creature for a +1/+1 counter on the source, which otherwise loses one |
+| `extinguish` | destroys all creatures of a creature type of the caster's choice |
+| `livingDeath` | creature cards in graveyards and creatures on the battlefield trade places |
+| `madden` | non-Wall creatures of the active player attack this turn if able, or are destroyed at the end step |
+| `shedHand` | the caster discards any number of creature cards, for two +1/+1 counters on the source each |
+| `cardToTop` | `who` puts a card from their hand on top of their library |
+| `coinFlip` | `win`, `lose`: the steps for each result |
+| `flipForBlockers` | a flip for each blocking creature. If it is won, that creature deals no combat damage this turn |
+| `doom` | `to: "target"`: destroyed at the beginning of the next end step |
+| `cantBlockSource` | `to: "target"` can't block the source this turn |
+| `noRegeneration` | `to: "target"` can't be regenerated this turn |
+| `deadshot` | the first target is tapped and deals damage equal to its power to the second |
+| `assassinate` | the opponent chooses a creature, and a coin flip decides which of the two is destroyed |
+| `infest` | destroys all creatures of the target player, who gets `amount` tokens for each that died |
+| `pandemonium` | the controller of the creature that entered may have it deal damage equal to its power to any target |
+| `paroxysm` | the enchanted creature's controller reveals a card: a land destroys the creature, anything else gives it +3/+3 |
+| `sacrificeUnless` | sacrifice `amount` lands of the type `land`, or the source |
+| `newHand` | `who` discards their hand and draws as many cards |
+| `destroyAndDefect` | `to: "target"` is destroyed, and its controller gains control of the source |
+| `skipUntap` | the source doesn't untap during its controller's next untap step |
+| `mustBlock` | `to: "target"`: it blocks this turn if able. `me`: it has to block the source |
+| `lureBlock` | the defending player chooses the creature that has to block the source |
+| `putLand`, `manabond` | a land card from the hand onto the battlefield; all of them, and then the hand is discarded |
+| `lookTop` | the top `amount` cards of the library, put back in any order |
+| `sortTop` | reveal the top `amount` cards; lands to hand, the rest to the graveyard |
+| `tutorCreature` | a creature card from the library to the hand |
+| `reap` | up to one card from the graveyard to hand for each black permanent of the opponent |
+| `lend` | `to` gets the `ability` until end of turn |
+| `stash`, `unstash` | exiled by the source, and returned by it |
+| `defect` | the opponent gains control of the source |
+| `grind` | mill two, and again while both share a color |
+| `excavate`, `sculpt`, `vhati` | Excavator, Flowstone Sculpture, Vhati il-Dal |
+| `echo`, `lobotomy`, `grimoire`, `rack` | Echo Chamber, Lobotomy, Phyrexian Grimoire, Scroll Rack |
+| `devour`, `diamond`, `guild` | the choices as Dracoplasm, Mox Diamond and Volrath's Laboratory enter |
+| `labToken` | a token of the chosen color and creature type |
+
+`to: "subject"` is the card that the event is about: what was dealt damage, or what died. `who: "victim"` is the controller of
+what was dealt damage.
 
 An `amount` is a number, or `"x"` for the X that was paid. The set of ops is closed: adding one changes this table and
 `src/data/cardScripts.js`. A card that needs something the ops can't say stays in code.
+
+An entry of `activatedAbilities` with a script can cost more than mana and {T}: `price` names a kind in `ABILITY_PRICES`
+(`DuelCore.js`), such as `creature`, `twoCreatures`, `forest`, `landCard`, `randomCard` or `wholeHand`, and `life` is an amount
+of life. The player picks what to give up, except for `randomCard` and `wholeHand`.
 
 ## 36.3 Who reads a script
 
@@ -4401,6 +4469,137 @@ An `amount` is a number, or `"x"` for the X that was paid. The set of ops is clo
 | Running it | `src/engine/core/scripts.js` |
 | The AI | `src/engine/aiCards.js`, `AI.js` |
 | What the Godot duel offers, and when it stops for it | `src/session/cardSupport.js` |
+
+## 36.4 Shadow, Slivers, Spikes, en-Kor and the two-color lands
+
+- **Shadow** (`KEYWORDS.SHADOW`): blocks and is blocked only by creatures with shadow (`canBlockDuel`). `blocksShadow` is for those that
+  can block it anyway, such as Heartwood Dryad.
+- **Slivers** are lords that include themselves (`lordItself`). `lordSideAbility` gives an activated ability to every Sliver, and a
+  creature can have several of them, each marked `fromLord`.
+- **Spikes** pay with +1/+1 counters: `removes: "P1P1"`, `removeCount` for more than one. Spike Rogue's `price: "creatureCounter"`
+  takes the counter from any creature of its controller. Whoever has no toughness left dies at once.
+- **En-Kor** have `passDamage`. The engine applies these before other damage shields.
+- **Two-color lands**: `restsAfterMana` (Thalakos Lowlands) doesn't untap in the next untap step after colored mana, `tapPain` (Caldera Lake and
+  the lands that enter tapped) deals 1 damage for colored mana. Automatic payment takes their colorless mana first.
+- **Simplifications:** the second target of Phyrexian Splicer is chosen on resolution. Shadow that a lord gives doesn't count for Dauthi
+  Warlord. Shaman en-Kor's second ability only helps creatures of its controller.
+
+## 36.5 Buyback
+
+`buyback` on an instant or sorcery is an additional cost that its caster may pay: `{ mana: "3" }`, `{ life: 4 }`, `{ life, random }` (life and
+cards discarded at random), `{ land: 1 }` (a sacrifice) or `{ cards: 2 }` (a discard). If it was paid, the spell returns to its owner's hand as it
+resolves. Countered, or with all of its targets gone, it goes to the graveyard as usual.
+
+- `CAST_SPELL` carries `buyback`: the list of lands or cards that are given up, empty for the other prices. Without it, no buyback is paid.
+- `cheapensBuyback` (Memory Crystal) takes {2} off a buyback that costs mana, for everyone.
+- The AI pays when nothing better is left to cast with the mana. It keeps its last lands, and its life when that is low (`buyingBack` in
+  `AI.js`, `buybackFuel` in `aiCards.js`).
+- **Simplifications:** life can be paid only if some is left. When Whim of Volrath ends, other changes to that card's words from the same turn end too.
+
+## 36.6 Rules that came with the white cards of Tempest
+
+- **Becomes the target:** the event `ON_TARGETED` is emitted for each permanent that a spell or ability newly put on the stack targets
+  (`targeted` in `DuelCore.js`).
+- **Lasting effects of permanents**, each a field on the card: `teamBlocksMore` (High Ground), `dazzles` (Light of Day: creatures of that color can't
+  attack or block), `wallsAttack` (Rolling Stones), `landLimit` (Limited Resources), `nets` (Wall of Nets), `studiesForDraws` (Pursuit of Knowledge).
+- **`price: "cardOnTop"`** is a card from the hand, put on top of its owner's library.
+- **Oracle en-Vec:** `state.orders` holds the chosen creatures until the end step of that player's next turn.
+- **"You may" as a creature dies:** the ability still resolves after the source has left the battlefield.
+- **Simplifications:** the second target of Kor Chant is chosen on resolution. Scapegoat needs at least one target.
+
+## 36.7 Rules that came with the blue cards of Tempest
+
+- **`attackTax`** (Propaganda): each attacker costs its controller that much mana. It is paid as the attacker is declared, from the pool first and
+  then from untapped lands, and then from artifacts such as a Mox (`attackPriceOf`, `paidToAttack`). `paidAttackers` says how many can be paid for.
+- **`mod.curse`** (Volrath's Curse): the creature can't attack, block or use its activated abilities, mana abilities included (`curseOn`,
+  `isHushed` in `core/lands.js`). `hostControllerOnly` marks the ability that only the creature's controller may activate.
+  SIMPLIFICATION: that ability doesn't use the stack.
+- **Interdict** (`counterActivated`) also keeps the permanent's activated abilities from being activated until end of turn (`hushed`).
+- **A trigger with `price` and `offer`** (Equilibrium) asks its controller for the mana as it resolves, and then for the target.
+- **Lasting effects of permanents**, each a field on the card: `mirrorsFoes` (Escaped Shapeshifter), `flashesAuras` (Rootwater Shaman), `creaturesSleep`
+  (Intruder Alarm), `sleepsAgainst` (Walking Dream), `unblockableAlone` (Dream Prowler). `castOnly: "anotherSpell"` is Skyshroud Condor's limit.
+- **Costs:** `additionalCost: "discardCreaturesX"` (Aether Tide), `price: "untappedCreatures"` (Tradewind Rider taps two) and `price: "anyPermanent"`.
+- **Entering as a copy** chooses a permanent without targeting it, so it sets off no "becomes the target" trigger.
+- **Simplifications:** the second permanent of Legerdemain is chosen on resolution. Precognition always shows the card.
+
+## 36.8 Rules that came with the black cards of Tempest
+
+- **Abilities in the graveyard:** an ability with `zone: "gy"` (Carrionette) can be activated only while its card is in its owner's graveyard.
+- **Mana that depends on something** (`abilityManaWith`): `twicePerValue` is twice the target's mana value (Plaguebearer), and `perCounter` is
+  {1} for each counter of a kind on the source (Skeleton Scavengers).
+- **Costs:** `additionalCost: "discardCardsX"` (Abandon Hope; `action.discards` holds the cards) and `toHand` (Recurring Nightmare returns to its
+  owner's hand).
+- **Times:** `castOnly: "ownEndStep"` (Necrologia) and the ability time `foesTurnBeforeCombat` (Maddening Imp).
+- **Coffin Queen:** the creature carries `raisedBy`. Once she is untapped, gone or under another player's control, its exile goes on the stack
+  (`queenStirs`).
+- **Damage events:** `ON_CREATURE_DAMAGED` is emitted if any permanent watches for it (Death Pits of Rath). Damage outside of combat emits
+  `ON_DAMAGE_DEALT` if its source has a trigger for damage to a creature (Pit Spawn, Bellowing Fiend).
+- **`powerPer`** on an Aura: +1/+0 for each counter of that kind on the Aura (Endless Scream).
+- **`paysAnyLife`** (Minion of the Wastes): any amount of life as it enters.
+- **Simplification:** if only one target of Cannibalize is left on resolution, an opponent's creature is exiled, and the caster's own gets the counters.
+
+## 36.9 Rules that came with the red cards of Tempest
+
+- **Coin flips** (`flipFor`): every flip goes through one function in `DuelCore.js`. The state keeps the last 200 flips in `coinFlips`,
+  each with its player, its result and the card. That list is only there to show them, and no rule reads it.
+- **Doubled damage** (`raised`, `furnaces`): each Furnace of Rath doubles all damage.
+- **Divided damage** (`dividesX`): Rolling Thunder names a target once for each 1 damage that it is dealt.
+- **Not alone** (`needsCompany`): a Mogg Flunkies that is the only attacker or blocker goes back as the declaration ends, and the screen
+  refuses it before that.
+- **Attack conditions** (`attackBan`): Mogg Conscripts needs a creature spell cast this turn, and Monstrous Hound more lands than the
+  defending player.
+- **Costs:** `discardCreaturesX` and `discardLandsX` discard X cards of a kind (Scorched Earth).
+- **Simplification:** with Mogg Assassin, the opponent chooses their target as the ability resolves, and not when it is activated.
+
+## 36.10 Rules that came with the green cards of Tempest
+
+- **Forced blocks** (`mustBlock`): `true` means the creature blocks an attacker if it can. An id means it has to block that
+  attacker (Trumpeting Armodon, Crashing Boars), and may not block another one if it can block the named one.
+- **One blocker** (`oneBlockerOnly`): only one creature can block Charging Rhino.
+- **Enchanted creatures** (`calmsEnchanted`): with Song of Serenity they can't attack or block.
+- **Dividing counters** (`divides`): Elven Rite names a target once for each counter that it gets.
+- **Uncounterable** (`uncounterable`): a counterspell resolves, and Scragnoth stays on the stack.
+- **Hand size and draw step:** `handSizeSet` sets the maximum hand size (Recycle), and `skipsDraw` skips the draw step.
+- **Entering tapped** (`entersTappedAll`): with Root Maze, artifacts and lands enter tapped.
+- **First main phase** (`ON_FIRST_MAIN`): Eladamri's Vineyard adds its mana then.
+- **Simplification:** the cards of Reap are chosen as it resolves, up to the number of black permanents of the opponent.
+  The AI leaves the order of Mirri's Guile as it is.
+
+## 36.11 Rules that came with the artifacts, lands and multicolor cards of Tempest
+
+- **Held in exile** (`heldBy`): Cold Storage and Portcullis mark what they exile, and `unstash` gives it back.
+- **Costs of abilities and spells:** `heartens` (Heartstone) takes {1} off an ability of a creature, never below one mana.
+  `raisesSpells` (Sphere of Resistance) adds {1} to every spell.
+- **Reflecting Pool** (`reflects`): it makes the colors that the other lands of its controller make.
+- **Forced attacks and blocks:** with Magnetic Web, creatures with magnet counters attack together and block each other's
+  side. `blocksIfAble` (Watchdog) blocks in every combat.
+- **Counters as a cost** (`removeAll`): the ability removes all of them, and `perRemoved` counts them.
+- **Untapping** (Static Orb): while it is untapped, each player untaps no more than two permanents.
+- **Simplification:** the creature of Echo Chamber is chosen as the ability resolves, not as a target when it is activated.
+  Reflecting Pool counts only colors and colorless that another land can make now, and not another Reflecting Pool's.
+
+## 36.12 Rules that came with the last cards of Tempest
+
+- **Keepers** (`only`): the ability can be activated only while the opponent has more of the measure (`TIMES` in `DuelCore.js`).
+- **Oaths** (`outdone`): at each player's upkeep, the player who is behind gets the effect. `outdone` in `core/state.js` compares
+  creatures, lands, life, cards in hand and creature cards in the graveyard.
+- **Licids** (`licid`, `unlicid`): the creature becomes an Aura on the target. Its controller gets an ability that ends the effect,
+  which resolves without the stack (`special`).
+- **Humility:** every creature is a 1/1 with no abilities. Counters and boosts count on top of that.
+- **Aluren:** creature spells with mana value 3 or less cost nothing for both players and can be cast at instant speed.
+  Taxes still apply.
+- **Dream Halls** (`halls` on `CAST_SPELL`): instead of the mana cost, the caster discards another card that shares a color.
+  X is then 0. Buyback and taxes are still paid.
+- **Invasion Plans:** all creatures block if able, and the attacking player declares the blocks.
+- **Volrath's Shapeshifter** (`shifts`): while the top card of its controller's graveyard is a creature, it is a copy of that card
+  and keeps its discard ability.
+- **Duplicity** (`hoardedBy`): the cards it holds are face down in exile, hidden from both players, until they come to hand.
+- **Ertai's Meddling:** the spell waits in exile for X upkeeps of its caster and then goes back on the stack with the same
+  targets. If its target is gone, it does nothing.
+- **Booby Trap** (`search`): the player writes the name of any card other than a basic land and picks it from the matches.
+- **Simplifications:** the AI names the card that there are most of among the cards in the player's library and hand. With
+  Dream Halls, a spell with X asks for X first, and X is then 0. The choice of Dream Halls and the AI's blocks under Invasion
+  Plans are made in `src/session/duelFlow.js`, not in `AI.js`, so the AI of the web game does neither.
 
 # 37. Numbers in texts
 
@@ -4436,4 +4635,136 @@ printed, both in the text and in play, so a text never says what the game won't 
 - Stages: 1 is the mechanism and the three cards. 2 moves the numbers of the other enchantments into data. 3 does the same
   for common spells: damage, cards drawn, life and boosts. All three are done.
 
+## 36.13 Rules that came with step 1 of Urza's block
+
+- **Counted mana** (`manaPer`): Gaea's Cradle, Serra's Sanctum, Priest of Titania, Rofellos and Metalworker. `tally` counts,
+  `manaPerTap` and `manaFor` use it. SIMPLIFICATION: Metalworker reveals all artifact cards.
+- **Counted power and toughness**: Beast of Burden, Multani, Treefolk Seedlings, Yavimaya Enchantress and Radiant
+  (`CDA_EVALUATORS`). SIMPLIFICATION: "+1/+1 for each" is counted with the base values.
+- **Revealing** (`reveal`): the number of cards is chosen with the slider, and the card's other steps read it as x.
+  The first matching cards of the hand are the ones named in the log.
+- **Sacrificing any number** (`sacrificeAny`): one permanent at a time, until "Done". Landslide, Last-Ditch Effort, Reprocess.
+- **A card from a hand** (`discard` with `only`, `persecute`): the hand is written to the log.
+- **All cards of one name** (`purge`): from the graveyard, hand and library of the controller, who then shuffles.
+  SIMPLIFICATION: all of them are exiled, none are left behind.
+- **Becoming a creature until end of turn** (`animateTurn`): the lands of Urza's Legacy and Chimeric Staff. Lurking Evil
+  stays a creature, and its cost is half the controller's life, rounded up (`halfLife`).
+- **Effects on everything**: `globalTypeEffect` can give protection (Absolute Law and Grace), and `noBlocks` stops every
+  block (Bedlam).
+- Also: `counterUnless`, `takeBack`, `switchSize`, and control of any permanent (`controlPermanent`, Confiscate).
+
+## 36.14 Cycling and echo (step 2 of Urza's block)
+
+- **Cycling** (`cycling`, action `CYCLE`): the cost is paid and the card discarded, and the draw is an ability on the
+  stack. It can be done whenever the player could cast an instant. Fluctuator takes {2} off (`cheapensCycling`,
+  `cyclingCost`). In the duel a card in hand that can be cycled asks "choose one" (`playOrCycle` in `duelFlow.js`), with
+  the cast or the land drop as the other choice.
+- **Echo** (`echo`): at the first upkeep of a controller after the permanent came under their control, they pay the cost
+  or sacrifice it (`echoSeenBy`). A permanent that leaves and comes back owes it again. SIMPLIFICATION: control that is
+  lost and returned before that player's next upkeep doesn't make it owed again.
+- **Runes of Protection** work as the Circles of Protection do, with {W}.
+- SIMPLIFICATIONS: Cloud of Faeries untaps only its controller's lands; Raven Familiar puts the other cards on the bottom
+  in the order they were in.
+- Also: `impulse`, `payOrLose` (Power Taint), `rally` (Thran Weaponry), `decay`, `repopulate`, `brand`, and the trigger
+  condition `asleep` (Veiled Serpent).
+
+## 36.15 Taking back a Black Lotus or Lotus Petal (owner, 2027-01-01)
+
+A Lotus sacrificed for mana can be taken back like a mana tap, until the mana is used or the step changes
+(`sacrificeKept` in `DuelCore.js`). The card returns to the battlefield and the mana goes. It can't be taken back
+if anything else happened because it left the battlefield.
+
+## 36.16 Rules that came with step 3 of Urza's block
+
+- **An attached Aura that goes to the graveyard leaves the battlefield** like anything else, so Rancor and its like
+  return to hand (`auraBuried`).
+- **Sacrificed sources** are counted as they were: "X is the number of verse counters on this enchantment".
+- **Sleeping enchantments** (`wake`, `sleep`): a creature and no longer an enchantment. Those that wake from how things
+  stand (`wakesWhen`: Hidden Predators, Lurking Jackals, Opal Avenger, Veiled Crocodile) use the stack once.
+  SIMPLIFICATION: for Hidden Herd and Hidden Stag, a land that enters counts as played.
+- **"Up to X targets"** (`upTo`: Recantation, Rumbling Crescendo, Serra's Liturgy, Vile Requiem, Serra's Hymn).
+  SIMPLIFICATION: they are chosen one at a time as the ability resolves. What can't be targeted can't be chosen.
+- Also: `keepOrSacrifice` (Slow Motion, Veiled Apparition), `counterTarget` (Rewind), `discard` with `upTo`
+  (Discordant Dirge), `perGrowth` (Momentum).
+
 # End of SYSTEMS v1.12
+
+## 36.17 Rules of the white cards of Urza's block with code of their own
+
+- **Pariah:** damage that would be dealt to the Aura's controller is dealt to the enchanted creature instead.
+- **Worship:** the life floor of 1 holds only while the controller has a creature (`lifeFloorNeedsCreature`).
+- **Opalescence:** each other non-Aura enchantment is a creature with the size of its mana value. An enchantment that
+  pumps creatures pumps itself once it is one.
+- **Cards that return enchantments** (Replenish, Academy Rector, Flicker): an Aura arrives only if there is something
+  that it can enchant, and its controller chooses what.
+- **Humble and Soul Sculptor:** the creature loses all abilities. Soul Sculptor's lasts until a creature spell is cast.
+- **Waylay:** the Knights are exiled at the next cleanup step.
+- SIMPLIFICATION: Tethered Griffin's sacrifice and Serra Avatar's return to the library happen at once, without the
+  stack.
+- SIMPLIFICATION: for Sanctimony, any tapping of a Mountain counts, as for Lifetap.
+
+## 36.18 Rules of the blue cards of Urza's block with code of their own
+
+- **Arcane Laboratory:** a player who has cast a spell this turn can't cast another (`castableNow`). Lands aren't spells.
+- **Energy Field:** damage from a source that its controller doesn't control is prevented. It is sacrificed when a card
+  goes to its controller's graveyard.
+- **Back to Basics:** nonbasic lands don't untap in their controllers' untap steps.
+- **Somnophore:** the creature stays tapped for as long as Somnophore is on the battlefield.
+- **Fatigue:** the player skips their next draw step.
+- SIMPLIFICATION: Gilded Drake's creature, and what Donate gives, are chosen as the ability or spell resolves.
+- SIMPLIFICATION: Energy Field's sacrifice happens at once, without the stack.
+
+## 36.19 Rules of the black cards of Urza's block with code of their own
+
+- **Contamination:** a land tapped for mana makes one {B}, whatever it made before (`contaminated` in `core/lands.js`).
+- **Engineered Plague:** the type is chosen as it enters, and creatures of that type get -1/-1.
+- **Treacherous Link:** damage to the enchanted creature goes to its controller.
+- **Planar Void:** a card that goes to a graveyard is exiled at once (`ownRules`).
+- **Diabolic Servitude:** it remembers the creature that it brought back, and the two leave together.
+- **Apprentice Necromancer:** the creature has haste and is sacrificed at the next end step.
+- SIMPLIFICATION: Planar Void's exile happens at once, without the stack.
+- SIMPLIFICATION: Carrion Beetles, Gilded Drake and Victimize's sacrifice choose their cards as they resolve.
+
+## 36.20 Rules of the red cards of Urza's block with code of their own
+
+- **Falter:** creatures without flying can't block this turn, including ones that arrive later.
+- **Okk:** it is taken out of the attack or the block unless a creature with greater power attacks or blocks too.
+- **Viashino Bey:** when attackers are locked in with it among them, every other creature that can attack joins.
+- **Outmaneuver:** the attacker deals its damage to the player, and its blockers still deal theirs to it.
+- **Sulfuric Vapors:** a red instant or sorcery deals 1 more damage to each permanent or player.
+- **Covetous Dragon:** it is sacrificed when its controller has no artifacts (`ownRules`).
+- SIMPLIFICATION: Parch always deals 4 damage to a blue creature.
+- SIMPLIFICATION: Molten Hydra's counters come off as the ability resolves.
+- SIMPLIFICATION: Goblin Welder's artifact card is chosen as the ability resolves.
+
+## 36.21 Rules of the green cards of Urza's block with code of their own
+
+- **Argothian Wurm:** each player, the one whose turn it is first, may sacrifice a land to put it on top of its owner's library.
+- **Carpet of Flowers:** in each of its controller's main phases, once a turn.
+- **Crosswinds:** -2/-0 in layer 7c for whatever has flying after layer 6.
+- **Compost, Emperor Crocodile:** checked after every action (`ownRules`).
+- **Fertile Ground:** `TAP_LAND` takes a second letter in `mana` for the color of the extra mana.
+- SIMPLIFICATION: Fertile Ground's extra mana has the land's color when the land is tapped by hand. Casting picks the
+  color it needs.
+- SIMPLIFICATION: Lone Wolf and Thorn Elemental ask when they are blocked, as a triggered ability.
+- SIMPLIFICATION: Argothian Elder untaps up to two lands of its controller, chosen as the ability resolves.
+
+## 36.22 Rules of the artifacts and lands of Urza's block with code of their own
+
+- **Angel's Trumpet, Thran Lens, Crosswinds, Thran Golem:** continuous effects in `layers.js`.
+- **Damping Engine:** its ability is open to either player and costs nothing. The permanent is chosen as it resolves.
+- **Urza's Armor:** 1 less of each damage to its controller. Loss of life is not damage.
+- **Claws of Gix:** the permanent is sacrificed as a cost, as with Goblin Bombardment.
+- **Storage Matrix:** the active player chooses the type in the untap step. The AI takes what is worth the most.
+- **Temporal Aperture:** the revealed card may be played until end of turn, whenever its type allows, while it is on top.
+- **Thran Turbine:** its mana can't be spent to cast spells (`noSpellMana` on the player).
+- **Caltrops:** one trigger for each attacker (`ON_CREATURE_ATTACKS`).
+
+## 36.23 The four cards of Urza's block that needed a decision
+
+- **Abundance:** before each draw its controller chooses to draw, or to find a land or a nonland card.
+- **Defensive Formation:** its controller divides each attacker's damage among its blockers, in the damage window that
+  banding uses. None of it goes to the player.
+- **Scrying Glass:** the player chooses a number (1 to the opponent's hand size, at least 3) and then a color.
+- **Telepathy:** the opponent's hand is shown, face up at the top of the table.
+- **Abundance** also lets its controller order the cards it passed over.

@@ -16,6 +16,8 @@ public partial class Effects
     {
         ["serra_angel"] = ("serra_angel", 1.12f, "ffeab0", 1.6f),
         ["shivan_dragon"] = ("shivan_dragon", 0.95f, "ff7a30", 1.9f),
+        ["force_of_nature"] = ("force_of_nature", 1.15f, "a4d65a", 1.7f),
+        ["lord_of_the_pit"] = ("lord_of_the_pit", 1.0f, "9a5cd6", 2.3f),
     };
 
     public static float Wait(CardView card) => Summons.TryGetValue(card.Id, out var summon) ? summon.Wait : 0;
@@ -52,7 +54,13 @@ public partial class Effects
             material.SetShaderParameter("gone", gone);
             material.SetShaderParameter("birth", 1 - Between(time, 0.6f, 1.3f));
         }
-        var (pose, length) = id == "serra_angel" ? Angel(Part, Grow) : Dragon(Part, Grow, stand);
+        var (pose, length) = id switch
+        {
+            "serra_angel" => Angel(Part, Grow),
+            "shivan_dragon" => Dragon(Part, Grow, stand),
+            "lord_of_the_pit" => Demon(Part, Grow, at, material),
+            _ => Giant(Part, Grow, at),
+        };
         pose(0);
         stand.CreateTween().TweenMethod(Callable.From(pose), 0f, length, length);
         Remember(stand, length);
@@ -63,6 +71,8 @@ public partial class Effects
     private (Action<float> Pose, float Length) Angel(Func<string, Node3D> part, Action<float, float, float, float> grow)
     {
         var (head, arm, sword, right, left) = (part("Head"), part("Arm_R"), part("Sword"), part("Wing_R"), part("Wing_L"));
+        var hair = (MeshInstance3D)head;
+        var hangs = hair.FindBlendShapeByName("HairHangs");
         var glint = false;
         return (time =>
         {
@@ -73,6 +83,8 @@ public partial class Effects
             var raised = Between(time, 0.85f, 1.35f);
             arm.Rotation = new(2.1f * (1 - raised), 0, 0); // The model holds it up.
             head.Rotation = new(-0.3f * raised + 0.15f * (1 - raised), 0, 0);
+            // Her long hair stays behind her back while she looks up.
+            hair.SetBlendShapeValue(hangs, Mathf.Max(0, -head.Rotation.X / 0.3f));
             if (glint || time < 1.35f) return;
             glint = true;
             Flash(sword.GlobalPosition + arm.GlobalBasis.Y * 0.75f, new("fff2c8"), 1.5f, 0.45f);
@@ -105,6 +117,79 @@ public partial class Effects
             lamp.LightEnergy = burning ? 2 + Mathf.Sin(time * 47) * 0.5f : lamp.LightEnergy * 0.85f;
             if (burning) Heat(0.7f);
         }, 3.25f);
+    }
+
+    /// <summary>Heaves itself out, raises both fists and brings them down so hard that the table shakes, and fades away.</summary>
+    private (Action<float> Pose, float Length) Giant(Func<string, Node3D> part, Action<float, float, float, float> grow, Vector3 at)
+    {
+        var (body, head, right, left) = (part("Body"), part("Head"), part("Arm_R"), part("Arm_L"));
+        var struck = false;
+        return (time =>
+        {
+            grow(time, 1.9f, 2.15f, 3.05f);
+            var raised = Between(time, 0.6f, 1.15f) * (1 - Mathf.Pow(Mathf.Clamp((time - 1.33f) / 0.15f, 0, 1), 2));
+            var down = Between(time, 1.4f, 1.48f) * (1 - 0.6f * Between(time, 1.6f, 2));
+            foreach (var arm in new[] { right, left }) arm.Rotation = new(-2.3f * raised + 0.3f * down, 0, (arm == right ? -0.12f : 0.12f) * raised);
+            body.Rotation = new(-0.16f * raised + 0.2f * down, 0, 0);
+            head.Rotation = new(-0.3f * raised - 0.2f * down, 0, 0);
+            if (struck || time < 1.48f) return;
+            struck = true;
+            Slam(at, Director.Big * 2, new("a4d65a"));
+            Shake(0.9f);
+            Sounds.Play("quake");
+        }, 3.05f);
+    }
+
+    /// <summary>Rises out of smoke, spreads torn wings, throws its head back to roar, rakes its claws across and fades away.</summary>
+    private (Action<float> Pose, float Length) Demon(Func<string, Node3D> part, Action<float, float, float, float> grow, Vector3 at, ShaderMaterial material)
+    {
+        material.SetShaderParameter("smoky", 0.85f);
+        var (puffs, slashes) = (0, 0);
+        var (body, head, jaw, right, left) = (part("Body"), part("Head"), part("Jaw"), part("Arm_R"), part("Arm_L"));
+        var (wingRight, wingLeft) = (part("Wing_R"), part("Wing_L"));
+        var roared = false;
+        return (time =>
+        {
+            grow(time, 2.1f, 2.75f, 3.6f);
+            // Smoke wells up where its lower body should be.
+            for (; puffs < 30 && time > puffs * 0.1f; puffs++)
+                foreach (var side in new[] { -1f, 1f })
+                    Motes(at + new Vector3(side * _random.RandfRange(0.1f, 0.85f), _random.RandfRange(0.05f, 0.4f), _random.RandfRange(-0.25f, 0.3f)), Mote, Smoke,
+                        new(0.17f, 0.13f, 0.21f, 0.55f), 2, 1.05f, 1.3f, 0.35f, 0.55f, 0.3f, 1.2f, 2.2f);
+            var open = Between(time, 0.45f, 1.15f) - 0.08f * Mathf.Sin(Mathf.Max(0, time - 1.15f) * 3);
+            wingRight.Rotation = new(0, -1.25f * (1 - open), 0);
+            wingLeft.Rotation = new(0, 1.25f * (1 - open), 0);
+            // The arms are crossed before the chest until it breaks them apart. Then each claw is drawn back and swept across.
+            var spread = Between(time, 1.05f, 1.45f);
+            foreach (var (arm, side, start) in new[] { (right, 1f, 1.95f), (left, -1f, 2.3f) })
+            {
+                var drawn = Between(time, start - 0.3f, start - 0.02f);
+                var swept = Mathf.Pow(Mathf.Clamp((time - start) / 0.14f, 0, 1), 2);
+                var back = Between(time, start + 0.35f, start + 0.65f);
+                var yaw = Mathf.Lerp(Mathf.Lerp(Mathf.Lerp(0.75f - 0.95f * spread, -0.55f, drawn), 1.5f, swept), -0.2f, back);
+                var pitch = Mathf.Lerp(Mathf.Lerp(Mathf.Lerp(-0.2f * spread, -0.75f, drawn), 0.5f, swept), -0.2f, back);
+                arm.Rotation = new(pitch, side * yaw, 0);
+            }
+            if (slashes < 2 && time > (slashes == 0 ? 2.0f : 2.35f))
+            {
+                Slash(at + Vector3.Up * 0.75f, new(slashes == 0 ? 1 : -1, -0.6f, 0), new("b06cff"), 8);
+                Sounds.Play("hit_big");
+                Shake(0.3f);
+                slashes++;
+            }
+            var roar = Between(time, 1.3f, 1.5f) - Between(time, 1.75f, 1.95f);
+            var shudder = roar * Mathf.Sin(time * 38) * 0.04f;
+            head.Rotation = new(0.25f * (1 - open) - 0.35f * roar, shudder, 0);
+            jaw.Rotation = new(0.5f * roar, 0, 0);
+            body.Rotation = new(-0.1f * roar, 0, shudder * 0.4f);
+            if (roar > 0.5f) Heat(0.6f);
+            if (roared || time < 1.4f) return;
+            roared = true;
+            Circle(at, "B", 3.6f, 1.4f);
+            Flash(at + Vector3.Up * 0.9f, new("9a5cd6"), 3.8f, 0.6f);
+            Shake(0.7f);
+            Sounds.Play("quake");
+        }, 3.6f);
     }
 
     /// <summary>A stream of flames along its own -Z. What has left the mouth goes on straight, so a turning head draws an arc.</summary>

@@ -19,10 +19,10 @@ import KEYWORDS from '../data/keywords.js';
 import { selfPumpOf } from '../data/cardScripts.js';
 import {
   isLand, isLandOf, isCre, isInst, isSort, isArt, isEnch, isPerm,
-  hasColor, getBF, getPow, getTou, canBlockDuel, isMad, mostBlocks, getEffectiveBlockers, isBlocked,
-  parseMana, reflectedColor, burnsOf, canPayToAttack, landDrops, xLimitsOf, xSymbols, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
+  hasColor, getBF, getPow, getTou, canBlockDuel, isHushed, isMad, attackPriceOf, paidAttackers, mostBlocks, getEffectiveBlockers, isBlocked,
+  parseMana, reflectedColor, burnsOf, canPayToAttack, heldByDefender, landBan, landDrops, xLimitsOf, xSymbols, hasKw, isProtectedFromSource, isUsedUp, landColors, makesNoMana, manaPerTap,
   applyCostTax, xToPay, spellTaxes, castableNow, isBottled, isOneTooMany, CAN_COUNTER, attackBan, bandGroups, fightersAllowed, canBeTarget, willRegenerate,
-  dolphinHelp, halfPairs, makesHalf, moonGift, isTraitor, lentCards, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, tapPain, invertedColors, explosionOf, numberOn,
+  manaFor, dolphinHelp, halfPairs, makesHalf, moonGift,isTraitor, loneOf, raised, lentCards, fixedXOf, isTimeFor, takesNoDamage, canPay, payMana, isColorBlind, payersOf, tapPain, invertedColors, explosionOf, numberOn, withBuyback,
 } from './DuelCore.js';
 import { PHASE } from './phases.js';
 import { getBestMove } from './MCTS.js';
@@ -67,6 +67,7 @@ export function evaluateCreatureValue(c, state) {
   // but not horsemanship/intimidate/skulk.
   if (hasKw(c, KEYWORDS.FLYING.id, state)) value += power * 10;
   if (hasKw(c, KEYWORDS.FEAR.id, state)) value += power * 6;
+  if (hasKw(c, KEYWORDS.SHADOW.id, state)) value += power * 8; // It gets through, but it can't guard either.
   if (hasKw(c, KEYWORDS.MENACE.id, state)) value += power * 4;
 
   if (power > 0) {
@@ -100,7 +101,11 @@ export function evaluateCreatureValue(c, state) {
 
   if (!c.tapped) value += 1;
 
-  return value;
+  // Ball Lightning is sacrificed at the end of the turn: it is worth one attack.
+  if (c.triggeredAbilities?.some(t => t.trigger?.event === 'ON_END_STEP' && t.effect?.type === 'sacrificeSelf')) value = Math.min(value, power * 12);
+
+  // Pacifism: it is out of the fight, so there is little to win by helping or killing it.
+  return cards.isIdle(c) ? value * 0.3 : value;
 }
 
 function sumCreaturePower(creatures, state) {
@@ -176,7 +181,8 @@ export function scoreThreat(creature, state) {
   // Summoning sick creatures threaten next turn, not this turn.
   if (creature.summoningSick && !creature.keywords?.includes(KEYWORDS.HASTE.id)) score -= 1;
 
-  return score;
+  // One with Pacifism threatens nobody.
+  return cards.isIdle(creature) ? score * 0.3 : score;
 }
 
 // Pick the opposing land most worth destroying. Priority:
@@ -213,7 +219,7 @@ export function selectLandToDestroy(state) {
 // --- MANA SIMULATION HELPERS --------------------------------------------------
 // The mana abilities TAP_ART_MANA can pay out.
 const MANA_EFFECTS = new Set(['addMana', 'addManaAny', 'addMana3Any', 'addManaReflected']);
-const isManaSource = (c, state) => !isLand(c) && !c.tapped && !c.abilitiesLost && !isMad(c) && !(isCre(c) && c.summoningSick) && MANA_EFFECTS.has(c.activated?.effect) && isTimeFor(c.activated, state, 'o');
+const isManaSource = (c, state) => !isLand(c) && !c.tapped && !c.abilitiesLost && !isMad(c) && !isHushed(c) && !(isCre(c) && c.summoningSick) && MANA_EFFECTS.has(c.activated?.effect) && isTimeFor(c.activated, state, 'o');
 
 // What tapping this source gives. `color` is the one asked for, where there is a choice.
 function manaFrom(card, state, color = 'C') {
@@ -221,13 +227,14 @@ function manaFrom(card, state, color = 'C') {
     case 'addManaAny': return color;
     case 'addMana3Any': return color.repeat(3);
     case 'addManaReflected': return reflectedColor(state, 'o');
-    default: return (card.activated.mana || '') + 'C'.repeat(dolphinHelp(card, state) + moonGift(card, card.activated, state));
+    default: return manaFor(card, state) + 'C'.repeat(dolphinHelp(card, state) + moonGift(card, card.activated, state));
   }
 }
 
 // The mana that Mana Flare, Wild Growth, Wildfire and Gauntlet of Might add when the AI taps this land for `mana`.
 const extraFrom = (land, mana, state) => [...state.p.bf, ...state.o.bf].filter(c => c.id === 'mana_flare').map(() => mana).join('')
-  + (land.enchantments ?? []).map(e => (e.mod?.wildGrowth ? 'G' : e.mod?.extraMana ?? '')).join('')
+  + (land.enchantments ?? []).map(e => (e.mod?.wildGrowth ? 'G' : e.mod?.anyExtra ? mana : e.mod?.extraMana ?? '')).join('')
+  + (isLandOf(land, 'Forest') ? [...state.p.bf, ...state.o.bf].filter(c => c.blooms && !c.abilitiesLost).map(() => 'G').join('') : '')
   + (isLandOf(land, 'Mountain') ? [...state.p.bf, ...state.o.bf].filter(c => c.id === 'gauntlet_of_might').map(() => 'R').join('') : '')
   + explosionOf(land, state); // Mana Explosion
 
@@ -312,7 +319,8 @@ function planTaps(state, cost, skip = new Set()) {
 
   // Tap artifact mana sources first. Black Lotus waits until nothing else can pay.
   const sources = state.o.bf.filter(x => isManaSource(x, state) && x.activated.effect !== 'addMana3Any' && !skip.has(x.iid));
-  const lands = state.o.bf.filter(x => isLand(x) && !x.tapped && landMana(x, state));
+  // Ancient Tomb hurts, so it comes last.
+  const lands = state.o.bf.filter(x => isLand(x) && !x.tapped && landMana(x, state)).sort((a, b) => (a.tapDamage ?? (a.restsAfterMana ? 0.5 : 0)) - (b.tapDamage ?? (b.restsAfterMana ? 0.5 : 0)));
   // A source of any color (Birds of Paradise) makes the missing color that the
   // fewest other untapped permanents could make.
   const colorForAny = () => {
@@ -361,7 +369,7 @@ function planTaps(state, cost, skip = new Set()) {
 
   const total = pool => Object.values(pool).reduce((a, v) => a + v, 0);
   // A payment that would kill its payer is no payment.
-  const pain = tapPain(state, 'o', tapActions.map(a => a.iid));
+  const pain = tapPain(state, 'o', tapActions.map(a => a.iid), Object.fromEntries(tapActions.map(a => [a.iid, a.mana])));
   return { tapActions, affordable: vCanPay() && (!pain || pain < state.o.life), spare: total(vPool) - total(req) };
 }
 
@@ -404,7 +412,7 @@ function heldInMain(card, state) {
 }
 
 // Ball Lightning is gone at the end of the turn. It is a spell for one attack, and never a blocker.
-const isFleeting = c => Boolean(c.triggeredAbilities?.some(t => t.trigger.event === 'ON_END_STEP' && t.effect.type === 'sacrificeSelf'));
+const isFleeting = c => Boolean(c.exileAtNextEnd || c.triggeredAbilities?.some(t => t.trigger.event === 'ON_END_STEP' && t.effect.type === 'sacrificeSelf'));
 
 // Whether such an attack does something now: at least half of its damage gets through, or it kills.
 function strikesNow(card, state, phase) {
@@ -438,7 +446,8 @@ function permanentTargets(card, state) {
       const { power = 0, toughness = 0, ...rest } = card.mod || {};
       if (Object.keys(rest).length || power < 0 || toughness < 0 || power + toughness === 0) return cards.permanentTargets(card, state);
       // A plain boost.
-      const best = bestBy(mine.filter(c => !c.cantBeTargetOfAuraSpells && canTarget(c, card, state)),
+      // Not for one that can't fight, such as with Pacifism.
+      const best = bestBy(mine.filter(c => !c.cantBeTargetOfAuraSpells && canTarget(c, card, state) && !cards.isIdle(c)),
         c => evaluateCreatureValue(c, state));
       return best && [best.iid];
     }
@@ -673,6 +682,9 @@ export function selectPlayableCards(state, phase, wanted = null) {
     if (paid && paid.effectiveCmc <= totalManaCeiling && (!wanted || wanted(card, paid.xVal))) candidates.push({ card, ...paid });
   }
 
+  // Hesitation counters the next spell, so it gets the cheapest one.
+  if (wanted && candidates.length > 1 && [...state.o.bf, ...state.p.bf].some(c => c.id === 'hesitation')) return [candidates.reduce((a, b) => (b.effectiveCmc < a.effectiveCmc ? b : a))];
+
   // With the player about to break through, what helps on the table goes before what helps later.
   const urgent = wanted && isPressed(state) ? candidates.filter(c => helpsNow(c.card, state)) : [];
   if (!wanted) return selectBestCurve(candidates, totalManaCeiling);
@@ -825,10 +837,10 @@ export function selectBestCurve(candidates, manaBudget) {
 export const burnDamage = (card, xVal) => ({
   damage1: numberOn(card, 0, 1), damage2: 2, damage3: numberOn(card, 0, 3), psionicBlast: numberOn(card, 0, 4), damageX: numberOn(card, 0, card.fixedX) ?? xVal ?? 3, disintegrate: xVal ?? 3, drainLife: xVal ?? 3,
   // A card script that can burn anything.
-  script: card.aim === 'any' ? card.steps?.find(s => s.op === 'damage')?.amount : undefined,
+  script: card.aim === 'any' ? (n => (n === 'x' || n === 'share' ? xVal ?? 3 : n?.plus ?? n))(card.steps?.find(s => s.op === 'damage')?.amount) : undefined,
 })[card.effect];
 /** The damage that this spell on the stack is about to deal to one of its targets, or undefined if it isn't burn. */
-export const burnOn = (item, iid) => (item.card.effect === 'burnEach' ? burnsOf(item.card, item.xVal, item.kicked)[item.targets.indexOf(iid)] : burnDamage(item.card, item.xVal));
+export const burnOn = (item, iid) => (item.shares ? item.shares[iid] : item.card.effect === 'burnEach' ? burnsOf(item.card, item.xVal, item.kicked)[item.targets.indexOf(iid)] : burnDamage(item.card, item.xVal));
 
 // Where to aim burn: at a player it nearly kills, else at the best creature worth
 // killing, else at the player.
@@ -930,6 +942,9 @@ function selectTarget(card, state, profile, xVal = null) {
     const arrived = { ...card, controller: 'o', counters: { ...card.etbCounters } };
     if (getTou(arrived, { ...state, o: { ...state.o, hand: state.o.hand.filter(c => c.iid !== card.iid), bf: [...state.o.bf, arrived] } }) <= 0) return null;
   }
+  // Rathi Dragon would be sacrificed without its Mountains.
+  const unless = card.triggeredAbilities?.flatMap(t => t.effect.steps ?? []).find(s => s.op === 'sacrificeUnless');
+  if (unless && state.o.bf.filter(c => isLandOf(c, unless.land)).length < unless.amount) return null;
   // Greater Demon eats a creature each turn, and shouldn't have to begin with itself.
   if (card.upkeep === 'greatTollUpkeep' && !state.o.bf.some(isCre)) return null;
   // The Meemies hurt everybody each turn, so not when that would kill the AI first.
@@ -998,7 +1013,7 @@ function evaluateAndCast(playable, spellTargets, virtualState, profile) {
   }
 
   // What the taps will cost in life counts against the next spell of this plan.
-  const pain = tapPain(virtualState, 'o', tapActions.map(a => a.iid));
+  const pain = tapPain(virtualState, 'o', tapActions.map(a => a.iid), Object.fromEntries(tapActions.map(a => [a.iid, a.mana])));
   if (pain) nextVirtual = { ...nextVirtual, o: { ...nextVirtual.o, life: nextVirtual.o.life - pain } };
 
   // Deduct the spell's cost from the virtual pool so subsequent spells in
@@ -1205,7 +1220,7 @@ function planMain(state, profile, phase) {
   const landsInHand = state.o.hand.filter(c => isLand(c) && !isBottled(c, state) && !isOneTooMany(c, state, 'o'));
   // Dale and Moor let no other land follow them, so they come last.
   const land = landsInHand.find(c => !c.noMana && !c.noLandPlays) ?? landsInHand.find(c => !c.noMana) ?? landsInHand[0];
-  if (land && state.landsPlayed < landDrops(state, 'o')) {
+  if (land && state.landsPlayed < landDrops(state, 'o') && !landBan(state)) {
     actions.push({ type: 'PLAY_CARD', cardId: land.iid, targets: [], isLand: true });
     virtualState = {
       ...virtualState,
@@ -1350,6 +1365,9 @@ function planMain(state, profile, phase) {
   for (const a of activated) actions.push(a);
   const ability = planTapper(chosenVirtual) ?? planTakeOff(chosenVirtual, phase) ?? cards.planAbility(chosenVirtual) ?? planPaidAbility(chosenVirtual, phase);
   if (ability) actions.push(ability);
+  // With nothing else to do, a card that is of no use now is cycled.
+  const cycle = !actions.length && cards.planCycle(chosenVirtual);
+  if (cycle) actions.push(cycle);
 
   actions.push({ type: 'PASS_PRIORITY' });
   return { phase, actions };
@@ -1579,8 +1597,12 @@ export function chooseGYCardReturn(choice, state) {
 // power when att is in a band.
 function foreseeFight(att, blocker, state, attPower = getPow(att, state)) {
   const kills = (power, victim) => power > 0 && power >= getTou(victim, state) - (victim.damage || 0) && !outlasts(victim, state);
-  const attKills = kills(attPower, blocker) && !isProtectedFromSource(blocker, att, state);
-  const blockerKills = kills(getPow(blocker, state), att) && !isProtectedFromSource(att, blocker, state);
+  // No Quarter: the one with less power is destroyed before there is any damage.
+  const gap = getPow(att, state) - getPow(blocker, state);
+  const weaker = gap > 0 ? blocker : att;
+  if (gap && [...state.p.bf, ...state.o.bf].some(c => c.id === 'no_quarter') && !willRegenerate(weaker, state)) return { attDies: weaker === att, blockerDies: weaker === blocker };
+  const attKills = kills(raised(state, null, attPower), blocker) && !isProtectedFromSource(blocker, att, state);
+  const blockerKills = kills(raised(state, null, getPow(blocker, state)), att) && !isProtectedFromSource(att, blocker, state);
   const attFirst = hasKw(att, KEYWORDS.FIRST_STRIKE.id, state);
   const blockerFirst = hasKw(blocker, KEYWORDS.FIRST_STRIKE.id, state);
   const attDies = blockerKills && !(attKills && attFirst && !blockerFirst);
@@ -1603,7 +1625,7 @@ export const ownFights = state => combats(state).filter(f => f.blockers.length).
 
 // foreseeFight for `c`, as the blocker, with each creature that it fights.
 export const foreseeCombat = (c, foes, allies, state) => foes.map(foe => ({
-  foe, ...foreseeFight({ ...foe, damage: (foe.damage || 0) + totalPower(allies, state) }, c, state, totalPower(foes, state)),
+  foe, ...foreseeFight({ ...foe, damage: (foe.damage || 0) + raised(state, null, totalPower(allies, state)) }, c, state, totalPower(foes, state)),
 }));
 
 // The best creature that c kills, less c itself if it dies.
@@ -1673,10 +1695,12 @@ function planPump(state) {
   const lethal = totalPower(unblocked, state) >= state.p.life;
 
   // El Timtor's Charm, Felice of Many Colors and Viscous Blob have several, each with its own numbers.
-  const pumps = state.o.bf.flatMap(source => [source.activated, ...(source.activatedAbilities ?? []).filter(a => a.by || a.boost)].filter(Boolean).map(ability => ({ source, ability })));
+  const pumps = state.o.bf.flatMap(source => [source.activated, ...(source.activatedAbilities ?? []).filter(a => a.by || a.boost || (selfPumpOf(a) && !a.price && !a.life && !a.cost && !a.sorceryOnly))].filter(Boolean).map(ability => ({ source, ability })));
   for (const { source, ability } of pumps) {
-    const own = ability.by ?? ability.boost;
-    const pump = own ?? selfPumpOf(ability) ?? PUMPS[ability.effect];
+    const own = ability !== source.activated;
+    let pump = ability.by ?? ability.boost ?? selfPumpOf(ability) ?? PUMPS[ability.effect];
+    // Spike Soldier: a +1/+1 counter for +2/+2.
+    if (ability.removes === 'P1P1' && pump) pump = { power: (pump.power ?? 0) - 1, toughness: (pump.toughness ?? 0) - 1 };
     const cost = own ? ability.mana ?? '' : ability.cost;
     if (!pump || /[T,X]|sac|counter/.test(cost) || isUsedUp(source, ability, state)) continue;
     const host = /Host/.test(ability.effect) ? state.o.bf.find(c => c.enchantments?.some(e => e.iid === source.iid)) : source;
@@ -1699,7 +1723,9 @@ function planPump(state) {
     const fight = fights.find(f => f.c.iid === host.iid);
     const pays = fight
       ? combatOutcome(times(most), fight.foes, fight.allies, state) > combatOutcome(host, fight.foes, fight.allies, state)
-      : pump.power > 0 && !lethal && unblocked.some(c => c.iid === host.iid);
+      : pump.power > 0 && !lethal && unblocked.some(c => c.iid === host.iid)
+        // A counter is only spent on the last damage.
+        && (ability.removes !== 'P1P1' || totalPower(unblocked, state) + pump.power * most >= state.p.life);
     if (pays && own) return { type: 'ACTIVATE_ABILITY', sourceId: source.iid, abilityId: ability.id, targets: [], _tapActions: buildTapActions(state, cost).tapActions };
     if (pays) return activation(source, [], state);
   }
@@ -1896,7 +1922,7 @@ function keepBlockersHome(attackerIds, state) {
 }
 
 // The other reasons for which the engine refuses an attacker.
-const staysHome = (c, state) => (hasKw(c, KEYWORDS.DEFENDER.id, state) && !c.canAttackDespiteDefender)
+const staysHome = (c, state) => heldByDefender(state, c)
   || Boolean(c.resting) || c.cantAttackTurn >= state.turn || !canPayToAttack(state, c) || Boolean(c.enchantments?.some(e => e.mod?.cantAttack || e.mod?.cantAttackUnlessPay))
   || (!hasKw(c, KEYWORDS.FLYING.id, state) && [...state.p.bf, ...state.o.bf].some(x => x.name === 'Moat'));
 
@@ -1925,13 +1951,14 @@ function planAttack(state, profile) {
   const strongestFirst = (a, b) => getPow(b, state) - getPow(a, state);
   let able = candidates.filter(c => getPow(c, state) > 0 || c.unblockedAttackGainLife || canPumpPower(c, state));
   // Caverns of Despair: no more than two on either side.
-  const most = fightersAllowed(state);
+  // Propaganda: as many as it can pay for.
+  const most = Math.min(fightersAllowed(state), able.some(c => attackPriceOf(state, c)) ? paidAttackers(state, [...able].sort(strongestFirst)).length : Infinity);
   if (able.length > most) able = [...able].sort(strongestFirst).slice(0, most);
 
   // Each blocker stops one attacker. If what is left still kills, everyone goes.
   const stoppable = able.filter(c => blockersOf(c).length)
     .sort(strongestFirst).slice(0, Math.min(defenders.length, most));
-  const through = able.filter(c => !stoppable.includes(c)).reduce((sum, c) => sum + getPow(c, state), 0);
+  const through = raised(state, null, able.filter(c => !stoppable.includes(c)).reduce((sum, c) => sum + getPow(c, state), 0));
   const allOut = through >= state.p.life;
   const regeneration = regenerationPlanner(state);
   // Royal Assassin kills an attacker each turn, since attacking taps it.
@@ -1984,7 +2011,8 @@ function planAttack(state, profile) {
   const doomed = lemmings.filter(c => blockersOf(c).some(b => { const fight = foreseeFight(c, b, state); return fight.attDies && !fight.blockerDies; }));
   if (!allOut && doomed.length && totalPower(attackerIds.map(iid => getBF(state, iid)), state) < 3 * doomed.length) return passPlan(PHASE.COMBAT_ATTACKERS);
   if (attackerIds.length) attackerIds.push(...lemmings.map(c => c.iid).slice(0, Math.max(0, most - attackerIds.length)));
-  if (!attackerIds.length) return passPlan(PHASE.COMBAT_ATTACKERS);
+  // Mogg Flunkies don't attack alone.
+  if (!attackerIds.length || loneOf(state, attackerIds)) return passPlan(PHASE.COMBAT_ATTACKERS);
 
   const actions = [{ type: 'ATTACK', attackerIds, defenderId: 'player' }];
   const bandAction = together() ? { type: 'FORM_BAND', iids: pair } : getBandFormationAction(state, profile, attackerIds);
@@ -2011,11 +2039,11 @@ function getBandRiskPower(att, state) {
   return members.reduce((sum, c) => sum + getPow(c, state), 0);
 }
 
-function planBlock(state, profile) {
+function planBlock(state, profile, shy = null) {
   const incomingAttackerIds = (state.attackers || []).filter(iid => !isTraitor(state, iid));
   if (!incomingAttackerIds.length) return passPlan(PHASE.COMBAT_BLOCKERS);
 
-  const available = state.o.bf.filter(c => isCre(c) && !c.tapped && !c.attacking);
+  const available = state.o.bf.filter(c => isCre(c) && !c.tapped && !c.attacking && c.iid !== shy);
   const blockActions = [];
   const alreadyBlocking = new Set();
 
@@ -2125,7 +2153,7 @@ function planBlock(state, profile) {
       && evaluateCreatureValue(b, state) <= evaluateCreatureValue(att, state));
 
     // Only give a creature away when the damage would leave the AI in danger.
-    const inDanger = !blocked.has(attId) && state.o.life - unblockedDamage <= 4 && ap >= chumpThreshold;
+    const inDanger = !blocked.has(attId) && state.o.life - raised(state, null, unblockedDamage) <= 4 && ap >= chumpThreshold;
 
     const chosen = leastValuable(winning, state) || leastValuable(surviving, state)
       || leastValuable(trading, state) || (inDanger ? leastValuable(valid, state) : null);
@@ -2163,9 +2191,9 @@ function planBlock(state, profile) {
   }
 
   // Two-Headed Giant of Foriys takes on a second attacker if it survives both, or if the AI is in danger. Three-Headed Cyclops also a third.
-  for (const giant of available.filter(c => alreadyBlocking.has(c.iid)).flatMap(c => Array(mostBlocks(c) - 1).fill(c))) {
+  for (const giant of available.filter(c => alreadyBlocking.has(c.iid)).flatMap(c => Array(mostBlocks(c, state) - 1).fill(c))) {
     const risk = blockActions.filter(b => b.blockerId === giant.iid).reduce((sum, b) => sum + getBandRiskPower(getBF(state, b.attackerId), state), 0);
-    const inDanger = state.o.life - unblockedDamage <= 4;
+    const inDanger = state.o.life - raised(state, null, unblockedDamage) <= 4;
     const second = bestBy(incomingAttackerIds.filter(id => !blocked.has(id)).map(id => getBF(state, id)).filter(att => att
       && canBlockDuel(giant, att, state.o.bf, state)
       && (inDanger || !foreseeFight(att, giant, state, risk + getBandRiskPower(att, state)).blockerDies)), att => getPow(att, state));
@@ -2185,6 +2213,9 @@ function planBlock(state, profile) {
 
   // Caverns of Despair again. What keeps the AI alive was planned first.
   const allowed = [...new Set(blockActions.map(b => b.blockerId))].slice(0, fightersAllowed(state));
+  // Mogg Flunkies don't block alone, so somebody else has to.
+  const lone = loneOf(state, allowed);
+  if (lone) return planBlock(state, profile, lone);
   return {
     phase: PHASE.COMBAT_BLOCKERS,
     actions: [...blockActions.filter(b => allowed.includes(b.blockerId)), { type: 'PASS_PRIORITY' }],
@@ -2193,7 +2224,11 @@ function planBlock(state, profile) {
 
 function planEnd(state, profile) {
   // If AI is over hand size, discard lowest CMC card.
-  // DuelCore handles discard-to-hand-size in CLEANUP, so this is a no-op here.
+  // DuelCore handles discard-to-hand-size in CLEANUP.
+  // Necrologia: "Cast this spell only during your end step."
+  const last = state.stack?.length ? null : state.o.hand.find(c => c.castOnly === 'ownEndStep' && castableNow(c, state, 'o') && cards.spellTargets(c, state));
+  const { affordable, tapActions } = last ? buildTapActions(state, applyCostTax(last.cost, last, state)) : {};
+  if (affordable) return { phase: PHASE.END, actions: [{ type: 'PLAY_CARD', cardId: last.iid, targets: [], _tapActions: tapActions, _xVal: null }, { type: 'PASS_PRIORITY' }] };
   return passPlan(PHASE.END);
 }
 
@@ -2374,6 +2409,26 @@ function planInstantResponse(state, profile) {
   return { phase: state.phase, actions };
 }
 
+/**
+ * Buyback: how the AI pays for this spell of its plan with it, as { tapActions, fuel, xVal }. Null if it can't, if that isn't worth
+ * it, or if another spell of the plan needs the mana.
+ */
+function buyingBack(card, action, plan, state) {
+  const played = plan.actions.filter(a => a.type === 'PLAY_CARD').map(a => state.o.hand.find(c => c.iid === a.cardId)).filter(Boolean);
+  const fuel = cards.buybackFuel(card, state);
+  if (!fuel || played.some(c => c !== card && !isLand(c))) return null;
+  const land = played.find(isLand);
+  const table = land ? { ...state, o: { ...state.o, bf: [...state.o.bf, { ...land, controller: 'o', tapped: Boolean(land.entersTapped) }] } } : state;
+  const mana = Object.values(computeAvailableMana(table)).reduce((sum, n) => sum + n, 0);
+  const paid = withX({ ...card, cost: withBuyback(card, table) }, table, mana);
+  if (!paid) return null;
+  // Fanning the Flames: a smaller X has to do the same, or still hurt the player.
+  const aim = getBF(state, action.targets?.[0]);
+  if (paid.xVal !== null && (aim ? paid.xVal < getTou(aim, state) - (aim.damage || 0) : paid.xVal < 2 || action._xVal >= state.p.life)) return null;
+  const { tapActions, affordable } = buildTapActions(table, paid.effectiveCost);
+  return affordable ? { tapActions, fuel, xVal: paid.xVal } : null;
+}
+
 /** Numerical Hack or Negate on a spell of the AI's own, before it resolves. */
 function planOwnSpell(state) {
   for (const card of state.o.hand.filter(c => isInst(c) && c.textChange && castableNow(c, state, 'o'))) {
@@ -2508,10 +2563,12 @@ export function aiDecide(table) {
             console.error(`[AI] PLAY_CARD missing _tapActions for ${card.name}. Planner bug.`);
             break;
           }
-          if (action._xVal != null) dcActions.push({ type: 'SET_X', val: action._xVal });
-          dcActions.push(...tapActions);
+          const bought = card.buyback ? buyingBack(card, action, plan, state) : null;
+          const xVal = bought?.xVal ?? action._xVal;
+          if (xVal != null) dcActions.push({ type: 'SET_X', val: xVal });
+          dcActions.push(...(bought?.tapActions ?? tapActions));
           const tgt = action.targets?.[0] || null;
-          dcActions.push({ type: 'CAST_SPELL', who: 'o', iid: card.iid, tgt, xVal: action._xVal ?? null, ...(action._kicked && { kicked: action._kicked }), ...cards.castExtras(card, action.targets, state) });
+          dcActions.push({ type: 'CAST_SPELL', who: 'o', iid: card.iid, tgt, xVal: xVal ?? null, ...(bought && { buyback: bought.fuel }),...(action._kicked && { kicked: action._kicked }), ...cards.castExtras(card, action.targets, state, xVal) });
           // Emit RESOLVE_STACK for all spells under stack-based ruleset.
           if (state.ruleset?.stackType !== 'batch') {
             dcActions.push({ type: 'RESOLVE_STACK' });
@@ -2539,6 +2596,11 @@ export function aiDecide(table) {
       case 'FORM_BAND': {
         // Already a raw DuelCore action (see getBandFormationAction) -- pass through.
         dcActions.push({ type: 'FORM_BAND', iids: action.iids });
+        break;
+      }
+
+      case 'CYCLE': {
+        dcActions.push(...(action._tapActions ?? []), { type: 'CYCLE', who: 'o', iid: action.sourceId });
         break;
       }
 

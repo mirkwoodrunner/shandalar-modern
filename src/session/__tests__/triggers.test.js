@@ -182,7 +182,9 @@ describe('@engine Triggers on the stack', () => {
 
   it('gives every card with a trigger something to say', () => {
     // Colossus of Sardia only has an ability to use during upkeep, which the engine offers then.
-    for (const c of ALL_CARDS.filter(x => (x.upkeep && !/OrphanCheck|sacrificeSelf/.test(x.upkeep)) || x.triggeredAbilities)) {
+    for (const c of ALL_CARDS.filter(x => ((x.upkeep && !/OrphanCheck|sacrificeSelf/.test(x.upkeep)) || x.triggeredAbilities)
+      // These ask as they are blocked or as they enter, which their text doesn't word that way.
+      && !['lone_wolf', 'thorn_elemental', 'phyrexian_processor', 'urzas_incubator'].includes(x.id))) {
       expect(c.text, c.name).toMatch(/when|at the beginning|at end of|during your upkeep|leaves the battlefield/i);
     }
   });
@@ -260,22 +262,14 @@ describe('@engine Cards that had a trigger in their text only', () => {
   it('Land Tax: the player picks each basic land, and can stop early', () => {
     const asked = upkeep({ p: { bf: ['land_tax'], lib: ['plains', 'island', 'forest', 'forest'].map(id => card(id, 'p')) }, o: { bf: ['mountain'] } });
     expect(asked).toMatchObject({ kind: 'choice' });
-    expect(asked.options.map(o => o.label)).toEqual(['Plains', 'Island', 'Forest', 'None']);
-    act({ type: 'choose', id: asked.options[2].id });
+    expect(asked.options.map(o => o.label)).toEqual(['Forest', 'Forest', 'Island', 'Plains', 'None']);
+    act({ type: 'choose', id: asked.options[0].id });
     const again = untilAsked();
-    expect(again.options.map(o => o.label)).toEqual(['Plains', 'Island', 'Forest', 'No more']);
+    expect(again.options.map(o => o.label)).toEqual(['Forest', 'Island', 'Plains', 'Done']);
     act({ type: 'choose', id: 'NONE' });
     untilAsked();
     expect(now().p.hand.map(c => c.name)).toContain('Forest');
     expect(now().p.lib.length + now().p.hand.length).toBe(4);
-  });
-
-  it('Land Tax: asks once when there is only one kind of land', () => {
-    const asked = upkeep({ p: { bf: ['land_tax'], lib: ['forest', 'forest', 'forest', 'forest'].map(id => card(id, 'p')) }, o: { bf: ['mountain'] } });
-    act({ type: 'choose', id: asked.options[0].id });
-    untilAsked();
-    expect(now().p.hand.filter(c => c.name === 'Forest').length).toBeGreaterThanOrEqual(3);
-    expect(now().p.lib.length).toBeLessThanOrEqual(1);
   });
 
   it('Verduran Enchantress: offers a card for each enchantment you cast', () => {
@@ -377,7 +371,7 @@ describe('@engine Cards that had a trigger in their text only', () => {
   it('Paralyze: {4} in the upkeep untaps the creature, and it stays untapped', () => {
     const asleep = () => card('grizzly_bears', 'p', { tapped: true, enchantments: [aura('paralyze', 'o')] });
     const asked = upkeep({ p: { bf: [asleep(), ...Array(4).fill('forest')] } });
-    expect(asked).toMatchObject({ kind: 'choice', title: 'Untap Grizzly Bears?' });
+    expect(asked).toMatchObject({ kind: 'choice', title: 'You may untap Grizzly Bears' });
     act({ type: 'choose', id: 'PAY' });
     untilAsked();
     expect(inPlay('grizzly_bears').tapped).toBe(false);

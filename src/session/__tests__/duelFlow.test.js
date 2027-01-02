@@ -9,6 +9,7 @@ import { makeCreature, makeLand, makeSpell } from '../../engine/__tests__/_facto
 import { ARCHETYPES, CARD_DB, getCardById } from '../../data/cards.js';
 import { createDuelHost } from '../duelHost.js';
 import { createDuelFlow } from '../duelFlow.js';
+import { canSpare } from '../../engine/aiCards.js';
 import { planPayment } from '../mana.js';
 
 let host;
@@ -74,6 +75,18 @@ describe('@engine Duel flow', () => {
       expect([untilAsked().waiting.kind, life()]).toEqual(['main', 11]);
     });
 
+    it('puts a creature on the battlefield before Soul Warden triggers, and lets the player answer with it there', () => {
+      const known = (id, iid) => ({ ...getCardById(id), iid, controller: 'p', tapped: false, damage: 0, counters: {}, enchantments: [], eotBuffs: [] });
+      position({ phase: 'MAIN_1', active: 'p', stack: [], p: { bf: [...mountains(3), known('soul_warden', 'w')], hand: [known('mogg_fanatic', 'f'), bolts[0]], life: 20 }, o: { bf: [], hand: [], life: 20 } });
+      untilAsked();
+      const played = act({ type: 'play', iid: 'f' });
+      const { events, waiting, view } = untilAsked();
+      expect([...played.events, ...events].filter(e => ['cast', 'resolve'].includes(e.type)).map(e => [e.type, e.item.card.name])).toEqual([['cast', 'Mogg Fanatic'], ['resolve', 'Mogg Fanatic'], ['cast', 'Soul Warden']]);
+      expect([waiting, waiting.playable.map(c => c.iid).sort(), view.you.life]).toEqual([reply({ round: true }), ['a', 'f'], 20]);
+      act({ type: 'pass' });
+      expect([untilAsked().waiting.kind, host.current().p.life]).toEqual(['main', 21]);
+    });
+
     it('resolves the next one when the player adds nothing', () => {
       begin(3);
       act({ type: 'pass' });
@@ -121,7 +134,7 @@ describe('@engine Duel flow', () => {
 
     it('offers to untap Mana Vault in the upkeep, and pays for it', () => {
       const asked = upkeep(4);
-      expect(asked.waiting).toMatchObject({ kind: 'choice', title: 'Untap Mana Vault?' });
+      expect(asked.waiting).toMatchObject({ kind: 'choice', title: 'You may untap Mana Vault' });
       act({ type: 'choose', id: 'PAY' });
       const { view, waiting } = untilAsked();
       expect(waiting.kind).toBe('main');
@@ -180,6 +193,16 @@ describe('@engine Duel flow', () => {
     expect(untilAsked().waiting).toMatchObject({ kind: 'pay', taps: ['m0', 'm1'] });
     act({ type: 'tap', iid: 'm1' });
     expect(untilAsked().view.opponent.life).toBe(17);
+  });
+
+  it('says which abilities Slivers have given each other, and themselves', () => {
+    const real = id => mine(id, { ...getCardById(id), counters: {}, enchantments: [], eotBuffs: [] });
+    const clot = real('clot_sliver');
+    const regenerate = { ...clot.lordSideAbility, fromLord: true };
+    position({ p: { bf: [{ ...clot, activatedAbilities: [regenerate] }, real('muscle_sliver')], hand: [] }, o: { hand: [] } });
+    const shown = untilAsked().view.battlefield.find(c => c.iid === 'clot_sliver');
+    expect(shown.mods).toEqual(['Muscle Sliver: +1/+1', 'Clot Sliver: {2}: Regenerate this permanent']);
+    expect(untilAsked().view.battlefield.find(c => c.iid === 'muscle_sliver').mods).toEqual(['Muscle Sliver: +1/+1']);
   });
 
   it('says what changes a creature from what is printed on it', () => {
@@ -650,6 +673,37 @@ describe('@engine Duel flow', () => {
       expect(offered(after.waiting, 'white_knight')).toBeDefined();
     });
 
+    it('takes a sacrificed Black Lotus or Lotus Petal back until its mana is used', () => {
+      for (const [id, color, mana] of [['black_lotus', 'W', '{W}{W}{W}'], ['lotus_petal', 'G', '{G}']]) {
+        position({ phase: 'MAIN_1', active: 'p', p: { hand: [card('grizzly_bears')], bf: [{ ...getCardById(id), iid: id, controller: 'p', tapped: false, counters: {}, enchantments: [], eotBuffs: [] }], gy: [], mana: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 } }, o: { hand: [], bf: [] } });
+        untilAsked();
+        act({ type: 'play', iid: id });
+        const ask = untilAsked().waiting;
+        expect(ask.options.find(o => o.id === color).label, id).toBe(mana);
+        act({ type: 'choose', id: color });
+        expect(untilAsked().waiting.canUntap, id).toBe(true);
+        act({ type: 'untap' });
+        untilAsked();
+        const { p } = host.current();
+        expect([p.bf.map(c => [c.id, c.tapped]), p.gy, p.mana[color] ?? 0], id).toEqual([[[id, false]], [], 0]);
+      }
+    });
+
+    it('lets the player stop passing', () => {
+      position({ phase: 'MAIN_1', active: 'p', p: { hand: [], bf: [] }, o: { hand: [], bf: [] } });
+      untilAsked();
+      act({ type: 'endTurn' });
+      let step = parse(flow.next());
+      expect([step.waiting, step.passing]).toEqual([null, true]);
+      expect(act({ type: 'keepPriority' }).passing).toBeUndefined();
+    });
+
+    it('has the AI pay for Iron Star with mana that its other cards cannot all use', () => {
+      const giants = ['a', 'b'].map(iid => card('hill_giant', { iid, controller: 'o' }));
+      const rocks = n => Array.from({ length: n }, (_, i) => bf('mountain', { iid: `r${i}`, controller: 'o' }));
+      expect([4, 5].map(n => canSpare({ ...host.current(), o: { ...host.current().o, hand: giants, bf: rocks(n) } }, 1))).toEqual([false, true]);
+    });
+
     it('offers a counterspell only while there is a spell to counter, and it works', () => {
       const bear = card('grizzly_bears', { controller: 'o' });
       position({
@@ -773,5 +827,31 @@ describe('@engine Duel flow', () => {
       }
       expect(activations).toBe(1);
     });
+  });
+});
+
+describe('cycling', () => {
+  it('offers to cast the card or to cycle it', () => {
+    untilAsked();
+    position({ phase: 'MAIN_1', active: 'p', p: { bf: mountains(3), hand: [{ ...getCardById('flame_jet'), iid: 'jet', controller: 'p' }] } });
+    const { waiting } = untilAsked();
+    expect(waiting.playable).toMatchObject([{ iid: 'jet', kind: 'cycle', targets: null }]);
+    act({ type: 'play', iid: 'jet' });
+    const asked = untilAsked().waiting;
+    expect(asked.options.map(o => o.label)).toEqual(['Cast it', 'Cycle {2}: draw a card', 'Cancel']);
+    act({ type: 'choose', id: 'cycle' });
+    untilAsked();
+    expect(host.current().p.gy.map(c => c.iid)).toEqual(['jet']);
+  });
+});
+
+describe('@engine Duel flow: Temporal Aperture', () => {
+  it('offers the top card to click, and casts it without mana', () => {
+    position({ phase: 'MAIN_1', active: 'p', stack: [], p: { bf: [], hand: [], lib: [{ ...bolt, iid: 'top', controller: 'p' }], aperture: { iid: 'top', turn: host.current().turn } }, o: { bf: [], hand: [], life: 20 } });
+    const { waiting } = untilAsked();
+    expect(waiting.playable).toContainEqual(expect.objectContaining({ iid: 'top', kind: 'spell' }));
+    act({ type: 'play', iid: 'top', target: 'o' });
+    untilAsked();
+    expect([host.current().o.life, host.current().p.lib]).toEqual([17, []]);
   });
 });

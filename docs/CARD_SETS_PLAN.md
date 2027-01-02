@@ -272,4 +272,4 @@ every effect. With scripts the numbers are data. So the three are a good test of
    The decks, starting decks, themes, prizes and pictures are proposed in `docs/SPECTRAL_CHAOS_WORLD_PLAN.md`.
 3. **A test of card scripts** (`docs/CARD_SCRIPT_LAYER_PROPOSAL.md`), decided by the owner: after Spectral Chaos and
    before Premodern.
-4. **Premodern**, starting with Tempest, then block by block.
+4. **Premodern**, starting with Tempest, then block by block. `docs/TEMPEST_PLAN.md` has the proposal for that block.

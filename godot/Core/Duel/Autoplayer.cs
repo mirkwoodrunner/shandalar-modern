@@ -37,13 +37,13 @@ public static class Autoplayer
             case "attack":
                 var biggestBlocker = view.Battlefield.Where(c => c.Controller == "o" && c.Creature && !c.Tapped)
                     .Select(c => c.Power).DefaultIfEmpty(0).Max();
-                return new("attack")
-                {
-                    Iids = ask.Attackers.Where(iid => Find(view, iid) is { } c && c.Power > 0 && (c.Flying || c.Toughness > biggestBlocker || c.Power >= 3)).Take(ask.Most).ToArray(),
-                };
+                string[] sent = [.. ask.Attackers.Where(iid => Find(view, iid) is { } c && c.Power > 0 && (c.Flying || c.Toughness > biggestBlocker || c.Power >= 3)).Take(ask.Most)];
+                return new("attack") { Iids = ask.Lone(sent) is null ? sent : [] };
         }
 
         var play = ask.Playable.FirstOrDefault(o => o.Kind == "land")
+            // A card with cycling asks which to do; the first answer casts it where that can be done.
+            ?? ask.Playable.FirstOrDefault(o => o.Kind == "cycle")
             // Or no creature would be left for it.
             ?? ask.Playable.FirstOrDefault(o => o.Kind == "ability" && IdOf(o, view) == "illusionary_mask")
             ?? ask.Playable.Where(o => o.Kind == "spell" && Worthwhile(o, view)).MaxBy(o => InHand(o, view).Cost.Length)
@@ -66,8 +66,9 @@ public static class Autoplayer
         return ask.Recipients.ToDictionary(r => r.Iid, r => r == weakest ? ask.Damage : 0);
     }
 
-    private static CardView InHand(PlayOption option, DuelView view) => view.You.Hand.First(c => c.Iid == option.Iid);
-    private static string IdOf(PlayOption option, DuelView view) => view.You.Hand.Concat(view.Battlefield).First(c => c.Iid == option.Iid).Id;
+    // Some cards can be played from the graveyard, and Carrionette is used there.
+    private static CardView InHand(PlayOption option, DuelView view) => view.You.Hand.Concat(view.You.Graveyard).First(c => c.Iid == option.Iid);
+    private static string IdOf(PlayOption option, DuelView view) => view.You.Hand.Concat(view.Battlefield).Concat(view.You.Graveyard).First(c => c.Iid == option.Iid).Id;
 
     private static bool Worthwhile(PlayOption option, DuelView view)
     {
@@ -87,8 +88,9 @@ public static class Autoplayer
 
     private static bool WorthUsing(PlayOption option, DuelView view)
     {
-        var card = Find(view, option.Iid)!;
         if (option.Targets is not null && BestTarget(option, view) is null) return false;
+        // Carrionette is used from the graveyard.
+        if (Find(view, option.Iid) is not { } card) return true;
         if (UseOnSight.Contains(card.Id)) return true;
         if (card.Id == "nevinyrral_disk") return view.Battlefield.Count(c => c.Controller == "o" && c.Creature) >= 3;
         // Grow or shield a creature that is fighting, with its own ability or its Aura's.
@@ -114,6 +116,7 @@ public static class Autoplayer
 
     private static string Pick(Waiting ask, DuelView view)
     {
+        if (ask.Amounts is var (least, most)) return $"{Math.Min(least + 3, most)}";
         // Black Lotus: whichever color the hand asks for most.
         if (ask.Options.All(o => o.Id.Length == 1)) return ask.Options.MaxBy(o => view.You.Hand.Sum(c => c.Cost.Count(p => p == o.Id[0])))!.Id;
         return (ask.Options.Where(o => o.Card is { Land: false }).MaxBy(o => o.Card!.Cost.Length) ?? ask.Options[0]).Id;
@@ -131,7 +134,7 @@ public static class Autoplayer
             string[] blocked = [.. good.Take(ask.Several.GetValueOrDefault(blocker, 1)).Select(a => a.Iid)];
             if (blocked.Length > 0) chosen[blocker] = blocked;
         }
-        return chosen;
+        return ask.Lone(chosen.Keys) is null ? chosen : [];
     }
 
     private static CardView? Find(DuelView view, string iid) => view.Battlefield.FirstOrDefault(c => c.Iid == iid);

@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ARCHETYPES, CARD_DB } from '../../data/cards.js';
 import { CARD_SETS } from '../../data/cardSets.js';
+import { CARD_DB_PREMODERN } from '../../data/cardsPremodern.js';
 import { FRIENDS, deckRole } from '../../data/difficulties.js';
 import { CHAOTIC, deckIn } from '../../data/decksSpectralChaos.js';
 import { HENCHMAN_TABLE, MAGE_ARCHS, MAGE_BOSS_ARCHS, MONSTER_TABLE } from '../../engine/MapGenerator.js';
@@ -19,6 +20,7 @@ import { CARDS, byChance, poolFor } from '../cardPool.js';
 import { MARKET, QUESTS, cardPrice } from '../campaignPlaces.js';
 import { createDungeon } from '../dungeon.js';
 import { isBasic } from '../lands.js';
+import { DUEL_SETS, SET_CHOICES } from '../rules.js';
 import { createSandbox } from '../sandbox.js';
 import { createSeededRandom } from '../seededRandom.js';
 import { LONELY, startingDeck } from '../startingDeck.js';
@@ -30,9 +32,25 @@ const plain = name => name.normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, 
 
 const of = (tiles, kind) => tiles.flat().filter(t => t.structure === kind);
 
+describe('Premodern', () => {
+  it('has what is built of its cards, and only single duels have it so far', () => {
+    const legal = new Set(CARD_DB_PREMODERN.filter(c => c.legal).map(c => c.id));
+    const built = [...CARDS.values()].filter(c => c.set !== 'SPECTRAL_CHAOS' && legal.has(c.id));
+    expect([...CARDS.values()].filter(CARD_SETS.PREMODERN.has).map(c => c.id).sort()).toEqual(built.map(c => c.id).sort());
+    expect([SET_CHOICES, DUEL_SETS].map(sets => sets.map(s => s.name))).toEqual([['Classic', 'Spectral Chaos'], ['Classic', 'Spectral Chaos', 'Premodern']]);
+  });
+
+  it('has decks of 60 legal cards, or 40 for a mage', () => {
+    for (const [key, { deck }] of Object.entries(ARCHETYPES).filter(([, a]) => a.set === 'PREMODERN')) {
+      const wrong = deck.filter(id => !CARD_SETS.PREMODERN.has(CARDS.get(id)) || (!isBasic(id) && deck.filter(other => other === id).length > 4));
+      expect([key, deck.length, wrong]).toEqual([key, key.startsWith('PM_BOSS') ? 40 : 60, []]);
+    }
+  });
+});
+
 describe('the decks of Spectral Chaos', () => {
   it('hold cards of the set, 60 of them or 40 for a mage, and four alike at most', () => {
-    const decks = Object.entries(ARCHETYPES).filter(([, a]) => a.set);
+    const decks = Object.entries(ARCHETYPES).filter(([, a]) => a.set === 'SPECTRAL_CHAOS');
     expect(decks).toHaveLength(32);
     for (const [key, { deck }] of decks) {
       expect([key, deck.length]).toEqual([key, key.startsWith('SC_BOSS') ? 40 : 60]);

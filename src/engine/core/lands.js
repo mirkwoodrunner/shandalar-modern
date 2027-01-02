@@ -17,7 +17,11 @@ export const INVERTED = { Island: ["R", "G"], Swamp: ["G", "W"], Mountain: ["W",
 /** The colors that a land makes under Mana Inversion, or null without one. */
 export const invertedColors = (land, state) => (everyone(state).some(c => c.id === "mana_inversion" && !c.abilitiesLost) ? INVERTED[basicTypeOf(land)] ?? ["C"] : null);
 
+/** Contamination: "If a land is tapped for mana, it produces {B} instead of any other type and amount." */
+export const contaminated = state => everyone(state).some(c => c.contaminates && !c.abilitiesLost);
+
 export function landColors(land, state) {
+  if (contaminated(state)) return ['B'];
   const { deepWater, swapsWhiteAndRed, bf } = state[land.controller];
   // Deep Water: "it produces {U} instead of any other type."
   // Blood Moon / Evil Presence: a land whose subtype was fully replaced by a basic
@@ -28,6 +32,10 @@ export function landColors(land, state) {
   // Oasis: "it provides {G}{W} instead of its normal type and amount of mana." The {W} is its extraMana.
   const instead = land.enchantments?.findLast(e => e.mod?.makesInstead)?.mod.makesInstead;
   if (instead) return [instead];
+  // Reflecting Pool: "any type that a land you control could produce". Other Reflecting Pools add nothing of their own.
+  if (land.reflects && !deepWater && !land.landTypeOverride) {
+    return [...new Set(bf.filter(x => isLand(x) && !x.reflects).flatMap(x => landColors(x, state)))];
+  }
   // Spectral Growth: "Enchanted land has '{T}: Add one mana of any color.'" It keeps what it could do before.
   if (!deepWater && land.enchantments?.some(e => e.mod?.makesAny)) return [...new Set([...(land.noMana ? [] : printed), "W", "U", "B", "R", "G"])];
   const colors = land.bleached ? printed.map(m => (m === "W" ? "C" : m)) : printed;
@@ -41,7 +49,12 @@ export function landColors(land, state) {
 
 // Diamond Valley and The Tabernacle at Pendrell Vale make no mana, unless they have become another land.
 // Orcish Canal: "Activate this ability only if there is no tide counter on Orcish Canal."
-export const makesNoMana = land => isMad(land) || Boolean((land.noMana || (land.tides && land.counters?.TIDE > 0)) && !land.landTypeOverride && !land.enchantments?.some(e => e.mod?.makes || e.mod?.makesAny));
+export const makesNoMana = land => isMad(land) || isHushed(land) || Boolean((land.noMana || (land.tides && land.counters?.TIDE > 0)) && !land.landTypeOverride && !land.enchantments?.some(e => e.mod?.makes || e.mod?.makesAny));
 
 /** Madness: its creature "must attack each combat if able, and cannot activate abilities with {T} as part of the activation cost." */
 export const isMad = card => Boolean(card.enchantments?.some(e => e.mod?.mad));
+
+/** Volrath's Curse, unless the creature's controller has paid to ignore it this turn: its name, or null. */
+export const curseOn = card => card.enchantments?.find(e => e.mod?.curse && !card.ignoredCurses?.includes(e.iid))?.name ?? null;
+/** Whether this permanent's activated abilities can't be activated: that, or Interdict this turn. Mana abilities count as well. */
+export const isHushed = card => Boolean(card.hushed || curseOn(card));

@@ -232,6 +232,14 @@ public partial class PadTour : Node
             await Press(JoyButton.B);
             await Until(() => Start.FindChoice("walk") is not null, "B did not leave the sandbox of Spectral Chaos");
             await Pick("duel");
+            await Pick("PREMODERN");
+            await Pick("sandbox");
+            await Until(() => Duel?.Table.Open is not null, "The sandbox of Premodern did not open");
+            Check(Duel!.Table.Find("in:black_lotus") is null && Duel.Table.Open!.Cards.Any(c => c.Card == "soltari_monk"), "The sandbox has the cards of another set");
+            await Picture("sandbox-premodern");
+            await Press(JoyButton.B);
+            await Until(() => Start.FindChoice("walk") is not null, "B did not leave the sandbox of Premodern");
+            await Pick("duel");
             await Pick("CLASSIC");
             await Until(() => Start.FindChoice("sandbox") is not null, "It does not go on after the cards");
             await Press(JoyButton.B);
@@ -244,6 +252,21 @@ public partial class PadTour : Node
         await Until(() => Duel?.Table.Open is not null, "The sandbox did not open");
         var table = Duel!.Table;
         await Picture("sandbox");
+        if (table.Find("tests") is { } tests)
+        {
+            await PadCheck.FocusOn(this, tests);
+            await Press(JoyButton.A);
+            await Until(() => table.Open?.Title == "Card tests", "The card tests did not open");
+            await Seconds(0.3);
+            Check(table.Fits, "The list of card tests goes past the edge of the screen");
+            await Picture("sandbox-tests");
+            await PadCheck.FocusOn(this, table.Find(table.Open!.Choices.Last(c => c.Id != "back").Id)!);
+            await Seconds(0.3);
+            Check(table.InSight, "The list does not follow the gamepad to the last card test");
+            await Picture("sandbox-tests-end");
+            await Press(JoyButton.B);
+            await Until(() => table.Open?.Title == "Sandbox", "B did not leave the card tests");
+        }
         await Press(JoyButton.Y);
         foreach (var letter in "SERRA")
         {

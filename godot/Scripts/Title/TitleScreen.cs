@@ -143,7 +143,7 @@ public partial class TitleScreen : CanvasLayer
     {
         var field = new LineEdit { Text = text, PlaceholderText = usual, MaxLength = most, ClearButtonEnabled = true, CustomMinimumSize = new(0, 54), SelectAllOnFocus = true };
         void Done() => written(field.Text.Trim() is { Length: > 0 } words ? words : usual);
-        Ask(heading, story, [new("go", "Carry on")], _ => Done(), back, look);
+        Ask(heading, story, [new("go", "Continue")], _ => Done(), back, look);
         LetterPad.Style(field, 27);
         field.TextSubmitted += _ => Done();
         var letters = new LetterPad { Field = field, Names = true, Wanted = true, Stays = true };

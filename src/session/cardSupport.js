@@ -7,7 +7,7 @@
 // the start instead of getting stuck halfway through a duel.
 
 import { numberOn,
-  CAN_COUNTER, abilityManaWith, burnsOf, allBlocks, hasKilled, spiteOf, castableNow, colorWordsOf, counterColorOf, foesOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isAnt, isTimeFor, ownsIt, isChaotic, isColorless, isQuick,
+  CAN_COUNTER, DISCARDS_FOR_X, abilityManaWith, burnsOf, allBlocks, hasKilled, spiteOf, castableNow, colorWordsOf, counterColorOf, foesOf, getPow, getTou, hasColor, hasKw, isArt, isCre, isEnch, isInst, isLand, isLandOf, isLegendary, isAnt, isTimeFor, ownsIt, isChaotic, isColorless, isHushed, isQuick,
   hasRod, retargets, isPerm, isProtectedFromSource, isSort, isUsedUp, ownAbility, payersFor, blockedByWall, canBeTarget, getBF, inCombat, canReflect, hasBandsWithOther, mostToEnter, hackPlaces, newHostsFor, partnersFor, swapsFor,
 } from '../engine/DuelCore.js';
 import { PHASE, PHASE_SEQUENCE, SORCERY_SPEED_PHASES } from '../engine/phases.js';
@@ -80,6 +80,7 @@ const TARGETS = {
   none: () => null,
   any: (s, card) => ['o', 'p', ...creatures(s, card)],
   player: () => ['o', 'p'],
+  opponent: () => ['o'],
   playerWithArtifactCards: s => ['o', 'p'].filter(w => s[w].gy.some(isArt)),
 
   creature: (s, card) => creatures(s, card),
@@ -126,6 +127,25 @@ const TARGETS = {
   greenCreature: (s, card) => creatures(s, card, c => hasColor(c, 'G')),
   blueCreature: (s, card) => creatures(s, card, c => hasColor(c, 'U')),
   flyer: (s, card) => creatures(s, card, flies),
+  grounded: (s, card) => creatures(s, card, (c, now) => !flies(c, now)),
+  nonblack: (s, card) => creatures(s, card, c => !hasColor(c, 'B')),
+  blocker: inFight((c, s) => blocks(c, s)),
+  blockedCreature: inFight((c, s) => attacks(c, s) && isBlocked(c, s)),
+  thing: (s, card) => permanents(s, card, c => isArt(c) || isCre(c) || isLand(c)),
+  buriedCreature: s => iids([...s.o.gy, ...s.p.gy].filter(isCre)),
+  ownBuriedCard: s => iids(s.p.gy),
+  ownBuriedCreature: s => iids(s.p.gy.filter(isCre)),
+  ownBuriedArtifact: s => iids(s.p.gy.filter(isArt)),
+  ownBuriedLand: s => iids(s.p.gy.filter(isLand)),
+  ownBuriedInstant: s => iids(s.p.gy.filter(isInst)),
+  ownBuriedSorcery: s => iids(s.p.gy.filter(isSort)),
+  ownThing: (s, card) => permanents(s, card, c => isMine(c) && (isArt(c) || isCre(c) || isLand(c))),
+  itsBlocker: (s, card) => (fighting(s) ? creatures(s, card, c => blocks(c, s) && allBlocks(s).some(([blId, attId]) => blId === c.iid && attId === card.iid)) : []),
+  hurtCreature: (s, card) => creatures(s, card, c => c.damage > 0),
+  shadowed: (s, card) => creatures(s, card, (c, now) => hasKw(c, KEYWORDS.SHADOW.id, now)),
+  shadowAttacker: inFight((c, s) => attacks(c, s) && hasKw(c, KEYWORDS.SHADOW.id, s)),
+  trampler: (s, card) => creatures(s, card, (c, now) => hasKw(c, KEYWORDS.TRAMPLE.id, now)),
+  nonbasicLand: (s, card) => permanents(s, card, c => isLand(c) && !c.subtype?.includes('Basic')),
   walker: (s, card) => creatures(s, card, (c, now) => !c.tapped && !flies(c, now)),
   weakCreature: (s, card) => creatures(s, card, (c, now) => getPow(c, now) <= 2),
   bandingCreature: (s, card) => creatures(s, card, (c, now) => hasKw(c, KEYWORDS.BANDING.id, now) || hasBandsWithOther(c, now)),
@@ -151,6 +171,38 @@ const TARGETS = {
   wallThatBlocked: (s, card) => creatures(s, card, (c, now) => isWall(c) && Boolean(now.turnState.fights?.some(f => f.blId === c.iid && getBF(now, f.attId)))),
   untappedWall: (s, card) => creatures(s, card, c => isWall(c) && !c.tapped),
   ownCreature: (s, card) => creatures(s, card, isMine),
+  nonartifactNonblack: (s, card) => creatures(s, card, c => !isArt(c) && !hasColor(c, 'B')),
+  nontoken: (s, card) => both(s).filter(c => !c.isToken && canBeTarget(c, card, s)).map(c => c.iid), // Flicker
+  flyingAttacker: (s, card) => creatures(s, card, c => attacks(c, s) && flies(c, s)), // Songstitcher
+  bigCreature: (s, card) => creatures(s, card, (c, now) => getPow(c, now) >= 4),
+  smallCreature: (s, card) => creatures(s, card, (c, now) => getPow(c, now) <= 2),
+  cheapBuriedCreature: s => iids(s.p.gy.filter(c => isCre(c) && (c.cmc ?? 0) <= 3)),
+  ownAttacker: inFight((c, s) => isMine(c) && attacks(c, s)),
+  reflection: (s, card) => permanents(s, card, c => isOfType(c, 'Reflection')),
+  anySpell: onStack(i => !i.isAbility),
+  redSpell: onStack(i => !i.isAbility && Boolean(i.card.color?.includes('R'))), // Douse
+  ownPermanent: (s, card) => permanents(s, card, isMine), // Rescue, Donate
+  quickSpell: onStack(i => !i.isAbility && (isInst(i.card) || isSort(i.card))),
+  // Blue cards of Tempest
+  artifactOrCreature: (s, card) => permanents(s, card, c => isArt(c) || isCre(c)),
+  nontokenCreature: (s, card) => creatures(s, card, c => !c.isToken),
+  allured: (s, card) => creatures(s, card, (c, now) => getPow(c, now) <= (card.counters?.TREASURE ?? 0)),
+  playerSpell: onStack(i => !i.isAbility && i.targets?.length === 1 && ['p', 'o'].includes(i.targets[0])),
+  fighter: (s, card) => creatures(s, card, c => inCombat(s, c)), // Blood Frenzy
+  foesCreature: (s, card) => creatures(s, card, c => c.controller === 'o'), // Mogg Assassin
+  wall: (s, card) => creatures(s, card, c => isOfType(c, 'Wall')),
+  inCombat: (s, card) => creatures(s, card, c => fighting(s) && (attacks(c, s) || blocks(c, s))),
+  groundedAttacker: (s, card) => creatures(s, card, (c, now) => fighting(s) && attacks(c, s) && !flies(c, now)),
+  greenCreature: (s, card) => creatures(s, card, c => hasColor(c, 'G')),
+  whiteCreature: (s, card) => creatures(s, card, c => hasColor(c, 'W')),
+  artifactOrEnchantment: (s, card) => permanents(s, card, c => isArt(c) || isEnch(c)),
+  landOrNonblack: (s, card) => permanents(s, card, c => isLand(c) || (isCre(c) && !hasColor(c, 'B'))),
+  creatureAura: aurasOn(isCre),
+  ownBuriedEnchantment: s => iids(s.p.gy.filter(isEnch)),
+  foesNonblack: (s, card) => creatures(s, card, c => c.controller === 'o' && !hasColor(c, 'B')), // Keeper of the Dead
+  bountied: (s, card) => creatures(s, card, c => c.counters?.BOUNTY > 0),
+  accompanied: (s, card) => creatures(s, card, c => s[c.controller].bf.some(x => isCre(x) && x.iid !== c.iid)), // Cannibalize
+  atSelf: (s, card) => onStack(i => i.targets?.length === 1 && i.targets[0] === card.iid)(s),
   ownUntappedCreature: (s, card) => creatures(s, card, c => isMine(c) && !c.tapped && c.cmc > 0),
   // Stone Giant can only throw what is lighter than it is strong.
   throwable: (s, card) => creatures(s, card, (c, now) => isMine(c) && getTou(c, now) < getPow(card, now)),
@@ -204,6 +256,7 @@ const TARGETS = {
   // Ring of Undoing: what the opponent has taken counts too.
   ownedOther: (s, card) => permanents(s, card, c => ownsIt(c, 'p') && c.iid !== card.iid),
   anyPermanent: (s, card) => permanents(s, card),
+  permanent: (s, card) => permanents(s, card),
   ownedPermanent: (s, card) => permanents(s, card, c => isMine(c) && !c.owner), // Not one taken from the opponent.
   opponentsNontoken: (s, card) => permanents(s, card, c => !isMine(c) && !c.isToken),
   // Sleight of Mind needs a color word that means something in this engine.
@@ -251,7 +304,7 @@ const TARGETS = {
   coloredSpell: (s, card) => spells(c => Boolean(c.color?.includes(counterColorOf(card))))(s),
   ownArtifactSpell: s => s.stack.filter(i => i.caster === 'p' && !i.isAbility && isArt(i.card)).map(i => i.card.iid),
   /** Flash Counter, Mana Drain, Avoid Fate, Rust and Ring of Immortals. DuelCore knows what each may counter. */
-  counterable: (s, card) => onStack(i => CAN_COUNTER[card.effect in CAN_COUNTER ? card.effect : card.activated.effect](i, s, 'p'))(s),
+  counterable: (s, card) => onStack(i => CAN_COUNTER[[card, card.activated, ...(card.activatedAbilities ?? [])].find(a => a?.effect in CAN_COUNTER).effect](i, s, 'p'))(s),
   artifactAbility: onStack(i => i.isAbility && isArt(i.card)),
   // Equinox gives its ability to a land, and Reflecting Mirror turns back what is aimed at the player.
   landBreaker: s => onStack(i => CAN_COUNTER.counterLandDestruction(i, s, 'p'))(s),
@@ -270,7 +323,7 @@ const TARGETS = {
   // Energy Boost: a red creature, or anybody's red spell.
   boostable: (s, card) => [...creatures(s, card, c => hasColor(c, 'R')), ...s.stack.filter(i => !i.isAbility && hasColor(i.card, 'R')).map(i => i.card.iid)],
 };
-const STACK_KINDS = new Set(['spell', 'creatureSpell', 'artifactSpell', 'sorcerySpell', 'ownArtifactSpell', 'artifactAbility', 'counterable', 'instantOrSorcery', 'coloredSpell', 'landBreaker', 'reflectable', 'retargetable']);
+const STACK_KINDS = new Set(['spell', 'creatureSpell', 'artifactSpell', 'sorcerySpell', 'ownArtifactSpell', 'artifactAbility', 'counterable', 'instantOrSorcery', 'quickSpell', 'anySpell', 'playerSpell', 'atSelf', 'coloredSpell', 'landBreaker', 'reflectable', 'retargetable']);
 
 // -- What each effect needs -----------------------------------------------------
 
@@ -279,7 +332,7 @@ const STACK_KINDS = new Set(['spell', 'creatureSpell', 'artifactSpell', 'sorcery
 //   a the opponent has attacked         m you have attacked
 //   b your blocks are made              n the opponent's blocks are made
 //   s the opponent cast something       o you cast something
-//   e the end of the opponent's turn
+//   e the end of the opponent's turn   t the end of your own turn
 //   c your combat begins                d the opponent's fight is over
 // Your own main phases always allow everything, so an entry with no moments is for those.
 //
@@ -294,6 +347,7 @@ const SPELLS = {
   // Mana Short also in the opponent's upkeep, before they have used their lands.
   manaShort: 'player abnseu',
   ...each(['exileCreature', 'enchantCreature', 'stealCreature'], 'creature abnse'),
+  controlPermanent: 'permanent abnse', // Confiscate
   pumpCreature: 'pumpable bnse',
   berserk: 'creature bnse',
   pumpXEOT: 'creature bn',
@@ -369,7 +423,7 @@ const SPELLS = {
   ashesToAshes: 'nonartifactCreature',
   exileTwoArtifacts: 'artifact',
   destroyColorOrReturnLand: 'colorOrLand abnse',
-  ...each(['counterInstant', 'manaDrain', 'undo', 'counterAimedAtYours', 'counterArtifactAbility'], 'counterable s'),
+  ...each(['counterEnchantmentOrArtifact', 'counterAimedAtCreature', 'counterInstant', 'manaDrain', 'undo', 'counterAimedAtYours', 'counterArtifactAbility', 'counterActivated'], 'counterable s'),
   fireAndBrimstone: 'raider be',
   recolorTargets: 'creature bn',
   noAttacksThisTurn: 'none u',
@@ -424,6 +478,7 @@ const SPELLS = {
   energyTap: 'ownUntappedCreature',
 
   ...each(['fog', 'globalDebuffPower1EOT', 'globalDebuffPower2EOT', 'pumpBlockersToughness3EOT'], 'none b'),
+  preventCombatDamageDealtTarget: 'creature bn', // Fend Off
   ...each(['pumpAttackersEOT', 'pumpAttackersPower2EOT'], 'none n'),
   pumpOwnToughness2EOT: 'none bn',
   chooseDamageShieldSource: 'none bs',
@@ -441,7 +496,7 @@ const SPELLS = {
     'timetwister', 'wheelOfFortune', 'windsOfChange', 'drainPower', 'channel',
     'destroyPlains', 'destroyIslands', 'destroyForests', 'destroyAllBlack', 'destroyAllArtifacts',
     'jovialEvil', 'eternalFlameDrain', 'syphonSoul', 'typhoon', 'manaClash', 'martyrsCry', 'mindBomb',
-    'fetchBasicToBf', 'transmute', 'addManaFromSacrificedValue', 'globalTypeEffect', 'sphereTrigger',
+    'fetchBasicToBf', 'transmute', 'addManaFromSacrificedValue', 'globalTypeEffect',
     'chooseSize', 'guardOne', 'equip', 'aimDoll', 'luckyNumber', 'tribute', 'landfall', 'unrulySummons', 'jihadETB', 'psychicAllergyETB', 'lichETB', 'shapeshifterETB', 'primalClayChoice', 'moldDemonETB',
     'destroyAllOfType', 'cleansing', 'hellfire', 'recallCards', 'tapAllLegends',
     'hazezonTamarEtb', 'guardianBeast', 'callFromTheGrave', 'whimsy',
@@ -477,6 +532,7 @@ const ABILITIES = {
   grantFlyingWhite: 'whiteCreature',
   grantForestwalkBlack: 'smallBlackCreature',
   hardenSelf: 'none bns',
+  ignoreCurse: 'none a', // Volrath's Curse
   // -- Black cards of Spectral Chaos --
   grantTrampleBlue: 'blueCreature',
   grantPlainswalkRed: 'smallRedCreature',
@@ -638,6 +694,7 @@ const ABILITIES = {
   ...each(['aladdinsLampCharge', 'marufCharge', 'rewindSelf'], 'none y'),
   counterActivatedAbilityUnlessPay: 'artifactAbility s',
   ...each(['counterBlack', 'counterGreen', 'counterWhite'], 'coloredSpell s'),
+  counter: 'spell s', // Ertai
   coinFlipDrawOrCounterArtifact: 'ownArtifactSpell o',
   ...each(['pestilence', 'armageddonDisk'], 'none abns'),
   damage1FlyersAndPlayers: 'none bne',
@@ -649,6 +706,7 @@ const ABILITIES = {
   payToUntapSelf: 'none e',
 
   counterAimedAtYours: 'counterable s',
+  counterNoncreature: 'counterable s', // Null Brooch
   powerSink: 'spell s',
   bounceLegend: 'legend abnse',
   pumpSmallCreature: 'oneOne bns',
@@ -697,9 +755,13 @@ const ABILITIES = {
 };
 
 /** What a card script asks for, as the tables say it: the kind of target, then the moments. */
-function scriptUse({ aim, steps = [] } = {}) {
+function scriptUse({ aim, steps = [], castOnly } = {}) {
   const has = op => steps.some(s => s.op === op);
-  const moments = has('damage') || has('destroy') || has('gainLife') ? 'abnse' : has('pump') ? 'bn' : has('grantKeyword') ? 'abn' : 'e';
+  // Shroud answers a spell. Tapping is for the opponent's upkeep and attack, and for before your own.
+  const shrouds = steps.some(s => s.op === 'grantKeyword' && s.keyword === KEYWORDS.SHROUD.id);
+  // The white cards of Tempest that answer a fight or a spell.
+  const moments = castOnly === 'ownEndStep' ? 't' : has('doom') ? 'ab' : has('flipForBlockers') ? 'b' : has('cantBlockSource') ? 'a' : has('noRegeneration') ? 'bs' : has('madden') ? 'u' : has('turnAround') || has('turnAway') ? 's' : has('swapSides') ? 'a' : has('becomeLandType') ? 'u' : has('recolor') ? 'b' : ['protect', 'guard', 'mute'].some(has) || (has('thenAim') && !has('loseKeyword')) ? 'abns' : has('strikeInstead') || has('outOfTheFight') ? 'bn' : has('passDamage') ? 'bns' : has('preventCombat') ? 'b' : has('counterUnless') || has('sleep') ? 's' : steps.some(s => s.op === 'upTo' && s.does === 'protect') ? 'bns' : has('stopFighting') ? 'bn' : has('withdraw') ? 'bn' : has('blockMore') ? 'a' : ['damage', 'destroy', 'gainLife', 'bounce', 'toLibraryTop', 'sacrifice', 'ransom'].some(has) ? 'abnse' : has('prevent') || has('regenerate') ? 'bns' : has('pump') ? 'bn'
+    : has('cantAttack') || has('mustAttack') ? 'u' : shrouds ? 'abns' : has('grantKeyword') ? 'abn' : has('tap') || has('tapOrUntap') ? 'uab' : 'e';
   return `${aim ?? 'none'} ${moments}`;
 }
 /** `thing` is the card or ability that has the effect. Only a script needs it. */
@@ -707,7 +769,7 @@ const useOf = (uses, effect, thing) => (effect === 'script' ? scriptUse(thing) :
 const kindOf = (uses, effect, thing) => useOf(uses, effect, thing).split(' ')[0];
 const momentsOf = (uses, effect, thing) => useOf(uses, effect, thing).split(' ')[1] ?? '';
 /** Does this effect take what is on the stack, whatever else shares its card? */
-export const aimsAtStack = (effect, ability) => STACK_KINDS.has(kindOf(ability ? ABILITIES : SPELLS, effect));
+export const aimsAtStack = (effect, ability, thing) => STACK_KINDS.has(kindOf(ability ? ABILITIES : SPELLS, effect, thing));
 
 // Blessing and its like: the ability is the Aura's, and it works on what the Aura enchants.
 const HOST_ABILITIES = new Set(['pumpHost', 'pumpHostPP', 'pumpHostPower', 'pumpHostToughness', 'regenerateHost', 'untapHost', 'untapHostHurt', 'recolorHost', 'pumpHostBy']);
@@ -715,11 +777,12 @@ const HOST_ABILITIES = new Set(['pumpHost', 'pumpHostPP', 'pumpHostPower', 'pump
 // -- When it does something ------------------------------------------------------
 
 /** Could this source's damage be what this shield is for? */
-export const shieldsAgainst = (card, source) => (!card.damageShieldColors && !card.damageShieldTypes)
+export const shieldsAgainst = (card, source, state) => (card.damageShieldKeyword ? isCre(source) && hasKw(source, card.damageShieldKeyword, state) : !card.damageShieldColors && !card.damageShieldTypes)
   || Boolean(card.damageShieldColors?.some(color => hasColor(source, color)))
   || Boolean(card.damageShieldTypes?.includes('artifact') && isArt(source))
+  || Boolean(card.damageShieldTypes?.includes('land') && isLand(source))
   || Boolean(card.damageShieldTypes?.includes('colorless') && isColorless(source));
-const sources = (card, s) => [...s.o.bf, ...s.stack.filter(i => i.caster === 'o').map(i => i.card)].filter(c => shieldsAgainst(card, c));
+const sources = (card, s) => [...s.o.bf, ...s.stack.filter(i => i.caster === 'o').map(i => i.card)].filter(c => shieldsAgainst(card, c, s));
 
 const theyAttack = s => s.active === 'o' && fighting(s);
 const beforeTheyAttack = s => s.active === 'o'
@@ -732,6 +795,7 @@ export const stakeOf = (s, w) => (w === 'p' ? [s.anteP, ...s.anteExtraP] : [s.an
 /** Effects that would do nothing, or aren't allowed, unless this holds. They aren't offered then. */
 const ONLY_IF = {
   fog: (_, s) => fighting(s),
+  ignoreCurse: (card, s) => { const host = hostOf(card, s); return Boolean(host && isMine(host) && !host.ignoredCurses?.includes(card.iid)); },
   massResurrection: (_, s) => s.p.gy.some(isCre),
   loseOwnCounter: card => Object.values(card.counters ?? {}).some(n => n > 0),
   trampleSelf: (card, s) => !hasKw(card, KEYWORDS.TRAMPLE.id, s),
@@ -870,7 +934,7 @@ export function momentOf(s) {
     // Between first strike damage and the rest, what could be used after blocks still can.
     case PHASE.COMBAT_DAMAGE: return s.turnState.betweenStrikes ? (mine ? 'n' : 'b') : null;
     case PHASE.COMBAT_END: return mine ? null : 'd';
-    case PHASE.END: return mine ? null : 'e';
+    case PHASE.END: return mine ? 't' : 'e';
     default: return null;
   }
 }
@@ -884,7 +948,7 @@ export function worthStopping({ card, effect, moments }, s) {
   if (top?.trigger && (now === 'o' || !(threatens(top, s) || costsACard(top)))) return false;
   if (now === 's' && PROTECTS.has(effect) && !threatens(top, s)) return false;
   if (effect === 'chooseDamageShieldSource' || effect === 'novaPentacleRedirect') {
-    return now === 's' ? shieldsAgainst(card, top.card) : attackingMe(s, c => shieldsAgainst(card, c));
+    return now === 's' ? shieldsAgainst(card, top.card, s) : attackingMe(s, c => shieldsAgainst(card, c, s));
   }
   // With the damage of a spell on its way.
   if (effect === 'energyBoost' && now === 'o') return !top.isAbility && hasColor(top.card, 'R') && (isInst(top.card) || isSort(top.card));
@@ -906,17 +970,24 @@ export function worthStopping({ card, effect, moments }, s) {
 
 /** The names of cards that can't be played here. Ante cards may only be in a deck that is played for ante. */
 export function unsupportedCards(cards, ante = false) {
+  const aimless = thing => thing?.effect === 'script' && !(kindOf({}, 'script', thing) in TARGETS);
   return [...new Set(cards.filter(card => {
     if (card.anteOnly && !ante) return true;
     if (card.activated && !(card.activated.effect in ABILITIES)) return true;
     if (card.activatedAbilities?.some(a => !(a.effect in ABILITIES))) return true;
     if (card.additionalCost && !(card.additionalCost.type in EXTRA_COSTS)) return true;
+    if ([card, card.activated, ...(card.activatedAbilities ?? [])].some(aimless)) return true;
     return !isLand(card) && card.effect != null && !(card.effect in SPELLS);
   }).map(card => card.name))];
 }
 
 /** What a spell may ask for besides mana, as what the player can pay it with. */
-export const EXTRA_COSTS = { sacrificeCreature: s => s.p.bf.filter(isCre), sacrificeLand: s => s.p.bf.filter(isLand), exileCreature: s => s.p.gy.filter(isCre) };
+export const EXTRA_COSTS = { sacrificeCreature: s => s.p.bf.filter(isCre), sacrificeLand: s => s.p.bf.filter(isLand), sacrificeArtifact: s => s.p.bf.filter(isArt), exileCreature: s => s.p.gy.filter(isCre),
+  discardRandom: s => s.p.hand.slice(1), // Not the spell itself.
+  payLifeX: s => (s.p.life > 1 ? [s.p.life] : []),
+  discardCreaturesX: s => s.p.hand.filter(isCre),
+  discardLandsX: s => s.p.hand.filter(isLand),
+  discardCardsX: s => s.p.hand.slice(1) };
 
 /** Spells that exile two things. */
 export const TWO_TARGETS = new Set(['ashesToAshes', 'exileTwoArtifacts', 'semaphore', 'fusion']);
@@ -936,11 +1007,13 @@ export function spellTargets(card, state) {
   if (ONLY_IF[card.effect] && !ONLY_IF[card.effect](card, state)) return [];
   if (card.additionalCost && !EXTRA_COSTS[card.additionalCost.type](state).length) return [];
   const targets = TARGETS[kindOf(SPELLS, card.effect, card)](state, card);
+  // Cannibalize: "two target creatures controlled by the same player".
+  if (card.samePlayer) return targets.filter(iid => targets.some(id => id !== iid && getBF(state, id).controller === getBF(state, iid).controller));
   return targets?.length < fewestTargets(card) ? [] : targets;
 }
 
 /** How many different targets this spell needs. Plasma Balls does with one. */
-const fewestTargets = card => (TWO_TARGETS.has(card.effect) ? 2 : card.effect === 'burnEach' ? Math.min(...(card.ways ?? [{}]).map(w => burnsOf(card, 1, w.kick).length)) : 0);
+const fewestTargets = card => (TWO_TARGETS.has(card.effect) || card.exactTargets ? 2 : card.effect === 'burnEach' ? Math.min(...(card.ways ?? [{}]).map(w => burnsOf(card, 1, w.kick).length)) : 0);
 
 // Rapid Flight: a creature flies in time to block, or once it attacks.
 const QUICK_MOMENTS = 'am';
@@ -963,9 +1036,16 @@ export function mostXOf(card, state) {
   if (card.effect === 'parch') return both(state).filter(c => isLandOf(c, 'Island') && !c.parched).length;
   // All of them have to be of one type.
   if (card.effect === 'alterLand') return Math.max(0, ...BASIC_TYPES.map(type => spellTargets(card, state).filter(iid => isLandOf(getBF(state, iid), type)).length));
+  if (card.additionalCost?.type in DISCARDS_FOR_X) return Math.min(spellTargets(card, state).length, EXTRA_COSTS[card.additionalCost.type](state).length);
+  if (card.dividesX) return Infinity; // Rolling Thunder: one target can have all of it.
+  // Abandon Hope: more than the opponent has in hand does nothing.
+  if (card.additionalCost?.type === 'discardCardsX') return Math.min(state.p.hand.length - 1, Math.max(1, state.o.hand.length));
   if (card.moreTargets === 'X') return spellTargets(card, state).length;
   return Infinity;
 }
+
+/** Carrionette: "Activate only if this card is in your graveyard." */
+export const usableInGraveyard = card => Boolean(card.activatedAbilities?.some(ab => ab.zone === 'gy'));
 
 const COUNTER_COSTS = { scavengingGhoulRegen: 'CORPSE', matrixRegen: 'MATRIX' };
 
@@ -985,7 +1065,7 @@ function canPayRest(card, act, state) {
 function isTimely(card, act, state) {
   const myTurn = state.active === 'p';
   if ((act.myTurnOnly || /only during your turn/i.test(card.text ?? '')) && !myTurn) return false;
-  if (!isTimeFor(act, state, 'p')) return false;
+  if (!isTimeFor(act, state, 'p', card)) return false;
   if (act.myUpkeepOnly && !(myTurn && state.phase === PHASE.UPKEEP)) return false;
   if (act.blockersStepOnly && state.phase !== PHASE.COMBAT_AFTER_BLOCKERS) return false;
   if (act.anyUpkeepOnly && state.phase !== PHASE.UPKEEP) return false;
@@ -1002,6 +1082,8 @@ export function sacrificesFor(card, state, target, use) {
   if (use.price === 'untappedBasic') return walksFor(card, state);
   // Land's Edge does nothing with a nonland card.
   if (use.price === 'cardFromHand') return payersFor(card, use, state, 'p').filter(isLand);
+  // That isn't a choice.
+  if (use.price === 'randomCard' || use.price === 'wholeHand') return null;
   if (use.price) return payersFor(card, use, state, 'p').sort((a, b) => Boolean(b.tapped) - Boolean(a.tapped));
   if (use.abilityId && use.abilityId !== 'second') return null;
   const kind = /sac(Art|Cre)/.exec((use.abilityId ? card.secondAbility : card.activated)?.cost ?? '')?.[1];
@@ -1047,7 +1129,7 @@ function mainAbility(card, state) {
     bansheeDrain: () => Infinity,
     tapRandomCreatures: () => creatures(state, card).length,
     nameAndDiscard: () => state.o.hand.length,
-  }[act.effect]?.() ?? null;
+  }[act.effect]?.() ?? (act.effect === 'script' && /X/.test(act.cost) ? Infinity : null); // Chimeric Staff
   return {
     effect: act.effect, cost: abilityMana(act.cost), self: act.effect === 'regenerate', mana, mostX, xMana: act.xMana,
     // Your upkeep is the only chance for these.
@@ -1081,11 +1163,15 @@ function sideAbility(card, ab, state, sorcerySpeed) {
     const pins = card.counters?.PIN ?? 0;
     return pins > 0 && !card.tapped ? { ...ability, cost: String(pins * 2) } : null;
   }
+  // Carrionette only works in the graveyard. Shard Phoenix has one ability for there and one for the battlefield.
+  if ((ab.zone === 'gy') === Boolean(getBF(state, card.iid))) return null;
+  if (ab.perCounter) ability.cost = abilityManaWith(ab, null, state, { card }); // Skeleton Scavengers
   if (ab.sorceryOnly && !sorcerySpeed) return null;
+  if (ab.life && state.p.life <= ab.life) return null;
   if (Object.entries(ab.needs ?? {}).some(([kind, n]) => !(card.counters?.[kind] >= n))) return null;
   if (ab.price) {
     const payers = payersFor(card, ab, state, 'p');
-    if (!payers.length) return null;
+    if (payers.length < ({ twoCreatures: 2, untappedCreatures: 2, wholeHand: 0 }[ab.price] ?? 1)) return null;
     ability.price = ab.price;
     // Vile Incantation costs more with a tougher creature. What counts here is the cheapest one.
     if (ab.xIsToughness) {
@@ -1099,7 +1185,7 @@ function sideAbility(card, ab, state, sorcerySpeed) {
   if (!isTimely(card, ab, state)) return null;
   // A mana battery gives one mana even when it is empty.
   if (ab.makes?.perCounter && !(card.counters?.[ab.makes.perCounter] > 0)) return null;
-  if (ab.removes && ab.effect !== 'batteryMana' && !(card.counters?.[ab.removes] > 0)) return null;
+  if (ab.removes && ab.effect !== 'batteryMana' && !(card.counters?.[ab.removes] >= (ab.removeCount ?? 1))) return null;
   if (ONLY_IF[ab.effect] && !ONLY_IF[ab.effect](card, state)) return null;
   return ability;
 }
@@ -1111,15 +1197,20 @@ function sideAbility(card, ab, state, sorcerySpeed) {
  */
 export function abilitiesOf(card, state, sorcerySpeed) {
   // Blood Moon and the like take a land's own abilities away.
-  if (card.abilitiesLost) return [];
+  if (card.abilitiesLost || isHushed(card)) return [];
   // What Forbidden Lore lends to it stays.
   if (card.landTypeOverride) card = { ...card, activatedAbilities: undefined, ...(!card.activated?.fromLord && { activated: undefined }) };
-  const open = ab => (isMine(card) ? !ab?.foesOnly : ab?.anyPlayer);
+  const open = ab => (isMine(card) ? !ab?.foesOnly : ab?.anyPlayer || ab?.hostControllerOnly);
   // Fusion: the creature that was melded into this one has an ability of its own.
   const second = isMine(card) && card.secondAbility && mainAbility({ ...card, activated: card.secondAbility }, state);
   return [open(card.activated) && mainAbility(card, state), second && { ...second, abilityId: 'second' }, isMine(card) && givenAbility(card, state),
     ...(card.activatedAbilities ?? []).filter(open).map(ab => sideAbility(card, ab, state, sorcerySpeed))]
     .filter(ability => ability && ability.mostX !== 0)
     .map(ability => ({ ...ability, targets: TARGETS[kindOf(ABILITIES, ability.effect, ability)](state, card) }))
-    .filter(({ targets }) => targets?.length !== 0);
+    .filter(({ targets }) => targets?.length !== 0)
+    .map(ability => {
+      // Plaguebearer: what it costs depends on the target.
+      const ab = card.activatedAbilities?.find(a => a.id === ability.abilityId);
+      return ab?.twicePerValue ? { ...ability, costAt: Object.fromEntries(ability.targets.map(iid => [iid, abilityManaWith(ab, null, state, { target: getBF(state, iid) })])) } : ability;
+    });
 }

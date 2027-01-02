@@ -13,9 +13,16 @@ import { TOKEN_DB } from '../src/data/tokens.js';
 const file = fileURLToPath(new URL('../godot/Art/art.json', import.meta.url));
 const MOST = 15; // Names in one search.
 const HEADERS = { 'User-Agent': 'CardArtLoader/1.0', Accept: 'application/json' };
+// Tokens whose picture the owner chose: the print's Scryfall id and its artist.
+// Spirit and Saproling: Magic Player Rewards 2001, the oldest art.
+const CHOSEN = {
+  spirit: ['14ef4815-3dfe-47b3-ad81-1506925280d3', 'John Matson'],
+  saproling: ['61587ac5-0cfe-4e5d-baa2-c9a458e40474', 'Jeff Laubenstein'],
+  thopter: ['8f4e230e-f604-4803-9cbd-fd08d2863db4', 'Volkan Ba\u01f5a'], // Mirrodin Besieged
+};
 const wait = () => new Promise(done => { setTimeout(done, 600); });
 
-const known = !process.argv.includes('--all') && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+const known = { ...(!process.argv.includes('--all') && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}), ...CHOSEN };
 const cards = [...ALL_CARDS, ...TOKEN_DB.map(t => ({ id: t.tokenId, name: t.name }))];
 // Scryfall has only what was printed. A card of Spectral Chaos would get the picture of another one with that name.
 let missing = cards.filter(c => !known[c.id] && c.set !== 'SPECTRAL_CHAOS');
@@ -60,7 +67,7 @@ for (let at = 0; at < missing.length; at += 75) {
 }
 missing = missing.filter(c => !known[c.id]);
 
-for (const card of [...missing, ...cards.filter(c => c.set)]) known[card.id] = null;
+for (const card of [...missing, ...cards.filter(c => c.set === 'SPECTRAL_CHAOS')]) known[card.id] = null;
 const lines = Object.keys(known).filter(id => cards.some(c => c.id === id)).sort().map(id => `${JSON.stringify(id)}: ${JSON.stringify(known[id])}`);
 writeFileSync(file, `{\n${lines.join(',\n')}\n}\n`);
 if (missing.length) console.log(`Without a picture: ${missing.map(c => c.name).join(', ')}`);

@@ -50,7 +50,7 @@ public sealed record SandboxDuel(string PlayerArchetype, string Opponent, bool A
 public sealed record DeckInfo(string Id, string Name, string Color, string Set);
 
 /// <param name="Log">What has happened since the last step, in words.</param>
-public sealed record DuelStep(DuelEvent[] Events, DuelView View, Waiting? Waiting, LogLine[] Log);
+public sealed record DuelStep(DuelEvent[] Events, DuelView View, Waiting? Waiting, LogLine[] Log, bool Passing = false);
 
 /// <param name="Who">Whose doing it was, p or o.</param>
 /// <param name="Heading">A new turn starts here.</param>
@@ -75,6 +75,9 @@ public sealed record Waiting
     /// <summary>For a reply: the player kept priority after what they played, and continuing hands it over.</summary>
     public bool Held { get; init; }
 
+    /// <summary>For a reply: the player can pass priority until their next turn.</summary>
+    public bool CanPassTurn { get; init; }
+
     /// <summary>For a reply: something has resolved, and more waits on the stack.</summary>
     public bool Round { get; init; }
     /// <summary>What can attack, or for a band: the declared attackers that are in none yet.</summary>
@@ -96,11 +99,34 @@ public sealed record Waiting
     public int Count { get; init; }
     /// <summary>For attackers and blockers: how many there can be. Caverns of Despair allows two.</summary>
     public int Most { get; init; } = int.MaxValue;
+    /// <summary>For attackers and blockers: those that can't attack or block alone, such as Mogg Flunkies.</summary>
+    public string[] NotAlone { get; init; } = [];
+    /// <summary>The one creature that was picked, if it can't attack or block alone.</summary>
+    public string? Lone(IReadOnlyCollection<string> picked) => picked.Count == 1 && NotAlone.Contains(picked.First()) ? picked.First() : null;
+    /// <summary>For attackers: the mana to pay for each of them, such as with Propaganda.</summary>
+    public string Price { get; init; } = "";
     /// <summary>For a choice: the question and what can be picked. For a discard: the card that causes it, if one does.</summary>
     public string Title { get; init; } = "";
     public ChoiceOption[] Options { get; init; } = [];
+    /// <summary>For a choice of an amount, such as how much life to pay: the least and the most. Null if the options are anything else.</summary>
+    public (int Least, int Most)? Amounts
+    {
+        get
+        {
+            var all = Options.Where(o => o.Id != "cancel").ToList();
+            if (all.Count < 3 || all.Any(o => o.Card is not null) || !int.TryParse(all[0].Id, out var least)) return null;
+            // The first one may say "None". The others name their number. "2/3" is a power and toughness.
+            var counted = all.Select((o, i) => o.Id == $"{least + i}" && (i == 0 || o.Label.Contains(o.Id) && !o.Label.Contains('/')));
+            return counted.All(ok => ok) ? (least, least + all.Count - 1) : null;
+        }
+    }
+
+    /// <summary>For a choice: the other cards of the same place, such as the rest of a library. The player sees them, but can't pick them.</summary>
+    public CardView[] Others { get; init; } = [];
     /// <summary>For a choice: every card among the options is on the battlefield, and the player points at one there. One option can be no card.</summary>
     public bool OnTable { get; init; }
+    /// <summary>For a choice: there are so many options that the player writes a name to find one, as for Booby Trap.</summary>
+    public bool Search { get; init; }
 
     /// <summary>May this creature join these in a band? Only one member may lack banding, unless all of them are of a kind.</summary>
     public bool CanJoin(IReadOnlyCollection<string> band, string iid) =>
@@ -129,6 +155,8 @@ public sealed record PlayOption(string Iid, string Kind, string[]? Targets, int?
 {
     /// <summary>For a spell: what is tapped to pay for it, one list for each X from 1 on. Empty if that depends on the target.</summary>
     public string[][] Pays { get; init; } = [];
+    /// <summary>What to choose the target for, if the spell has two that do different things, such as Deadshot. Empty otherwise.</summary>
+    public string Ask { get; init; } = "";
 
     /// <summary>The targets lie in a graveyard, a pile nobody could aim into.</summary>
     public bool TargetsGraveyard(DuelView view) => Targets is { Length: > 0 } && GraveyardTargets(view).Length == Targets.Length;
@@ -153,6 +181,8 @@ public sealed record PlayerAction(string Type)
     public bool Manual { get; init; }
     /// <summary>For play: the player keeps priority afterwards, to add to it before the opponent can.</summary>
     public bool Hold { get; init; }
+    /// <summary>For any: the duel stops in every step from now on, even where the player can do nothing.</summary>
+    public bool EveryStep { get; init; }
     public string[]? Iids { get; init; }
     /// <summary>What each blocker blocks: one attacker, or more for those in <see cref="Waiting.Several"/>.</summary>
     public Dictionary<string, string[]>? Blocks { get; init; }
@@ -269,6 +299,8 @@ public sealed record DuelEvent
     /// <summary>Where a resolved card went: bf, gy, exile, hand, lib or gone. Null for an ability.</summary>
     public string? To { get; init; }
     public LeftCard[] Left { get; init; } = [];
+    /// <summary>The coins that are flipped together.</summary>
+    public Coin[] Coins { get; init; } = [];
     public Dictionary<string, string[]> Blocks { get; init; } = [];
     public string? Source { get; init; }
     public string? Target { get; init; }
@@ -285,3 +317,6 @@ public sealed record DuelEvent
 }
 
 public sealed record LeftCard(string Iid, string Who, string To);
+
+/// <summary>A coin that a player flipped. The label says what came up.</summary>
+public sealed record Coin(string Who, bool Won, string Label);

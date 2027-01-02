@@ -125,7 +125,7 @@ public partial class Main : Node
         {
             switch (id)
             {
-                case "continue" when kept.Length > 1: AskSave("Which campaign?", "", kept, () => Walk(null)); break;
+                case "continue" when kept.Length > 1: AskSave("Choose a campaign", "", kept, () => Walk(null)); break;
                 case "continue": Walk(null); break;
                 case "ascent": AskAscent(); break;
                 case "duel": AskDuel(); break;
@@ -134,7 +134,7 @@ public partial class Main : Node
                 case "updates": _updates!.OpenPage(); break;
                 case "quit": GetTree().Quit(); break;
                 case "walk" when exists && kept.Length == _slots.Length:
-                    AskSave("Replace which?", "Every save is taken. The one you choose ends here.", kept, () => NewJourney(false)); break;
+                    AskSave("Choose a save to replace", "Every save is taken. The one you choose ends here.", kept, () => NewJourney(false)); break;
                 default:
                     if (id == "walk") _store = _slots.FirstOrDefault(s => !s.Exists);
                     NewJourney(false);
@@ -182,7 +182,7 @@ public partial class Main : Node
     private sealed record Difficulty(string Id, string Name, string Description, int Life);
     private sealed record Relic(string Id, string Name);
     private sealed record CardSet(string Id, string Name, string Effect);
-    private sealed record DuelSet(string Id, string Name, string Effect, string Ruleset, bool Hidden, string[] Decks);
+    private sealed record DuelSet(string Id, string Name, string Effect, string Ruleset, string[] Decks);
     private sealed record StartData(Difficulty[] Difficulties, Relic[] Relics, CardSet[] CardSets, DuelSet[] DuelSets, string[] Levels, string[] Opponents);
     private static readonly StartData Start = JsonSerializer.Deserialize<StartData>(EngineFiles.Read("start.json"), JsonSerializerOptions.Web)!;
     private static Difficulty[] Difficulties => Start.Difficulties;
@@ -203,7 +203,7 @@ public partial class Main : Node
     {
         (_climbs, _cards) = (climbs, Start.CardSets[0].Id);
         if (Start.CardSets.Length == 1) AskMagic();
-        else _title.Ask("Which cards?", "They stay the same for the whole journey, and so do the rules that come with them.",
+        else _title.Ask("Choose a card pool", "You keep it, and its rules, for the whole journey.",
             [.. Start.CardSets.Select(s => new TitleChoice(s.Id, s.Name, s.Effect))], id => { _cards = id; AskMagic(); }, Back);
     }
 
@@ -216,7 +216,7 @@ public partial class Main : Node
             [.. Magics.Select(m => new TitleChoice(m.Color, m.Name, climbs && LevelOf(m.Color) is > 0 and var level ? $"Up to level {level}. {m.Motto}" : m.Motto, m.Color))], AskName, Start.CardSets.Length > 1 ? () => NewJourney(climbs) : Back);
     }
 
-    private void AskName(string color) => _title.AskWords("What is your name?", "", GameSettings.PlayerName, $"The {Magics.First(m => m.Color == color).Name} Mage", 24, name =>
+    private void AskName(string color) => _title.AskWords("Enter your name", "", GameSettings.PlayerName, $"The {Magics.First(m => m.Color == color).Name} Mage", 24, name =>
     {
         _name = name;
         // Not the one that goes with a color, or it would stay for the next.
@@ -247,14 +247,14 @@ public partial class Main : Node
         if (chosen is not null) _title.FindChoice(chosen)?.GrabFocus();
     }
 
-    private void AskDifficulty(string color) => _title.Ask("How hard should it be?", "",
+    private void AskDifficulty(string color) => _title.Ask("Choose a difficulty", "",
         [.. Difficulties.Select(d => new TitleChoice(d.Id, d.Name, $"{d.Description} {d.Life} life."))],
         difficulty => AskAnte(color, difficulty), () => AskName(color), color);
 
-    private void AskAnte(string color, string difficulty) => _title.Ask("Play for ante?", "Some rare cards only turn up when you do. You can change your mind on the way, under Rules in the menu.",
+    private void AskAnte(string color, string difficulty) => _title.Ask("Choose whether to play for ante", "Some rare cards only turn up when you do. You can change your mind on the way, under Rules in the menu.",
         [
             new("safe", "No", "Your cards are yours, whoever wins."),
-            new("ante", "Yes", "Each side stakes a card, and the winner keeps both."),
+            new("ante", "Yes", "Each player antes a card, and the winner keeps both."),
         ],
         id => AskRelics(color, difficulty, id == "ante"), () => AskDifficulty(color), color);
 
@@ -264,7 +264,7 @@ public partial class Main : Node
         void Go(string[] relics) => Walk(new(Seed(), color, difficulty, ante, relics, _records?.BestOf(_cards) ?? 0, _name, Cards: _cards));
         var known = Start.Relics.Where(r => _records?.Relics.Contains(r.Id) == true).ToArray();
         if (known.Length == 0) { Go([]); return; }
-        _title.Ask("Bring your relics?", $"You took these from the mages you defeated: {string.Join(", ", known.Select(r => r.Name))}.",
+        _title.Ask("Choose whether to bring your relics", $"You took these from the mages you defeated: {string.Join(", ", known.Select(r => r.Name))}.",
             [
                 new("bring", "Yes", "They work from the first step on."),
                 new("leave", "No", "Start with nothing. You keep them for another time."),
@@ -330,15 +330,15 @@ public partial class Main : Node
         Held.Close();
     }
 
-    /// <summary>The card sets for a single duel. A set that isn't finished is only there with its own art.</summary>
-    private static DuelSet[] DuelSets => [.. Start.DuelSets.Where(s => !s.Hidden || CardArt.HasShipped)];
+    /// <summary>The card pools for a single duel, with those that aren't finished.</summary>
+    private static DuelSet[] DuelSets => Start.DuelSets;
 
     /// <summary>A duel outside a campaign. Asks which cards there should be, if there is more than one set.</summary>
     private void AskDuel()
     {
         _cards = DuelSets[0].Id;
         if (DuelSets.Length == 1) AskTable();
-        else _title.Ask("Which cards?", "Both of you play with them, by the rules that come with them.",
+        else _title.Ask("Select Card Pool", "Both players use this card pool and its rules.",
             [.. DuelSets.Select(s => new TitleChoice(s.Id, s.Name, s.Effect))], id => { _cards = id; AskTable(); }, Menu);
     }
 

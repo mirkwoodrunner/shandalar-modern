@@ -53,7 +53,7 @@ public partial class Director : Node
             switch (e.Type)
             {
                 case "turn":
-                    Hud.Banner(e.Who == "p" ? "Your Turn" : "Opponent's Turn", e.Who == "p" ? new("ffb36b") : new("cfd8ee"));
+                    Hud.Banner(e.Who == "p" ? "Player's Turn" : "Opponent's Turn", e.Who == "p" ? new("ffb36b") : new("cfd8ee"));
                     Hud.ShowTurn(e.Turn, e.Who!);
                     Ambience.Turn(e.Who);
                     await Pause(0.45f);
@@ -97,14 +97,26 @@ public partial class Director : Node
                     Board.Layout();
                     await Pause(0.4f);
                     break;
+                case "coins":
+                    // Mana Clash can take many flips. After the first two they go by faster.
+                    var before = events.Take(i).Count(x => x.Type == "coins");
+                    await Effects.Toss(e.Coins, before < 2 ? 1 : 2.2f);
+                    break;
                 case "hit":
                     var hits = events.Skip(i).TakeWhile(x => x.Type == "hit").ToList();
                     i += hits.Count - 1;
                     await Hits(hits);
                     break;
-                case "life": Life(e); break;
+                case "life":
+                    // Life paid as part of a cost (Hatred) goes before the spell resolves, and is seen to.
+                    var paid = e.Now < Players[e.Who!].Life && events.Take(i).LastOrDefault(x => x.Type is "cast" or "resolve" or "hit")?.Type == "cast";
+                    if (paid) Effects.Number(Spot(e.Who), $"-{Players[e.Who!].Life - e.Now}", new("ff6a5a"));
+                    Life(e);
+                    if (paid) await Pause(0.9f);
+                    break;
                 case "leave": await Leave(e.Left); break;
                 case "discard": await Discard(e); break;
+                case "mill": await Mill(e); break;
                 case "stats": await Stats(e); break;
                 case "subgame":
                     // Another table for a while, or this one again.
@@ -120,7 +132,11 @@ public partial class Director : Node
             }
         }
         Board.Sync(step.View);
-        if (step.View.Stack.Length == 0) Arrow.Visible = false;
+        if (step.View.Stack.Length == 0)
+        {
+            Arrow.Visible = false;
+            Board.Mark();
+        }
         // While the player thinks about a reply, the card beside the table is enough. The panel would cover a life total.
         if (step.Waiting is not null || step.View.Stack.Length == 0) Hud.HideTrigger();
         foreach (var (who, life) in new[] { ("p", step.View.You.Life), ("o", step.View.Opponent.Life) }) Players[who].SetLife(life);
@@ -260,15 +276,31 @@ public partial class Director : Node
             await Announce(item, _known.Add(item.Card.Id) ? Math.Clamp(0.8f + item.Trigger.Length * 0.011f, 1.2f, 2.6f) : 0.9f);
             return;
         }
-        if (item.Ability) { await Pause(0.24f); return; }
+        // Who is targeted, clearly enough even where permanents lie close together.
+        var (on, marked) = (item.Targets.Length == 0 ? "" : $", targeting {string.Join(" and ", item.Targets.Take(2).Select(Board.Named))}{(item.Targets.Length > 2 ? " and more" : "")}", item.Targets);
+        void Point()
+        {
+            if (marked.Length == 0) return;
+            Board.Mark(marked);
+            Arrow.Point(card.Centre, Spot(marked[0]), LightOf(item.Card));
+        }
+        if (item.Ability)
+        {
+            await Pause(0.24f);
+            Point();
+            if (item.Who != "o" || on == "") return;
+            Hud.Say($"Opponent activates {item.Card.Name}{on}");
+            await Pause(0.5f);
+            return;
+        }
         if (IsGrand(item))
         {
             Effects.Seal(card, KindOf(item.Card));
             if (item.Who == "o") Players["o"].Body?.Cast();
         }
-        Hud.Say(item.Who == "o" ? $"Opponent casts {item.Card.Name}{(item.X is { } x ? $" for {x}" : "")}" : "");
+        Hud.Say(item.Who == "o" ? $"Opponent casts {item.Card.Name}{(item.X is { } x ? $" for {x}" : "")}{on}" : "");
         await Pause(0.36f);
-        if (item.Targets.Length > 0) Arrow.Point(card.Centre, Spot(item.Targets[0]), LightOf(item.Card));
+        Point();
         // The opponent's card needs reading time. The player knows their own.
         await Pause(item.Who == "o" ? 0.75f : 0.16f);
     }
@@ -284,6 +316,7 @@ public partial class Director : Node
     {
         var item = e.Item!;
         Arrow.Visible = false;
+        Board.Mark();
         Hud.Say("");
         // With more than one on the stack, say which of them this is.
         if (item.Trigger is not null && _announced != item.Id) await Announce(item, 0.6f);
@@ -380,6 +413,7 @@ public partial class Director : Node
         Sounds.Play("counter");
         Hud.Say("");
         Arrow.Visible = false;
+        Board.Mark();
         Effects.Unseal(card);
         Effects.Flash(card.Centre, blue, 1.5f, 0.35f);
         Effects.Shatter(card.Centre, new("bfe8ff"), 20, 2.6f);
@@ -568,6 +602,32 @@ public partial class Director : Node
             await Pause(0.14f);
         }
         await Pause(0.25f);
+    }
+
+    /// <summary>Cards go from a library to the graveyard, face up, one after the other. Many take no longer than a few.</summary>
+    private async Task Mill(DuelEvent e)
+    {
+        var left = (e.Who == "p" ? Board.View?.You.Library : Board.View?.Opponent.Library) ?? e.Cards.Length;
+        foreach (var data in e.Cards)
+        {
+            var card = Board.Find(data.Iid) ?? Board.Add(data.Iid, e.Who!, Zone.Graveyard, data);
+            card.SetFace(Board.Faces, data);
+            card.Place(Board.LibraryTop(e.Who!));
+            Board.SetLibrary(e.Who!, Math.Max(0, --left));
+            // What is exiled turns over on the library and burns away there.
+            Board.Put(card, e.To == "gy" ? Zone.Graveyard : Zone.Library, e.Who);
+            Board.Layout();
+            card.Fly(0.5f, 1.1f, landed: e.To == "gy" ? null : () =>
+            {
+                card.SetBurnColor(Holy);
+                var tween = card.CreateTween();
+                tween.TweenProperty(card, "Burn", 1f, 0.4);
+                tween.TweenCallback(Callable.From(() => { if (Board.Find(card.Iid) == card) Board.Remove(card); }));
+            });
+            Sounds.Play("draw");
+            await Pause(Math.Min(0.22f, 1.6f / e.Cards.Length));
+        }
+        await Pause(e.To == "gy" ? 0.45f : 0.9f);
     }
 
     private async Task Stats(DuelEvent e)

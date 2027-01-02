@@ -11,6 +11,7 @@ import KEYWORDS from './keywords.js';
 import { CARD_DB_SPECTRAL_CHAOS } from './cardsSpectralChaos.js';
 import { CARD_DB_SCRIPTED } from './cardsScripted.js';
 import { DECKS_ORIGINAL } from './decksOriginal.js';
+import { DECKS_PREMODERN } from './decksPremodern.js';
 import { DECKS_SPECTRAL_CHAOS } from './decksSpectralChaos.js';
 
 // What the five mana batteries do. Which color comes out is the card's own `batteryColor`.
@@ -318,7 +319,7 @@ export const CARD_DB = [
 {id:"ashnods_altar",   name:"Ashnod's Altar",      type:"Artifact",color:"",cmc:3,cost:"3",text:"Sacrifice a creature: Add {C}{C}.",activated:{cost:"sacCre",effect:"sacrificeForMana"},rarity:"U"},
 {id:"mana_crypt",      name:"Mana Crypt",          type:"Artifact",color:"",cmc:0,cost:"0",text:"At the beginning of your upkeep, flip a coin. If you lose the flip, this artifact deals 3 damage to you.\n{T}: Add {C}{C}.",rarity:"R",activated:{cost:"T",effect:"addMana",mana:"CC"},triggeredAbilities:[{id:"mana_crypt_flip",trigger:{event:"ON_UPKEEP_START",scope:"controller"},effect:{type:"flipOrDamageController",amount:3}}]},
 {id:"ivory_tower",     name:"Ivory Tower",         type:"Artifact",color:"",cmc:1,cost:"1",text:"At the beginning of your upkeep, you gain X life, where X is the number of cards in your hand minus 4.",upkeep:"ivoryTower",rarity:"U"},
-{id:"crystal_rod",        name:"Crystal Rod",         type:"Artifact",color:"",cmc:1,cost:"1",text:"Whenever a player casts a blue spell, you may pay {1}. If you do, you gain 1 life.",effect:"sphereTrigger",rarity:"U"},
+{id:"crystal_rod",        name:"Crystal Rod",         type:"Artifact",color:"",cmc:1,cost:"1",text:"Whenever a player casts a blue spell, you may pay {1}. If you do, you gain 1 life.",rarity:"U",triggeredAbilities:[{id:"crystal_rod_trigger",trigger:{event:"ON_SPELL_CAST"},condition:{type:"spellColorIncludes",color:"U"},requiresChoice:true,effect:{options:[{id:"pay",label:"Pay {1}: gain 1 life",effect:{type:"payGenericGainLife",cost:1,amount:1}},{id:"decline",label:"Decline",effect:{type:"noop"}}]}}]},
 {id:"jade_monolith",      name:"Jade Monolith",       type:"Artifact",color:"",cmc:4,cost:"4",text:"{1}: The next time a source of your choice would deal damage to target creature this turn, that source deals that damage to you instead.",activated:{cost:"1",effect:"chooseDamageShieldSourceForTarget"},damageShieldMode:"redirect",rarity:"R"},
 {id:"meekstone",          name:"Meekstone",           type:"Artifact",color:"",cmc:1,cost:"1",text:"Creatures with power 3 or greater don't untap during their controllers' untap steps.",rarity:"R"},
 {id:"relic_barrier",      name:"Relic Barrier",       type:"Artifact",color:"",cmc:2,cost:"2",text:"{T}: Tap target artifact.",activated:{cost:"T",effect:"tapTarget"},rarity:"U"},
@@ -327,7 +328,7 @@ export const CARD_DB = [
 {id:"sunglasses_of_urza", name:"Sunglasses of Urza",  type:"Artifact",color:"",cmc:3,cost:"3",text:"You may spend white mana as though it were red mana.",rarity:"R"},
 {id:"tawnos_coffin",      name:"Tawnos's Coffin",     type:"Artifact",subtype:"",color:"",cmc:4,cost:"4",power:null,toughness:null,text:"You may choose not to untap this artifact during your untap step.\n\n{3}, {T}: Exile target creature and all Auras attached to it. Note the number and kind of counters that were on that creature. When this artifact leaves the battlefield or becomes untapped, return that exiled card to the battlefield under its owner's control tapped with the noted number and kind of counters on it. If you do, return the other exiled cards to the battlefield under their owner's control attached to that permanent.",optionalUntap:true,optionalUntapAlways:true,activated:{cost:"3,T",effect:"tawnosCoffinExile"},triggeredAbilities:[{id:'tawnos_coffin_leaves_bf',trigger:{event:'ON_PERMANENT_LEAVES_BF',scope:'self'},effect:{type:'tawnosCoffinReturn'}}],rarity:"R"},
 {id:"winter_orb",         name:"Winter Orb",          type:"Artifact",color:"",cmc:2,cost:"2",text:"As long as this artifact is untapped, players can't untap more than one land during their untap steps.",rarity:"R"},
-{id:"wooden_sphere",      name:"Wooden Sphere",       type:"Artifact",color:"",cmc:1,cost:"1",text:"Whenever a player casts a green spell, you may pay {1}. If you do, you gain 1 life.",effect:"sphereTrigger",rarity:"U"},
+{id:"wooden_sphere",      name:"Wooden Sphere",       type:"Artifact",color:"",cmc:1,cost:"1",text:"Whenever a player casts a green spell, you may pay {1}. If you do, you gain 1 life.",rarity:"U",triggeredAbilities:[{id:"wooden_sphere_trigger",trigger:{event:"ON_SPELL_CAST"},condition:{type:"spellColorIncludes",color:"G"},requiresChoice:true,effect:{options:[{id:"pay",label:"Pay {1}: gain 1 life",effect:{type:"payGenericGainLife",cost:1,amount:1}},{id:"decline",label:"Decline",effect:{type:"noop"}}]}}]},
 
 
 // -- ALPHA/BETA/UNLIMITED - WHITE SPELLS/ENCHANTMENTS --
@@ -370,8 +371,8 @@ export const CARD_DB = [
 {id:"guardian_angel",name:"Guardian Angel",type:"Instant",color:"W",cmc:1,cost:"XW",keywords:[],rarity:"C",text:"Prevent the next X damage that would be dealt to any target this turn. Until end of turn, you may pay {1} any time you could cast an instant. If you do, prevent the next 1 damage that would be dealt to that permanent or player this turn.",effect:"guardianAngel",requiresTarget:true},
 {id:"holy_light",name:"Holy Light",type:"Instant",color:"W",cmc:3,cost:"2W",keywords:[],rarity:"C",text:"Nonwhite creatures get -1/-1 until end of turn.",effect:"debuffNonwhiteEOT"},
 {id:"invisibility",name:"Invisibility",type:"Enchantment",subtype:"Aura",color:"U",cmc:2,cost:"UU",keywords:[],rarity:"C",text:"Enchant creature\nEnchanted creature can't be blocked except by Walls.",effect:"enchantCreature",mod:{invisibility:true}},
-{id:"iron_star",name:"Iron Star",type:"Artifact",color:"",cmc:1,cost:"1",keywords:[],rarity:"U",text:"Whenever a player casts a red spell, you may pay {1}. If you do, you gain 1 life.",effect:"sphereTrigger"},
-{id:"ivory_cup",name:"Ivory Cup",type:"Artifact",color:"",cmc:1,cost:"1",keywords:[],rarity:"U",text:"Whenever a player casts a white spell, you may pay {1}. If you do, you gain 1 life.",effect:"sphereTrigger"},
+{id:"iron_star",name:"Iron Star",type:"Artifact",color:"",cmc:1,cost:"1",keywords:[],rarity:"U",text:"Whenever a player casts a red spell, you may pay {1}. If you do, you gain 1 life.",triggeredAbilities:[{id:"iron_star_trigger",trigger:{event:"ON_SPELL_CAST"},condition:{type:"spellColorIncludes",color:"R"},requiresChoice:true,effect:{options:[{id:"pay",label:"Pay {1}: gain 1 life",effect:{type:"payGenericGainLife",cost:1,amount:1}},{id:"decline",label:"Decline",effect:{type:"noop"}}]}}]},
+{id:"ivory_cup",name:"Ivory Cup",type:"Artifact",color:"",cmc:1,cost:"1",keywords:[],rarity:"U",text:"Whenever a player casts a white spell, you may pay {1}. If you do, you gain 1 life.",triggeredAbilities:[{id:"ivory_cup_trigger",trigger:{event:"ON_SPELL_CAST"},condition:{type:"spellColorIncludes",color:"W"},requiresChoice:true,effect:{options:[{id:"pay",label:"Pay {1}: gain 1 life",effect:{type:"payGenericGainLife",cost:1,amount:1}},{id:"decline",label:"Decline",effect:{type:"noop"}}]}}]},
 {id:"living_artifact",name:"Living Artifact",type:"Enchantment",subtype:"Aura",color:"G",cmc:1,cost:"G",keywords:[],rarity:"R",text:"Enchant artifact\nWhenever you're dealt damage, put that many vitality counters on this Aura.\nAt the beginning of your upkeep, you may remove a vitality counter from this Aura. If you do, you gain 1 life.",effect:"enchantArtifact",upkeep:"livingArtifactUpkeep",triggeredAbilities:[{id:"living_artifact_damage",trigger:{event:"ON_PLAYER_DAMAGED"},condition:{type:"auraControllerWasDamaged"},effect:{type:"addVitalityCounters"}}]},
 // Adapted from Card-Forge/forge (l/living_lands.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 {id:"living_lands",name:"Living Lands",type:"Enchantment",color:"G",cmc:4,cost:"3G",keywords:[],rarity:"R",text:"All Forests are 1/1 creatures that are still lands.",effect:"globalTypeEffect",globalTypeEffect:{filter:"Forest",addTypes:["Creature"],setPower:1,setToughness:1}},
@@ -1407,6 +1408,7 @@ SUMMONER: { name: "Forces of Nature", color: "G", strategy: "midrange", profileI
   lifelace: 4, channel: 1, hurricane: 4, circle_of_protection_green: 3, forest: 20, plains: 4 }) },
 ...DECKS_ORIGINAL,
 ...DECKS_SPECTRAL_CHAOS,
+...DECKS_PREMODERN,
 };
 
 /** A deck from the number of copies of each card. */

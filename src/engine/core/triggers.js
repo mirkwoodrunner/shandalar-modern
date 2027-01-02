@@ -2,13 +2,13 @@
 // Triggered abilities: noticing what happened, and putting it on the stack.
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
-import { everyone, hasKw, inferSourceType, isArt, isCre, isLand, isLandOf, isOfType } from './cardTypes.js';
+import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isLand, isLandOf, isOfType } from './cardTypes.js';
 import { numberOn } from './numbers.js';
-import { addCounters, addShackleCounters, changeControl, checkDeath, checkLegendRule, destroyLand, destroyPermanent, discardCard, dlog, drawD, getBF, hurt, hurtCreatures, hurtEveryone, isProtectedFromSource, loseLife, noteDestroyed, parted, recomputeTypeEffects, regenerateNow, willRegenerate, withoutAuraCard, zMove } from './state.js';
+import { addCounters, addShackleCounters, changeControl, checkDeath, checkLegendRule, destroyLand, destroyPermanent, discardCard, dlog, drawD, getBF, getPow, hurt, hurtCreatures, hurtEveryone, isProtectedFromSource, loseLife, noteDestroyed, outdone, parted,recomputeTypeEffects, regenerateNow, willRegenerate, withoutAuraCard, zMove } from './state.js';
 import { counters } from './effects.js';
 import { payMana } from './mana.js';
-import { BASIC_LAND_TYPES, COPIERS, altered, applyPermanentCopy, askLater, attachKudzu, counterSpell, createToken, flipCoin, kudzuHosts, makeId, pickRandom, worstLandToLose } from '../DuelCore.js';
-import { exchangeAtRandom } from './turn.js';
+import { BASIC_LAND_TYPES, COPIERS, altered, applyPermanentCopy, askLater, attachKudzu, counterSpell, createToken, flipFor, foeOf, kudzuHosts, makeId, pickRandom, worstLandToLose } from '../DuelCore.js';
+import { COMBAT_PHASES, exchangeAtRandom } from './turn.js';
 import { queueUpkeepChoice, resolveUpkeep } from './upkeep.js';
 import { runScript } from './scripts.js';
 import KEYWORDS from '../../data/keywords.js';
@@ -19,9 +19,122 @@ import { getCardById } from '../../data/cards.js';
 // All helpers are pure functions: (GameState, ...) ? GameState.
 
 export function evaluateCondition(state, card, condition, payload) {
+  // "... if this permanent is an enchantment": Veiled Serpent and its like only wake once.
+  if (condition.asleep && isCre(getBF(state, card.iid))) return false;
+  // The sleeping enchantments of Urza's block. "An opponent plays a land", "you play a land" and "a creature is put
+  // into an opponent's graveyard". SIMPLIFICATION: a land that enters counts as played.
+  if (condition.type === 'foesLand' || condition.type === 'ownLandWhileAwake') {
+    const land = getBF(state, payload.cardId);
+    const own = condition.type === 'ownLandWhileAwake';
+    return isLand(land) && (payload.who === card.controller) === own && (!own || isCre(getBF(state, card.iid)))
+      && (!condition.nonbasic || !land.subtype?.includes('Basic'));
+  }
+  // The red cards of Urza's block.
+  // The artifacts and lands of Urza's block.
+  if (condition.type === 'foesUpkeep') return payload.activePlayer !== card.controller; // Iron Maiden, Wheel of Torture
+  if (condition.type === 'ownUpkeep') return payload.activePlayer === card.controller; // Masticore
+  if (condition.type === 'noCreatures') return !state[card.controller].bf.some(isCre); // Thran Quarry
+  if (condition.type === 'creatureRemains') return everyone(state).some(c => isCre(c) && c.iid !== payload.cardId); // Lifeline
+  if (condition.type === 'ownPermanentBuried') return payload.destination === 'gy' && payload.owner === card.controller && (payload.wasArtifact || payload.wasEnchantment); // Scrapheap
+  // The green cards of Urza's block.
+  if (condition.type === 'foeCreatures') return state[foeOf(card.controller)].bf.filter(isCre).length >= condition.amount; // Defense of the Heart
+  if (condition.type === 'fungusDied') return (payload.fungus ?? 0) > 0; // Sporogenesis
+  if (condition.type === 'selfMeets') return payload.blockerId === card.iid || payload.attackerId === card.iid; // Treefolk Mystic
+  if (condition.type === 'hostHurt') return Boolean(getBF(state, payload.sourceId)?.enchantments?.some(e => e.iid === card.iid)); // Venomous Fangs
+  // The red cards of Urza's block.
+  if (condition.type === 'foeUnhurt')return !state.turnState.hurtWho?.includes(foeOf(payload.activePlayer)); // Antagonism
+  if (condition.type === 'castNothing') return !state.turnState.spellsCast?.[payload.activePlayer]; // Impatience
+  if (condition.type === 'landsAtLeast') return [...state.p.bf, ...state.o.bf].filter(isLand).length >= condition.amount; // Impending Disaster
+  if (condition.type === 'mostLands') return state[payload.activePlayer].bf.filter(isLand).length > state[foeOf(payload.activePlayer)].bf.filter(isLand).length; // Rivalry
+  // "Whenever this creature becomes blocked": once, however many creatures block it.
+  if (condition.type === 'selfBecomesBlocked') return payload.attackerId === card.iid && payload.firstBlock;
+  // The black cards of Urza's block.
+  if (condition.type === 'greenCreatureDied') return Boolean(payload.wasGreen); // Bereavement
+  if (condition.type === 'raisedDied') return payload.cardId === card.raisedIid; // Diabolic Servitude
+  if (condition.type === 'selfDealtToFoe') return payload.sourceId === card.iid && payload.targetId !== card.controller; // Flesh Reaver
+  if (condition.type === 'creatureHurtYou') return payload.targetId === card.controller && isCre(getBF(state, payload.sourceId)); // No Mercy
+  if (condition.type === 'hasOtherNonland') return state[card.controller].bf.some(c => c.iid !== card.iid && !isLand(c)); // Reclusive Wight
+  if (condition.type === 'hostHadHurtIt') return state.turnState.damageLog.some(entry => entry.targetId === payload.cardId
+    && getBF(state, entry.sourceId)?.enchantments?.some(e => e.iid === card.iid)); // Vampiric Embrace
+  if (condition.type === 'foesCreatureBuried') return payload.wasCreature && payload.destination === 'gy' && payload.owner !== card.controller;
+  if (condition.type === 'awake') return isCre(getBF(state, card.iid));
   // ON_PERMANENT_ENTERS: Ankh of Mishra and Electric Eel.
   if (condition.type === 'landEnters') return isLand(getBF(state, payload.cardId));
   if (condition.type === 'selfEnters') return payload.cardId === card.iid;
+  if (condition.type === 'otherCreatureEnters') return payload.cardId !== card.iid && isCre(getBF(state, payload.cardId)); // Soul Warden
+  if (condition.type === 'opponentCastColor') return payload.casterId !== card.controller && Boolean(payload.colors?.includes(condition.color)); // Warmth
+  // A spell is cast, by `you`, the `opponent` or anybody, of a color or as a creature.
+  if (condition.type === 'cast') {
+    return (!condition.by || (payload.casterId === card.controller) === (condition.by === 'you'))
+      && (!condition.color || Boolean(payload.colors?.includes(condition.color))) && (!condition.creature || payload.isCreature)
+      && (!condition.spell || Boolean(payload.cardType?.includes(condition.spell))) && (!condition.flying || payload.flies);
+  }
+  if (condition.type === 'byOpponent') return payload.who !== card.controller; // Dirtcowl Wurm, Megrim
+  if (condition.type === 'trapSprung') return payload.cardId === card.iid; // Booby Trap
+  // The Oaths look at the player whose upkeep it is.
+  if (condition.type === 'outdone') return outdone(state, payload.activePlayer, condition.measure);
+  // Licids that are Auras: Leeching and Stinging.
+  if (condition.type === 'hostUpkeep' || condition.type === 'hostTapped') {
+    const host = everyone(state).find(c => c.enchantments?.some(e => e.iid === card.iid));
+    return condition.type === 'hostTapped' ? payload.cardId === host?.iid : payload.activePlayer === host?.controller;
+  }
+  // Green cards of Tempest
+  if (condition.type === 'byController') return payload.who === card.controller; // Recycle
+  if (condition.type === 'anotherLandPlayed') return payload.who === card.controller && payload.cardId !== card.iid; // City of Traitors
+  // Portcullis: "Whenever a creature enters, if there are two or more other creatures on the battlefield"
+  if (condition.type === 'crowdedEnters') return isCre(getBF(state, payload.cardId) ?? {}) && everyone(state).filter(c => isCre(c) && c.iid !== payload.cardId).length >= 2;
+  // Jinxed Ring: "a nontoken permanent is put into your graveyard from the battlefield"
+  if (condition.type === 'ownNontokenToGraveyard') return payload.destination === 'gy' && payload.owner === card.controller && !payload.wasToken;
+  if (condition.type === 'duringCombat') return COMBAT_PHASES.includes(state.phase); // Mongrel Pack
+  if (condition.type === 'auraTargetsSelf') return payload.cardId === card.iid && payload.byAura; // Fugitive Druid
+  if (condition.type === 'attacksYou') return payload.attackingPlayer !== card.controller; // Orim's Prayer
+  if (condition.type === 'selfBlocks') return payload.blockerId === card.iid && (condition.each || payload.first);
+  if (condition.type === 'selfBlockedBy') return payload.attackerId === card.iid;
+  if (condition.type === 'selfUnblocked') return payload.attackerId === card.iid; // Dauthi Mindripper
+  if (condition.type === 'kindBlocked') return isOfType(getBF(state, payload.attackerId) ?? {}, condition.kind); // Spined Sliver
+  if (condition.type === 'shadowDied') return payload.hadShadow; // Dauthi Ghoul
+  if (condition.type === 'selfDamaged') return payload.cardId === card.iid && (!condition.combat || payload.combat);
+  if (condition.type === 'ownNontokenDied') return payload.owner === card.controller && !payload.wasToken; // Field of Souls
+  // Curiosity: "Whenever enchanted creature deals damage to an opponent"
+  if (condition.type === 'hostHurtOpponent') return payload.who !== card.controller && Boolean(getBF(state, payload.sourceIid)?.enchantments?.some(e => e.iid === card.iid));
+  // Contempt, Cunning: "When enchanted creature attacks", "... blocks"
+  if (condition.type === 'hostAttacks') return payload.attackerIids.some(iid => getBF(state, iid)?.enchantments?.some(e => e.iid === card.iid));
+  if (condition.type === 'hostBlocks') return payload.first && Boolean(getBF(state, payload.blockerId)?.enchantments?.some(e => e.iid === card.iid));
+  if (condition.type === 'creatureEnters') return isCre(getBF(state, payload.cardId) ?? {}); // Intruder Alarm
+  // Angelic Chorus: "Whenever a creature you control enters"
+  if (condition.type === 'ownCreatureEnters') return isCre(getBF(state, payload.cardId) ?? {}) && getBF(state, payload.cardId).controller === card.controller;
+  if (condition.type === 'creaturesAtLeast') return everyone(state).filter(isCre).length >= condition.amount; // Planar Collapse
+  // Sanctimony: "Whenever an opponent taps a Mountain for mana". SIMPLIFICATION: any tapping counts, as for Lifetap.
+  if (condition.type === 'foeTaps') {
+    const tapped = getBF(state, payload.cardId);
+    return payload.controller !== card.controller && isLand(tapped) && (tapped.subtypeEff ?? tapped.subtype ?? '').includes(condition.land);
+  }
+  if (condition.type === 'handAtMost') return state[card.controller].hand.length <= condition.amount; // Scalding Tongs
+  if (condition.type === 'handAtLeast') return state[card.controller].hand.length >= condition.amount; // Thumbscrews
+  if (condition.type === 'lifeAtMost') return state[card.controller].life <= condition.amount; // Convalescence
+  if (condition.type === 'selfTargeted') return payload.cardId === card.iid; // Angelic Protector
+  // Rayne: "you or a permanent you control becomes the target of a spell or ability an opponent controls"
+  if (condition.type === 'yoursTargeted') return payload.who !== card.controller && (payload.cardId === card.controller || getBF(state, payload.cardId)?.controller === card.controller);
+  if (condition.type === 'noneOfType') return !everyone(state).some(c => (condition.cards || c.isToken) && isOfType(c, condition.kind)); // Spirit Mirror, and Sarcomancy, which counts cards too
+  if (condition.type === 'hostTargeted') return Boolean(getBF(state, payload.cardId)?.enchantments?.some(e => e.iid === card.iid)); // Spinal Graft
+  if (condition.type === 'ownCreatureDied') return payload.previousController === card.controller; // Grave Pact
+  // Red cards of Tempest
+  if (condition.type === 'anyBlocks') return payload.first; // Heat of Battle
+  // No Quarter: "becomes blocked by a creature with lesser power", "blocks a creature with lesser power"
+  if (condition.type === 'blockerWeaker' || condition.type === 'attackerWeaker') {
+    const [blocker, attacker] = [payload.blockerId, payload.attackerId].map(iid => getPow(getBF(state, iid), state));
+    return condition.type === 'blockerWeaker' ? blocker < attacker : attacker < blocker;
+  }
+  if (condition.type === 'hostsUpkeep') return everyone(state).some(c => c.controller === payload.activePlayer && c.enchantments?.some(e => e.iid === card.iid)); // Paroxysm
+  if (condition.type === 'selfAttacksAlone') return payload.attackerIids.length === 1 && payload.attackerIids[0] === card.iid; // Reckless Ogre
+  if (condition.type === 'foesHaveNoCreatures') return !state[card.controller === 'p' ? 'o' : 'p'].bf.some(isCre); // Kezzerdrix
+  if (condition.type === 'allNonlandOfColor') return state[card.controller].bf.every(c => isLand(c) || hasColor(c, condition.color)); // Zealots en-Dal
+  // Sacred Ground: "a spell or ability an opponent controls causes a land to be put into your graveyard from the battlefield"
+  if (condition.type === 'foeBuriedLand') {
+    const { acting } = state.turnState;
+    return Boolean(payload.wasLand && acting) && acting.who !== card.controller && state[card.controller].gy.some(c => c.iid === payload.cardIid);
+  }
+  if (condition.type === 'selfHurtCreature') return payload.sourceId === card.iid && payload.targetId !== 'p' && payload.targetId !== 'o'; // Lowland Basilisk
   if (condition.type === 'damagedByThisTurn') {
     return state.turnState.damageLog.some(
       entry => entry.sourceId === card.iid && entry.targetId === payload.cardId
@@ -120,6 +233,8 @@ export function evaluateCondition(state, card, condition, payload) {
   // of the same type) is the one that tapped. Works for both enchantedArtifactIid
   // and enchantedLandIid Kudzu-style host references. Relic Bind, Blight,
   // Psychic Venom.
+  if (condition.type === 'selfTapped') return payload.cardId === card.iid; // Goblin Medics
+  if (condition.type === 'ownBlocked') return getBF(state, payload.attackerId)?.controller === card.controller; // Retaliation
   if (condition.type === 'enchantedHostTapped') {
     const hostIid = card.enchantedArtifactIid ?? card.enchantedLandIid;
     return !!hostIid && payload.cardId === hostIid;
@@ -415,9 +530,16 @@ export function tawnosCoffinReturn(state, sourceCard, opts = {}) {
 
 export function resolveTriggeredEffect(state, sourceCard, effect, payload) {
   switch (effect.type) {
-    // A card script. A trigger picks no target yet, so its steps can't use one.
-    case 'script':
-      return runScript(state, effect, { card: sourceCard, caster: sourceCard.controller, targets: [] });
+    // A card script. One with an aim asks for its target now.
+    case 'script': {
+      const caster = payload.abilityController ?? sourceCard.controller;
+      if (effect.price) return askLater(state, 'payForScript', { source: sourceCard, who: caster, script: effect, event: payload }); // Equilibrium
+      if (effect.aim && !payload.aimedAt) return askLater(state, 'aimTrigger', { source: sourceCard, who: caster, script: effect, event: payload });
+      return runScript(state, effect, { card: sourceCard, caster, targets: payload.aimedAt ?? [], event: payload });
+    }
+    // Lowland Basilisk, through the list that Cockatrice uses.
+    case 'destroyVictimAtEndOfCombat':
+      return { ...state, turnState: { ...state.turnState, endOfCombatDestroy: [...new Set([...(state.turnState.endOfCombatDestroy ?? []), payload.targetId])] } };
     case 'damagePlayerOfEvent':
       return hurt(state, payload.who, effect.amount, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: inferSourceType(sourceCard) });
     case 'addCounter': {
@@ -903,8 +1025,9 @@ export function resolveTriggeredEffect(state, sourceCard, effect, payload) {
     }
     // Mana Crypt: "flip a coin. If you lose the flip, this artifact deals 3 damage to you."
     case 'flipOrDamageController': {
-      if (flipCoin()) return dlog(state, `${sourceCard.name}: the flip is won.`, 'effect');
-      return hurt(state, sourceCard.controller, effect.amount, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: inferSourceType(sourceCard) });
+      const [flipped, won] = flipFor(state, sourceCard.controller, sourceCard.name);
+      if (won) return dlog(flipped, `${sourceCard.name}: the flip is won.`, 'effect');
+      return hurt(flipped, sourceCard.controller, effect.amount, sourceCard.name, { sourceIid: sourceCard.iid, sourceType: inferSourceType(sourceCard) });
     }
     // Verduran Enchantress: "you may draw a card."
     case 'drawCardController':
@@ -1141,14 +1264,15 @@ export function offerCopy(state, item, who) {
 
 // Natural Selection: asks which of the looked-at cards goes on top, then which goes
 // next. `placed` holds the iids picked so far. See RESOLVE_CHOICE's libraryOrder.
-export function askLibraryOrder(state, { cardName, sourceCardId, who, looked, placed }) {
+export function askLibraryOrder(state, { cardName, sourceCardId, who, looked, placed, noShuffle }) {
   const left = state[who].lib.slice(0, looked).filter(c => !placed.includes(c.iid));
   return createPendingChoice(state, {
-    kind: 'libraryOrder', controller: 'p', cardName, sourceCardId, who, looked, placed,
-    prompt: `${cardName}: which card goes ${placed.length ? 'next' : 'on top'}?`,
+    kind: 'libraryOrder', controller: 'p', cardName, sourceCardId, who, looked, placed, noShuffle,
+    prompt: `${cardName}: choose the ${placed.length ? 'next card' : 'card to put on top'}`,
     options: [
       ...left.map(c => ({ id: c.iid, label: c.name })),
-      ...(placed.length ? [] : [{ id: 'SHUFFLE', label: 'Shuffle the library' }]),
+      // Mirri's Guile has no shuffle.
+      ...(placed.length || noShuffle ? [] : [{ id: 'SHUFFLE', label: 'Shuffle the library' }]),
     ],
   });
 }
@@ -1196,6 +1320,8 @@ export function findEmblem(state, id) {
   return null;
 }
 
+const ASKED_AGAIN = new Set(['handAtMost', 'handAtLeast', 'lifeAtMost', 'creaturesAtLeast', 'noneOfType','allNonlandOfColor', 'foesHaveNoCreatures']);
+
 export function resolveTrigger(state, inst) {
   const allBf = [...state.p.bf, ...state.o.bf];
   const sourceCard = inst.leaver ?? allBf.find(c => c.iid === inst.sourceCardId)
@@ -1205,6 +1331,8 @@ export function resolveTrigger(state, inst) {
   if (!sourceCard?.triggeredAbilities) return state;
   const ability = sourceCard.triggeredAbilities.find(a => a.id === inst.triggerId);
   if (!ability) return state;
+  // "At the beginning of your upkeep, if ...": that has to be true again as the ability resolves (CR 603.4).
+  if (ASKED_AGAIN.has(ability.condition?.type) && !evaluateCondition(state, sourceCard, ability.condition, inst.eventPayload)) return state;
 
   if (ability.requiresChoice) {
     // Suspend queue and present choice to the controlling player
@@ -1239,7 +1367,8 @@ export function resolveTrigger(state, inst) {
     };
   }
 
-  return resolveTriggeredEffect(state, sourceCard, ability.effect, { ...inst.eventPayload, abilityController: inst.controller });
+  return resolveTriggeredEffect(state, sourceCard, ability.effect,
+    { ...inst.eventPayload, abilityController: inst.controller, ...(inst.aimed && { aimedAt: inst.targets }) });
 }
 
 export function processTriggerQueue(state) {
@@ -1279,6 +1408,8 @@ export const stacksTriggers = state => Boolean(state.ruleset?.triggersOnStack);
 
 // Triggered abilities that aren't in a card's triggeredAbilities. Each gets the state and the args from trigger().
 export const TRIGGER_RUNS = {
+  // The steps of an Aura whose creature has died (Bequeathal).
+  script: (s, { source, steps }) => runScript(s, { steps }, { card: source, caster: source.controller, targets: [] }),
   upkeep: resolveUpkeep,
   hurtGoblins: (s, { source }) => hurtCreatures(s, everyone(s).filter(c => isCre(c) && isOfType(c, "Goblin")), 1, source),
   // Mana Drain: "At the beginning of your next main phase, add an amount of {C} equal to that spell's mana value."
@@ -1307,6 +1438,10 @@ export const TRIGGER_RUNS = {
   },
   createTokens: (s, { tokenId, count, controller, sourceIid, message }) => dlog(createToken(s, tokenId, count, controller, sourceIid), message, 'effect'),
 
+  exile(s, { iid, message }) {
+    const c = getBF(s, iid);
+    return c ? dlog(zMove(s, iid, c.controller, c.owner ?? c.controller, 'exile'), message, 'effect') : s;
+  },
   returnToHand(s, { iid }) {
     const c = getBF(s, iid);
     return c ? dlog(zMove(s, iid, c.controller, c.controller, 'hand'), `${c.name} returns to its owner's hand.`, 'effect') : s;
@@ -1402,8 +1537,15 @@ export function stackTriggers(state) {
     const card = { ...(source.source ? { ...getCardById(source.source), iid: source.id } : source), effect: 'trigger' };
     return [{ id: makeId(), card, caster: t.controller, targets: t.targets ?? [], xVal: 1, isAbility: true, trigger: t }];
   });
-  return {
+  const stacked = {
     ...state, triggerQueue: state.triggerQueue.filter(t => t.resolving), stack: [...state.stack, ...items],
     ...(items.length && { priorityPasser: null }),
   };
+  // A card script with a target chooses it now, so that it can be responded to (CR 603.3d).
+  return items.reduce((s, { id, card, caster, trigger: t }) => {
+    const effect = t.run ? null : card.triggeredAbilities?.find(a => a.id === t.triggerId)?.effect;
+    return effect?.type === 'script' && effect.aim && !effect.price
+      ? askLater(s, 'aimTrigger', { source: card, who: caster, script: effect, event: t.eventPayload, itemId: id })
+      : s;
+  }, stacked);
 }

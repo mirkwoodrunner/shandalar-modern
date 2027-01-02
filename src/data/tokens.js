@@ -138,6 +138,17 @@ export const TOKEN_DB = [
     color: "B",
     keywords: [],
   },
+  // Waylay: "Create three 2/2 white Knight creature tokens."
+  {
+    tokenId: "waylay_knight",
+    name: "Knight",
+    type: "Creature",
+    subtype: "Knight",
+    power: 2,
+    toughness: 2,
+    color: "W",
+    keywords: [],
+  },
   // Master of the Hunt: "Create a 1/1 green Wolf creature token named Wolves of the Hunt." See bandsWithOther in DuelCore.
   {
     tokenId: "wolves_of_the_hunt",
@@ -162,6 +173,40 @@ export const TOKEN_DB = [
     color: "",
     keywords: [],
   },
+  // Pegasus Refuge
+  { tokenId: "pegasus", name: "Pegasus", type: "Creature", subtype: "Pegasus", power: 1, toughness: 1, color: "W", keywords: [KEYWORDS.FLYING.id] },
+  // Spirit Mirror
+  { tokenId: "reflection", name: "Reflection", type: "Creature", subtype: "Reflection", power: 2, toughness: 2, color: "W", keywords: [] },
+  // Sarcomancy
+  { tokenId: "zombie", name: "Zombie", type: "Creature", subtype: "Zombie", power: 2, toughness: 2, color: "B", keywords: [] },
+  // Lab Rats
+  { tokenId: "rat", name: "Rat", type: "Creature", subtype: "Rat", power: 1, toughness: 1, color: "B", keywords: [] },
+  // Mogg Infestation
+  { tokenId: "goblin", name: "Goblin", type: "Creature", subtype: "Goblin", power: 1, toughness: 1, color: "R", keywords: [] },
+  // Mongrel Pack
+  { tokenId: "dog", name: "Dog", type: "Creature", subtype: "Dog", power: 1, toughness: 1, color: "G", keywords: [] },
+  // Hornet Cannon
+  { tokenId: "hornet", name: "Hornet", type: "Artifact Creature", subtype: "Insect", power: 1, toughness: 1, color: "", keywords: [KEYWORDS.FLYING.id, KEYWORDS.HASTE.id] },
+  // Echo Chamber's copy takes everything from the creature that it copies. Volrath's Laboratory gives its token a color and a type.
+  { tokenId: "echo", name: "Copy", type: "Creature", power: 0, toughness: 0, color: "", keywords: [] },
+  { tokenId: "gnome", name: "Gnome", type: "Artifact Creature", subtype: "Gnome", power: 1, toughness: 1, color: "", keywords: [] },
+  { tokenId: "phyrexian_minion", name: "Phyrexian Minion", type: "Creature", subtype: "Minion", power: 0, toughness: 0, color: "B", keywords: [] },
+  { tokenId: "specimen", name: "Specimen", type: "Creature", power: 2, toughness: 2, color: "", keywords: [] },
+  // Keeper of the Beasts
+  { tokenId: "beast", name: "Beast", type: "Creature", subtype: "Beast", power: 2, toughness: 2, color: "G", keywords: [] },
+  { tokenId: "urza_beast", name: "Beast", type: "Creature", subtype: "Beast", power: 3, toughness: 3, color: "G", keywords: [] },
+  // Tooth and Claw
+  { tokenId: "carnivore", name: "Carnivore", type: "Creature", subtype: "Beast", power: 3, toughness: 1, color: "R", keywords: [] },
+  // Field of Souls
+  { tokenId: "spirit", name: "Spirit", type: "Creature", subtype: "Spirit", power: 1, toughness: 1, color: "W", keywords: [KEYWORDS.FLYING.id] },
+  // Verdant Force
+  { tokenId: "saproling", name: "Saproling", type: "Creature", subtype: "Saproling", power: 1, toughness: 1, color: "G", keywords: [] },
+  // Sliver Queen, Spike Breeder, Thopter Squadron
+  { tokenId: "sliver", name: "Sliver", type: "Creature", subtype: "Sliver", power: 1, toughness: 1, color: "", keywords: [] },
+  { tokenId: "spike", name: "Spike", type: "Creature", subtype: "Spike", power: 1, toughness: 1, color: "G", keywords: [] },
+  { tokenId: "thopter", name: "Thopter", type: "Artifact Creature", subtype: "Thopter", power: 1, toughness: 1, color: "", keywords: [KEYWORDS.FLYING.id] },
+  // Deranged Hermit
+  { tokenId: "squirrel", name: "Squirrel", type: "Creature", subtype: "Squirrel", power: 1, toughness: 1, color: "G", keywords: [] },
   // Not a token: what a creature card looks like that Illusionary Mask hides. See castMasked in DuelCore.
   {
     tokenId: "face_down",

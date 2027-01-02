@@ -15,7 +15,7 @@
 //     By the time computeCharacteristics runs, the permanent is already under its current controller.
 //   - Layer 3 (text substitution): implemented -- textSwap field on permanents, applied below.
 
-import { hasColor, isLand, isCre, isArt } from './core/cardTypes.js';
+import { hasColor, hasKw, isLand, isCre, isArt } from './core/cardTypes.js';
 import { landColors, makesNoMana } from './core/lands.js';
 import { numberOn, pairOn } from './core/numbers.js';
 import KEYWORDS from '../data/keywords.js';
@@ -48,6 +48,8 @@ const GROWS = {
   enchantments: (card, state) => [...state.p.bf, ...state.o.bf].filter(isEnchantment).length,
   // Ice Fiend
   ownOtherCreatures: (card, state) => state[card.controller]?.bf.filter(x => isCre(x) && x.iid !== card.iid).length ?? 0,
+  // Mogg Squad: "-1/-1 for each other creature on the battlefield."
+  otherCreatures: (card, state) => -[...state.p.bf, ...state.o.bf].filter(x => isCre(x) && x.iid !== card.iid).length,
   // Life Leech
   lowLife: (card, state) => {
     const life = state[card.controller]?.life ?? 20;
@@ -58,10 +60,19 @@ const GROWS = {
 // Named CDA evaluators. Each returns the computed P or T value for the card.
 // Evaluated at read-time from current state; never stored in GameState.
 export const CDA_EVALUATORS = {
-  plagueRats:     (card, state) => [...state.p.bf, ...state.o.bf].filter(x => x.name === 'Plague Rats').length,
+  // Urza's block. SIMPLIFICATION: "gets +1/+1 for each" is counted with the base power and toughness.
+  allCreatures:   (card, state) => [...state.p.bf, ...state.o.bf].filter(isCre).length, // Beast of Burden
+  allHands:       (card, state) => state.p.hand.length + state.o.hand.length, // Multani
+  treefolk:       () => 2, // Treefolk Seedlings' power
+  controllerLife: (card, state) => Math.max(0, state[card.controller].life), // Serra Avatar
+  enchantress:    (card, state) => 2 + [...state.p.bf, ...state.o.bf].reduce((n, x) => n + ((x.type ?? '').includes('Enchantment') ? 1 : 0) + (x.enchantments?.length ?? 0), 0), // Yavimaya Enchantress
+  radiant:        (card, state) => 3 + [...state.p.bf, ...state.o.bf].filter(x => x.iid !== card.iid && isCre(x) && hasKw(x, 'FLYING')).length,
+  plagueRats:     (card, state) =>[...state.p.bf, ...state.o.bf].filter(x => x.name === 'Plague Rats').length,
   swampCount:     (card, state) => state[card.controller]?.bf.filter(x => isLand(x) && subOf(x).includes('Swamp')).length ?? 0,
   forestCount:    (card, state) => state[card.controller]?.bf.filter(x => isLand(x) && subOf(x).includes('Forest')).length ?? 0,
   mountainCount:  (card, state) => state[card.controller]?.bf.filter(x => isLand(x) && subOf(x).includes('Mountain')).length ?? 0, // Recurring Nightmare
+  // Dauthi Warlord. SIMPLIFICATION: shadow that a lord gives doesn't count. No card in the game does that.
+  shadowCount:    (card, state) => [...state.p.bf, ...state.o.bf].filter(x => isCre(x) && hasKw(x, 'SHADOW')).length,
   creatureCount:  (card, state) => [...state.p.bf, ...state.o.bf].filter(x => isCre(x) && x.controller === card.controller).length,
   forestBonus:    (card, state) => 1 + (state[card.controller]?.bf.some(x => isLand(x) && subOf(x).includes('Forest')) ? 1 : 0),
   forestBonusTou: (card, state) => 1 + (state[card.controller]?.bf.some(x => isLand(x) && subOf(x).includes('Forest')) ? 2 : 0),
@@ -120,7 +131,10 @@ export const CDA_EVALUATORS = {
   sizeLeft: (card) => card.sizes - (card.chosenNumber ?? 0), // Perimeterradactyl, whose power is paidOnEntering
   // Segalasaurus: "power equal to the number of cards in the chosen player's hand, and base toughness equal to the number of cards in your hand."
   foesHand: (card, state) => state[card.controller === 'p' ? 'o' : 'p']?.hand.length ?? 0,
+  foesTappedLands: (card, state) => state[card.controller === 'p' ? 'o' : 'p']?.bf.filter(x => isLand(x) && x.tapped).length ?? 0, // Pallimud
+  foesNonbasicLands: (card, state) => state[card.controller === 'p' ? 'o' : 'p']?.bf.filter(x => isLand(x) && !x.subtype?.includes('Basic')).length ?? 0, // Skyshroud War Beast
   ownHand: (card, state) => state[card.controller]?.hand.length ?? 0,
+  ownBuriedCreatures: (card, state) => state[card.controller]?.gy.filter(isCre).length ?? 0, // Revenant
   // Nameless Race: the life paid as it entered. Wood Elemental: the Forests sacrificed.
   paidOnEntering: (card) => card.chosenNumber ?? 0,
   // Titania's Song: affected artifacts have power and toughness each equal to
@@ -154,8 +168,12 @@ function matchesGlobalTypeFilter(card, filter) {
     const t = card.type ?? '';
     return t.includes('Artifact') && !t.includes('Creature');
   }
+  // Humility: what is a creature now, animated or not.
+  if (filter === 'creature') return (card.typeEff ?? card.type ?? '').includes('Creature');
+  // Opalescence: "Each other non-Aura enchantment"
+  if (filter === 'nonAuraEnchantment') return (card.type ?? '').includes('Enchantment') && !card.subtype?.includes('Aura');
   const baseType = card.type ?? '';
-  const isBaseLand = baseType === 'Land' || baseType.includes('Land');
+  const isBaseLand =baseType === 'Land' || baseType.includes('Land');
   if (!isBaseLand) return false;
   if (filter === 'land') return true; // Living Plane
   const sub = card.subtype ?? '';
@@ -183,12 +201,20 @@ function collectEffects(card, state) {
   if (card.bandsWithPlains && !card.abilitiesLost && CDA_EVALUATORS.ownPlains(card, state) >= card.bandsWithPlains) {
     effects.push({ layer: 6, addKeywords: [KEYWORDS.BANDING.id], enterTs: card.enterTs ?? 0 });
   }
+  // Skyshroud Elite: "gets +1/+2 as long as an opponent controls a nonbasic land."
+  if (card.vsNonbasics && !card.abilitiesLost && CDA_EVALUATORS.foesNonbasicLands(card, state) > 0) {
+    const [power, toughness] = card.vsNonbasics;
+    effects.push({ layer: '7c', power, toughness, enterTs: card.enterTs ?? 0 });
+  }
+  // Soltari Lancer: "This creature has first strike as long as it's attacking."
+  if (card.attackKeywords && card.attacking && !card.abilitiesLost) effects.push({ layer: 6, addKeywords: card.attackKeywords, enterTs: card.enterTs ?? 0 });
 
   // 2. Static abilities from other battlefield permanents (lords, globalPumps)
   const allBf = [...(state.p?.bf ?? []), ...(state.o?.bf ?? [])];
   for (const src of allBf) {
     // Gahchgah One-Eye and Dead Orc Swordsman say "all", which counts them too.
-    if (src.iid === card.iid && !src.lordItself) continue;
+    // An enchantment that pumps creatures pumps itself too, once Opalescence has made it one.
+    if (src.iid === card.iid && !src.lordItself && !(src.effect === 'globalPump' && src.type === 'Enchantment')) continue;
     if (src.abilitiesLost) continue; // Simplicity
 
     if (src.effect === 'lordEffect' || src.effect === 'globalPump') {
@@ -201,6 +227,7 @@ function collectEffects(card, state) {
       if (!t) continue;
       const matches = COLOR_TARGETS.has(t)
         ? hasColor(card, COLOR_MAP[t])
+        : t === 'artifact' ? isArt(card) // Hanna's Custody
         : t === 'creature' ? isCre(card) // Ice Fiend
           : card.subtype?.toLowerCase().split(' ').some(s => s === t);
       if (!matches) continue;
@@ -228,6 +255,8 @@ function collectEffects(card, state) {
       if (src.lordAbility) {
         effects.push({ layer: 6, addAbility: src.lordAbility, enterTs: src.enterTs ?? 0 });
       }
+      // Slivers: "All Slivers have '{2}, Sacrifice this permanent: Draw a card.'"
+      if (src.lordSideAbility) effects.push({ layer: 6, addSideAbility: src.lordSideAbility, enterTs: src.enterTs ?? 0 });
     }
 
     // Guardian Beast: while untapped, grants INDESTRUCTIBLE to noncreature artifacts
@@ -257,6 +286,23 @@ function collectEffects(card, state) {
         enterTs: enchTs,
       });
     }
+    // Endless Scream: "+1/+0 for each scream counter on this Aura."
+    if (aura.mod.powerPer) {
+      const n = [...state.p.bf, ...state.o.bf].find(c => c.iid === aura.iid)?.counters?.[aura.mod.powerPer] ?? 0;
+      effects.push({ layer: '7c', power: n, toughness: 0, enterTs: enchTs });
+    }
+    // Blanchwood Armor: "+1/+1 for each Forest you control." The lands are those of the Aura's controller.
+    if (aura.mod.per) {
+      // Bravado: `otherCreatures` counts the controller's creatures apart from the enchanted one.
+      const { land, otherCreatures, power = 0, toughness = 0 } = aura.mod.per;
+      const n = state[aura.controller ?? card.controller].bf.filter(c => (otherCreatures ? isCre(c) && c.iid !== card.iid : (c.subtypeEff ?? c.subtype ?? '').includes(land))).length;
+      effects.push({ layer: '7c', power: power * n, toughness: toughness * n, enterTs: enchTs });
+    }
+    // Tahngarth's Rage: "+3/+0 as long as it's attacking. Otherwise, it gets -2/-1."
+    if (aura.mod.onAttack) {
+      const [power, toughness] = card.attacking ? aura.mod.onAttack : aura.mod.offAttack;
+      effects.push({ layer: '7c', power, toughness, enterTs: enchTs });
+    }
     // Aspect of Wolf: half the Forests of the Aura's controller, rounded down for
     // power and up for toughness.
     if (aura.mod.aspectOfWolf) {
@@ -274,6 +320,11 @@ function collectEffects(card, state) {
     }
     // Forbidden Lore: "Enchanted land has '{T}: ...'", and another one if it is a Plains by then.
     if (aura.mod.lends) effects.push({ layer: 6, addAbility: aura.mod.lends, onPlains: aura.mod.lendsPlains, enterTs: enchTs });
+    // Momentum: "+1/+1 for each growth counter on this Aura." The counters are on the Aura itself.
+    if (aura.mod.perGrowth) {
+      const n = [...state.p.bf, ...state.o.bf].find(x => x.iid === aura.iid)?.counters?.GROWTH ?? 0;
+      effects.push({ layer: '7c', power: n, toughness: n, enterTs: enchTs });
+    }
     if (aura.mod.layerDef) {
       effects.push({ ...aura.mod.layerDef, enterTs: enchTs });
     }
@@ -296,6 +347,15 @@ function collectEffects(card, state) {
     }
   }
 
+  // Engineered Plague: "All creatures of the chosen type get -1/-1."
+  const subs = (card.subtypeEff ?? card.subtype ?? '').split(' ');
+  for (const plague of [...state.p.bf, ...state.o.bf].filter(x => x.plaguesType && x.chosenType && !x.abilitiesLost && subs.includes(x.chosenType))) {
+    effects.push({ layer: '7c', power: -1, toughness: -1, enterTs: plague.enterTs ?? 0 });
+  }
+
+  // Fledgling Osprey: "has flying as long as it's enchanted."
+  if (card.flyingWhileEnchanted && card.enchantments?.length && !card.abilitiesLost) effects.push({ layer: 6, addKeywords: ['FLYING'], enterTs: card.enterTs ?? 0 });
+
   // 4. eotBuffs (temporary effects from spells / activated abilities)
   for (const buff of (card.eotBuffs ?? [])) {
     const buffTs = buff.enterTs ?? 0;
@@ -313,6 +373,8 @@ function collectEffects(card, state) {
       if (buff.keywords?.length) {
         effects.push({ layer: 6, addKeywords: buff.keywords, enterTs: buffTs });
       }
+      // Resuscitate: "creatures you control gain '{1}: Regenerate this creature.'"
+      if (buff.sideAbility) effects.push({ layer: 6, addSideAbility: buff.sideAbility, enterTs: buffTs });
     }
   }
 
@@ -381,6 +443,17 @@ function collectEffects(card, state) {
   if (isCre(card) && card.attacking) {
     const stones = named(allBf, 'Mightstone') - allBf.filter(c => c.id === 'weakstone').length; // Spectral Chaos has another Weakstone.
     if (stones) effects.push({ layer: '7c', power: stones, enterTs: 0 });
+    // Watchdog: "As long as this creature is untapped, all creatures attacking you get -1/-0."
+    const dogs = allBf.filter(x => x.weakensAttackers && !x.tapped && !x.abilitiesLost && x.controller !== card.controller).length;
+    if (dogs) effects.push({ layer: '7c', power: -dogs, enterTs: 0 });
+  }
+  // Coat of Arms: "Each creature gets +1/+1 for each other creature on the battlefield that shares at least one creature type with it."
+  const coats = isCre(card) ? allBf.filter(x => x.coatOfArms && !x.abilitiesLost).length : 0;
+  if (coats) {
+    const typesOf = c => (c.subtypeEff ?? c.subtype ?? '').split(' ').filter(Boolean);
+    const own = new Set(typesOf(card));
+    const kin = coats * allBf.filter(x => x.iid !== card.iid && isCre(x) && typesOf(x).some(t => own.has(t))).length;
+    if (kin) effects.push({ layer: '7c', power: kin, toughness: kin, enterTs: 0 });
   }
 
   // 11. Angelic Voices: "Creatures you control get +1/+1 as long as you control
@@ -476,7 +549,21 @@ function collectEffects(card, state) {
     effects.push({ layer: '7c', ...anthem(ownBf, 'Orcish Oriflamme', 1, 0), enterTs: 0 });
   }
 
-  // 13a. Rohgahh of Kher Keep: "Creatures you control named Kobolds of Kher
+  // Angel's Trumpet: all creatures have vigilance. Thran Lens: all permanents are colorless.
+  if (isCre(card) && allBf.some(src => src.allVigilant && !src.abilitiesLost)) effects.push({ layer: 6, addKeywords: [KEYWORDS.VIGILANCE.id], enterTs: 0 });
+  if (allBf.some(src => src.colorlessAll && !src.abilitiesLost)) effects.push({ layer: 5, setColor: '', enterTs: Number.MAX_SAFE_INTEGER });
+  // Thran Golem: "As long as this creature is enchanted, it gets +2/+2 and has flying, first strike, and trample."
+  if (card.golemWhileEnchanted && card.enchantments?.length && !card.abilitiesLost) {
+    effects.push({ layer: 6, addKeywords: [KEYWORDS.FLYING.id, KEYWORDS.FIRST_STRIKE.id, KEYWORDS.TRAMPLE.id], enterTs: card.enterTs ?? 0 });
+    effects.push({ layer: '7c', power: 2, toughness: 2, enterTs: card.enterTs ?? 0 });
+  }
+
+  // Crosswinds: "Creatures with flying get -2/-0."
+  if (isCre(card)) {
+    for (const src of allBf) if (src.crosswinds && !src.abilitiesLost) effects.push({ layer: '7c', power: -2, toughness: 0, ifFlying: true, enterTs: src.enterTs ?? 0 });
+  }
+
+  // 13a. Rohgahh of Kher Keep:"Creatures you control named Kobolds of Kher
   //      Keep get +2/+2." Name-based anthem restricted to the same
   //      controller -- extends the existing name-based static-check idiom
   //      (Castle/Fortified Area/Weakstone/Orcish Oriflamme above) with a
@@ -517,6 +604,9 @@ function collectEffects(card, state) {
     if (gte.setColor !== undefined) {
       effects.push({ layer: 5, setColor: gte.setColor, enterTs: srcTs });
     }
+    if (gte.protection) effects.push({ layer: 6, addProtection: gte.protection, enterTs: srcTs }); // Absolute Law, Absolute Grace
+    // Opalescence: "base power and base toughness each equal to its mana value"
+    if (gte.sizedByValue) effects.push({ layer: '7b', setPower: card.cmc ?? 0, setToughness: card.cmc ?? 0, enterTs: srcTs });
     if (gte.setPower !== undefined || gte.setToughness !== undefined) {
       effects.push({ layer: '7b', setPower: numberOn(src, 0, gte.setPower), setToughness: numberOn(src, 1, gte.setToughness), enterTs: srcTs });
     }
@@ -616,6 +706,16 @@ function collectEffects(card, state) {
     if (artifacts) effects.push({ layer: '7c', power: artifacts, toughness: artifacts, enterTs: 0 });
   }
 
+  // Escaped Shapeshifter: "As long as an opponent controls a creature with flying not named Escaped Shapeshifter, this
+  // creature has flying. The same is true for first strike, trample, and protection from any color."
+  if (card.mirrorsFoes && !card.abilitiesLost) {
+    const seen = allBf.filter(c => c.controller !== card.controller && isCre(c) && c.name !== card.name).map(c => computeCharacteristics(c, state));
+    const addKeywords = ['FLYING', 'FIRST_STRIKE', 'TRAMPLE'].filter(kw => seen.some(c => c.keywords.includes(kw)));
+    const addProtection = [...new Set(seen.flatMap(c => c.protection))].filter(p => p !== 'artifact' && p !== 'colorless');
+    if (addKeywords.length) effects.push({ layer: 6, addKeywords, enterTs: card.enterTs ?? 0 });
+    if (addProtection.length) effects.push({ layer: 6, addProtection, enterTs: card.enterTs ?? 0 });
+  }
+
   // 15b. Jihad: "White creatures get +2/+1 as long as the chosen player
   //      controls a nontoken permanent of the chosen color."
   //      Adapted from Card-Forge/forge (j/jihad.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
@@ -668,7 +768,8 @@ function collectEffects(card, state) {
   //     no separate expiry tracking needed.
   for (const src of allBf) {
     const wtp = src.whileTappedPump;
-    if (!wtp || wtp.targetIid !== card.iid || !src.tapped) continue;
+    // `all`: Thran Weaponry, every creature.
+    if (!wtp || !(wtp.all ? allBf.some(x => x.iid === card.iid) && (card.type ?? '').includes('Creature') : wtp.targetIid === card.iid) || !src.tapped) continue;
     effects.push({ layer: '7c', power: wtp.power || 0, toughness: wtp.toughness || 0, enterTs: src.enterTs ?? 0 });
   }
 
@@ -772,6 +873,7 @@ export function computeCharacteristics(card, state) {
   // Layer 6: Ability-adding / ability-removing
   const l6 = effects.filter(e => e.layer === 6).sort((a, b) => getTs(a) - getTs(b));
   let givenAbility = null; // By a lord. recomputeTypeEffects in DuelCore.js puts it on the permanent.
+  let moreAbilities = []; // By Slivers, as many as there are.
   let abilitiesLost = false; // So is this, for the activated and triggered abilities, which aren't computed here.
   let landhomes = card.landhome && !card.abilitiesLost ? [card.landhome] : [];
   let homesick = false; // Has lost the landwalks that are no keywords.
@@ -788,6 +890,7 @@ export function computeCharacteristics(card, state) {
       homesick = true;
     }
     if (eff.addAbility) givenAbility = (subtypes.includes('Plains') && eff.onPlains) || eff.addAbility;
+    if (eff.addSideAbility) moreAbilities = [...moreAbilities, eff.addSideAbility];
     // Titania's Song: "loses all abilities." Wipes keywords/protection
     // accumulated so far in this sorted timestamp pass; any Layer 6 effect
     // with a LATER timestamp still applies afterward (correct CR 613
@@ -796,6 +899,7 @@ export function computeCharacteristics(card, state) {
       keywords = [];
       protection = [];
       givenAbility = null;
+      moreAbilities = [];
       abilitiesLost = true;
       landhomes = [];
     }
@@ -852,5 +956,5 @@ export function computeCharacteristics(card, state) {
   // Power floor: minimum 0. Toughness is NOT floored — SBE handles toughness <= 0.
   power = Math.max(0, power);
 
-  return { power, toughness, color, types, subtypes, keywords, protection, landTypeOverride, givenAbility, abilitiesLost, landhomes, homesick };
+  return { power, toughness, color, types, subtypes, keywords, protection, landTypeOverride, givenAbility, moreAbilities, abilitiesLost, landhomes, homesick };
 }

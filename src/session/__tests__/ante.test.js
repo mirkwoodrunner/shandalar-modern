@@ -48,8 +48,8 @@ describe('@engine @overworld A campaign for ante', () => {
       start({ seed, relics: seed === 8 ? ['focus'] : [] });
       const { cards } = meet().window;
       expect(cards).toEqual([
-        { id: 'yours', card: expect.any(String), label: 'Your stake', fixed: true },
-        { id: 'theirs', card: expect.any(String), label: 'Their stake', fixed: true },
+        { id: 'yours', card: expect.any(String), label: 'Your ante', fixed: true },
+        { id: 'theirs', card: expect.any(String), label: 'Their ante', fixed: true },
       ]);
       expect(() => choose('yours')).toThrow('can be chosen');
       const resumed = createCampaign();
@@ -124,7 +124,7 @@ describe('@engine @overworld A campaign for ante', () => {
     town.townData.conquered = true;
     campaign.world.jump(town);
     run().page = ['conquered', town];
-    expect(lines(choose('liberate'))).toMatch('Nothing is at stake here. Your ante cards stay out of your deck.');
+    expect(lines(choose('liberate'))).toMatch('This duel isn\'t played for ante. Your ante cards stay out of your deck.');
     const { duel } = choose('fight');
     expect(duel.ante).toBe(false);
     expect(duel.playerDeck).toEqual(run().deck.filter(id => !getCardById(id).anteOnly));

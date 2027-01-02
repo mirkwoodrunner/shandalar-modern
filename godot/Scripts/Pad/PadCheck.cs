@@ -69,6 +69,7 @@ public partial class PadCheck : MouseCheck
     {
         await Frames(2);
         MustConnect();
+        if (ask.Kind == "reply" && Board.View?.Stack.LastOrDefault()?.Targets.Any(t => Board.Find(t) is not null) == true) await Picture("targeted permanent");
         if (++_asked >= 25 && !_read && !GameSettings.ManualMana) // By hand, the log is still short by now.
         {
             _read = true;
@@ -116,7 +117,7 @@ public partial class PadCheck : MouseCheck
         {
             await Press(this, JoyButton.Start);
             await Frames(3);
-            await FocusOn(this, Page<SettingsPanel>()!.Labelled("Give up the duel")!);
+            await FocusOn(this, Page<SettingsPanel>()!.Labelled("Concede the duel")!);
             await Press(this, JoyButton.A);
             await Frames(3);
             await Picture("giveup page");
@@ -124,7 +125,7 @@ public partial class PadCheck : MouseCheck
             if (sure == 0) await Press(this, JoyButton.B);
             else
             {
-                await FocusOn(this, Page<SettingsPanel>()!.Labelled("Give up")!);
+                await FocusOn(this, Page<SettingsPanel>()!.Labelled("Concede")!);
                 await Press(this, JoyButton.A);
             }
             await Frames(3);
@@ -203,8 +204,8 @@ public partial class PadCheck : MouseCheck
             GD.Print($"Missed {Where(target)}: {string.Join(" > ", way.Select(Where))}");
         }
         for (var i = 0; i < 60 && Input.Spot != target; i++) await Press(this, JoyButton.RightShoulder);
-        if (Input.Spot != target) throw new InvalidOperationException($"The gamepad can't reach {target}. It is at {Input.Spot}, of {string.Join(" ", Input.Spots())}");
-        await Picture(target);
+        if (Input.Spot != target) throw new InvalidOperationException($"The gamepad can't reach {Where(target)}. It is at {Where(Input.Spot!)}, of {string.Join(", ", Input.Spots().Select(Where))}");
+        await Picture(Input.Aiming && Board.Find(target) is not null ? "aimed at it" : target);
         await Press(this, JoyButton.A);
         await Frames(6);
     }
@@ -221,14 +222,14 @@ public partial class PadCheck : MouseCheck
         }
         await Picture(name);
         var button = Hud.Find(name) ?? throw new InvalidOperationException($"There is no \"{name}\" button");
-        await Press(this, name == "-" ? JoyButton.DpadLeft : PadBadge.Of(button)!.Key);
+        await Press(this, name == "-" ? JoyButton.DpadLeft : name == "+" ? JoyButton.DpadRight : PadBadge.Of(button)!.Key);
         await Frames(6);
     }
 
     protected override async Task Choose(string id)
     {
         await Frames(4);
-        await Picture("choice");
+        await Picture(Hud.Flip is not null ? "graves of both" : "choice");
         await FocusOn(this, Hud.FindChoice(id) ?? throw new InvalidOperationException($"{id} is not among the choices"));
         await Press(this, JoyButton.A);
         await Frames(6);
@@ -251,7 +252,7 @@ public partial class PadCheck : MouseCheck
     /// <summary>One picture for each different screen.</summary>
     private async Task Picture(string of)
     {
-        var hint = $"{(Board is null ? "decks" : Hud.Choosing ? "choice" : Hud.PickingX ? "x" : of.Contains(' ') ? of.Split(' ')[0] : $"spot-{(of is "p" or "o" ? "player" : Board.Find(of)?.Zone.ToString() ?? of)}{(Input.WhereIs(of).X < GetViewport().GetVisibleRect().Size.X / 4 ? "-left" : "")}")}";
+        var hint = $"{(Board is null ? "decks" : of.Contains(' ') ? of.Split(' ')[0] : Hud.Choosing ? "choice" : Hud.PickingX ? "x" : $"spot-{(of is "p" or "o" ? "player" : Board.Find(of)?.Zone.ToString() ?? of)}{(Input.WhereIs(of).X < GetViewport().GetVisibleRect().Size.X / 4 ? "-left" : "")}")}";
         if (!_seen.Add(hint) || Main.Argument("shots") is not { Length: > 0 } folder) return;
         await Frames(12);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);

@@ -56,6 +56,33 @@ public partial class MouseCheck : Node
         }
     }
 
+    /// <summary>Picks a card, in the other graveyard if it isn't in this one. What is there only to look at can't be picked.</summary>
+    private async Task ChooseFrom(string id, string label, Task<PlayerAction> answer)
+    {
+        if (Hud.PickingX)
+        {
+            if (id == "cancel") { await Press("Cancel"); return; }
+            GD.Print($"Chose the number {id}: {label}");
+            while (Hud.X > int.Parse(id)) await Press("-");
+            while (Hud.X < int.Parse(id)) await Press("+");
+            await Press(Hud.SaysX);
+            return;
+        }
+        if (Hud.Seen is { } seen)
+        {
+            await Choose(seen);
+            if (!Hud.Choosing || answer.IsCompleted) throw new InvalidOperationException("A card that is only shown could be picked");
+        }
+        if (label != "" && Hud.FindChoice(id) is null && Hud.Find(label) is { } button && button != Hud.Flip) { await Press(label); return; }
+        if (Hud.FindChoice(id) is null && Hud.Flip is { } flip)
+        {
+            await Press(flip.Text);
+            GD.Print("Went over to the other graveyard");
+        }
+        await Choose(id);
+    }
+
+    private bool _passed;
     private readonly HashSet<int> _swept = [];
 
     /// <summary>Moves along the hand from left to right and back, once for each size. Every card has to rise in its turn.</summary>
@@ -88,20 +115,26 @@ public partial class MouseCheck : Node
     {
         await Frames(3);
         foreach (var card in Board.Cards.Where(c => c is { Zone: Zone.Hand, Who: "p" })) StaysClear(card);
+        if (ask.CanPassTurn && !_passed)
+        {
+            _passed = true;
+            await Press(PlayerInput.PassTurn);
+            return await answer;
+        }
         if (await Other(ask)) return await answer;
         await LookThrough(ask, answer);
         if (Drags && ask.Kind == "main") await Sweep();
         switch (wanted.Type)
         {
-            case "play": await Play(wanted, ask.Playable.First(o => o.Iid == wanted.Iid)); break;
+            case "play": await Play(wanted, ask.Playable.First(o => o.Iid == wanted.Iid), answer); break;
             case "attack":
                 if (wanted.Iids!.Length == ask.Attackers.Length && ask.Attackers.Length > 1) await Press("Attack with all");
                 else foreach (var iid in wanted.Iids) await Tap(iid);
-                await Press(wanted.Iids.Length == 0 ? "No attack" : $"Attack with {wanted.Iids.Length}");
+                await Press(wanted.Iids.Length == 0 ? "No attacks" : $"Attack with {wanted.Iids.Length}");
                 break;
             case "band":
                 foreach (var iid in wanted.Iids!) await Tap(iid);
-                await Press(wanted.Iids.Length == 0 ? "No band" : "Band together");
+                await Press(wanted.Iids.Length == 0 ? "No band" : "Form band");
                 break;
             case "block":
                 foreach (var (blocker, attackers) in wanted.Blocks!)
@@ -120,7 +153,7 @@ public partial class MouseCheck : Node
                 else await Tap(wanted.Id!);
                 GD.Print($"Picked on the battlefield: {ask.Title}");
                 break;
-            case "choose": await Choose(wanted.Id!); break;
+            case "choose": await ChooseFrom(wanted.Id!, ask.Options.First(o => o.Id == wanted.Id).Label, answer); break;
             case "tap": await Tap(wanted.Iid!); break;
             case "cancel": await Press("Cancel"); break;
             case "discard":
@@ -161,7 +194,7 @@ public partial class MouseCheck : Node
         GD.Print($"Divided {ask.Damage} damage: {string.Join(" and ", ask.Recipients.Select(r => shares[r.Iid] + (r.Player ? " to the opponent" : "")))}");
     }
 
-    private async Task Play(PlayerAction wanted, PlayOption option)
+    private async Task Play(PlayerAction wanted, PlayOption option, Task<PlayerAction> answer)
     {
         var card = Card(wanted.Iid!);
         var drag = Drags && card.Zone == Zone.Hand && _plays++ % 2 == 0;
@@ -173,7 +206,7 @@ public partial class MouseCheck : Node
             await Tap(card.Iid);
             if (aims) await Tap(wanted.Target!);
         }
-        if (option.TargetsGraveyard(Board.View!)) await Choose(wanted.Target!);
+        if (option.TargetsGraveyard(Board.View!)) await ChooseFrom(wanted.Target!, "", answer);
         if (option.MaxX is null) return;
         while (Hud.X > wanted.X) await Press("-");
         await Press("Cast for");
@@ -193,7 +226,12 @@ public partial class MouseCheck : Node
     protected virtual Task GiveRest(string iid) => Click(Hud.Damage.Buttons(iid).Card.GetGlobalRect().GetCenter());
     protected virtual Task Change(string iid, int by) => Click((by > 0 ? Hud.Damage.Buttons(iid).More : Hud.Damage.Buttons(iid).Less).GetGlobalRect().GetCenter());
     /// <summary>Picks from a list.</summary>
-    protected virtual Task Choose(string id) => Click(OnChoice(id));
+    protected virtual async Task Choose(string id)
+    {
+        OnChoice(id); // A long list scrolls to it, which takes a frame.
+        await Frames(1);
+        await Click(OnChoice(id));
+    }
 
     private string Where(string? iid) => Board.Find(iid) is { } card ? $"{card.Data?.Name} in {card.Zone} at {On(card)}, topmost there: {Topmost(On(card))}" : iid ?? "nothing";
     private string Topmost(Vector2 at) => TopCard(at) is { } top ? $"{top.Data?.Name} in {top.Zone}" : "nothing";
@@ -209,7 +247,19 @@ public partial class MouseCheck : Node
     // -- Where things are ---------------------------------------------------------------------------------------
 
     private CardNode Card(string iid) => Board.Find(iid) ?? throw new InvalidOperationException($"{iid} is not on screen");
-    private Vector2 On(CardNode card) => Board.Camera.UnprojectPosition(card.Grip);
+    /// <summary>The middle of a card. In a crowded row that can be under the next card, and then it is a spot that shows.</summary>
+    private Vector2 On(CardNode card)
+    {
+        var middle = Board.Camera.UnprojectPosition(card.Grip);
+        if (card.Zone != Zone.Battlefield || TopCard(middle) == card) return middle;
+        return Spots(card).Where(at => TopCard(at) == card).DefaultIfEmpty(middle).First();
+    }
+
+    /// <summary>Points all over a card, those near its middle first.</summary>
+    private IEnumerable<Vector2> Spots(CardNode card) =>
+        from x in Enumerable.Range(-4, 9) from y in Enumerable.Range(-5, 11) orderby x * x + y * y
+        select Board.Camera.UnprojectPosition(card.GlobalTransform * new Vector3(x * 0.11f * card.CardSize.X, y * 0.095f * card.CardSize.Y, 0));
+
     private Vector2 On(string target, bool _) => target is "p" or "o" ? Board.Camera.UnprojectPosition(Players[target].GlobalPosition) : On(Card(target));
     private Vector2 On(string button) => (Hud.Find(button) ?? throw new InvalidOperationException($"There is no \"{button}\" button")).GetGlobalRect().GetCenter();
 
@@ -223,11 +273,9 @@ public partial class MouseCheck : Node
     /// </summary>
     private async Task<Vector2> PointAt(CardNode card)
     {
-        var spots = from x in Enumerable.Range(-4, 9) from y in Enumerable.Range(-5, 11) select new Vector2(x * 0.11f, y * 0.095f);
         await LeaveHand();
-        foreach (var spot in spots.OrderBy(s => s.LengthSquared()))
+        foreach (var at in Spots(card))
         {
-            var at = Board.Camera.UnprojectPosition(card.GlobalTransform * new Vector3(spot.X * card.CardSize.X, spot.Y * card.CardSize.Y, 0));
             if (!GetViewport().GetVisibleRect().HasPoint(at) || TopCard(at) != card) continue;
             await Move(at);
             if (GetViewport().GuiGetHoveredControl() is null && Board.Raised == card)

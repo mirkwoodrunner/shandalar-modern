@@ -41,7 +41,7 @@ describe('@engine Duel log', () => {
   it('starts with the stakes and the first turn', () => {
     const { log, view } = begin({ ante: true });
     expect(texts(log)).toEqual([
-      `You stake ${view.ante.yours[0].name}.`, `Your opponent stakes ${view.ante.theirs[0].name}.`, 'Turn 1, your turn',
+      `You stake ${view.ante.yours[0].name}.`, `Your opponent stakes ${view.ante.theirs[0].name}.`, 'Turn 1, player',
     ]);
     expect(log[2].heading).toBe(true);
   });
@@ -122,7 +122,7 @@ describe('@engine Giving up', () => {
     expect(step.waiting).toEqual({ kind: 'over' });
     expect(step.view.winner).toBe('o');
     expect(step.events).toEqual([{ type: 'over', winner: 'o' }]);
-    expect(texts(step.log)).toEqual(['You give up.', 'You lose.']);
+    expect(texts(step.log)).toEqual(['You concede.', 'You lose.']);
     expect(parse(flow.next()).waiting.kind).toBe('over');
     expect(() => act({ type: 'keep' })).toThrow('over');
     expect(() => act({ type: 'forfeit' })).toThrow('over');

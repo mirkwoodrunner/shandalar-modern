@@ -2,12 +2,12 @@
 // Upkeep: what happens then, what it costs, and what the player is asked.
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
-import { applyOvergrowthTap, askLater, attachKudzu, duelReducer, foeOf, gainsLife, kudzuHosts, shuffle, worstLandToLose } from '../DuelCore.js';
+import { altered, applyOvergrowthTap, askLater,attachKudzu, duelReducer, foeOf, gainsLife, kudzuHosts, shuffle, worstLandToLose } from '../DuelCore.js';
 import { makesNoMana } from './lands.js';
 import { auraNumber, numberOn } from './numbers.js';
 import { recolorAtRandom, sleepsBy } from './turn.js';
 import { auraCard, createPendingChoice, stacksTriggers, tawnosCoffinReturn, trigger } from './triggers.js';
-import { addCounters, changeControl, checkControlGrants, checkDeath, destroyLand, destroyPermanent, discardCard, dlog, getBF, getPow, getTou, hurt, hurtCreature, hurtEveryone, isProtectedFromSource, loseLife, noteDestroyed, recomputeTypeEffects, settled, tapPermanent, withoutAuraCard, zMove } from './state.js';
+import { manaFor, addCounters, changeControl,checkControlGrants, checkDeath, destroyLand, destroyPermanent, discardCard, dlog, getBF, getPow, getTou, hurt, hurtCreature, hurtEveryone, isProtectedFromSource, loseLife, noteDestroyed, recomputeTypeEffects, settled, tapPermanent, withoutAuraCard, zMove } from './state.js';
 import { everyone, hasColor, hasKw, inferSourceType, isArt, isCre, isLand, isLandOf } from './cardTypes.js';
 import KEYWORDS from '../../data/keywords.js';
 import { canPay, parseMana, payMana, reflectedColor, tapPain } from './mana.js';
@@ -255,6 +255,15 @@ return ns;
 }
 
 export function ownUpkeep(ns, w, c) {
+// Echo (CR 702.30): pay it at the first upkeep after the permanent came under this player's control, or sacrifice it.
+if (w === ns.active && c.echo && c.echoSeenBy !== w && getBF(ns, c.iid) && !c.abilitiesLost) {
+  ns = altered(ns, c.iid, () => ({ echoSeenBy: w }));
+  const echoing = getBF(ns, c.iid);
+  ns = w === "o"
+    ? settleUpkeepCost(ns, w, echoing, c.echo, true)
+    : queueUpkeepChoice(ns, { cardName: c.name, handlerKey: "sacrificeUnlessPaid", iid: c.iid, upkeepCost: c.echo, echo: true });
+  if (!getBF(ns, c.iid)) return ns;
+}
 // Spitting Cobra: "{4}: Untap this creature. Activate this ability only during your upkeep and only once per turn."
 if (w === ns.active && c.tapped && c.counters?.PARALYSIS > 0) ns = askLater(ns, 'wake', { source: { ...c, sleepers: undefined }, waiting: [c.iid] });
 // Glyph of Delusion: "At the beginning of your upkeep, remove a glyph counter from this creature."
@@ -470,6 +479,7 @@ break;
 // asked and can tap lands first, like Cosmic Horror below. The AI pays if it can.
 // sacrificeUnless_BB adapted from Card-Forge/forge (j/junun_efreet.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 case "sacrificeUnless_U":     // Phantasmal Forces, Stasis
+case "sacrificeUnless_1U":    // School of Piranha
 case "sacrificeUnless_WW":    // Conversion
 case "sacrificeUnless_BB":    // Junun Efreet
 case "sacrificeUnless_UU":    // Dance of Many
@@ -480,6 +490,7 @@ case "sacrificeUnless_BRG":   // Vaevictis Asmadi
 case "sacrificeUnless_WUB":   // Chromium
 case "sacrificeUnless_GWU":   // Arcades Sabboth
 case "sacrificeUnless_G":     // Convert Creature
+case "sacrificeUnless_GG":    // Child of Gaea
 case "demonicHordesUpkeep": { // BBB, or tap it and lose a land
   if (w !== ns.active) break;
   const hordes = c.upkeep === "demonicHordesUpkeep";
@@ -1251,6 +1262,15 @@ export const UPKEEP_CHOICE_HANDLERS = {
       return left > 1 && rest.length ? queueUpkeepChoice(ns, { cardName, handlerKey: "untapOne", iids: rest, left: left - 1 }) : ns;
     },
   },
+  // Storage Matrix: action.choice is the type that untaps. Winter Orb and its like may then allow only so many of it.
+  matrix: {
+    resolve(s, { iids, caps }, action) {
+      const is = { artifact: isArt, creature: isCre, land: isLand }[action.choice];
+      const chosen = is ? iids.filter(iid => getBF(s, iid) && is(getBF(s, iid))) : [];
+      if (chosen.length > caps[action.choice]) return queueUpkeepChoice(s, { cardName: "Storage Matrix", handlerKey: "untapOne", iids: chosen, left: caps[action.choice] });
+      return chosen.reduce((ns, iid) => UPKEEP_CHOICE_HANDLERS.optionalUntap.resolve(ns, { iid, cardName: getBF(ns, iid).name }, { choice: "UNTAP" }), s);
+    },
+  },
   // Lord of the Pit: action.choice is the creature.
   lordsUpkeep: {
     resolve(s, choice, action) {
@@ -1635,7 +1655,7 @@ export function aiManaColors(c, s) {
   }
   if (isCre(c) && c.summoningSick) return "";
   switch (c.activated?.effect) {
-    case "addMana": return c.activated.mana || "";
+    case "addMana": return manaFor(c, s);
     case "addManaAny": return "WUBRG";
     case "addManaReflected": return reflectedColor(s, "o") || "";
     default: return "";

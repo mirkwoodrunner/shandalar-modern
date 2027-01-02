@@ -2,7 +2,7 @@
 // Combat: banding, blocking and dealing combat damage.
 // Part of DuelCore: see docs/DUELCORE_SPLIT_PLAN.md. Code outside src/engine imports from DuelCore.js.
 
-import { addCounters, boostOf, boosted, canBlockDuel, checkDeath, checkWinConditions, consumeCreatureDamageShields, destroyPermanent, dlog, dmgWithShield, getBF, getPow, getTou, hurt, isProtectedFromSource, isTraitor, noteHit, settled, spiritLinkGain } from './state.js';
+import { addCounters, boosted, raised, canBlockDuel, checkDeath, checkWinConditions, consumeCreatureDamageShields, destroyPermanent, dlog, dmgWithShield, getBF, getPow, getTou, hurt, isProtectedFromSource, isTraitor, noteHit, settled, spiritLinkGain } from './state.js';
 import { createPendingChoice, emitEvent, processTriggerQueue, triggerDamage } from './triggers.js';
 import { everyone, hasColor, hasKw, isArt, isCre, isLegendary } from './cardTypes.js';
 import KEYWORDS from '../../data/keywords.js';
@@ -36,7 +36,9 @@ export function getBandMemberIds(ns, attId) {
 // Two-Headed Giant of Foriys: "This creature can block an additional creature each combat." The first creature that
 // it blocks is in `blockers`, like everybody's, and the others are a list in `alsoBlocks`, which only exists if there are any.
 // Three-Headed Cyclops: "can block up to two additional creatures."
-export const mostBlocks = card => (card.abilitiesLost ? 1 : 1 + (card.blocksMore ?? (/this creature can block an additional creature/i.test(card.text ?? '') ? 1 : 0)));
+// High Ground gives one more to all of its controller's creatures, and Mounted Archers get one more for each {W}.
+export const mostBlocks = (card, state = null) => (card.abilitiesLost ? 1 : 1 + (card.blocksMore ?? (/this creature can block an additional creature(?! this turn)/i.test(card.text ?? '') ? 1 : 0)))
+  + (card.eotBuffs ?? []).reduce((sum, b) => sum + (b.blocksMore ?? 0), 0) + (state?.[card.controller]?.bf.filter(c => c.teamBlocksMore && !c.abilitiesLost).length ?? 0);
 
 /** The attackers that this creature was declared to block, also if it has left combat since. */
 export const blocksOf = (state, blId) => [state.blockers?.[blId], ...(state.alsoBlocks?.[blId] ?? [])].filter(Boolean);
@@ -91,7 +93,16 @@ export function strike(state, from, to, amount) {
     ...(from.name === "Sengir Vampire" && { sengirDamagedIids: [...(ns.turnState.sengirDamagedIids || []), to.iid] }),
   } };
   ns = noteHit(ns, from.iid, to.iid, dealt, "", true);
-  return { state: emitEvent(ns, { type: 'ON_DAMAGE_DEALT', payload: { sourceId: from.iid, targetId: to.iid, amount: dealt, combat: true } }), dealt };
+  return { state: emitEvent(ns, { type: 'ON_DAMAGE_DEALT', payload: { sourceId: from.iid, targetId: to.iid, targetController: w, amount: dealt, combat: true } }), dealt };
+}
+
+/** An unblocked attacker deals its damage to the player, or to a creature instead (Soltari Guerrillas, once for each time it was asked to). */
+function hitUnblocked(ns, att, who, amount) {
+  const plan = att.eotBuffs?.find(b => b.strikesInstead);
+  const prey = plan && getBF(ns, plan.strikesInstead);
+  if (!prey) return hurt(ns, who, amount, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true, unblocked: true });
+  const spent = altered(dlog(ns, `${att.name} strikes ${prey.name} instead of ${who}.`, 'combat'), att.iid, c => ({ eotBuffs: c.eotBuffs.filter(b => b !== plan) }));
+  return isProtectedFromSource(prey, att, ns) ? spent : strike(spent, att, prey, amount).state;
 }
 
 export function getEffectiveBlockers(ns, attId) {
@@ -157,7 +168,7 @@ export const isDivision = (shares, { recipients, damage }) => Object.keys(shares
 
 export const isGaseous = c => c.enchantments?.some(e => e.mod?.gaseousForm);
 
-export const dealsNone = c => isGaseous(c) || c.preventCombatDamageDealt || !!c.enchantments?.some(e => e.mod?.preventCombatDamageBySelf);
+export const dealsNone = c => isGaseous(c) || c.preventCombatDamageDealt || (c.dealsNoCombatDamage && !c.abilitiesLost) ||!!c.enchantments?.some(e => e.mod?.preventCombatDamageBySelf);
 
 // "Bands with other [quality]" (CR 702.22b), by the quality. A creature has it from its own text (`bandsWithOther`, Wolves
 // of the Hunt) or from a land of its controller that names its color (`bandsLegends`, Cathedral of Serra and its like).
@@ -197,7 +208,9 @@ export function getNextDamageChoice(ns, firstStrike) {
     const others = c => settled.reduce((sum, shares) => sum + (shares[c.iid] ?? 0), 0);
     const inOrder = orderBlockersForDamage(ns, blockers);
     let choice;
-    if (shareDamage(blockers)) choice = askDivision(ns, att, asTakers(ns, blockers), defender, 'bandAttackerDamageOrder');
+    // Defensive Formation: "Rather than the attacking player, you assign the combat damage of each creature attacking you."
+    const formation = ns[defender].bf.some(c => c.assignsAttackDamage && !c.abilitiesLost);
+    if (formation || shareDamage(blockers)) choice = askDivision(ns, att, asTakers(ns, blockers), defender, 'bandAttackerDamageOrder');
     else {
       const takers = asTakers(ns, inOrder).map((r, i) => (tramples(att) ? { ...r, lethal: Math.max(0, r.lethal - others(inOrder[i])) } : r));
       if (takers.length && tramples(att) && getPow(att, ns) > takers.reduce((sum, r) => sum + r.lethal, 0)) {
@@ -295,7 +308,7 @@ const staticDamagePrevented = (recipient, source) =>
   (!!(recipient.preventDamageFromArtifactCreatures || recipient.preventDamageFromArtifacts) && isArt(source)) || // Argothian Pixies and Treefolk
   (!!recipient.preventDamageFromEnchanted && (source.enchantments?.length > 0)) ||
   (!!recipient.preventDamageFromBlocked && recipient.blocking === source.iid) ||
-  (!!recipient.preventDamageFromWalls && source.subtype?.includes('Wall'));
+  (!!recipient.preventDamageFromWalls && source.subtype?.includes('Wall')) || (!!recipient.takesNoCombatDamage && !recipient.abilitiesLost); // Fog Bank
 const fsBlockerShares = blockerShares(ns);
 
 // First-strike pass: only combatants with FIRST_STRIKE deal their damage here.
@@ -315,15 +328,18 @@ const attFS = hasKw(att, KEYWORDS.FIRST_STRIKE.id, ns);
 
 if (!isBlocked(ns, attId)) {
   if (!dealsNone(att) && attFS) {
-    ns = hurt(ns, defW, ap, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true, unblocked: true });
-    if (hasLifelink) ns = hurt(ns, actrl, -(ap + boostOf(ns, att.iid)), att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
+    ns = hitUnblocked(ns, att, defW, ap);
+    if (hasLifelink) ns = hurt(ns, actrl, -raised(ns, att.iid, ap), att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
     // Merchant Ship: "Whenever this creature attacks and isn't blocked, you gain 2 life."
     // Adapted from Card-Forge/forge (m/merchant_ship.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
     if (att.unblockedAttackGainLife) ns = triggerDamage(ns, att, actrl, actrl, -att.unblockedAttackGainLife);
   }
 } else {
-  let rem = ap;
-  const shares = divideDamage(ns, att, blockers);
+  // Outmaneuver: this one deals its damage to the player, and its blockers still deal theirs to it.
+  const past = Boolean(att.eotBuffs?.some(b => b.asUnblocked));
+  let rem = past ? 0 : ap;
+  const shares = past ? {} : divideDamage(ns, att, blockers);
+  if (past && !dealsNone(att) && attFS) ns = hitUnblocked(ns, att, defW, ap);
   for (const bl of blockers) {
     const bpForAtt = fsBlockerShares[bl.iid]?.[attId] ?? 0;
     const dbl = shares[bl.iid] ?? 0;
@@ -383,15 +399,17 @@ const attFS = struckFirst.includes(att.iid);
 
 if (!isBlocked(ns, attId)) {
   if (!dealsNone(att) && !attFS) {
-    ns = hurt(ns, defW, ap, att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true, unblocked: true });
-    if (hasLifelink) ns = hurt(ns, actrl, -(ap + boostOf(ns, att.iid)), att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
+    ns = hitUnblocked(ns, att, defW, ap);
+    if (hasLifelink) ns = hurt(ns, actrl, -raised(ns, att.iid, ap), att.name, { sourceIid: att.iid, sourceType: 'creature', combat: true });
     // Merchant Ship: "Whenever this creature attacks and isn't blocked, you gain 2 life."
     // Adapted from Card-Forge/forge (m/merchant_ship.txt), GPL-3.0. See THIRD_PARTY_NOTICES.md.
     if (att.unblockedAttackGainLife) ns = triggerDamage(ns, att, actrl, actrl, -att.unblockedAttackGainLife);
   }
 } else {
-  let rem = ap;
-  const shares = divideDamage(ns, att, blockers);
+  const past = Boolean(att.eotBuffs?.some(b => b.asUnblocked)); // Outmaneuver
+  let rem = past ? 0 : ap;
+  const shares = past ? {} : divideDamage(ns, att, blockers);
+  if (past && !dealsNone(att) && !attFS) ns = hitUnblocked(ns, att, defW, ap);
   for (const bl of blockers) {
     const bpForAtt = regBlockerShares[bl.iid]?.[attId] ?? 0;
     const dbl = shares[bl.iid] ?? 0;

@@ -59,6 +59,8 @@ export const costParts = cost => cost.split(",").filter(part => /^[\dXWUBRGC]+$/
 
 /** The words and symbols that Color Hack can change on this card: { id, kind, from, label }. */
 export function hackPlaces(card, change) {
+  // Whim of Volrath: color words and basic land types, but no mana symbols.
+  if (change === "word") return hackPlaces(card).filter(p => p.kind === "color" || p.kind === "land");
   // Negate and Numerical Hack: a sign or a number instead of a word.
   if (change) return numberPlaces(card, change);
   const places = [];
@@ -160,7 +162,7 @@ export function askFromHand(state, who, source, fits) {
   if (!cards.length) return dlog(state, `${source.name}: there is no such card in ${who}'s hand.`, "effect");
   return createPendingChoice(state, {
     kind: "putFromHand", controller: who, sourceCardId: source.iid, source,
-    prompt: `${source.name}: put which card onto the battlefield?`, options: [...cards.map(c => ({ id: c.iid, label: c.name })), { id: "NONE", label: "None" }],
+    prompt: `${source.name}: you may choose a card to put onto the battlefield`, options: [...cards.map(c => ({ id: c.iid, label: c.name })), { id: "NONE", label: "None" }],
   });
 }
 
@@ -196,14 +198,14 @@ export const countered = what => (ns, { card, caster, tgt, item }) => {
   return spell && CAN_COUNTER[card.effect](spell, ns, caster) ? what(ns, spell, card, caster) : dlog(ns, `${card.name} fizzles -- no legal target on the stack.`, "effect");
 };
 
-export const counters = countered((ns, spell, card) => dlog(counterSpell(ns, spell), `${card.name} counters ${spell.card.name}.`, "effect"));
+export const counters = countered((ns, spell, card) => dlog(counterSpell(ns, spell), spell.card.uncounterable ? `${card.name} does nothing.` : `${card.name} counters ${spell.card.name}.`, "effect"));
 
 export const inGraveyard = (state, iid) => { const who = ["p", "o"].find(w => state[w].gy.some(c => c.iid === iid)); return who ? { who, card: state[who].gy.find(c => c.iid === iid) } : null; };
 
 /** Each gets the state and { card, caster, tgt, target, xVal, item }: `target` is the permanent that `tgt` names, if it is still there. */
 export const MORE_EFFECTS = {
   // A card script: the spell or ability brings its own steps.
-  script: (ns, { card, caster, item }) => runScript(ns, card, { card, caster, targets: item.targets, xVal: item.xVal }),
+  script: (ns, { card, caster, item }) => runScript(ns, card, { card, caster, targets: item.targets, xVal: item.xVal, paid: item.additionalCostPaid?.card ?? item.sacrificedCard, shares: item.shares }),
   destroyColorOrReturnLand(ns, { card, caster, target }) {
     const { color, land } = card.strikes;
     if (!target) return fizzles(ns, card);
@@ -235,7 +237,15 @@ export const MORE_EFFECTS = {
   recallCards: (ns, { card, caster, xVal }) => askRecall(ns, { who: caster, source: card, stage: "discard", left: xVal }),
 
   counterInstant: counters,
+  counterNoncreature: counters,
   counterAimedAtYours: counters,
+  // Interdict: "That permanent's activated abilities can't be activated this turn. Draw a card."
+  counterActivated: countered((ns, ability, card, caster) => drawD(altered(dlog({ ...ns, stack: ns.stack.filter(i => i.id !== ability.id) }, `${card.name} counters the ability of ${ability.card.name}.`, "effect"), ability.card.iid, () => ({ hushed: true })), caster)),
+  // Volrath's Curse: "That creature's controller may sacrifice a permanent of their choice for that player to ignore this effect until end of turn."
+  ignoreCurse(ns, { card, caster }) {
+    const host = everyone(ns).find(c => c.enchantments?.some(e => e.iid === card.iid));
+    return host ? altered(dlog(ns, `${caster} ignores ${card.name} on ${host.name} until end of turn.`, "effect"), host.iid, c => ({ ignoredCurses: [...(c.ignoredCurses ?? []), card.iid] })) : ns;
+  },
   counterArtifactAbility: countered((ns, ability, card) => dlog({ ...ns, stack: ns.stack.filter(i => i.id !== ability.id) }, `${card.name} counters the ability of ${ability.card.name}.`, "effect")),
   manaDrain: countered((ns, spell, card, caster) => {
     const after = counterSpell(ns, spell);
@@ -333,7 +343,7 @@ export const MORE_EFFECTS = {
     if (!flock.length || !getBF(ns, card.iid)?.tapped) return fizzles(ns, card);
     return createPendingChoice(ns, {
       kind: "preacher", controller: foe, sourceCardId: card.iid, source: card, taker: caster,
-      prompt: `${card.name}: which of your creatures follows it?`, options: flock.map(c => ({ id: c.iid, label: c.name })),
+      prompt: `${card.name}: choose one of your creatures to follow it`, options: flock.map(c => ({ id: c.iid, label: c.name })),
     });
   },
   matchFoe: toCreature(() => true, (ns, { card, target }) => {
@@ -879,7 +889,8 @@ export const MORE_EFFECTS = {
     // Under Some Enchanted Evening the same place also changes in the text that the card goes back to.
     const plain = undoubled(was);
     const hacked = was.evening ? changedInTheEvening(now, withPrintedWords(hackWord(plain, item.hack.place, item.hack.to, was) ?? plain, plain)) : withPrintedWords(now, was);
-    const done = target ? rewritten(ns, hacked)
+    const before = card.textChange === "word" && (was.wordsBefore ?? { ...Object.fromEntries(HACKED_FIELDS.map(field => [field, was[field]])), printedWords: was.printedWords });
+    const done = target ? recomputeTypeEffects(rewritten(ns, before ? { ...hacked, wordsBefore: before } : hacked))
       : { ...ns, stack: ns.stack.map(i => (i.id === tgt ? { ...i, card: hacked } : i)) };
     return dlog(done, `${card.name} changes the text of ${was.name}.`, "effect");
   },

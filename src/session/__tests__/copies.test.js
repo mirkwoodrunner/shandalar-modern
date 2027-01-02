@@ -61,7 +61,7 @@ describe('@engine Copies in the Godot duel', () => {
     start({ p: { bf: [lands('swamp', 2, 'p')], hand: ['animate_dead'], gy: ['clone'] }, o: { bf: ['grizzly_bears', 'hill_giant'] } });
     act({ type: 'play', iid: 'animate_dead', target: 'clone' });
     const asked = untilAsked();
-    expect([asked.title, asked.options.map(o => o.label)]).toEqual(['Clone: copy what?', ['Hill Giant', 'Grizzly Bears', 'Nothing']]);
+    expect([asked.title, asked.options.map(o => o.label)]).toEqual(['Clone: you may choose a permanent to copy', ['Hill Giant', 'Grizzly Bears', 'Nothing']]);
     act({ type: 'choose', id: 'grizzly_bears' });
     untilAsked();
     expect(inPlay('clone')).toMatchObject({ name: 'Grizzly Bears', controller: 'p' });

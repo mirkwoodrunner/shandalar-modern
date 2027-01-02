@@ -21,7 +21,7 @@ function listed(names) {
   return all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}` : all[0];
 }
 
-export const turnHeading = (turn, who) => ({ who, text: `Turn ${turn}, ${WHOSE[who]} turn`, heading: true });
+export const turnHeading = (turn, who) => ({ who, text: `Turn ${turn}, ${who === 'p' ? 'player' : 'opponent'}`, heading: true });
 
 function endOf({ winner, reason = '' }) {
   if (!OTHER[winner]) return 'the duel is a draw';
@@ -97,11 +97,12 @@ export function duelLog(events, cards, over = null) {
                 : to === 'lib' ? `${card} goes into the library` : `${card} is gone`);
         }
         break;
+      case 'mill': add(e.who, `${listed(e.cards.map(c => c.name))} ${e.cards.length > 1 ? 'go' : 'goes'} from ${WHOSE[e.who]} library ${e.to === 'gy' ? 'to the graveyard' : 'into exile'}`); break;
       case 'discard': add(e.who, `${does(e.who, 'discard')} ${listed(e.cards.map(c => c.name))}`); break;
       // Shahrazad: with a winner, it has just ended.
       case 'subgame':
-        lines.push({ who: 'p', text: !e.winner ? 'A game within the game begins.' : e.winner === 'draw' ? 'The game within the game is a draw.'
-          : `${sentence(`${does(e.winner, 'win')} the game within the game`)}` });
+        lines.push({ who: 'p', text: !e.winner ? 'A subgame begins.' : e.winner === 'draw' ? 'The subgame is a draw.'
+          : `${sentence(`${does(e.winner, 'win')} the subgame`)}` });
         break;
       case 'over': add(OTHER[e.winner] ? e.winner : 'p', endOf(over ?? e)); break;
     }

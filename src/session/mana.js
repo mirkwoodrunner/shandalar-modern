@@ -5,7 +5,7 @@
 // Unspent mana hurts under the classic rules, so a source that makes two mana
 // is only tapped when both are needed, unless nothing else will do.
 
-import { dolphinHelp, halfPairs, makesHalf, moonGift, explosionOf, hasKw, isColorBlind, isCre, isLand, isLandOf, isMad, isTimeFor, landColors, makesNoMana, manaPerTap, parseMana, payersOf, reflectedColor } from '../engine/DuelCore.js';
+import { manaFor, dolphinHelp, halfPairs, makesHalf, moonGift, explosionOf, hasKw, isColorBlind, isCre, isHushed, isLand, isLandOf, isMad, isTimeFor, landColors, makesNoMana, manaPerTap, parseMana, payersOf, reflectedColor } from '../engine/DuelCore.js';
 import { KEYWORDS } from '../data/keywords.js';
 
 const COLORS = ['W', 'U', 'B', 'R', 'G', 'C'];
@@ -15,7 +15,7 @@ const sum = pool => Object.values(pool).reduce((a, b) => a + b, 0);
 export const canTap = (card, state) => !card.tapped && !isMad(card)
   && (!isCre(card) || !card.summoningSick || hasKw(card, KEYWORDS.HASTE.id, state));
 
-export const isManaAbility = card => !isLand(card) && !card.abilitiesLost && /^(add(Mana|BB)|sacrificeForMana|paidMana)/.test(card.activated?.effect ?? '');
+export const isManaAbility = card => !isLand(card) && !card.abilitiesLost && !isHushed(card) && /^(add(Mana|BB)|sacrificeForMana|paidMana)/.test(card.activated?.effect ?? '');
 
 /**
  * Mana the player has to ask for: it costs mana, life or a permanent, or the source stays
@@ -30,19 +30,25 @@ const TRON = ['tower', 'mine', 'plant'];
 const makesMana = (land, state) => !makesNoMana(land) && !makesHalf(land) && manaPerTap(land, state) > 0
   && (Boolean(land.landTypeOverride || land.produces || land.manaCounter || land.enchantments?.some(e => e.mod?.makes || e.mod?.makesAny)) || !(land.activated || land.activatedAbilities));
 
+/** Does this land make one mana of its own and one of any color? */
+const fertile = (land, state) => manaPerTap(land, state) === 1 && Boolean(land.enchantments?.some(e => e.mod?.anyExtra));
+
 /** What one tap of this land makes, as DuelCore adds it up: once for each color it can give. */
 function landYields(land, state) {
   const { bf } = state.p;
   const all = [...bf, ...state.o.bf];
   const taps = manaPerTap(land, state) + all.filter(c => c.id === 'mana_flare').length;
   const extra = (land.enchantments ?? []).filter(e => e.mod?.wildGrowth).map(() => 'G')
-    .concat((land.enchantments ?? []).filter(e => e.mod?.extraMana).map(e => e.mod.extraMana));
+    .concat((land.enchantments ?? []).filter(e => e.mod?.extraMana).flatMap(e => [...e.mod.extraMana]));
   if (isLandOf(land, 'Mountain')) extra.push(...all.filter(c => c.name === 'Gauntlet of Might').map(() => 'R'));
   if (land.tronPiece && TRON.every(piece => bf.some(c => c.tronPiece === piece))) extra.push(...(land.tronPiece === 'tower' ? 'CC' : 'C'));
+  if (isLandOf(land, 'Forest')) extra.push(...all.filter(c => c.blooms && !c.abilitiesLost).map(() => 'G')); // Vernal Bloom
   extra.push(...explosionOf(land, state));
   const colors = landColors(land, state);
   // Dale and Moor: any two of their colors.
   if (land.mixes && manaPerTap(land, state) === 2) return colors.flatMap((a, i) => colors.slice(i).map(b => [a, b, ...Array(taps - 2).fill(a), ...extra]));
+  // Fertile Ground: the second mana is of any color.
+  if (fertile(land, state)) return colors.flatMap(color => ['W', 'U', 'B', 'R', 'G'].map(any => [color, any, ...extra]));
   return colors.map(color => [...Array(taps).fill(color), ...extra]);
 }
 
@@ -51,7 +57,7 @@ function yieldsOf(card, state) {
   if (isLand(card)) return landYields(card, state);
   if (card.activated.effect === 'addManaAny') return ['W', 'U', 'B', 'R', 'G'].map(color => [color]);
   if (card.activated.effect === 'addManaReflected') return [[reflectedColor(state, 'p')]];
-  return [[...(card.activated.mana ?? 'C'), ...Array(dolphinHelp(card, state) + moonGift(card, card.activated, state)).fill('C')]];
+  return [[...(card.manaPer ? manaFor(card, state) : card.activated.mana ?? 'C'), ...Array(dolphinHelp(card, state) + moonGift(card, card.activated, state)).fill('C')]];
 }
 
 export function sourcesOf(state, exceptIid) {
@@ -60,7 +66,8 @@ export function sourcesOf(state, exceptIid) {
     iid: cards[0].iid, iids: cards.map(c => ({ iid: c.iid, land: isLand(c) })), kind: 'half', creature: false, useful: true, yields: color ? [[color]] : ['W', 'U', 'B', 'R', 'G'].map(x => [x]) }));
   const whole = state.p.bf
     .filter(c => !makesHalf(c) && ![exceptIid].flat().includes(c.iid) && canTap(c, state) && ((isLand(c) && makesMana(c, state)) || (isManaAbility(c) && !isCostlyMana(c) && isTimeFor(c.activated, state, 'p'))))
-    .map(c => ({ iid: c.iid, mixes: isLand(c) && Boolean(c.mixes) && manaPerTap(c, state) === 2, kind: isLand(c) ? 'land' : c.activated.effect, creature: isCre(c), useful: Boolean(c.activatedAbilities), yields: yieldsOf(c, state) }));
+    .map(c => ({ iid: c.iid, mixes: isLand(c) && ((Boolean(c.mixes) && manaPerTap(c, state) === 2) || fertile(c, state)), kind: isLand(c) ? 'land' : c.activated.effect, creature: isCre(c), hurts: Boolean(c.tapDamage || c.restsAfterMana), free: c.landTypeOverride ? null : c.freeMana, useful: Boolean(c.activatedAbilities), yields: yieldsOf(c, state) }))
+    .filter(source => source.yields.length && source.yields[0].length); // A Reflecting Pool on its own makes nothing.
   return [...whole, ...pairs]
     // Creatures have other work to do. A land that makes more than one mana, with Wild Growth say, is kept for when it
     // is needed, and so are flexible sources, a Desert or a Mishra's Factory.
@@ -138,9 +145,14 @@ export function planPayment(state, cost, xVal = 0, exceptIid = null) {
   // worked out with the big ones first as well, and the plan that makes less mana is taken.
   const sources = sourcesOf(state, exceptIid);
   const made = plan => plan.reduce((n, c) => n + c.mana.length, 0);
-  const [small, big] = [sources, [...sources].sort((a, b) => a.creature - b.creature || size(b) - size(a))].map(solve);
-  if (!small) return null;
-  const chosen = big && made(big) < made(small) ? big : small;
+  const bestOf = from => {
+    const [small, big] = [from, [...from].sort((a, b) => a.creature - b.creature || size(b) - size(a))].map(solve);
+    return big && small && made(big) < made(small) ? big : small;
+  };
+  // Ancient Tomb hurts, so it is only tapped if nothing else will do. Caldera Lake makes one kind of mana that doesn't.
+  const painless = sources.filter(s => !s.hurts || s.free).map(s => (s.hurts ? { ...s, yields: s.yields.filter(y => y[0] === s.free) } : s)).filter(s => s.yields.length);
+  const chosen = bestOf(painless) ?? bestOf(sources);
+  if (!chosen) return null;
   chosen.sort((a, b) => (b.source.iids?.length === 1) - (a.source.iids?.length === 1));
   return chosen.map(({ source, mana }) => ({ iid: source.iid, ...(source.iids && { iids: source.iids }), kind: source.kind, mana: source.mixes ? mana.slice(0, 2).join('') : mana[0] }));
 }

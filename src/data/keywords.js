@@ -46,7 +46,8 @@ export const KEYWORDS = {
   FORESTWALK:    { id:"FORESTWALK",    name:"Forestwalk",    classic:true,  modern:false, desc:"Unblockable if the defending player controls a Forest." },
   DEFENDER:      { id:"DEFENDER",      name:"Defender",      classic:false, modern:true,  desc:"This creature can't attack." },
   FEAR:          { id:"FEAR",          name:"Fear",          classic:true,  modern:false, desc:"Can't be blocked except by artifact creatures and/or black creatures." },
-  LURE:          { id:"LURE",          name:"Lure",          classic:true,  modern:false, desc:"All creatures able to block this creature do so.", rulesetGated:"lure" },
+  SHADOW:        { id:"SHADOW",        name:"Shadow",        classic:true,  modern:false, desc:"This creature can block or be blocked by only creatures with shadow." },
+  LURE:          { id:"LURE",         name:"Lure",          classic:true,  modern:false, desc:"All creatures able to block this creature do so.", rulesetGated:"lure" },
   MUST_ATTACK:   { id:"MUST_ATTACK",   name:"Must Attack",   classic:true,  modern:false, desc:"This creature attacks each combat if able." },
   RAMPAGE: {
     id:"RAMPAGE", name:"Rampage", classic:true, modern:false,
